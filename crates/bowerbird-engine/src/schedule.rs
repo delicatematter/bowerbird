@@ -154,9 +154,10 @@ pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<V
             let missing = of_season
                 .iter()
                 .all(|p| p.state == PartState::Missing && due.contains(&p.id));
-            (missing && of_season.len() > 1).then(|| of_season.iter().map(|p| p.id).collect())
+            (missing && of_season.len() > 1)
+                .then(|| of_season.iter().map(|p| p.id.clone()).collect())
         });
-        groups.push(whole.unwrap_or_else(|| vec![*id]));
+        groups.push(whole.unwrap_or_else(|| vec![id.clone()]));
     }
     groups
 }
@@ -233,6 +234,10 @@ mod tests {
     use bowerbird_core::id::TitleId;
 
     use super::*;
+
+    fn part_id(n: i64) -> PartId {
+        format!("part_{n:017}").parse().unwrap()
+    }
 
     const HOUR: i64 = 3600;
     const BACKOFF: Backoff = Backoff {
@@ -389,8 +394,8 @@ mod tests {
     fn a_whole_missing_season_is_one_search() {
         use PartState::{Available, Missing};
         let episode = |id, season, number, state| Part {
-            id: PartId::new(id),
-            title_id: TitleId::new(1),
+            id: part_id(id),
+            title_id: TitleId::generate(),
             state,
             season: Some(season),
             number: Some(number),
@@ -408,7 +413,7 @@ mod tests {
             episode(8, 3, 2, Missing),
             episode(9, 4, 1, Missing),
         ];
-        let ids = |ids: &[i64]| ids.iter().map(|id| PartId::new(*id)).collect::<Vec<_>>();
+        let ids = |ids: &[i64]| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>();
         // S03E02 is not due yet.
         let due = ids(&[6, 1, 2, 4, 5, 7, 9]);
         let groups: Vec<Vec<PartId>> = [&[5, 6][..], &[1], &[2], &[4], &[7], &[9]]
@@ -416,7 +421,7 @@ mod tests {
             .map(ids)
             .collect();
         assert_eq!(search_groups(Kind::Series, &parts, &due), groups);
-        let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![*id]).collect();
+        let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![id.clone()]).collect();
         assert_eq!(search_groups(Kind::DailyShow, &parts, &due), alone);
     }
 
@@ -483,7 +488,7 @@ mod tests {
 
     fn title(name: &str, year: Option<u16>) -> Title {
         Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: name.into(),
             year,

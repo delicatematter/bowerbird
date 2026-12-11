@@ -296,7 +296,7 @@ impl Rule for RevisionBonus {
 mod tests {
     use std::sync::Arc;
 
-    use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
+    use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::Verdict;
     use bowerbird_core::{DownloadLink, Kind, Profile, Release, Title};
     use bowerbird_script::ScriptHost;
@@ -309,6 +309,7 @@ mod tests {
 
     fn release(name: &str, bytes: u64, ids: ExternalIds) -> Release {
         Release {
+            id: ReleaseId::of(&IndexerId::new("test"), name),
             indexer_id: IndexerId::new("test"),
             name: name.to_owned(),
             link: DownloadLink::new(""),
@@ -324,7 +325,7 @@ mod tests {
 
     fn title(kind: Kind, name: &str, year: u16, aliases: &[&str], ids: ExternalIds) -> Title {
         Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind,
             name: name.to_owned(),
             year: Some(year),

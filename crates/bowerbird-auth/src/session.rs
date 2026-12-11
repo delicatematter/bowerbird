@@ -12,7 +12,7 @@ const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 pub fn start(
     connection: &Connection,
     token: &TokenHash,
-    user_id: UserId,
+    user_id: &UserId,
     days: u32,
 ) -> Result<(), StoreError> {
     connection.execute(
@@ -22,7 +22,7 @@ pub fn start(
     connection.execute(
         "INSERT INTO session (token_hash, user_id, expires_at)
          VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?3))",
-        (token.as_str(), user_id.get(), format!("+{days} days")),
+        (token.as_str(), &user_id, format!("+{days} days")),
     )?;
     Ok(())
 }
@@ -33,7 +33,7 @@ pub fn verify(connection: &Connection, token: &TokenHash) -> Result<Option<UserI
         .query_row(
             &format!("SELECT user_id FROM session WHERE token_hash = ?1 AND expires_at > {NOW}"),
             [token.as_str()],
-            |row| Ok(UserId::new(row.get(0)?)),
+            |row| row.get::<_, UserId>(0),
         )
         .optional()?)
 }

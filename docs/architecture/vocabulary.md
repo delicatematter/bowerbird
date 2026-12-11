@@ -8,6 +8,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
+| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `api_token`. Things defined in config are named by their file instead. |
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
 | Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), those in `needs_help` (`parts_needs_help`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
@@ -26,11 +27,12 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. Its `kinds` (default: every Kind) are the Kinds of Title `want_add` lets in. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
-| Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. `Release` is as found; it gets a `ReleaseId` once stored. |
-| Download | `Download`, `DownloadId` | `download`, `download_id` | A Release grabbed and handed to a download client. |
+| Release | `Release` | `release` | One offering found by an Indexer; may contain several Parts. |
+| Release id | `ReleaseId` | `release_id` | A Release's stable id, `release_<17 letters and digits>`, hashed from the Indexer's name and the Release's file name: the same Release has it wherever it is seen (Search results, Jobs, Refusals, Events). |
+| Download | | `download` | A Release grabbed and handed to a download client; the client names it by its Client download id. |
 | Job | `Job`, `JobId`, `JobSummary` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). `JobSummary` is a Job in `job_list`, with its Title and its Parts' `part_numbers`. |
 | Step | | `step` | One plugin invocation within a Stage. |
-| Step result | `StepResult` | `step_result` | The recorded outcome and reason of one Step in a Job. |
+| Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step in a Job. |
 
 ## Kinds
 

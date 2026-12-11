@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DownloadClient, DownloadState};
 use bowerbird_core::{DownloadLink, ExternalIds, Release};
 use bowerbird_http::{HttpClient, HttpSettings};
@@ -17,6 +17,7 @@ fn release(name: &str) -> Release {
     // Any v1 hash will do; the stub only needs it unique.
     let hash = format!("{:0>40}", name.len());
     Release {
+        id: ReleaseId::of(&IndexerId::new("stubs"), name),
         indexer_id: IndexerId::new("stubs"),
         name: name.to_owned(),
         link: DownloadLink::new(format!("magnet:?xt=urn:btih:{hash}&dn={name}")),

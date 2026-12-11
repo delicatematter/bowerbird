@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::{DownloadLink, ExternalIds, Release};
 use jiff::fmt::rfc2822::DateTimeParser;
 use roxmltree::Node;
@@ -78,6 +78,7 @@ fn parse_item(
     }
 
     Some(Release {
+        id: ReleaseId::of(indexer_id, &name),
         indexer_id: indexer_id.clone(),
         name,
         link: DownloadLink::new(link),

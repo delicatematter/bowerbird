@@ -22,22 +22,16 @@ pub struct Migrations {
 /// Want, Title, Part and the event log. Applied before every other area's.
 pub const MIGRATIONS: Migrations = Migrations {
     area: "store",
-    steps: &[
-        include_str!("../migrations/0001_model.sql"),
-        include_str!("../migrations/0002_ids_and_release_dates.sql"),
-        include_str!("../migrations/0003_scope.sql"),
-        include_str!("../migrations/0004_series.sql"),
-        include_str!("../migrations/0005_poster.sql"),
-        include_str!("../migrations/0006_part_name_and_download.sql"),
-        include_str!("../migrations/0007_title_aliases.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_model.sql")],
 };
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("opening {path}: {source}")]
     Open { path: PathBuf, source: OpenError },
-    #[error("area {area} is at migration {found}, newer than this binary knows ({known})")]
+    #[error(
+        "area {area} is at migration {found}, but this binary knows only up to {known}: the database is from a newer binary, or from before a migration reset"
+    )]
     NewerMigrations {
         area: &'static str,
         found: u32,
@@ -82,7 +76,9 @@ impl From<StoreError> for OperationError {
                 .with_hint("check the store path in settings and that it is writable"),
             StoreError::NewerMigrations { .. } => {
                 Self::new(ErrorKind::Unavailable, error.to_string())
-                    .with_hint("run the newer Bowerbird binary that wrote this database")
+                    .with_hint(
+                        "run the newer Bowerbird binary that wrote this database; after a migration reset, start from an empty database",
+                    )
             }
             StoreError::Poisoned => Self::new(ErrorKind::Unavailable, error.to_string()),
             _ => Self::new(ErrorKind::Internal, error.to_string()),

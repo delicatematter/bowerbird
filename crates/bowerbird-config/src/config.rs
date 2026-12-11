@@ -316,7 +316,7 @@ impl Config {
                 .collect(),
         };
         let logged = event_log::append(&transaction, &event)?;
-        let event_id = logged.id;
+        let event_id = logged.id.clone();
         let mut touched = BTreeSet::new();
         let written = self
             .write(&plan.changes, &mut touched)

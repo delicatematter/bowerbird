@@ -149,9 +149,10 @@ impl Operation for WantMatch {
         input: WantMatchInput,
     ) -> Result<WantMatchOutput, OperationError> {
         let want_id = input.want_id;
+        let id = want_id.clone();
         let current = self
             .store
-            .call(move |connection| want::get(connection, want_id))
+            .call(move |connection| want::get(connection, &id))
             .await?;
         // Checked again when stored; this saves the fetch.
         if current.state != WantState::Pending {
@@ -181,8 +182,8 @@ impl Operation for WantMatch {
         Ok(self
             .store
             .call(move |connection| {
-                let want = want::match_title(connection, &bus, want_id, &metadata, &today)?;
-                let parts = want::parts(connection, want.title.id)?;
+                let want = want::match_title(connection, &bus, &want_id, &metadata, &today)?;
+                let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantMatchOutput { want, parts })
             })
             .await?)
@@ -281,10 +282,13 @@ pub async fn refresh(
     store: &Store,
     want_id: Option<WantId>,
 ) -> Result<TitleRefreshOutput, OperationError> {
-    let wants = match want_id {
+    let wants = match &want_id {
         Some(id) => {
             let want = store
-                .call(move |connection| want::get(connection, id))
+                .call({
+                    let id = id.clone();
+                    move |connection| want::get(connection, &id)
+                })
                 .await?;
             if want.state == WantState::Pending {
                 return Err(OperationError::new(
@@ -318,7 +322,7 @@ pub async fn refresh(
         };
         let today = today.clone();
         let refreshed = store
-            .call(move |connection| want::refresh_title(connection, id, &metadata, &today))
+            .call(move |connection| want::refresh_title(connection, &id, &metadata, &today))
             .await?;
         output.refreshed.push(RefreshedTitle {
             title_id,

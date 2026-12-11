@@ -259,7 +259,7 @@ impl Matcher for FakeMatcher {
         pairs
             .map(|(file, part)| FileMatch {
                 path: file.path.clone(),
-                part_id: part.id,
+                part_id: part.id.clone(),
             })
             .collect()
     }
@@ -300,7 +300,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::id::{IndexerId, PartId, TitleId};
+    use crate::id::{IndexerId, PartId, ReleaseId, TitleId};
     use crate::part::PartState;
     use crate::plugin::ReleaseDates;
     use crate::release::DownloadLink;
@@ -308,6 +308,7 @@ mod tests {
 
     fn release() -> Release {
         Release {
+            id: ReleaseId::of(&IndexerId::new("fake"), "Dune.2021.2160p.WEB-DL.x265-GROUP"),
             indexer_id: IndexerId::new("fake"),
             name: "Dune.2021.2160p.WEB-DL.x265-GROUP".into(),
             link: DownloadLink::new("magnet:?xt=urn:btih:0"),
@@ -354,7 +355,7 @@ mod tests {
         let status = download_client.status(&id).await.unwrap();
 
         let title = Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
@@ -363,8 +364,8 @@ mod tests {
             aliases: Vec::new(),
         };
         let part = Part {
-            id: PartId::new(1),
-            title_id: title.id,
+            id: PartId::generate(),
+            title_id: title.id.clone(),
             state: PartState::Processing,
             season: None,
             number: None,

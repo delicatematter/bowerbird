@@ -228,7 +228,7 @@ impl Operation for ApiTokenAdd {
         }
         let owner = match (input.user, &context.caller) {
             (Some(name), _) => Some(Owner::Named(name)),
-            (None, Caller::User(user_id)) => Some(Owner::Id(*user_id)),
+            (None, Caller::User(user_id)) => Some(Owner::Id(user_id.clone())),
             (None, Caller::Local | Caller::Anonymous | Caller::Webhook { .. }) => None,
         };
         let Some(owner) = owner else {
@@ -249,7 +249,7 @@ impl Operation for ApiTokenAdd {
                     Owner::Named(name) => user::get(connection, &name)?.id,
                     Owner::Id(user_id) => user_id,
                 };
-                api_token::add(connection, user_id, &name, &hash)
+                api_token::add(connection, &user_id, &name, &hash)
             })
             .await
             .map_err(|error| conflict(error, message))?;
@@ -303,7 +303,7 @@ impl Operation for ApiTokenList {
                     Some(name) => Some(user::get(connection, &name)?.id),
                     None => None,
                 };
-                api_token::list(connection, user_id)
+                api_token::list(connection, user_id.as_ref())
             })
             .await?;
         Ok(ApiTokenListOutput { api_tokens })
@@ -335,7 +335,7 @@ impl Operation for ApiTokenRemove {
         Ok(self
             .auth
             .store()
-            .call(move |connection| api_token::remove(connection, input.api_token_id))
+            .call(move |connection| api_token::remove(connection, &input.api_token_id))
             .await?)
     }
 }

@@ -40,7 +40,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 ## Types and APIs
 
 - Newtypes, not bare `String`/`u64`/`PathBuf`, for ids, tokens and paths: swapped arguments become compile errors.
-- Id accessors: row ids (`i64`) expose `.get()`, config ids (strings) `.as_str()`. New id types follow suit.
+- Ids are strings: entity ids come from `bowerbird_core::id` (`generate`, `FromStr`, `.as_str()`), config ids are names (`new`, `.as_str()`). Pass them by reference.
 - Named fields over tuples beyond a newtype: `.0`/`.1` stop meaning anything fast.
 - `enum` instead of a `bool` parameter whose meaning isn't obvious at the call site.
 - Take `&str`, `&[T]`, `Option<&T>`; never `&String`, `&Vec<T>`, `&Option<T>`.

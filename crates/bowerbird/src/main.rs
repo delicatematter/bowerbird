@@ -130,3 +130,82 @@ fn plugins(
 async fn main() -> anyhow::Result<()> {
     cli::run().await
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+
+    /// Others' numbers: the metadata sources' and Newznab's categories.
+    const EXTERNAL: [&str; 3] = [".tmdb_id", ".tvdb_id", ".Category.id"];
+
+    /// Id fields that can be an integer anywhere in `schema`.
+    fn integer_ids(schema: &Value, defs: &Value, path: &str, found: &mut Vec<String>) {
+        match schema {
+            Value::Object(object) => {
+                if let Some(Value::Object(properties)) = object.get("properties") {
+                    for (name, property) in properties {
+                        let is_id = name == "id" || name.ends_with("_id") || name.ends_with("_ids");
+                        let field = format!("{path}.{name}");
+                        let external = EXTERNAL.iter().any(|suffix| field.ends_with(suffix));
+                        if is_id && !external && has_integer(property, defs) {
+                            found.push(field);
+                        }
+                    }
+                }
+                for (key, value) in object {
+                    integer_ids(value, defs, &format!("{path}.{key}"), found);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    integer_ids(item, defs, path, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn has_integer(schema: &Value, defs: &Value) -> bool {
+        let Value::Object(object) = schema else {
+            return false;
+        };
+        if let Some(Value::String(reference)) = object.get("$ref") {
+            let name = reference.rsplit('/').next().unwrap_or_default();
+            return defs.get(name).is_some_and(|def| has_integer(def, defs));
+        }
+        let typed = match object.get("type") {
+            Some(Value::String(kind)) => kind == "integer",
+            Some(Value::Array(kinds)) => kinds.iter().any(|kind| kind == "integer"),
+            _ => false,
+        };
+        let nested =
+            ["items", "anyOf", "oneOf", "allOf"]
+                .iter()
+                .any(|key| match object.get(*key) {
+                    Some(Value::Array(all)) => all.iter().any(|one| has_integer(one, defs)),
+                    Some(one) => has_integer(one, defs),
+                    None => false,
+                });
+        typed || nested
+    }
+
+    #[test]
+    fn no_operation_carries_an_integer_id() {
+        let registry = app(Settings::defaults().unwrap()).unwrap().registry;
+        let mut found = Vec::new();
+        for spec in registry.iter() {
+            let sides = [
+                ("input", &spec.input_schema),
+                ("output", &spec.output_schema),
+            ];
+            for (side, schema) in sides {
+                let schema = Value::Object((**schema).clone());
+                let defs = schema.get("$defs").cloned().unwrap_or(Value::Null);
+                integer_ids(&schema, &defs, &format!("{}.{side}", spec.name), &mut found);
+            }
+        }
+        assert!(found.is_empty(), "integer ids: {found:#?}");
+    }
+}

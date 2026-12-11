@@ -475,8 +475,9 @@ mod tests {
 
         let token = Token::api_token().unwrap();
         let hash = token.hash();
+        let user_id = ada.clone();
         auth.store()
-            .call(move |connection| crate::api_token::add(connection, ada, "agent", &hash))
+            .call(move |connection| crate::api_token::add(connection, &user_id, "agent", &hash))
             .await
             .unwrap();
         let bearer = format!("Bearer {}", token.expose());
@@ -539,7 +540,7 @@ mod tests {
                             oidc_subject: Some("ada".into()),
                         },
                     )?;
-                    crate::api_token::add(connection, ada.id, "agent", &hash)?;
+                    crate::api_token::add(connection, &ada.id, "agent", &hash)?;
                     Ok(ada.id)
                 })
                 .await

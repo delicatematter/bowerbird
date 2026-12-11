@@ -96,11 +96,11 @@ impl Operation for RefusalList {
             .store
             .call(move |c| {
                 let title_id = match of {
-                    Of::Want(want_id) => want::get(c, want_id)?.title.id,
+                    Of::Want(want_id) => want::get(c, &want_id)?.title.id,
                     Of::Title(title_id) => title_id,
                 };
-                let parts: Vec<PartId> = want::parts(c, title_id)?
-                    .iter()
+                let parts: Vec<PartId> = want::parts(c, &title_id)?
+                    .into_iter()
                     .map(|part| part.id)
                     .collect();
                 refusal::list(c, &parts)
@@ -145,8 +145,8 @@ impl Operation for RefusalClear {
         let output = self
             .store
             .call(move |c| {
-                let cleared = refusal::clear(c, input.part_id, input.refusal_id)?;
-                let part = want::part(c, input.part_id)?;
+                let cleared = refusal::clear(c, &input.part_id, input.refusal_id.as_ref())?;
+                let part = want::part(c, &input.part_id)?;
                 Ok(RefusalClearOutput { cleared, part })
             })
             .await?;
@@ -256,14 +256,14 @@ fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>,
         let title = match titles.get(&job.want_id) {
             Some(title) => title.clone(),
             None => {
-                let title = want::get(connection, job.want_id)?.title;
-                titles.insert(job.want_id, title.clone());
+                let title = want::get(connection, &job.want_id)?.title;
+                titles.insert(job.want_id.clone(), title.clone());
                 title
             }
         };
         let mut part_numbers = Vec::new();
         for id in &job.part_ids {
-            let part = want::part(connection, *id)?;
+            let part = want::part(connection, id)?;
             if let (Some(season), Some(number)) = (part.season, part.number) {
                 part_numbers.push(PartNumber { season, number });
             }
@@ -348,8 +348,8 @@ impl Operation for JobGet {
         let output = self
             .store
             .call(move |connection| {
-                let job = job::get(connection, input.job_id)?.job;
-                let steps = job::steps(connection, input.job_id)?;
+                let job = job::get(connection, &input.job_id)?.job;
+                let steps = job::steps(connection, &input.job_id)?;
                 Ok(JobGetOutput { job, steps })
             })
             .await?;

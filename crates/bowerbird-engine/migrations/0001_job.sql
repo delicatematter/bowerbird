@@ -1,7 +1,6 @@
 CREATE TABLE job (
-    id INTEGER PRIMARY KEY,
-    want_id INTEGER NOT NULL REFERENCES want (id),
-    part_id INTEGER NOT NULL REFERENCES part (id),
+    id TEXT PRIMARY KEY,
+    want_id TEXT NOT NULL REFERENCES want (id),
     stage TEXT NOT NULL,
     state TEXT NOT NULL,
     -- Set when the Job starts, so changing the setting never strands a Job halfway.
@@ -13,12 +12,21 @@ CREATE TABLE job (
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
-CREATE UNIQUE INDEX job_running_part ON job (part_id) WHERE state = 'running';
 CREATE INDEX job_want_id ON job (want_id);
+CREATE INDEX job_state ON job (state);
+
+-- The Parts a Job is for: one, or a season's.
+CREATE TABLE job_part (
+    job_id TEXT NOT NULL REFERENCES job (id),
+    part_id TEXT NOT NULL REFERENCES part (id),
+    PRIMARY KEY (job_id, part_id)
+) STRICT;
+
+CREATE INDEX job_part_part_id ON job_part (part_id);
 
 CREATE TABLE step_result (
-    id INTEGER PRIMARY KEY,
-    job_id INTEGER NOT NULL REFERENCES job (id),
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES job (id),
     stage TEXT NOT NULL,
     step TEXT NOT NULL,
     outcome TEXT NOT NULL,
@@ -29,3 +37,30 @@ CREATE TABLE step_result (
 ) STRICT;
 
 CREATE INDEX step_result_job_id ON step_result (job_id);
+
+-- Why a Want could not be matched to metadata yet.
+CREATE TABLE match_attempt (
+    want_id TEXT PRIMARY KEY REFERENCES want (id),
+    -- In a row; the wait before the next try grows with it.
+    attempts INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    -- TitleMetadata JSON array, best first, for an agent to pick from with want_match.
+    candidates TEXT NOT NULL,
+    attempted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+) STRICT;
+
+-- A Release given up on for a Part, so Decide skips it. Decide matches by name, not
+-- release_id: every Indexer that lists the same upload names it alike.
+CREATE TABLE refusal (
+    id TEXT PRIMARY KEY,
+    part_id TEXT NOT NULL REFERENCES part (id),
+    job_id TEXT NOT NULL REFERENCES job (id),
+    release_id TEXT NOT NULL,
+    release_name TEXT NOT NULL,
+    -- The client's id for the Download, a torrent's info hash; NULL when it never got one.
+    client_download_id TEXT,
+    reason TEXT NOT NULL,
+    refused_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+) STRICT;
+
+CREATE INDEX refusal_part_id ON refusal (part_id);

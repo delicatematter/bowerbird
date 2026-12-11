@@ -45,7 +45,7 @@ impl Matcher for EpisodeMatcher {
         if let ([part], [video]) = (parts, videos.as_slice()) {
             return vec![FileMatch {
                 path: video.path.clone(),
-                part_id: part.id,
+                part_id: part.id.clone(),
             }];
         }
         let named: Vec<(&DownloadFile, ParsedRelease)> = videos
@@ -66,7 +66,7 @@ impl Matcher for EpisodeMatcher {
             if let Some((file, _)) = holding.max_by_key(|(file, _)| file.bytes) {
                 matches.push(FileMatch {
                     path: file.path.clone(),
-                    part_id: part.id,
+                    part_id: part.id.clone(),
                 });
             }
         }
@@ -99,10 +99,14 @@ mod tests {
 
     use super::*;
 
+    fn part_id(n: i64) -> PartId {
+        format!("part_{n:017}").parse().unwrap()
+    }
+
     fn part(id: i64, season: u32, number: u32) -> Part {
         Part {
-            id: PartId::new(id),
-            title_id: TitleId::new(1),
+            id: part_id(id),
+            title_id: TitleId::generate(),
             state: PartState::Missing,
             season: Some(season),
             number: Some(number),
@@ -120,7 +124,7 @@ mod tests {
 
     fn title() -> Title {
         Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Series,
             name: "Severance".into(),
             year: Some(2022),
@@ -134,7 +138,10 @@ mod tests {
         let found = KindMatcher.match_files(&title(), parts, files);
         found
             .into_iter()
-            .map(|m| (m.part_id.get(), m.path.display().to_string()))
+            .map(|m| {
+                let number = m.part_id.as_str().trim_start_matches("part_").parse();
+                (number.unwrap(), m.path.display().to_string())
+            })
             .collect()
     }
 

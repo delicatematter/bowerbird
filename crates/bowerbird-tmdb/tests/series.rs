@@ -134,12 +134,13 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert!(refused.is_err_and(|e| e.message.contains("want_rescope")));
 
     // Episode 10 was found and placed before TMDB moved its date.
-    let finale_id = part(parts, 2, 10)["id"].as_i64().unwrap();
+    let finale_id = part(parts, 2, 10)["id"].as_str().unwrap().to_owned();
+    let finale = finale_id.clone();
     store
         .call(move |connection| {
             Ok(connection.execute(
                 "UPDATE part SET state = 'available' WHERE id = ?1",
-                [finale_id],
+                [finale],
             )?)
         })
         .await

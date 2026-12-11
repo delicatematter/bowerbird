@@ -244,7 +244,7 @@ pub(crate) fn held(
             ));
         }
     }
-    Ok(held.iter().map(|part| part.id).collect())
+    Ok(held.iter().map(|part| part.id.clone()).collect())
 }
 
 fn absolute_numbers(parts: &[Part]) -> AbsoluteNumbers {
@@ -267,7 +267,7 @@ pub(crate) fn label(part: &Part) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use bowerbird_core::id::{IndexerId, TitleId};
+    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind};
     use bowerbird_parser::{FilmParser, SeriesParser};
@@ -276,8 +276,17 @@ mod tests {
 
     use super::*;
 
+    fn part_id(n: i64) -> PartId {
+        format!("part_{n:017}").parse().unwrap()
+    }
+
+    fn job_id(n: u32) -> bowerbird_core::id::JobId {
+        format!("job_{n:017}").parse().unwrap()
+    }
+
     fn release(name: &str) -> Release {
         Release {
+            id: ReleaseId::of(&IndexerId::new("fake"), name),
             indexer_id: IndexerId::new("fake"),
             name: name.into(),
             link: DownloadLink::new("magnet:?"),
@@ -293,7 +302,7 @@ mod tests {
 
     fn title() -> Title {
         Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
@@ -320,7 +329,7 @@ mod tests {
         let film = part(1, None, None, PartState::Missing);
         let wanted = Wanted {
             title: &title(),
-            job_parts: &[film.id],
+            job_parts: std::slice::from_ref(&film.id),
             parts: std::slice::from_ref(&film),
             on_disk: &HashMap::new(),
             sharing: &HashMap::new(),
@@ -341,7 +350,7 @@ mod tests {
         let chain = RuleChain::new(&profile, &scripts).unwrap();
         let releases = names.iter().map(|name| release(name)).collect();
         let state = |id| {
-            if on_disk.contains_key(&PartId::new(id)) {
+            if on_disk.contains_key(&part_id(id)) {
                 PartState::Available
             } else {
                 PartState::Searching
@@ -359,7 +368,7 @@ mod tests {
         };
         let wanted = Wanted {
             title: &show,
-            job_parts: &[PartId::new(9), PartId::new(10)],
+            job_parts: &[part_id(9), part_id(10)],
             parts: &parts,
             on_disk,
             sharing,
@@ -370,8 +379,8 @@ mod tests {
 
     fn part(id: i64, season: Option<u32>, number: Option<u32>, state: PartState) -> Part {
         Part {
-            id: PartId::new(id),
-            title_id: TitleId::new(1),
+            id: part_id(id),
+            title_id: TitleId::generate(),
             state,
             season,
             number,
@@ -440,18 +449,18 @@ mod tests {
         ];
         for (name, job_parts, expected) in cases {
             let parsed = SeriesParser.parse(name);
-            let job_parts: Vec<PartId> = job_parts.iter().map(|id| PartId::new(*id)).collect();
+            let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
             let held = held(&parsed, &job_parts, &parts);
             let expected = expected
-                .map(|ids| ids.iter().map(|id| PartId::new(*id)).collect::<Vec<_>>())
+                .map(|ids| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
             assert_eq!(held, expected, "{name}");
         }
         let parsed = FilmParser.parse("Dune.2021.1080p.WEB-DL-G");
         let film = [part(11, None, None, Missing)];
         assert_eq!(
-            held(&parsed, &[film[0].id], &film),
-            Ok(vec![PartId::new(11)])
+            held(&parsed, &[film[0].id.clone()], &film),
+            Ok(vec![part_id(11)])
         );
     }
 
@@ -472,12 +481,12 @@ mod tests {
             Some(1),
             "a lower score, but both episodes: {judged:?}"
         );
-        assert_eq!(judged[1].held, [PartId::new(9), PartId::new(10)]);
+        assert_eq!(judged[1].held, [part_id(9), part_id(10)]);
 
         let names = ["Show.S04.720p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
         let (judged, best) = run_show(rules, &HashMap::new(), &HashMap::new(), &names);
         assert_eq!(best, Some(1), "the pack fails the Profile: {judged:?}");
-        assert_eq!(judged[1].held, [PartId::new(10)]);
+        assert_eq!(judged[1].held, [part_id(10)]);
     }
 
     #[test]
@@ -493,7 +502,7 @@ mod tests {
                 revision: parsed.revision,
             }
         };
-        let one_720p = HashMap::from([(PartId::new(9), file("Show.S04E01.720p.WEB-DL-A"))]);
+        let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
         let (judged, best) = run_show(
             rules.clone(),
             &one_720p,
@@ -507,7 +516,7 @@ mod tests {
             judged[0].reason
         );
 
-        let one_1080p = HashMap::from([(PartId::new(9), file("Show.S04E01.1080p.WEB-DL-A"))]);
+        let one_1080p = HashMap::from([(part_id(9), file("Show.S04E01.1080p.WEB-DL-A"))]);
         let (judged, best) = run_show(
             rules.clone(),
             &one_1080p,
@@ -523,12 +532,12 @@ mod tests {
 
         // One S04E01E02 file holds both: a single would delete S04E02's file with it.
         let both_720p = HashMap::from([
-            (PartId::new(9), file("Show.S04E01E02.720p.WEB-DL-A")),
-            (PartId::new(10), file("Show.S04E01E02.720p.WEB-DL-A")),
+            (part_id(9), file("Show.S04E01E02.720p.WEB-DL-A")),
+            (part_id(10), file("Show.S04E01E02.720p.WEB-DL-A")),
         ]);
         let sharing = HashMap::from([
-            (PartId::new(9), vec![PartId::new(10)]),
-            (PartId::new(10), vec![PartId::new(9)]),
+            (part_id(9), vec![part_id(10)]),
+            (part_id(10), vec![part_id(9)]),
         ]);
         let names = [
             "Show.S04E01.1080p.WEB-DL-B",
@@ -551,8 +560,8 @@ mod tests {
         let parsed = SeriesParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
         assert_eq!(
-            held(&parsed, &[parts[3].id], &parts),
-            Ok(vec![PartId::new(4)])
+            held(&parsed, &[parts[3].id.clone()], &parts),
+            Ok(vec![part_id(4)])
         );
     }
 
@@ -599,11 +608,11 @@ mod tests {
         ];
         let refused = |names: &[&str]| {
             let refused = names.iter().map(|name| Refused {
-                job_id: bowerbird_core::id::JobId::new(1),
+                job_id: job_id(1),
                 release_name: name.to_ascii_lowercase(),
                 reason: "stalled: no data for 20 minutes".into(),
             });
-            HashMap::from([(PartId::new(1), refused.collect())])
+            HashMap::from([(part_id(1), refused.collect())])
         };
         let (_, best) = run_refused(rules.clone(), &names, &HashMap::new());
         assert_eq!(best, Some(1));

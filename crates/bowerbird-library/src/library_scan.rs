@@ -277,7 +277,11 @@ fn record_scan(
             ))?;
         }
     }
-    let titles: BTreeSet<_> = adoption.adopted.iter().map(|a| a.title_id).collect();
+    let titles: BTreeSet<_> = adoption
+        .adopted
+        .iter()
+        .map(|a| a.title_id.clone())
+        .collect();
     let event = Event::LibraryScanned {
         library_id: library_id.clone(),
         titles: u32::try_from(titles.len()).unwrap_or(u32::MAX),
@@ -751,7 +755,7 @@ mod tests {
 
         let title_id = wanted.title.id;
         let parts = store
-            .call(move |connection| want::parts(connection, title_id))
+            .call(move |connection| want::parts(connection, &title_id))
             .await
             .unwrap();
         assert_eq!(parts.len(), 1, "{parts:?}");
@@ -821,11 +825,15 @@ mod tests {
         let (adoption, _) = scan(&store, &bus, &root).await;
         let part_of = |path: &str| {
             let adopted = adoption.adopted.iter().filter(|a| a.path.as_str() == path);
-            adopted.map(|a| a.part_id).collect::<Vec<_>>()
+            adopted.map(|a| a.part_id.clone()).collect::<Vec<_>>()
         };
-        let (dune_part, heat_part, fargo) = (part_of(dune)[0], part_of(heat)[0], part_of(double));
-        let mut ids = vec![dune_part, heat_part];
-        ids.extend(&fargo);
+        let (dune_part, heat_part, fargo) = (
+            part_of(dune)[0].clone(),
+            part_of(heat)[0].clone(),
+            part_of(double),
+        );
+        let mut ids = vec![dune_part, heat_part.clone()];
+        ids.extend(fargo.iter().cloned());
         let states = |store: &Store| {
             let ids = ids.clone();
             let store = store.clone();
@@ -833,7 +841,7 @@ mod tests {
                 store
                     .call(move |connection| {
                         ids.iter()
-                            .map(|id| Ok(want::part(connection, *id)?.state))
+                            .map(|id| Ok(want::part(connection, id)?.state))
                             .collect::<Result<Vec<_>, StoreError>>()
                     })
                     .await
@@ -845,8 +853,8 @@ mod tests {
         scan(&store, &bus, &root).await;
         store
             .call(move |connection| {
-                let skipped = want::part(connection, heat_part)?;
-                want::set_part_state(connection, skipped.id, PartState::Skipped)
+                let skipped = want::part(connection, &heat_part)?;
+                want::set_part_state(connection, &skipped.id, PartState::Skipped)
             })
             .await
             .unwrap();
@@ -1130,7 +1138,11 @@ mod tests {
                 episode(2024, 41, "2024-03-05"),
             ],
         );
-        let adopted: Vec<TitleId> = adoption.adopted.iter().map(|a| a.title_id).collect();
+        let adopted: Vec<TitleId> = adoption
+            .adopted
+            .iter()
+            .map(|a| a.title_id.clone())
+            .collect();
         let parts = store
             .call(move |connection| {
                 let mut found = Vec::new();
@@ -1146,10 +1158,10 @@ mod tests {
                         want.title.name
                     );
                     let bus = EventBus::default();
-                    let want = want::match_title(connection, &bus, want.id, &metadata, day)?;
+                    let want = want::match_title(connection, &bus, &want.id, &metadata, day)?;
                     assert_eq!(want.title.kind, metadata.kind);
-                    for part in want::parts(connection, want.title.id)? {
-                        let files = media_file::live(connection, part.id)?;
+                    for part in want::parts(connection, &want.title.id)? {
+                        let files = media_file::live(connection, &part.id)?;
                         let paths: Vec<String> =
                             files.into_iter().map(|f| f.path.to_string()).collect();
                         found.push((
@@ -1274,13 +1286,13 @@ mod tests {
         assert!(!new.title_created);
         let (name, season, number, state, titles) = store
             .call({
-                let (title_id, part_id) = (new.title_id, new.part_id);
+                let (title_id, part_id) = (new.title_id.clone(), new.part_id.clone());
                 move |connection| {
-                    let part = want::part(connection, part_id)?;
+                    let part = want::part(connection, &part_id)?;
                     let titles = connection
                         .query_row("SELECT count(*) FROM title", [], |row| row.get::<_, i64>(0))?;
                     Ok((
-                        want::title(connection, title_id)?.name,
+                        want::title(connection, &title_id)?.name,
                         part.season,
                         part.number,
                         part.state,

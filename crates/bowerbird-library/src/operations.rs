@@ -155,11 +155,11 @@ impl Operation for TitleGet {
             .store
             .call(move |connection| {
                 Ok(TitleGetOutput {
-                    title: want::title(connection, id)?,
-                    seasons: by_season(want::parts(connection, id)?),
-                    media_files: media_file::live_of_title(connection, id)?,
-                    wants: want::of_title(connection, id)?,
-                    downloads: want::downloads(connection, &[id])?
+                    title: want::title(connection, &id)?,
+                    seasons: by_season(want::parts(connection, &id)?),
+                    media_files: media_file::live_of_title(connection, &id)?,
+                    wants: want::of_title(connection, &id)?,
+                    downloads: want::downloads(connection, std::slice::from_ref(&id))?
                         .remove(&id)
                         .unwrap_or_default(),
                 })
@@ -204,18 +204,19 @@ mod tests {
                 )?;
                 let title_id = want.title.id;
                 connection.execute(
-                    "INSERT INTO part (title_id, state, season, number)
-                     VALUES (?1, 'available', 2, 1), (?1, 'available', 1, 1),
-                            (?1, 'missing', 1, 2)",
-                    [title_id.get()],
+                    "INSERT INTO part (id, title_id, state, season, number)
+                     VALUES (printf('part_%017d', 1), ?1, 'available', 2, 1),
+                            (printf('part_%017d', 2), ?1, 'available', 1, 1),
+                            (printf('part_%017d', 3), ?1, 'missing', 1, 2)",
+                    [&title_id],
                 )?;
-                let s1e1 = PartId::new(connection.query_row(
+                let s1e1: PartId = connection.query_row(
                     "SELECT id FROM part WHERE season = 1 AND number = 1",
                     [],
                     |row| row.get(0),
-                )?);
+                )?;
                 let file = |path: &str| NewMediaFile {
-                    part_id: s1e1,
+                    part_id: s1e1.clone(),
                     library_id: LibraryId::new("shows"),
                     path: LibraryPath::new(path),
                     bytes: 100,
@@ -224,7 +225,7 @@ mod tests {
                 };
                 media_file::record(connection, &file("old.mkv"))?;
                 let new = media_file::record(connection, &file("new.mkv"))?;
-                media_file::retire(connection, s1e1, new)?;
+                media_file::retire(connection, &s1e1, &new)?;
                 Ok(title_id)
             })
             .await

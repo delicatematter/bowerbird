@@ -37,7 +37,7 @@ pub(crate) struct Tried {
 
 pub(crate) fn record(
     connection: &Connection,
-    want_id: WantId,
+    want_id: &WantId,
     reason: &str,
     candidates: &[TitleMetadata],
 ) -> Result<(), StoreError> {
@@ -48,16 +48,13 @@ pub(crate) fn record(
          ON CONFLICT (want_id) DO UPDATE SET attempts = attempts + 1,
              reason = excluded.reason, candidates = excluded.candidates,
              attempted_at = excluded.attempted_at",
-        (want_id.get(), reason, serde_json::to_string(candidates)?),
+        (&want_id, reason, serde_json::to_string(candidates)?),
     )?;
     Ok(())
 }
 
-pub(crate) fn clear(connection: &Connection, want_id: WantId) -> Result<(), StoreError> {
-    connection.execute(
-        "DELETE FROM match_attempt WHERE want_id = ?1",
-        [want_id.get()],
-    )?;
+pub(crate) fn clear(connection: &Connection, want_id: &WantId) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM match_attempt WHERE want_id = ?1", [&want_id])?;
     Ok(())
 }
 
@@ -69,7 +66,7 @@ pub(crate) fn tried(connection: &Connection) -> Result<HashMap<WantId, Tried>, S
             attempts: row.get(1)?,
             attempted_at: row.get(2)?,
         };
-        Ok((WantId::new(row.get(0)?), tried))
+        Ok((row.get::<_, WantId>(0)?, tried))
     })?;
     Ok(rows.collect::<Result<HashMap<WantId, Tried>, rusqlite::Error>>()?)
 }
@@ -83,7 +80,7 @@ pub(crate) fn list(connection: &Connection) -> Result<Vec<MatchAttempt>, StoreEr
     let mut attempts = Vec::new();
     for want in pending {
         let row = statement
-            .query_row([want.id.get()], |row| {
+            .query_row([&want.id], |row| {
                 Ok((
                     row.get::<_, u32>(0)?,
                     row.get::<_, String>(1)?,

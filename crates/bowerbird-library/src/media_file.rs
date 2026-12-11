@@ -15,13 +15,7 @@ use crate::film_matcher::Identified;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "library",
-    steps: &[
-        include_str!("../migrations/0001_media_file.sql"),
-        include_str!("../migrations/0002_upgrades.sql"),
-        include_str!("../migrations/0003_one_file_many_parts.sql"),
-        include_str!("../migrations/0004_library_unmatched.sql"),
-        include_str!("../migrations/0005_media_file_gone.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_media_file.sql")],
 };
 
 /// A path inside a Library, relative to its root, with `/` between components.
@@ -117,12 +111,12 @@ pub fn adopt(
         }
         let (title_id, title_created) =
             want::film_title(connection, &file.film.name, file.film.year)?;
-        let part_id = want::film_part(connection, title_id)?;
-        want::set_part_state(connection, part_id, PartState::Available)?;
+        let part_id = want::film_part(connection, &title_id)?;
+        want::set_part_state(connection, &part_id, PartState::Available)?;
         let media_file_id = record(
             connection,
             &NewMediaFile {
-                part_id,
+                part_id: part_id.clone(),
                 library_id: library_id.clone(),
                 path: file.path.clone(),
                 bytes: file.bytes,
@@ -140,7 +134,7 @@ pub fn adopt(
     }
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
-        let mut title = None;
+        let mut title: Option<(TitleId, bool)> = None;
         for episode in show.episodes {
             if adoption.revive(connection, library_id, &episode.path)? {
                 continue;
@@ -149,20 +143,24 @@ pub fn adopt(
                 adoption.known += 1;
                 continue;
             }
-            let (title_id, title_created) = match title {
-                Some(title) => title,
-                None => *title.insert(match folder_title(connection, library_id, &show.folder)? {
-                    Some(id) => (id, false),
-                    None => want::show_title(connection, show.kind, &show.name, show.year)?,
-                }),
+            let (title_id, title_created) = match &title {
+                Some(known) => known.clone(),
+                None => {
+                    let found = match folder_title(connection, library_id, &show.folder)? {
+                        Some(id) => (id, false),
+                        None => want::show_title(connection, show.kind, &show.name, show.year)?,
+                    };
+                    title = Some(found.clone());
+                    found
+                }
             };
             for numbering in &episode.parts {
-                let part_id = want::show_part(connection, title_id, numbering)?;
-                want::set_part_state(connection, part_id, PartState::Available)?;
+                let part_id = want::show_part(connection, &title_id, numbering)?;
+                want::set_part_state(connection, &part_id, PartState::Available)?;
                 let media_file_id = record(
                     connection,
                     &NewMediaFile {
-                        part_id,
+                        part_id: part_id.clone(),
                         library_id: library_id.clone(),
                         path: episode.path.clone(),
                         bytes: episode.bytes,
@@ -173,7 +171,7 @@ pub fn adopt(
                 adoption.adopted.push(Adopted {
                     path: episode.path.clone(),
                     media_file_id,
-                    title_id,
+                    title_id: title_id.clone(),
                     part_id,
                     title_created,
                 });
@@ -198,8 +196,7 @@ fn folder_title(
             (library_id.as_str(), &prefix),
             |row| row.get(0),
         )
-        .optional()?
-        .map(TitleId::new))
+        .optional()?)
 }
 
 impl Adoption {
@@ -218,22 +215,22 @@ impl Adoption {
         )?;
         let rows = statement.query_map((library_id.as_str(), path.as_str()), |row| {
             Ok((
-                MediaFileId::new(row.get(0)?),
-                PartId::new(row.get(1)?),
-                TitleId::new(row.get(2)?),
+                row.get::<_, MediaFileId>(0)?,
+                row.get::<_, PartId>(1)?,
+                row.get::<_, TitleId>(2)?,
             ))
         })?;
         let revived = rows.collect::<Result<Vec<_>, _>>()?;
-        for &(media_file_id, part_id, title_id) in &revived {
+        for (media_file_id, part_id, title_id) in &revived {
             // Any other state is a Job's or the Scope's.
             if want::part(connection, part_id)?.state == PartState::Missing {
                 want::set_part_state(connection, part_id, PartState::Available)?;
             }
             self.adopted.push(Adopted {
                 path: path.clone(),
-                media_file_id,
-                title_id,
-                part_id,
+                media_file_id: media_file_id.clone(),
+                title_id: title_id.clone(),
+                part_id: part_id.clone(),
                 title_created: false,
             });
         }
@@ -270,14 +267,12 @@ pub fn mark_gone(
          RETURNING part_id",
     )?;
     for path in paths {
-        let rows = statement.query_map((library_id.as_str(), path.as_str()), |row| {
-            row.get(0).map(PartId::new)
-        })?;
+        let rows = statement.query_map((library_id.as_str(), path.as_str()), |row| row.get(0))?;
         for part_id in rows.collect::<Result<Vec<PartId>, _>>()? {
-            if want::part(connection, part_id)?.state == PartState::Available
-                && live(connection, part_id)?.is_empty()
+            if want::part(connection, &part_id)?.state == PartState::Available
+                && live(connection, &part_id)?.is_empty()
             {
-                want::set_part_state(connection, part_id, PartState::Missing)?;
+                want::set_part_state(connection, &part_id, PartState::Missing)?;
             }
         }
     }
@@ -321,16 +316,18 @@ pub struct MediaFile {
 /// multi-episode file is recorded once for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
     let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
+    // On a conflict the row keeps its id, and RETURNING gives that one.
     let id = connection.query_row(
-        "INSERT INTO media_file (part_id, library_id, path, bytes, quality, revision)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO media_file (id, part_id, library_id, path, bytes, quality, revision)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (library_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
              quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
              gone_at = NULL,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
-            file.part_id.get(),
+            MediaFileId::generate(),
+            &file.part_id,
             file.library_id.as_str(),
             file.path.as_str(),
             bytes,
@@ -339,24 +336,24 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
         ),
         |row| row.get(0),
     )?;
-    Ok(MediaFileId::new(id))
+    Ok(id)
 }
 
 /// The Part's media files that nothing replaced, newest first. More than one only when a
 /// Profile without upgrades placed a second file.
-pub fn live(connection: &Connection, part_id: PartId) -> Result<Vec<MediaFile>, StoreError> {
+pub fn live(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
         "SELECT id, part_id, library_id, path, bytes, quality, revision FROM media_file
          WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY id DESC",
-        part_id.get(),
+        part_id.as_str(),
     )
 }
 
 /// The live media files of every Part of the Title, by Part.
 pub fn live_of_title(
     connection: &Connection,
-    title_id: TitleId,
+    title_id: &TitleId,
 ) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
@@ -364,16 +361,16 @@ pub fn live_of_title(
          FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
          ORDER BY part.season, part.number, part.id, media_file.id DESC",
-        title_id.get(),
+        title_id.as_str(),
     )
 }
 
-fn read(connection: &Connection, sql: &str, id: i64) -> Result<Vec<MediaFile>, StoreError> {
+fn read(connection: &Connection, sql: &str, id: &str) -> Result<Vec<MediaFile>, StoreError> {
     let mut statement = connection.prepare(sql)?;
     let rows = statement.query_map([id], |row| {
         Ok((
-            MediaFileId::new(row.get(0)?),
-            PartId::new(row.get(1)?),
+            row.get::<_, MediaFileId>(0)?,
+            row.get::<_, PartId>(1)?,
             LibraryId::new(row.get::<_, String>(2)?),
             LibraryPath::new(row.get::<_, String>(3)?),
             u64::try_from(row.get::<_, i64>(4)?).map_err(|e| {
@@ -412,12 +409,8 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
          ORDER BY part_id",
     )?;
     let rows = statement.query_map(
-        (
-            file.library_id.as_str(),
-            file.path.as_str(),
-            file.part_id.get(),
-        ),
-        |row| row.get(0).map(PartId::new),
+        (file.library_id.as_str(), file.path.as_str(), &file.part_id),
+        |row| row.get(0),
     )?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -426,17 +419,17 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
 /// removes their files once this commits.
 pub fn retire(
     connection: &Connection,
-    part_id: PartId,
-    by: MediaFileId,
+    part_id: &PartId,
+    by: &MediaFileId,
 ) -> Result<Vec<MediaFile>, StoreError> {
     let retired: Vec<MediaFile> = live(connection, part_id)?
         .into_iter()
-        .filter(|file| file.id != by)
+        .filter(|file| file.id != *by)
         .collect();
     for file in &retired {
         connection.execute(
             "UPDATE media_file SET replaced_by = ?2 WHERE id = ?1",
-            (file.id.get(), by.get()),
+            (&file.id, &by),
         )?;
     }
     Ok(retired)

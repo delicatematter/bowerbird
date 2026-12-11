@@ -46,7 +46,7 @@ import {
   timeLabel,
 } from "../words";
 
-export function TitlePage({ titleId }: { titleId: number }) {
+export function TitlePage({ titleId }: { titleId: string }) {
   // Bumped after a Want changes, to read the Title again.
   const [version, setVersion] = useState(0);
   // What the last search or clear did; the Part's new state alone is easy to miss.
@@ -62,11 +62,11 @@ export function TitlePage({ titleId }: { titleId: number }) {
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { title, seasons, media_files: files, wants, downloads } = loaded.value;
   const show = isShow(title.kind);
-  const filesByPart = new Map<number, MediaFile[]>();
+  const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
   }
-  const downloadByPart = new Map<number, DownloadProgress>();
+  const downloadByPart = new Map<string, DownloadProgress>();
   for (const download of downloads) {
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
@@ -162,7 +162,7 @@ export function TitlePage({ titleId }: { titleId: number }) {
 
 function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: (notice?: string) => void }) {
   const { wants, seasons, onChanged } = props;
-  const [editing, setEditing] = useState<number>();
+  const [editing, setEditing] = useState<string>();
   if (wants.length === 0) {
     return <p className="muted">Not wanted: in the library from a scan, nothing is being fetched for it.</p>;
   }
@@ -295,7 +295,7 @@ function searchedWords(jobs: number): string {
  * forgets them, so Decide may pick them again, and searches at once.
  */
 function NeedsHelp(props: {
-  titleId: number;
+  titleId: string;
   parts: Part[];
   want?: Want;
   onChanged: (notice: string) => void;
@@ -444,8 +444,8 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
 
 function Season(props: {
   group: PartGroup;
-  filesByPart: Map<number, MediaFile[]>;
-  downloadByPart: Map<number, DownloadProgress>;
+  filesByPart: Map<string, MediaFile[]>;
+  downloadByPart: Map<string, DownloadProgress>;
 }) {
   const { group, filesByPart, downloadByPart } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;

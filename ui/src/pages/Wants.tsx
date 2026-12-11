@@ -18,7 +18,7 @@ export function Wants({ state: asked }: { state: string | null }) {
         call<WantListOutput>("want_list", state ? { state } : {}),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
-      const downloads = new Map<number, DownloadProgress[]>();
+      const downloads = new Map<string, DownloadProgress[]>();
       for (const job of jobs) {
         if (job.download) downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
       }

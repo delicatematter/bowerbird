@@ -14,7 +14,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClient, DownloadState, RemoveFiles};
 use bowerbird_core::{
     CallContext, Caller, DownloadLink, ErrorKind, ExternalIds, Registry, Release,
@@ -153,6 +153,10 @@ async fn start() -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
 
 fn release(link: String) -> Release {
     Release {
+        id: ReleaseId::of(
+            &IndexerId::new("test"),
+            "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP",
+        ),
         indexer_id: IndexerId::new("test"),
         name: "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP".into(),
         link: DownloadLink::new(link),

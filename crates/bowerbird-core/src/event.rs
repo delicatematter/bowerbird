@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{JobId, LibraryId};
+use crate::id::{JobId, LibraryId, ReleaseId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::title::Title;
@@ -45,6 +45,7 @@ pub enum Event {
         want: Want,
         /// Every Part the Release holds that the Job takes.
         parts: Vec<Part>,
+        release_id: ReleaseId,
         release_name: String,
     },
     /// Fetch handed the Release to the download client.
@@ -52,6 +53,7 @@ pub enum Event {
         job_id: JobId,
         want: Want,
         parts: Vec<Part>,
+        release_id: ReleaseId,
         release_name: String,
         client_download_id: ClientDownloadId,
     },
@@ -61,6 +63,7 @@ pub enum Event {
         job_id: JobId,
         want: Want,
         parts: Vec<Part>,
+        release_id: Option<ReleaseId>,
         release_name: Option<String>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
@@ -69,6 +72,7 @@ pub enum Event {
         job_id: JobId,
         want: Want,
         parts: Vec<Part>,
+        release_id: ReleaseId,
         release_name: String,
         reason: String,
     },
@@ -135,9 +139,9 @@ mod tests {
     fn name_is_the_serde_tag() {
         let event = Event::WantAdded {
             want: Want {
-                id: WantId::new(1),
+                id: WantId::generate(),
                 title: Title {
-                    id: TitleId::new(1),
+                    id: TitleId::generate(),
                     kind: Kind::Film,
                     name: "Dune".into(),
                     year: None,

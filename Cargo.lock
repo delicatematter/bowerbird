@@ -406,10 +406,13 @@ name = "bowerbird-core"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "getrandom 0.4.4",
  "metrics",
+ "rusqlite",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tracing",

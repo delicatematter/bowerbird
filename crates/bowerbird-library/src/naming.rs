@@ -142,7 +142,7 @@ mod tests {
 
     fn title(name: &str, year: Option<u16>) -> Title {
         Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: name.into(),
             year,
@@ -154,8 +154,8 @@ mod tests {
 
     fn part(season: Option<u32>, number: Option<u32>) -> Part {
         Part {
-            id: PartId::new(1),
-            title_id: TitleId::new(1),
+            id: PartId::generate(),
+            title_id: TitleId::generate(),
             state: PartState::Missing,
             season,
             number,

@@ -155,7 +155,7 @@ impl Engine {
             .retain(|id, _| running.iter().any(|row| row.job.id == *id));
         for mut job in running {
             loop {
-                let id = job.job.id;
+                let id = job.job.id.clone();
                 match self.advance(&job).await {
                     Ok(Advanced::Waiting) => break,
                     Ok(Advanced::Moved) => {}
@@ -164,7 +164,7 @@ impl Engine {
                         break;
                     }
                 }
-                job = self.inner.store.call(move |c| job::get(c, id)).await?;
+                job = self.inner.store.call(move |c| job::get(c, &id)).await?;
                 if job.job.state != JobState::Running {
                     break;
                 }
@@ -249,12 +249,13 @@ impl Engine {
             Ok(metadata) => {
                 let bus = self.inner.bus.clone();
                 let today = date::today();
+                let id = want_id.clone();
                 let matched = self
                     .inner
                     .store
                     .call(move |c| {
-                        let want = want::match_title(c, &bus, want_id, &metadata, &today)?;
-                        match_attempt::clear(c, want_id)?;
+                        let want = want::match_title(c, &bus, &id, &metadata, &today)?;
+                        match_attempt::clear(c, &id)?;
                         Ok(want)
                     })
                     .await;
@@ -273,7 +274,7 @@ impl Engine {
         tracing::info!(%want_id, %reason, "left pending for an agent");
         self.inner
             .store
-            .call(move |c| match_attempt::record(c, want_id, &reason, &candidates))
+            .call(move |c| match_attempt::record(c, &want_id, &reason, &candidates))
             .await
     }
 
@@ -310,7 +311,7 @@ impl Engine {
             .refreshed
             .lock()
             .await
-            .entry(want_id)
+            .entry(want_id.clone())
             .or_insert(LastRefresh {
                 at: now,
                 status: None,
@@ -335,10 +336,11 @@ impl Engine {
             }
         };
         let today = date::today();
+        let id = want_id.clone();
         let refreshed = self
             .inner
             .store
-            .call(move |c| want::refresh_title(c, want_id, &metadata, &today))
+            .call(move |c| want::refresh_title(c, &id, &metadata, &today))
             .await;
         match refreshed {
             Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
@@ -370,17 +372,17 @@ impl Engine {
                 let missing = want::missing(c)?;
                 let mut available = Vec::new();
                 for wanted in want::available(c)? {
-                    available.push((on_disk(c, wanted.part.id)?, wanted));
+                    available.push((on_disk(c, &wanted.part.id)?, wanted));
                 }
                 let parts: Vec<PartId> = missing
                     .iter()
                     .chain(available.iter().map(|(_, wanted)| wanted))
-                    .map(|w| w.part.id)
+                    .map(|w| w.part.id.clone())
                     .collect();
                 let mut titles = HashMap::new();
                 for wanted in &missing {
-                    let title_id = wanted.part.title_id;
-                    if let Entry::Vacant(entry) = titles.entry(title_id) {
+                    let title_id = &wanted.part.title_id;
+                    if let Entry::Vacant(entry) = titles.entry(title_id.clone()) {
                         let kind = want::title(c, title_id)?.kind;
                         entry.insert((kind, want::parts(c, title_id)?));
                     }
@@ -388,17 +390,20 @@ impl Engine {
                 Ok((missing, available, job::history(c, &parts)?, titles))
             })
             .await?;
-        let jobs = |id: PartId| history.get(&id).map_or(&[][..], Vec::as_slice);
+        let jobs = |id: &PartId| history.get(id).map_or(&[][..], Vec::as_slice);
         let due = schedule::search_queue(
             now,
             missing.into_iter().map(|wanted| {
                 let fresh = settings.fresh(wanted.part.release_dates.out_day());
-                let at = schedule::search_due_at(jobs(wanted.part.id), backoff, fresh);
+                let at = schedule::search_due_at(jobs(&wanted.part.id), backoff, fresh);
                 (wanted, at)
             }),
             available.into_iter().map(|(on_disk, wanted)| {
-                let at =
-                    self.upgrade_due_at(&wanted.profile_id, on_disk.as_ref(), jobs(wanted.part.id));
+                let at = self.upgrade_due_at(
+                    &wanted.profile_id,
+                    on_disk.as_ref(),
+                    jobs(&wanted.part.id),
+                );
                 (wanted, at)
             }),
         );
@@ -416,7 +421,7 @@ impl Engine {
             .call(move |c| {
                 let mut started = 0;
                 for (want_id, parts) in starts {
-                    started += job::start(c, want_id, &[parts], shadow)?.len();
+                    started += job::start(c, &want_id, &[parts], shadow)?.len();
                 }
                 Ok(started)
             })
@@ -451,10 +456,13 @@ impl Engine {
         let (want, parts) = self
             .inner
             .store
-            .call(move |connection| {
-                let want = want::get(connection, want_id)?;
-                let parts = want::parts(connection, want.title.id)?;
-                Ok((want, parts))
+            .call({
+                let want_id = want_id.clone();
+                move |connection| {
+                    let want = want::get(connection, &want_id)?;
+                    let parts = want::parts(connection, &want.title.id)?;
+                    Ok((want, parts))
+                }
             })
             .await?;
         match want.state {
@@ -476,8 +484,8 @@ impl Engine {
         let mut available = Vec::new();
         for part in &parts {
             match part.state {
-                PartState::Missing => missing.push(part.id),
-                PartState::Available => available.push(part.id),
+                PartState::Missing => missing.push(part.id.clone()),
+                PartState::Available => available.push(part.id.clone()),
                 _ => {}
             }
         }
@@ -487,7 +495,8 @@ impl Engine {
             .call(move |connection| {
                 let mut on_disk_by_part = Vec::new();
                 for part_id in available {
-                    on_disk_by_part.push((part_id, on_disk(connection, part_id)?));
+                    let file = on_disk(connection, &part_id)?;
+                    on_disk_by_part.push((part_id, file));
                 }
                 Ok(on_disk_by_part)
             })
@@ -504,7 +513,7 @@ impl Engine {
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, want_id, &groups, shadow))
+            .call(move |connection| job::start(connection, &want_id, &groups, shadow))
             .await?;
         if !jobs.is_empty() {
             self.inner.wake.notify_one();
@@ -514,13 +523,13 @@ impl Engine {
 
     async fn advance(&self, running: &JobRow) -> Result<Advanced, StoreError> {
         let job = &running.job;
-        let want_id = job.want_id;
+        let want_id = job.want_id.clone();
         let (want, parts) = self
             .inner
             .store
             .call(move |c| {
-                let want = want::get(c, want_id)?;
-                let parts = want::parts(c, want.title.id)?;
+                let want = want::get(c, &want_id)?;
+                let parts = want::parts(c, &want.title.id)?;
                 Ok((want, parts))
             })
             .await?;
@@ -632,9 +641,9 @@ impl Engine {
         let available: Vec<PartId> = parts
             .iter()
             .filter(|part| part.state == PartState::Available)
-            .map(|part| part.id)
+            .map(|part| part.id.clone())
             .collect();
-        let every_part: Vec<PartId> = parts.iter().map(|part| part.id).collect();
+        let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
         let read = self
             .inner
             .store
@@ -643,12 +652,12 @@ impl Engine {
                 let mut files = HashMap::new();
                 let mut sharing = HashMap::new();
                 for part_id in available {
-                    let Some(file) = media_file::live(c, part_id)?.into_iter().next() else {
+                    let Some(file) = media_file::live(c, &part_id)?.into_iter().next() else {
                         continue;
                     };
                     let others = media_file::sharing(c, &file)?;
                     if !others.is_empty() {
-                        sharing.insert(part_id, others);
+                        sharing.insert(part_id.clone(), others);
                     }
                     files.insert(
                         part_id,
@@ -732,12 +741,13 @@ impl Engine {
         }
         steps.push(choose);
         let event = Event::ReleaseChosen {
-            job_id: job.id,
+            job_id: job.id.clone(),
             want: want.clone(),
             parts: all_parts
                 .into_iter()
                 .filter(|part| chosen.held.contains(&part.id))
                 .collect(),
+            release_id: chosen.release.id.clone(),
             release_name: chosen.release.name.clone(),
         };
         Transition {
@@ -786,7 +796,7 @@ impl Engine {
                 );
                 step.release_name = Some(release.name.clone());
                 let event = Event::ReleaseGrabbed {
-                    job_id: job.id,
+                    job_id: job.id.clone(),
                     want: want.clone(),
                     parts: held
                         .iter()
@@ -795,6 +805,7 @@ impl Engine {
                             ..part.clone()
                         })
                         .collect(),
+                    release_id: release.id.clone(),
                     release_name: release.name.clone(),
                     client_download_id: id.clone(),
                 };
@@ -893,7 +904,7 @@ impl Engine {
                     stall::done(&status),
                     now,
                 );
-                watches.insert(job.id, watch);
+                watches.insert(job.id.clone(), watch);
                 stall::stalled(&watch, self.inner.settings.stall_limits(), now)?
             }
         };
@@ -912,7 +923,7 @@ impl Engine {
         let parts = held
             .iter()
             .filter(|part| part.state != PartState::Skipped)
-            .map(|part| part.id)
+            .map(|part| part.id.clone())
             .collect();
         let refusing = Refusing {
             stage,
@@ -944,6 +955,11 @@ impl Engine {
         } = refusing;
         self.inner.watches.lock().await.remove(&job.id);
         let release_name = job.release_name.clone().unwrap_or_default();
+        let release_id = job.release_id.clone();
+        if release_id.is_none() {
+            // Refusing comes after Fetch, so the Job should have its Release.
+            tracing::warn!(job_id = %job.id, "refusing a Job with no Release: no Event or Refusal is recorded");
+        }
         if placed.is_none()
             && let Some(id) = &job.client_download_id
         {
@@ -963,9 +979,9 @@ impl Engine {
         let mut step = NewStepResult::new(stage, "refuse", StepOutcome::Failed, reason.clone());
         step.release_name = Some(release_name.clone());
         steps.push(step);
-        let (job_id, max_failures) = (job.id, self.inner.settings.max_failures);
+        let (job_id, max_failures) = (job.id.clone(), self.inner.settings.max_failures);
         let this = Refused {
-            job_id,
+            job_id: job_id.clone(),
             release_name: release_name.clone(),
             reason: reason.clone(),
         };
@@ -973,7 +989,7 @@ impl Engine {
         let counted: Vec<PartId> = held
             .iter()
             .filter(|part| parts.contains(&part.id) && part.state != PartState::Available)
-            .map(|part| part.id)
+            .map(|part| part.id.clone())
             .collect();
         let help = self
             .inner
@@ -981,12 +997,13 @@ impl Engine {
             .call(move |c| {
                 let mut help = Vec::new();
                 for part_id in counted {
-                    let mut refused = refusal::refused(c, &[part_id])?
+                    let mut refused = refusal::refused(c, std::slice::from_ref(&part_id))?
                         .remove(&part_id)
                         .unwrap_or_default();
                     refused.insert(0, this.clone());
-                    let last_success = refusal::last_success(c, part_id)?;
-                    if let Some(message) = refusal::needs_help(&refused, last_success, max_failures)
+                    let last_success = refusal::last_success(c, &part_id)?;
+                    if let Some(message) =
+                        refusal::needs_help(&refused, last_success.as_ref(), max_failures)
                     {
                         help.push((part_id, message));
                     }
@@ -998,17 +1015,21 @@ impl Engine {
             tracing::error!(%job_id, %error, "counting Refusals; no Part goes needs_help");
             Vec::new()
         });
-        let mut events = vec![Event::ReleaseRefused {
-            job_id,
-            want: want.clone(),
-            parts: held
-                .iter()
-                .filter(|part| parts.contains(&part.id))
-                .cloned()
-                .collect(),
-            release_name: release_name.clone(),
-            reason: reason.clone(),
-        }];
+        let mut events: Vec<Event> = release_id
+            .iter()
+            .map(|release_id| Event::ReleaseRefused {
+                job_id: job_id.clone(),
+                want: want.clone(),
+                parts: held
+                    .iter()
+                    .filter(|part| parts.contains(&part.id))
+                    .cloned()
+                    .collect(),
+                release_id: release_id.clone(),
+                release_name: release_name.clone(),
+                reason: reason.clone(),
+            })
+            .collect();
         for (part_id, message) in &help {
             let Some(part) = held.iter().find(|part| part.id == *part_id) else {
                 continue;
@@ -1020,7 +1041,7 @@ impl Engine {
                 format!("{}: {message}", decide::label(part)),
             ));
             events.push(Event::PartNeedsHelp {
-                job_id,
+                job_id: job_id.clone(),
                 want: want.clone(),
                 part: Part {
                     state: PartState::NeedsHelp,
@@ -1030,9 +1051,9 @@ impl Engine {
             });
         }
         let needs_help: Vec<PartId> = help.into_iter().map(|(part_id, _)| part_id).collect();
-        // Decide matches Refusals by name, so a nameless one would only add noise.
-        let refused = job.release_name.is_some().then(|| NewRefusal {
+        let refused = release_id.map(|release_id| NewRefusal {
             parts: parts.clone(),
+            release_id,
             release_name,
             client_download_id: job.client_download_id.clone(),
             reason,
@@ -1116,11 +1137,11 @@ impl Engine {
         job: &Job,
         id: &ClientDownloadId,
     ) -> Result<Option<(StepOutcome, String)>, OperationError> {
-        let (job_id, shared_id) = (job.id, id.clone());
+        let (job_id, shared_id) = (job.id.clone(), id.clone());
         let shared = self
             .inner
             .store
-            .call(move |c| job::download_shared(c, job_id, &shared_id))
+            .call(move |c| job::download_shared(c, &job_id, &shared_id))
             .await;
         Ok(match (shared, &self.inner.plugins.download_client) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: another Job holds it".into())),
@@ -1226,9 +1247,10 @@ impl Engine {
                 transition.events.insert(
                     0,
                     Event::ReleasePlaced {
-                        job_id: job.id,
+                        job_id: job.id.clone(),
                         want: want.clone(),
                         parts: placed,
+                        release_id: job.release_id.clone(),
                         release_name: release_name.map(str::to_owned),
                     },
                 );
@@ -1450,7 +1472,7 @@ impl Engine {
             ));
             for part in parts {
                 media_files.push(NewMediaFile {
-                    part_id: part.id,
+                    part_id: part.id.clone(),
                     library_id: library_id.clone(),
                     path: placed_path.clone(),
                     bytes: placed.bytes,
@@ -1493,7 +1515,7 @@ impl Engine {
                 StepOutcome::Failed,
                 reason.clone(),
             ));
-            let parts: Vec<PartId> = without.iter().map(|part| part.id).collect();
+            let parts: Vec<PartId> = without.iter().map(|part| part.id.clone()).collect();
             if media_files.is_empty() {
                 return if unmatched {
                     Placing::Refuse(Refusing {
@@ -1651,12 +1673,18 @@ fn job_starts(
     titles: &HashMap<TitleId, (Kind, Vec<Part>)>,
 ) -> Vec<(WantId, Vec<PartId>)> {
     type Key = (WantId, TitleId, PartState);
-    let key = |wanted: &WantedPart| (wanted.want_id, wanted.part.title_id, wanted.part.state);
+    let key = |wanted: &WantedPart| {
+        (
+            wanted.want_id.clone(),
+            wanted.part.title_id.clone(),
+            wanted.part.state,
+        )
+    };
     let mut buckets: Vec<(Key, Vec<PartId>)> = Vec::new();
     for wanted in due {
         match buckets.iter_mut().find(|(k, _)| *k == key(wanted)) {
-            Some((_, ids)) => ids.push(wanted.part.id),
-            None => buckets.push((key(wanted), vec![wanted.part.id])),
+            Some((_, ids)) => ids.push(wanted.part.id.clone()),
+            None => buckets.push((key(wanted), vec![wanted.part.id.clone()])),
         }
     }
     let grouped: Vec<(Key, Vec<Vec<PartId>>)> = buckets
@@ -1666,7 +1694,7 @@ fn job_starts(
                 Some((kind, parts)) if state == PartState::Missing => {
                     schedule::search_groups(*kind, parts, &ids)
                 }
-                _ => ids.iter().map(|id| vec![*id]).collect(),
+                _ => ids.iter().map(|id| vec![id.clone()]).collect(),
             };
             ((want_id, title_id, state), groups)
         })
@@ -1680,7 +1708,7 @@ fn job_starts(
         if let Some(group) = group
             && !starts.iter().any(|(_, started)| started == group)
         {
-            starts.push((wanted.want_id, group.clone()));
+            starts.push((wanted.want_id.clone(), group.clone()));
         }
     }
     starts
@@ -1689,7 +1717,7 @@ fn job_starts(
 /// The Part's newest live media file, as an upgrade is measured against it.
 fn on_disk(
     connection: &rusqlite::Connection,
-    part_id: bowerbird_core::id::PartId,
+    part_id: &bowerbird_core::id::PartId,
 ) -> Result<Option<OnDisk>, StoreError> {
     let newest = media_file::live(connection, part_id)?.into_iter().next();
     Ok(newest.map(|file| OnDisk {
@@ -1758,7 +1786,7 @@ fn refused(stage: Stage, held: &[Part], reason: String, steps: Vec<NewStepResult
         parts: held
             .iter()
             .filter(|part| part.state != PartState::Skipped)
-            .map(|part| part.id)
+            .map(|part| part.id.clone())
             .collect(),
         reason,
         steps,

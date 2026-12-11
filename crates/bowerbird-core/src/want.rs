@@ -333,8 +333,8 @@ mod tests {
 
     fn episode(season: u32, number: u32, state: PartState) -> Part {
         Part {
-            id: PartId::new(1),
-            title_id: TitleId::new(1),
+            id: PartId::generate(),
+            title_id: TitleId::generate(),
             state,
             season: Some(season),
             number: Some(number),

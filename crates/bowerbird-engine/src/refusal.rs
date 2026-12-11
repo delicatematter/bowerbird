@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bowerbird_core::PartState;
-use bowerbird_core::id::{JobId, PartId, RefusalId};
+use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_store::{StoreError, want};
 use rusqlite::Connection;
@@ -18,6 +18,7 @@ pub struct Refusal {
     pub part_id: PartId,
     /// The Job that gave up on it; its step results say more.
     pub job_id: JobId,
+    pub release_id: ReleaseId,
     pub release_name: String,
     /// The Download's id in the client, a torrent's info hash; absent when it never got one.
     pub client_download_id: Option<ClientDownloadId>,
@@ -30,6 +31,7 @@ pub struct Refusal {
 #[derive(Debug, Clone)]
 pub(crate) struct NewRefusal {
     pub parts: Vec<PartId>,
+    pub release_id: ReleaseId,
     pub release_name: String,
     pub client_download_id: Option<ClientDownloadId>,
     pub reason: String,
@@ -53,12 +55,12 @@ impl Refused {
 /// has `max_failures` or more since `last_success`, the Part's last Job that succeeded.
 pub(crate) fn needs_help(
     refused: &[Refused],
-    last_success: Option<JobId>,
+    last_success: Option<&JobId>,
     max_failures: u32,
 ) -> Option<String> {
     let in_a_row: Vec<&Refused> = refused
         .iter()
-        .take_while(|refused| last_success.is_none_or(|success| refused.job_id > success))
+        .take_while(|refused| last_success.is_none_or(|success| refused.job_id > *success))
         .collect();
     let max = usize::try_from(max_failures.max(1)).unwrap_or(usize::MAX);
     if in_a_row.len() < max {
@@ -78,16 +80,19 @@ pub(crate) fn needs_help(
 
 pub(crate) fn record(
     connection: &Connection,
-    job_id: JobId,
+    job_id: &JobId,
     refusal: &NewRefusal,
 ) -> Result<(), StoreError> {
     for part_id in &refusal.parts {
         connection.execute(
-            "INSERT INTO refusal (part_id, job_id, release_name, client_download_id, reason)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO refusal
+                 (id, part_id, job_id, release_id, release_name, client_download_id, reason)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (
-                part_id.get(),
-                job_id.get(),
+                RefusalId::generate(),
+                part_id,
+                job_id,
+                &refusal.release_id,
                 &refusal.release_name,
                 refusal
                     .client_download_id
@@ -119,34 +124,35 @@ pub(crate) fn refused(
 /// The Part's last Job that succeeded: Refusals before it are not in a row.
 pub(crate) fn last_success(
     connection: &Connection,
-    part_id: PartId,
+    part_id: &PartId,
 ) -> Result<Option<JobId>, StoreError> {
-    let id: Option<i64> = connection.query_row(
+    Ok(connection.query_row(
         "SELECT max(job.id) FROM job JOIN job_part ON job_part.job_id = job.id
          WHERE job_part.part_id = ?1 AND job.state = ?2",
-        (part_id.get(), JobState::Succeeded.as_str()),
+        (part_id, JobState::Succeeded.as_str()),
         |row| row.get(0),
-    )?;
-    Ok(id.map(JobId::new))
+    )?)
 }
 
 /// Newest first.
 pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
-    let ids: Vec<i64> = parts.iter().map(|id| id.get()).collect();
+    let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
-        "SELECT id, part_id, job_id, release_name, client_download_id, reason, refused_at
+        "SELECT id, part_id, job_id, release_id, release_name, client_download_id, reason,
+             refused_at
          FROM refusal WHERE part_id IN (SELECT value FROM json_each(?1)) ORDER BY id DESC",
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
-        let client_download_id: Option<String> = row.get(4)?;
+        let client_download_id: Option<String> = row.get(5)?;
         Ok(Refusal {
-            id: RefusalId::new(row.get(0)?),
-            part_id: PartId::new(row.get(1)?),
-            job_id: JobId::new(row.get(2)?),
-            release_name: row.get(3)?,
+            id: row.get(0)?,
+            part_id: row.get(1)?,
+            job_id: row.get(2)?,
+            release_id: row.get(3)?,
+            release_name: row.get(4)?,
             client_download_id: client_download_id.map(ClientDownloadId::new),
-            reason: row.get(5)?,
-            refused_at: row.get(6)?,
+            reason: row.get(6)?,
+            refused_at: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<Vec<Refusal>, rusqlite::Error>>()?)
@@ -156,14 +162,14 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
 /// `needs_help`. Returns how many were deleted.
 pub(crate) fn clear(
     connection: &mut Connection,
-    part_id: PartId,
-    id: Option<RefusalId>,
+    part_id: &PartId,
+    id: Option<&RefusalId>,
 ) -> Result<usize, StoreError> {
     let transaction = connection.transaction()?;
     let part = want::part(&transaction, part_id)?;
     let deleted = transaction.execute(
         "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
-        (part_id.get(), id.map(RefusalId::get)),
+        (part_id, id.map(RefusalId::as_str)),
     )?;
     if let Some(id) = id
         && deleted == 0
@@ -183,9 +189,13 @@ pub(crate) fn clear(
 mod tests {
     use super::*;
 
-    fn refused(job: i64) -> Refused {
+    fn job_id(n: u32) -> JobId {
+        format!("job_{n:017}").parse().unwrap()
+    }
+
+    fn refused(job: u32) -> Refused {
         Refused {
-            job_id: JobId::new(job),
+            job_id: job_id(job),
             release_name: format!("Dune.2021.1080p-{job}"),
             reason: "stalled".into(),
         }
@@ -203,8 +213,8 @@ mod tests {
             "{message}"
         );
         // A success between them starts the count again.
-        assert_eq!(needs_help(&three, Some(JobId::new(4)), 3), None);
-        assert!(needs_help(&three, Some(JobId::new(3)), 3).is_some());
+        assert_eq!(needs_help(&three, Some(&job_id(4)), 3), None);
+        assert!(needs_help(&three, Some(&job_id(3)), 3).is_some());
         // Zero would mean never trying; one is the least.
         assert!(needs_help(&three[..1], None, 0).is_some());
     }

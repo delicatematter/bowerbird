@@ -3,12 +3,12 @@
 
 /** A file the scan recorded as a media file. */
 export type Adopted = {
-  media_file_id: number;
-  part_id: number;
+  media_file_id: string;
+  part_id: string;
   path: LibraryPath;
   /** No Title matched the name and year, so the scan created one. */
   title_created: boolean;
-  title_id: number;
+  title_id: string;
 };
 
 export type AllWord = "all";
@@ -17,7 +17,7 @@ export type AllWord = "all";
 export type ApiToken = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   name: string;
   /** The user it signs in as. */
   user: string;
@@ -116,7 +116,7 @@ export type DownloadProgress = {
   client_download_id: ClientDownloadId;
   message: string | null;
   /** Every Part the Download is for. */
-  part_ids: number[];
+  part_ids: string[];
   /** 0.0 to 1.0. */
   progress: number;
   seconds_left: number | null;
@@ -222,10 +222,11 @@ export type Job = {
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
-  id: number;
+  id: string;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
-  part_ids: number[];
-  /** The chosen Release's name. Not the Release: its link can hold an API key. */
+  part_ids: string[];
+  /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
+  release_id: string | null;
   release_name: string | null;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
@@ -234,7 +235,7 @@ export type Job = {
   started_at: string;
   state: JobState;
   updated_at: string;
-  want_id: number;
+  want_id: string;
 };
 
 export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancelled";
@@ -244,12 +245,13 @@ export type JobSummary = {
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
-  id: number;
+  id: string;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
-  part_ids: number[];
+  part_ids: string[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
-  /** The chosen Release's name. Not the Release: its link can hold an API key. */
+  /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
+  release_id: string | null;
   release_name: string | null;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
@@ -259,7 +261,7 @@ export type JobSummary = {
   state: JobState;
   title: Title;
   updated_at: string;
-  want_id: number;
+  want_id: string;
 };
 
 export type Kind = "film" | "series" | "daily_show" | "anime";
@@ -274,7 +276,7 @@ export type LibraryPath = string;
 export type LoggedEvent = {
   /** RFC 3339, UTC. */
   happened_at: string;
-  id: number;
+  id: string;
 } & ({
   name: "want_added";
   want: Want;
@@ -299,34 +301,38 @@ export type LoggedEvent = {
   changes: ConfigChange[];
   name: "config_applied";
 } | {
-  job_id: number;
+  job_id: string;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */
   parts: Part[];
+  release_id: string;
   release_name: string;
   want: Want;
 } | {
   client_download_id: ClientDownloadId;
-  job_id: number;
+  job_id: string;
   name: "release_grabbed";
   parts: Part[];
+  release_id: string;
   release_name: string;
   want: Want;
 } | {
-  job_id: number;
+  job_id: string;
   name: "release_placed";
   parts: Part[];
+  release_id: string | null;
   release_name: string | null;
   want: Want;
 } | {
-  job_id: number;
+  job_id: string;
   name: "release_refused";
   parts: Part[];
   reason: string;
+  release_id: string;
   release_name: string;
   want: Want;
 } | {
-  job_id: number;
+  job_id: string;
   name: "part_needs_help";
   part: Part;
   reason: string;
@@ -358,16 +364,16 @@ export type MatchAttempt = {
   /** The Want's Title as named. */
   name: string;
   reason: string;
-  want_id: number;
+  want_id: string;
   year: number | null;
 };
 
 /** A media file row. */
 export type MediaFile = {
   bytes: number;
-  id: number;
+  id: string;
   library_id: string;
-  part_id: number;
+  part_id: string;
   path: LibraryPath;
   quality: Quality;
   revision: Revision;
@@ -402,7 +408,7 @@ export type ParsedRelease = {
 };
 
 export type Part = {
-  id: number;
+  id: string;
   /** An episode's name from the metadata source. */
   name: string | null;
   number: number | null;
@@ -413,7 +419,7 @@ export type Part = {
    */
   season: number | null;
   state: PartState;
-  title_id: number;
+  title_id: string;
 };
 
 /**
@@ -490,34 +496,37 @@ export type Quality = {
 
 export type RefreshFailure = {
   error: string;
-  title_id: number;
+  title_id: string;
 };
 
 export type RefreshedTitle = {
-  added: number[];
+  added: string[];
   /** Parts whose release dates changed; their states did not. */
-  redated: number[];
-  title_id: number;
+  redated: string[];
+  title_id: string;
 };
 
 export type Refusal = {
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
-  id: number;
+  id: string;
   /** The Job that gave up on it; its step results say more. */
-  job_id: number;
-  part_id: number;
+  job_id: string;
+  part_id: string;
   reason: string;
   /** RFC 3339, UTC. */
   refused_at: string;
+  release_id: string;
   release_name: string;
 };
 
-/** One offering as an Indexer found it. It gets a `ReleaseId` once the store records it. */
+/** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
   /** Newznab category numbers, after the Indexer's remapping. */
   categories: number[];
+  /** The same for every sighting: a hash of the Indexer and the name. */
+  id: string;
   /** What the Indexer says the Release is; often empty. */
   ids: ExternalIds;
   indexer_id: string;
@@ -677,7 +686,7 @@ export type Title = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
-  id: number;
+  id: string;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
@@ -745,7 +754,7 @@ export type UpgradePolicy = {
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   name: string;
   /** The OIDC `sub` claim that signs in as this user. */
   oidc_subject: string | null;
@@ -765,7 +774,7 @@ export type Verdict = "accept" | "reject";
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   library_id: string;
   profile_id: string;
   scope: Scope;
@@ -791,7 +800,7 @@ export type ApiTokenListOutput = {
 export type ApiTokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   name: string;
   /** The user it signs in as. */
   user: string;
@@ -808,7 +817,7 @@ export type CacheStatsOutput = {
 export type ConfigApplyOutput = {
   changes: PlannedChange[];
   /** The `config_applied` Event in the event log; absent when nothing changed. */
-  event_id: number | null;
+  event_id: string | null;
 };
 
 export type ConfigGetOutput = {
@@ -1011,7 +1020,7 @@ export type TitleSearchOutput = {
 export type UserAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   name: string;
   /** The OIDC `sub` claim that signs in as this user. */
   oidc_subject: string | null;
@@ -1026,7 +1035,7 @@ export type UserListOutput = {
 export type UserRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   name: string;
   /** The OIDC `sub` claim that signs in as this user. */
   oidc_subject: string | null;
@@ -1037,7 +1046,7 @@ export type UserRemoveOutput = {
 export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   library_id: string;
   profile_id: string;
   scope: Scope;
@@ -1048,7 +1057,7 @@ export type WantAddOutput = {
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   library_id: string;
   profile_id: string;
   scope: Scope;
@@ -1077,7 +1086,7 @@ export type WantMatchOutput = {
 export type WantPauseOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   library_id: string;
   profile_id: string;
   scope: Scope;
@@ -1098,7 +1107,7 @@ export type WantRescopeOutput = {
 export type WantResumeOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: number;
+  id: string;
   library_id: string;
   profile_id: string;
   scope: Scope;
@@ -1124,7 +1133,7 @@ export type ApiTokenListInput = {
 };
 
 export type ApiTokenRemoveInput = {
-  api_token_id: number;
+  api_token_id: string;
 };
 
 export type CacheClearInput = {
@@ -1158,7 +1167,7 @@ export type ConfigSchemaInput = {
 
 export type EventListInput = {
   /** Only Events older than this id; pass the last id of a page to get the next. */
-  before?: number | null;
+  before?: string | null;
   /** At most this many, up to 500. Default 50. */
   limit?: number;
   /** Only Events with this name, e.g. `want_added`. */
@@ -1174,16 +1183,16 @@ export type IndexerTestInput = {
 };
 
 export type JobGetInput = {
-  job_id: number;
+  job_id: string;
 };
 
 export type JobListInput = {
   /** Only Jobs older than this id; pass the last id of a page to get the next. */
-  before?: number | null;
+  before?: string | null;
   /** At most this many, up to 500. Default 50. */
   limit?: number;
   state?: JobState | null;
-  want_id?: number | null;
+  want_id?: string | null;
 };
 
 export type LibraryScanInput = {
@@ -1214,15 +1223,15 @@ export type ProfileListInput = Record<string, never>;
 export type QbittorrentListInput = Record<string, never>;
 
 export type RefusalClearInput = {
-  part_id: number;
+  part_id: string;
   /** Only this one; every Refusal of the Part when absent. */
-  refusal_id?: number | null;
+  refusal_id?: string | null;
 };
 
 export type RefusalListInput = {
-  title_id?: number | null;
+  title_id?: string | null;
   /** One of `want_id` and `title_id`. */
-  want_id?: number | null;
+  want_id?: string | null;
 };
 
 export type ReleaseExplainInput = {
@@ -1265,7 +1274,7 @@ export type SettingsSchemaInput = Record<string, never>;
 export type SystemInfoInput = Record<string, never>;
 
 export type TitleGetInput = {
-  title_id: number;
+  title_id: string;
 };
 
 export type TitleListInput = {
@@ -1290,7 +1299,7 @@ export type TitleRefreshInput = {
    * Refresh this Want's Title. Without it, every matched show whose Want is not
    * cancelled.
    */
-  want_id?: number | null;
+  want_id?: string | null;
 };
 
 export type TitleSearchInput = {
@@ -1338,11 +1347,11 @@ export type WantAddInput = {
 };
 
 export type WantCancelInput = {
-  want_id: number;
+  want_id: string;
 };
 
 export type WantGetInput = {
-  want_id: number;
+  want_id: string;
 };
 
 export type WantListInput = {
@@ -1357,24 +1366,24 @@ export type WantMatchInput = {
    * result with the same name (case and punctuation aside) is taken.
    */
   tmdb_id?: number | null;
-  want_id: number;
+  want_id: string;
 };
 
 export type WantPauseInput = {
-  want_id: number;
+  want_id: string;
 };
 
 export type WantRescopeInput = {
   /** Report what would change, change nothing. */
   plan?: boolean;
   scope: ScopeInput;
-  want_id: number;
+  want_id: string;
 };
 
 export type WantResumeInput = {
-  want_id: number;
+  want_id: string;
 };
 
 export type WantSearchInput = {
-  want_id: number;
+  want_id: string;
 };

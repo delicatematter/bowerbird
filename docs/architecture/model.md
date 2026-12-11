@@ -1,10 +1,16 @@
 # Model
 
-### Rowid ids for state, string ids for config
-**Chose:** `i64` newtypes for rows (`WantId`, `PartId`, …); `String` newtypes for things defined in config files (`IndexerId`, `ProfileId`, `LibraryId`).
-**Over:** UUIDs everywhere.
-**Because:** SQLite rowids are free and readable in an agent transcript; config authors already name their Indexers and Profiles.
-**Revisit if:** rows must be created outside this process and merged.
+### Entity ids: prefix plus time-sorted text
+**Chose:** every stored row gets `<entity>_<17 base-62 characters>` (`want_h9F30sfGp2yTnMpq0`) from one generator, `bowerbird_core::id`: 8 characters of milliseconds, then 9 random ones that count up within a millisecond. The alphabet is in ASCII order, so SQLite TEXT, Rust `Ord` and creation order agree. Things defined in config keep their names.
+**Over:** SQLite rowids; UUIDs; ULID's 26-character Crockford form.
+**Because:** invariant 10. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps one process's ids unique and ordered without a lock on the database; across processes (CLI and `serve`) only the 53 random bits keep them apart. The event log orders by its own `seq`, not by id, because a Sink's cursor must never skip an Event another process wrote with an earlier id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as the last success for needs_help suffer.
+**Revisit if:** two processes' ids must sort strictly by creation.
+
+### A Release id is a hash of Indexer and name
+**Chose:** `ReleaseId::of`: SHA-256 of the Indexer's name and the file name as the Indexer gives it, the first 101 bits in base 62. The Indexer is in the hash because a name is only unique on one Indexer: two Indexers can list different uploads under one name. So the same upload on two Indexers gets two ids, which is why Refusals still match by name across Indexers, plus the client's info hash; the row carries the Release id too.
+**Over:** the info hash, or a hash of the link.
+**Because:** the same Release has the same id in Search results, on a Job, in a Refusal and in Events without storing anything, and the name is known before the client is asked. The info hash is only known for some Releases and only after the client has the file; links carry API keys and change. The cost: two different uploads with the same name on one Indexer share an id. That is rare, since trackers refuse duplicate names, and a Refusal that matches both errs towards skipping.
+**Revisit if:** an Indexer lists distinct uploads under one name.
 
 ### Model types live in core
 **Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`, with no SQL; `bowerbird-store` maps them to rows.

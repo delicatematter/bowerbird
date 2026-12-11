@@ -226,7 +226,7 @@ impl Auth {
         let hash = token.hash();
         let days = self.session_days();
         self.store()
-            .call(move |connection| session::start(connection, &hash, user_id, days))
+            .call(move |connection| session::start(connection, &hash, &user_id, days))
             .await?;
         Ok(token)
     }
@@ -289,7 +289,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let session = Credential::Session(token.clone());
-        assert_eq!(auth.verify(&session).await.unwrap(), Some(ada));
+        assert_eq!(auth.verify(&session).await.unwrap(), Some(ada.clone()));
         let forged = Credential::Session(Token::session().unwrap());
         assert_eq!(auth.verify(&forged).await.unwrap(), None);
         // A session token is not an API token, even though both are random strings.
@@ -306,7 +306,7 @@ mod tests {
                 connection.execute(
                     "INSERT INTO session (token_hash, user_id, expires_at)
                      VALUES (?1, ?2, '2000-01-01T00:00:00Z')",
-                    (hash.as_str(), ada.get()),
+                    (hash.as_str(), &ada),
                 )?;
                 Ok(())
             })
@@ -322,9 +322,10 @@ mod tests {
         let (auth, ada) = auth(&dir).await;
         let token = Token::api_token().unwrap();
         let hash = token.hash();
+        let user_id = ada.clone();
         let added = auth
             .store()
-            .call(move |connection| api_token::add(connection, ada, "agent", &hash))
+            .call(move |connection| api_token::add(connection, &user_id, "agent", &hash))
             .await
             .unwrap();
         let credential = Credential::ApiToken(token.clone());
@@ -333,7 +334,7 @@ mod tests {
         assert_eq!(auth.verify(&as_session).await.unwrap(), None);
 
         auth.store()
-            .call(move |connection| api_token::remove(connection, added.id))
+            .call(move |connection| api_token::remove(connection, &added.id))
             .await
             .unwrap();
         assert_eq!(auth.verify(&credential).await.unwrap(), None);
@@ -344,12 +345,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (auth, ada) = auth(&dir).await;
         assert!(auth.configured().await.unwrap(), "a user exists");
-        let session = Credential::Session(auth.start_session(ada).await.unwrap());
+        let session = Credential::Session(auth.start_session(ada.clone()).await.unwrap());
         let token = Token::api_token().unwrap();
         let hash = token.hash();
         auth.store()
             .call(move |connection| {
-                api_token::add(connection, ada, "agent", &hash)?;
+                api_token::add(connection, &ada, "agent", &hash)?;
                 user::remove(connection, "ada")
             })
             .await

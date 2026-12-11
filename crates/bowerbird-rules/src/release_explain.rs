@@ -1,4 +1,4 @@
-use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
+use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Candidate, Verdict};
 use bowerbird_core::{
     CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Operation, OperationError,
@@ -115,7 +115,7 @@ fn explain(
     let parser = bowerbird_parser::for_kind(kind);
     // Not stored: the Title exists only for this explanation.
     let title = Title {
-        id: TitleId::new(0),
+        id: TitleId::generate(),
         kind,
         name: input.title.clone(),
         year: input.year,
@@ -133,6 +133,7 @@ fn explain(
     let mut explained = Vec::with_capacity(input.releases.len());
     for given in &input.releases {
         let release = Release {
+            id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
             indexer_id: IndexerId::new("explain"),
             name: given.name.clone(),
             link: DownloadLink::new(""),

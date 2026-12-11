@@ -28,7 +28,7 @@ const SELECT: &str = "SELECT id, name, password_hash IS NOT NULL, oidc_subject, 
 
 fn read(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
-        id: UserId::new(row.get(0)?),
+        id: row.get(0)?,
         name: row.get(1)?,
         password: row.get(2)?,
         oidc_subject: row.get(3)?,
@@ -37,11 +37,11 @@ fn read(row: &Row<'_>) -> rusqlite::Result<User> {
 }
 
 pub fn add(connection: &Connection, user: NewUser) -> Result<User, StoreError> {
+    let id = UserId::generate();
     connection.execute(
-        "INSERT INTO user (name, password_hash, oidc_subject) VALUES (?1, ?2, ?3)",
-        (&user.name, &user.password_hash, &user.oidc_subject),
+        "INSERT INTO user (id, name, password_hash, oidc_subject) VALUES (?1, ?2, ?3, ?4)",
+        (&id, &user.name, &user.password_hash, &user.oidc_subject),
     )?;
-    let id = connection.last_insert_rowid();
     Ok(connection.query_row(&format!("{SELECT} WHERE id = ?1"), [id], read)?)
 }
 
@@ -72,7 +72,7 @@ pub fn password(connection: &Connection, name: &str) -> Result<Option<StoredPass
             [name],
             |row| {
                 Ok(StoredPassword {
-                    user_id: UserId::new(row.get(0)?),
+                    user_id: row.get(0)?,
                     hash: row.get(1)?,
                 })
             },
@@ -88,7 +88,7 @@ pub fn by_oidc_subject(
         .query_row(
             "SELECT id FROM user WHERE oidc_subject = ?1",
             [subject],
-            |row| Ok(UserId::new(row.get(0)?)),
+            |row| row.get::<_, UserId>(0),
         )
         .optional()?)
 }
@@ -96,7 +96,7 @@ pub fn by_oidc_subject(
 /// Its sessions and API tokens go with it.
 pub fn remove(connection: &Connection, name: &str) -> Result<User, StoreError> {
     let user = get(connection, name)?;
-    connection.execute("DELETE FROM user WHERE id = ?1", [user.id.get()])?;
+    connection.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;
     Ok(user)
 }
 

@@ -169,7 +169,7 @@ impl Matcher for FilmMatcher {
         largest
             .map(|file| FileMatch {
                 path: file.path.clone(),
-                part_id: part.id,
+                part_id: part.id.clone(),
             })
             .into_iter()
             .collect()
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn the_largest_film_file_is_the_part() {
         let title = Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
@@ -357,8 +357,8 @@ mod tests {
             aliases: Vec::new(),
         };
         let part = Part {
-            id: PartId::new(7),
-            title_id: title.id,
+            id: PartId::generate(),
+            title_id: title.id.clone(),
             state: PartState::Downloading,
             season: None,
             number: None,
@@ -380,7 +380,7 @@ mod tests {
             matches,
             vec![FileMatch {
                 path: PathBuf::from("/dl/Dune/Dune.2021.1080p.mkv"),
-                part_id: PartId::new(7),
+                part_id: part.id.clone(),
             }]
         );
 

@@ -71,8 +71,8 @@ function Page({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === "/wants") return <Wants state={query.get("state")} />;
   if (path === "/add") return <AddWant />;
   if (path === "/activity") return <Activity />;
-  const title = /^\/titles\/(\d+)$/.exec(path);
-  if (title?.[1]) return <TitlePage key={title[1]} titleId={Number(title[1])} />;
+  const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
+  if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
   return (
     <Empty title="No page here">
       <Link to="/">Back to the library</Link>

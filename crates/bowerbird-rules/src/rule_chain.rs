@@ -119,7 +119,7 @@ impl RuleChain {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{IndexerId, TitleId};
+    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
     use bowerbird_core::plugin::Parser;
     use bowerbird_core::{ConfigKind, DownloadLink, ExternalIds, Kind, Release, Title};
     use bowerbird_parser::FilmParser;
@@ -139,6 +139,7 @@ mod tests {
     fn decide(profile: &Profile, name: &str) -> Result<ChainDecision, OperationError> {
         let chain = RuleChain::new(profile, &host()).unwrap();
         let release = Release {
+            id: ReleaseId::of(&IndexerId::new("test"), name),
             indexer_id: IndexerId::new("test"),
             name: name.to_owned(),
             link: DownloadLink::new(""),
@@ -151,7 +152,7 @@ mod tests {
             info_url: None,
         };
         let title = Title {
-            id: TitleId::new(1),
+            id: TitleId::generate(),
             kind: Kind::Film,
             name: "Alien".to_owned(),
             year: Some(1979),

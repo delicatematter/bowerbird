@@ -3,12 +3,14 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::IndexerId;
+use crate::id::{IndexerId, ReleaseId};
 use crate::title::ExternalIds;
 
-/// One offering as an Indexer found it. It gets a `ReleaseId` once the store records it.
+/// One offering as an Indexer found it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Release {
+    /// The same for every sighting: a hash of the Indexer and the name.
+    pub id: ReleaseId,
     pub indexer_id: IndexerId,
     pub name: String,
     pub link: DownloadLink,

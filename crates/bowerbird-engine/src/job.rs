@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use bowerbird_core::id::{JobId, PartId, WantId};
+use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
 use bowerbird_library::media_file;
@@ -20,12 +20,7 @@ use crate::schedule::PastJob;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "engine",
-    steps: &[
-        include_str!("../migrations/0001_job.sql"),
-        include_str!("../migrations/0002_match_attempt.sql"),
-        include_str!("../migrations/0003_job_part.sql"),
-        include_str!("../migrations/0004_refusal.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_job.sql")],
 };
 
 text_enum! {
@@ -74,7 +69,8 @@ pub struct Job {
     pub stage: Stage,
     pub state: JobState,
     pub shadow: bool,
-    /// The chosen Release's name. Not the Release: its link can hold an API key.
+    /// The chosen Release's id and name. Not the Release: its link can hold an API key.
+    pub release_id: Option<ReleaseId>,
     pub release_name: Option<String>,
     pub client_download_id: Option<ClientDownloadId>,
     /// The Download's latest progress while the Job is running and the client has it.
@@ -176,7 +172,7 @@ pub(crate) struct Applied {
 /// already have a running Job, or are in any other state, are left out of their group.
 pub(crate) fn start(
     connection: &mut Connection,
-    want_id: WantId,
+    want_id: &WantId,
     groups: &[Vec<PartId>],
     shadow: bool,
 ) -> Result<Vec<Job>, StoreError> {
@@ -185,47 +181,47 @@ pub(crate) fn start(
     for group in groups {
         let mut parts = Vec::new();
         for part_id in group {
-            let state = want::part(&transaction, *part_id)?.state;
+            let state = want::part(&transaction, part_id)?.state;
             if matches!(state, PartState::Missing | PartState::Available)
-                && held_elsewhere(&transaction, None, *part_id)?.is_none()
+                && held_elsewhere(&transaction, None, part_id)?.is_none()
             {
-                parts.push((*part_id, state));
+                parts.push((part_id, state));
             }
         }
         if parts.is_empty() {
             continue;
         }
-        let id: i64 = transaction.query_row(
-            "INSERT INTO job (want_id, stage, state, shadow) VALUES (?1, ?2, ?3, ?4)
-             RETURNING id",
+        let id = JobId::generate();
+        transaction.execute(
+            "INSERT INTO job (id, want_id, stage, state, shadow) VALUES (?1, ?2, ?3, ?4, ?5)",
             (
-                want_id.get(),
+                &id,
+                want_id,
                 Stage::Search.as_str(),
                 JobState::Running.as_str(),
                 shadow,
             ),
-            |row| row.get(0),
         )?;
         for (part_id, state) in parts {
-            hold(&transaction, JobId::new(id), part_id)?;
+            hold(&transaction, &id, part_id)?;
             if state == PartState::Missing {
                 want::set_part_state(&transaction, part_id, PartState::Searching)?;
             }
         }
-        ids.push(JobId::new(id));
+        ids.push(id);
     }
     let mut jobs = Vec::new();
-    for id in ids {
+    for id in &ids {
         jobs.push(get(&transaction, id)?.job);
     }
     transaction.commit()?;
     Ok(jobs)
 }
 
-fn hold(connection: &Connection, job_id: JobId, part_id: PartId) -> Result<(), StoreError> {
+fn hold(connection: &Connection, job_id: &JobId, part_id: &PartId) -> Result<(), StoreError> {
     connection.execute(
         "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-        (job_id.get(), part_id.get()),
+        (&job_id, &part_id),
     )?;
     Ok(())
 }
@@ -233,22 +229,21 @@ fn hold(connection: &Connection, job_id: JobId, part_id: PartId) -> Result<(), S
 /// The running Job other than `job_id` that holds the Part: one Part, one running Job.
 fn held_elsewhere(
     connection: &Connection,
-    job_id: Option<JobId>,
-    part_id: PartId,
+    job_id: Option<&JobId>,
+    part_id: &PartId,
 ) -> Result<Option<JobId>, StoreError> {
-    let found = connection
+    Ok(connection
         .query_row(
             "SELECT job.id FROM job_part JOIN job ON job.id = job_part.job_id
              WHERE job_part.part_id = ?1 AND job.state = ?2 AND job.id IS NOT ?3",
             (
-                part_id.get(),
+                &part_id,
                 JobState::Running.as_str(),
-                job_id.map(JobId::get),
+                job_id.map(JobId::as_str),
             ),
             |row| row.get(0),
         )
-        .optional()?;
-    Ok(found.map(JobId::new))
+        .optional()?)
 }
 
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
@@ -271,7 +266,7 @@ pub(crate) fn apply(
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?1",
         (
-            job.id.get(),
+            &job.id,
             transition.stage.as_str(),
             transition.state.as_str(),
             release,
@@ -283,17 +278,17 @@ pub(crate) fn apply(
         ),
     )?;
     if let Some(refused) = &transition.refused {
-        refusal::record(&transaction, job.id, refused)?;
+        refusal::record(&transaction, &job.id, refused)?;
     }
     let mut parts = job.part_ids.clone();
     if let Some(now) = &transition.parts {
         for part_id in now {
-            if let Some(other) = held_elsewhere(&transaction, Some(job.id), *part_id)? {
+            if let Some(other) = held_elsewhere(&transaction, Some(&job.id), part_id)? {
                 return Err(StoreError::Conflict(format!(
                     "part {part_id} is held by job {other}"
                 )));
             }
-            hold(&transaction, job.id, *part_id)?;
+            hold(&transaction, &job.id, part_id)?;
         }
         for part_id in &parts {
             if now.contains(part_id) {
@@ -301,9 +296,9 @@ pub(crate) fn apply(
             }
             transaction.execute(
                 "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
-                (job.id.get(), part_id.get()),
+                (&job.id, &part_id),
             )?;
-            settle(&transaction, *part_id, PartState::Missing)?;
+            settle(&transaction, part_id, PartState::Missing)?;
         }
         parts.clone_from(now);
     }
@@ -311,7 +306,7 @@ pub(crate) fn apply(
     for file in &transition.media_files {
         let id = media_file::record(&transaction, file)?;
         if transition.retire {
-            retired.extend(media_file::retire(&transaction, file.part_id, id)?);
+            retired.extend(media_file::retire(&transaction, &file.part_id, &id)?);
         }
     }
     // A multi-episode file stays while any Part still lives in it.
@@ -323,17 +318,19 @@ pub(crate) fn apply(
     }
     let retired = kept;
     for part_id in parts {
-        settle(&transaction, part_id, transition.part_state)?;
+        settle(&transaction, &part_id, transition.part_state)?;
     }
     for part_id in &transition.needs_help {
-        settle(&transaction, *part_id, PartState::NeedsHelp)?;
+        settle(&transaction, part_id, PartState::NeedsHelp)?;
     }
     for step in &transition.steps {
         transaction.execute(
-            "INSERT INTO step_result (job_id, stage, step, outcome, reason, release_name, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO step_result
+                 (id, job_id, stage, step, outcome, reason, release_name, detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             (
-                job.id.get(),
+                StepResultId::generate(),
+                &job.id,
                 step.stage.as_str(),
                 &step.step,
                 step.outcome.as_str(),
@@ -354,7 +351,7 @@ pub(crate) fn apply(
 /// A Part skipped mid-Job stays skipped, and one with a live media file stays available.
 pub(crate) fn settle(
     connection: &Connection,
-    part_id: PartId,
+    part_id: &PartId,
     state: PartState,
 ) -> Result<(), StoreError> {
     if want::part(connection, part_id)?.state == PartState::Skipped {
@@ -371,14 +368,14 @@ pub(crate) fn settle(
 /// Whether another running Job holds the same Download.
 pub(crate) fn download_shared(
     connection: &Connection,
-    job_id: JobId,
+    job_id: &JobId,
     client_download_id: &ClientDownloadId,
 ) -> Result<bool, StoreError> {
     let found = connection
         .query_row(
             "SELECT 1 FROM job WHERE id != ?1 AND state = ?2 AND client_download_id = ?3",
             (
-                job_id.get(),
+                &job_id,
                 JobState::Running.as_str(),
                 client_download_id.as_str(),
             ),
@@ -393,9 +390,9 @@ const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id)
     FROM job";
 
-pub(crate) fn get(connection: &Connection, id: JobId) -> Result<JobRow, StoreError> {
+pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
     let mut row = connection
-        .query_row(&format!("{SELECT} WHERE id = ?1"), [id.get()], read)
+        .query_row(&format!("{SELECT} WHERE id = ?1"), [&id], read)
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
     with_download(connection, &mut row.job)?;
@@ -425,7 +422,7 @@ pub(crate) fn history(
     connection: &Connection,
     parts: &[PartId],
 ) -> Result<HashMap<PartId, Vec<PastJob>>, StoreError> {
-    let ids: Vec<i64> = parts.iter().map(|id| id.get()).collect();
+    let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
     let mut statement = connection.prepare(
         "SELECT part_id, state, unixepoch(updated_at) FROM (
              SELECT job_part.part_id, job.state, job.updated_at, job.id,
@@ -439,7 +436,7 @@ pub(crate) fn history(
             state: parsed(row, 1)?,
             updated_at: row.get(2)?,
         };
-        Ok((PartId::new(row.get(0)?), job))
+        Ok((row.get::<_, PartId>(0)?, job))
     })?;
     let mut history: HashMap<PartId, Vec<PastJob>> = HashMap::new();
     for row in rows {
@@ -461,17 +458,17 @@ pub(crate) struct Filter {
 pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>, StoreError> {
     let mut sql = format!("{SELECT} WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
-    if let Some(want_id) = filter.want_id {
+    if let Some(want_id) = &filter.want_id {
         sql.push_str(" AND want_id = ?");
-        params.push(want_id.get().into());
+        params.push(want_id.as_str().to_owned().into());
     }
     if let Some(state) = filter.state {
         sql.push_str(" AND state = ?");
         params.push(state.as_str().to_owned().into());
     }
-    if let Some(before) = filter.before {
+    if let Some(before) = &filter.before {
         sql.push_str(" AND id < ?");
-        params.push(before.get().into());
+        params.push(before.as_str().to_owned().into());
     }
     sql.push_str(" ORDER BY id DESC LIMIT ?");
     params.push(i64::from(filter.limit).into());
@@ -485,12 +482,12 @@ pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>,
 }
 
 /// In the order they were recorded.
-pub(crate) fn steps(connection: &Connection, id: JobId) -> Result<Vec<StepResult>, StoreError> {
+pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT stage, step, outcome, reason, release_name, detail, happened_at
          FROM step_result WHERE job_id = ?1 ORDER BY id",
     )?;
-    let rows = statement.query_map([id.get()], |row| {
+    let rows = statement.query_map([&id], |row| {
         let detail: Option<String> = row.get(5)?;
         Ok(StepResult {
             stage: parsed(row, 0)?,
@@ -520,12 +517,13 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
     part_ids.sort_unstable();
     Ok(JobRow {
         job: Job {
-            id: JobId::new(row.get(0)?),
-            want_id: WantId::new(row.get(1)?),
+            id: row.get(0)?,
+            want_id: row.get(1)?,
             part_ids,
             stage: parsed(row, 2)?,
             state: parsed(row, 3)?,
             shadow: row.get(4)?,
+            release_id: release.as_ref().map(|release| release.id.clone()),
             release_name: release.as_ref().map(|release| release.name.clone()),
             client_download_id: client_download_id.map(ClientDownloadId::new),
             download: None,
@@ -547,54 +545,4 @@ where
 
 fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
-}
-
-#[cfg(test)]
-mod tests {
-    use rusqlite::{Connection, TransactionBehavior};
-
-    use super::MIGRATIONS;
-
-    #[test]
-    fn job_part_migration_keeps_step_results() {
-        let mut connection = Connection::open_in_memory().unwrap();
-        connection
-            .pragma_update(None, "foreign_keys", "ON")
-            .unwrap();
-        let earlier = bowerbird_store::MIGRATIONS
-            .steps
-            .iter()
-            .chain(bowerbird_library::MIGRATIONS.steps)
-            .chain(&MIGRATIONS.steps[..2]);
-        for step in earlier {
-            connection.execute_batch(step).unwrap();
-        }
-        connection
-            .execute_batch(
-                r#"INSERT INTO title (id, kind, name) VALUES (1, 'film', 'Dune');
-                INSERT INTO part (id, title_id, state) VALUES (1, 1, 'available');
-                INSERT INTO want (id, title_id, scope, profile_id, library_id)
-                    VALUES (1, 1, '"all"', 'hd', 'films');
-                INSERT INTO job (id, want_id, part_id, stage, state, shadow)
-                    VALUES (1, 1, 1, 'place', 'done', 0);
-                INSERT INTO step_result (job_id, stage, step, outcome, reason)
-                    VALUES (1, 'place', 'placed', 'ok', 'placed');"#,
-            )
-            .unwrap();
-        // As the store runs it: one IMMEDIATE transaction, foreign keys on.
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .unwrap();
-        transaction.execute_batch(MIGRATIONS.steps[2]).unwrap();
-        transaction.commit().unwrap();
-        let row: (i64, i64, i64) = connection
-            .query_row(
-                "SELECT job_part.part_id, step_result.job_id, count(*)
-                 FROM job_part JOIN step_result USING (job_id)",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(row, (1, 1, 1));
-    }
 }

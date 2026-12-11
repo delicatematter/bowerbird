@@ -257,8 +257,8 @@ impl Operation for WantGet {
         let output = self
             .store
             .call(move |connection| {
-                let want = want::get(connection, input.want_id)?;
-                let parts = want::parts(connection, want.title.id)?;
+                let want = want::get(connection, &input.want_id)?;
+                let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantGetOutput {
                     want,
                     seasons: by_season(parts),
@@ -318,7 +318,14 @@ impl Operation for WantRescope {
         let rescoped = self
             .store
             .call(move |connection| {
-                want::rescope(connection, &bus, input.want_id, input.scope, &today, commit)
+                want::rescope(
+                    connection,
+                    &bus,
+                    &input.want_id,
+                    input.scope,
+                    &today,
+                    commit,
+                )
             })
             .await?;
         Ok(WantRescopeOutput {
@@ -353,12 +360,12 @@ impl SetStored {
     async fn call(
         &self,
         id: WantId,
-        set: fn(&mut rusqlite::Connection, &EventBus, WantId) -> Result<Want, StoreError>,
+        set: fn(&mut rusqlite::Connection, &EventBus, &WantId) -> Result<Want, StoreError>,
     ) -> Result<Want, OperationError> {
         let bus = self.bus.clone();
         Ok(self
             .store
-            .call(move |connection| set(connection, &bus, id))
+            .call(move |connection| set(connection, &bus, &id))
             .await?)
     }
 }

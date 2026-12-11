@@ -26,7 +26,7 @@ pub(crate) async fn run(
     store: Store,
     bus: EventBus,
     sink: Arc<dyn Sink>,
-    mut cursor: EventId,
+    mut cursor: Option<EventId>,
     attempts: u32,
 ) {
     let name = sink.name().to_owned();
@@ -35,7 +35,10 @@ pub(crate) async fn run(
         // Drops wake-ups for Events the read below already covers.
         wake = wake.resubscribe();
         let batch = match store
-            .call(move |connection| event_log::after(connection, cursor, BATCH))
+            .call({
+                let cursor = cursor.clone();
+                move |connection| event_log::after(connection, cursor.as_ref(), BATCH)
+            })
             .await
         {
             Ok(batch) => batch,
@@ -54,8 +57,8 @@ pub(crate) async fn run(
         }
         for event in batch {
             deliver(sink.as_ref(), &event, attempts).await;
-            cursor = event.id;
-            if let Err(error) = save(&store, &name, cursor).await {
+            cursor = Some(event.id.clone());
+            if let Err(error) = save(&store, &name, &event.id).await {
                 // The next save covers this one; at worst a restart resends.
                 tracing::warn!(sink = %name, %error, "saving the sink cursor");
             }
@@ -64,11 +67,12 @@ pub(crate) async fn run(
 }
 
 /// A Sink seen for the first time starts at the newest Event, not at the whole history.
-pub(crate) async fn cursor(store: &Store, id: &str) -> Result<EventId, StoreError> {
+/// `None`: before the first Event.
+pub(crate) async fn cursor(store: &Store, id: &str) -> Result<Option<EventId>, StoreError> {
     let id = id.to_owned();
     store
         .call(move |connection| {
-            let saved: Option<i64> = connection
+            let saved: Option<Option<EventId>> = connection
                 .query_row(
                     "SELECT event_id FROM sink_cursor WHERE sink = ?1",
                     [&id],
@@ -76,12 +80,12 @@ pub(crate) async fn cursor(store: &Store, id: &str) -> Result<EventId, StoreErro
                 )
                 .optional()?;
             if let Some(saved) = saved {
-                return Ok(EventId::new(saved));
+                return Ok(saved);
             }
-            let newest = event_log::last_id(connection)?.unwrap_or(EventId::new(0));
+            let newest = event_log::last_id(connection)?;
             connection.execute(
                 "INSERT INTO sink_cursor (sink, event_id) VALUES (?1, ?2)",
-                (&id, newest.get()),
+                (&id, &newest),
             )?;
             Ok(newest)
         })
@@ -100,13 +104,14 @@ pub(crate) async fn forget(store: &Store, id: &str) -> Result<(), StoreError> {
         .await
 }
 
-async fn save(store: &Store, id: &str, cursor: EventId) -> Result<(), StoreError> {
+async fn save(store: &Store, id: &str, cursor: &EventId) -> Result<(), StoreError> {
     let id = id.to_owned();
+    let cursor = cursor.clone();
     store
         .call(move |connection| {
             connection.execute(
                 "UPDATE sink_cursor SET event_id = ?2 WHERE sink = ?1",
-                (&id, cursor.get()),
+                (&id, &cursor),
             )?;
             Ok(())
         })
