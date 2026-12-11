@@ -11,6 +11,7 @@ axum.workspace = true
 bowerbird-core.workspace = true
 bowerbird-mcp.workspace = true
 bowerbird-rest.workspace = true
+bowerbird-script.workspace = true
 clap.workspace = true
 reqwest.workspace = true
 schemars.workspace = true

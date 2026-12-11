@@ -111,6 +111,9 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Webhook | `Webhook` | `webhook` | An inbound HTTP trigger that calls an Operation. |
 | Webhook sink | `WebhookSink` | `webhook_sink` | A Sink that POSTs Events to a URL. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
+| Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
+| Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
+| Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. |
 | Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
 | Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |

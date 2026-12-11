@@ -20,6 +20,13 @@ allow = [
     "Zlib",
 ]
 
+# Per crate, not allow-listed: Rhai requires both. MPL-2.0 is file-level copyleft and binds
+# only if we modify smartstring's own files; CC0 is public domain.
+exceptions = [
+    { crate = "smartstring", allow = ["MPL-2.0"] },
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+]
+
 # Our own crates are publish = false; their licence is still open (#1, unknown 3).
 private = { ignore = true }
 
