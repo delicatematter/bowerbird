@@ -73,7 +73,7 @@ impl Operation for TitleSearch {
 pub struct WantMatchInput {
     pub want_id: WantId,
     /// The film to match, from title_search. Without it the Want's own name and year
-    /// are searched, and only a result with exactly that name is taken.
+    /// are searched, and only a result with the same name (case and punctuation aside) is taken.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
 }
@@ -136,8 +136,8 @@ impl Operation for WantMatch {
 }
 
 impl WantMatch {
-    /// A wrong film is worse than asking, so a search hit counts only with the exact
-    /// name; TMDB's order (by popularity) breaks ties.
+    /// A wrong film is worse than asking, so a search hit counts only with the same name
+    /// as `want::comparable` sees it; TMDB's order (by popularity) breaks ties.
     async fn best_match(&self, want: &Want) -> Result<u64, OperationError> {
         let query = TitleQuery {
             kind: want.title.kind,
@@ -145,9 +145,10 @@ impl WantMatch {
             year: want.title.year,
         };
         let found = self.tmdb.search(&query).await?;
+        let name = want::comparable(&want.title.name);
         let exact = found
             .iter()
-            .find(|title| title.name.eq_ignore_ascii_case(&want.title.name))
+            .find(|title| want::comparable(&title.name) == name)
             .and_then(|title| title.ids.tmdb_id);
         if let Some(id) = exact {
             return Ok(id);
@@ -160,7 +161,7 @@ impl WantMatch {
         }
         let error = OperationError::new(
             ErrorKind::NotFound,
-            format!("no film named exactly {:?}", want.title.name),
+            format!("no film named {:?}", want.title.name),
         );
         Err(if seen.is_empty() {
             error.with_hint("check the name and year, or pass tmdb_id")
