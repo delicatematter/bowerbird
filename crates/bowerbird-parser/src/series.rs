@@ -29,7 +29,12 @@ impl Parser for SeriesParser {
         };
         // A show name with no numbering reads like a film's: title, year, tags.
         let Some(found) = numbering(&words) else {
-            return FilmParser.parse(name);
+            let mut parsed = FilmParser.parse(name);
+            // `Show - 12.5`: a recap names no Part, but the title still ends there.
+            if let Some(i) = (1..words.len()).find(|&i| words.dash(i - 1) && words.decimal(i)) {
+                (parsed.titles, parsed.year) = title(&words, i);
+            }
+            return parsed;
         };
 
         let group = leading_group
@@ -161,13 +166,31 @@ fn title(words: &Words<'_>, start: usize) -> (Vec<String>, Option<u16>) {
     {
         raw = &raw[..first.end + at];
     }
-    let title = film::title_text(raw);
-    let titles = if title.is_empty() {
-        Vec::new()
-    } else {
-        vec![title]
-    };
+    let mut titles = film::titles(raw);
+    if let Some(first) = titles.first()
+        && let Some((han, latin)) = han_then_latin(first)
+    {
+        for alt in [latin, han] {
+            if !titles.contains(&alt) {
+                titles.push(alt);
+            }
+        }
+    }
     (titles, year)
+}
+
+/// `繁花 Blossoms Shanghai`: a Chinese title then its English one, each an alternative.
+fn han_then_latin(title: &str) -> Option<(String, String)> {
+    let han = |w: &str| {
+        w.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+            && !w.chars().any(|c| c.is_ascii_alphabetic())
+    };
+    let words: Vec<&str> = title.split(' ').collect();
+    let split = words.iter().position(|w| !han(w)).filter(|&at| at > 0)?;
+    let latin = &words[split..];
+    let latin = latin.join(" ");
+    (latin.is_ascii() && latin.chars().any(|c| c.is_ascii_alphabetic()))
+        .then(|| (words[..split].join(" "), latin))
 }
 
 #[derive(Debug, Default)]
@@ -246,8 +269,11 @@ static PART_RUN: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Skips the season in `S4E8-S4E9` so only numbers are captured.
 static PART_NUMBER: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)s\d+|(\d+)"));
-static CROSS: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?i)^(\d{1,2})x(\d{1,3})((?:-?x\d{1,3}|-(?:\d{1,2}x)?\d{1,3})*)$"));
+/// `2x05`, and `2004x15` for shows whose seasons are years: 1950 to 2039, which leaves out the
+/// `1920x800` and `2048x858` frame sizes.
+static CROSS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"(?i)^(\d{1,2}|19[5-9]\d|20[0-3]\d)x(\d{1,3})((?:-?x\d{1,3}|-(?:\d{1,2}x)?\d{1,3})*)$")
+});
 static CROSS_REST: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)[-x](?:\d{1,2}x)?(\d{1,3})"));
 static SEASON: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^s(\d{1,4})(?:-s?(\d{1,2}))?$"));
 static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
@@ -271,7 +297,17 @@ fn season_and_part(words: &Words<'_>, i: usize) -> Option<Numbering> {
                 .captures(w)
                 .map(|c| (parse(&c[1]), part_numbers(&c[2])))
         });
-        return Some(Numbering::part(i, end, season, expand(numbers)));
+        let (mut end, mut numbers) = (end, expand(numbers));
+        // Russian trackers' `S2E1-6 of 6`: every Part of the season is a pack.
+        if words.is(end, "of")
+            && let Some(total) = words.text(end + 1).and_then(small)
+        {
+            end += 2;
+            if numbers == range(1, total) {
+                numbers.clear();
+            }
+        }
+        return Some(Numbering::part(i, end, season, numbers));
     }
     if let Some(c) = CROSS.captures(text) {
         let season = parse(&c[1]);
@@ -312,8 +348,17 @@ fn marked(words: &Words<'_>, i: usize) -> Option<Numbering> {
         let mut numbers = vec![parse(&c[2])];
         numbers.extend(part_numbers(&c[3]));
         let numbers = expand(numbers);
-        // `Show EP11` counts like an anime's `Show - 11`; `Show E11` is a mini-series' sixth.
-        return Some(if is_ep(&c[1]) {
+        // `Show EP11` counts like an anime's `Show - 11`; `Show E11` is a mini-series' eleventh.
+        // `Show E1105` is a long-running anime's absolute number, but Korean names date theirs:
+        // `Show.E612.220710` is season 1. `Show.E001` is a zero-padded mini-series.
+        let long_run = c[1].eq_ignore_ascii_case("e")
+            && c[2].len() >= 3
+            && !c[2].starts_with('0')
+            && c[3].is_empty()
+            && words
+                .text(i + 1)
+                .is_none_or(|t| !(t.len() == 6 && t.bytes().all(|b| b.is_ascii_digit())));
+        return Some(if is_ep(&c[1]) || long_run {
             Numbering::absolute(i, i + 1, numbers)
         } else {
             Numbering::part(i, i + 1, 1, numbers)
@@ -646,10 +691,23 @@ fn absolute_around(words: &Words<'_>, found: &mut Numbering) {
 }
 
 /// An absolute number after ` - ` (`Show - 031 - Name`) or a spaced range (`Show 01 - 75`).
+/// A number that a title word follows (`Show - 100 Girlfriends - 07`) yields to a later one.
 fn dashed_absolute(words: &Words<'_>) -> Option<Numbering> {
-    (1..words.len())
+    let mut found = (1..words.len())
         .filter_map(|i| absolute_at(words, i))
-        .find(|found| words.dash(found.start - 1) || found.end - found.start == 3)
+        .filter(|found| words.dash(found.start - 1) || found.end - found.start == 3);
+    let first = found.next()?;
+    let in_title = |found: &Numbering| {
+        words.text(found.end).is_some_and(|t| {
+            !words.dash(found.end)
+                && !film::is_tag(t)
+                && !words.gap(found.end - 1).contains(['[', '('])
+        })
+    };
+    if in_title(&first) {
+        return Some(found.next().unwrap_or(first));
+    }
+    Some(first)
 }
 
 /// The last bare number before the tags: `[Group] Show 267 [1080p]`.
@@ -864,5 +922,18 @@ mod tests {
             (&[1][..], &[5][..])
         );
         assert_eq!(parsed.title(), Some("Show Part 2"));
+    }
+
+    #[test]
+    fn long_runs_and_dashed_fallback() {
+        let long = SeriesParser.parse("Show.E1105.720p-GRP");
+        assert_eq!(long.absolute_numbers, [1105], "{long:?}");
+
+        let padded = SeriesParser.parse("Show.E001.720p-GRP");
+        assert_eq!((padded.seasons, padded.numbers), (vec![1], vec![1]));
+
+        // No later dashed number, so the first one stands.
+        let titled = SeriesParser.parse("Show - 01 Episode Title");
+        assert_eq!(titled.absolute_numbers, [1], "{titled:?}");
     }
 }
