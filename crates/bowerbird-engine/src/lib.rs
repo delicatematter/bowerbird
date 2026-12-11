@@ -9,6 +9,7 @@ mod match_attempt;
 mod operations;
 mod plugins;
 mod schedule;
+mod verify;
 
 pub use engine::Engine;
 pub use engine_settings::EngineSettings;

@@ -19,8 +19,6 @@ use tokio::time::Instant;
 use crate::magnet::Magnet;
 use crate::not_found::not_found;
 
-/// Enough bytes for a file to exist and be read; nothing plays it.
-const PLACEHOLDER: &[u8] = b"bowerbird-stubs placeholder video\n";
 /// qBittorrent's "forever" ETA.
 const NO_ETA: u64 = 8_640_000;
 
@@ -168,18 +166,18 @@ impl QbittorrentStub {
         let placement = {
             let queue = self.queue();
             let found = queue.torrents.iter().find(|t| this_download(t));
-            found.map(|t| (t.save_path.clone(), t.magnet.video_files()))
+            found.map(|t| (t.save_path.clone(), t.magnet.payload()))
         };
         let Some((save_path, files)) = placement else {
             return;
         };
-        for file in &files {
+        for (file, bytes) in &files {
             let path = save_path.join(file);
             let written = match path.parent() {
                 Some(parent) => tokio::fs::create_dir_all(parent).await,
                 None => Ok(()),
             };
-            if let Err(error) = written.and(tokio::fs::write(&path, PLACEHOLDER).await) {
+            if let Err(error) = written.and(tokio::fs::write(&path, bytes).await) {
                 tracing::error!(path = %path.display(), %error, "writing a placeholder");
             }
         }
@@ -296,14 +294,14 @@ async fn files(
     let done = matches!(torrent.state, TorrentState::Done { .. });
     let files: Vec<Value> = torrent
         .magnet
-        .video_files()
+        .payload()
         .into_iter()
         .enumerate()
-        .map(|(index, name)| {
+        .map(|(index, (name, bytes))| {
             json!({
                 "index": index,
                 "name": name,
-                "size": PLACEHOLDER.len(),
+                "size": bytes.len(),
                 "progress": if done { 1.0 } else { 0.0 },
                 "priority": 1,
             })
@@ -406,7 +404,7 @@ async fn delete(State(stub): State<QbittorrentStub>, Form(form): Form<DeleteForm
     if form.delete_files == "true" {
         // Only what the stub wrote, so a delete can never reach past it.
         for torrent in removed {
-            for file in torrent.magnet.video_files() {
+            for (file, _) in torrent.magnet.payload() {
                 let path = torrent.save_path.join(file);
                 if let Err(error) = tokio::fs::remove_file(&path).await
                     && error.kind() != std::io::ErrorKind::NotFound

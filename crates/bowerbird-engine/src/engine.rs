@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
+    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, KindReceiver, Library, OperationError, Part, PartState,
-    Release, Title, Want, WantState, date,
+    Profile, Release, Title, Want, WantState, date,
 };
 use bowerbird_library::{MediaFile, NewMediaFile, media_file, naming};
 use bowerbird_rules::OnDisk;
@@ -25,6 +25,7 @@ use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome,
 use crate::match_attempt;
 use crate::plugins::Plugins;
 use crate::schedule::{self, LastRefresh, Pacer, PastJob, Pick};
+use crate::verify;
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -937,18 +938,13 @@ impl Engine {
         let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
         // Never remove anything in shadow mode, and never without a Profile that upgrades:
         // the old file may be one the scan adopted.
-        let retire = !job.shadow
-            && self
-                .inner
-                .plugins
-                .profiles
-                .get(&want.profile_id)
-                .is_ok_and(|profile| profile.upgrade.allowed);
+        let profile = self.inner.plugins.profiles.get(&want.profile_id).ok();
+        let retire = !job.shadow && profile.as_ref().is_some_and(|p| p.upgrade.allowed);
         let result = self
             .place(
                 &workspace_dir,
-                &want.title,
-                &want.library_id,
+                want,
+                profile.as_ref(),
                 held.clone(),
                 release_name,
                 status.files,
@@ -984,9 +980,7 @@ impl Engine {
                     ..transition
                 }
             });
-        if !self.inner.plugins.processors.is_empty() {
-            remove_dir(workspace_dir).await;
-        }
+        remove_dir(workspace_dir).await;
         Some(match result {
             Ok(transition) => transition,
             Err(steps) => ended(Stage::Place, JobState::Failed, PartState::NeedsHelp, steps),
@@ -999,33 +993,58 @@ impl Engine {
     async fn place(
         &self,
         workspace_dir: &Path,
-        title: &Title,
-        library_id: &LibraryId,
+        want: &Want,
+        profile: Option<&Profile>,
         held: Vec<Part>,
         release_name: Option<&str>,
         files: Vec<DownloadFile>,
     ) -> Result<Transition, Vec<NewStepResult>> {
+        let (title, library_id) = (&want.title, &want.library_id);
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
-        let files = if plugins.processors.is_empty() {
+        let processors: Vec<_> = plugins
+            .processors
+            .iter()
+            .filter(|processor| processor.plugin.applies(&files))
+            .collect();
+        let files = if processors.is_empty() {
             files
         } else {
-            let mut workspace = match self.workspace(workspace_dir, files).await {
-                Ok(workspace) => workspace,
+            let (download, copied): (Vec<DownloadFile>, Vec<DownloadFile>) =
+                files.into_iter().partition(|file| {
+                    processors
+                        .iter()
+                        .any(|processor| processor.plugin.reads_in_place(file))
+                });
+            let mut workspace = match self.workspace(workspace_dir, copied).await {
+                Ok(files) => Workspace {
+                    dir: workspace_dir.to_path_buf(),
+                    files,
+                    download,
+                },
                 Err(error) => {
                     steps.push(failed(Stage::Process, "workspace", error));
                     return Err(steps);
                 }
             };
-            for processor in &plugins.processors {
+            for processor in processors {
                 let step = format!("processor {}", processor.name);
                 match processor.plugin.process(&mut workspace).await {
-                    Ok(()) => steps.push(NewStepResult::new(
+                    Ok(Processed::Done) => steps.push(NewStepResult::new(
                         Stage::Process,
                         step,
                         StepOutcome::Ok,
                         "done",
                     )),
+                    Ok(Processed::Refused { reason }) => {
+                        steps.push(NewStepResult::new(
+                            Stage::Process,
+                            step,
+                            StepOutcome::Rejected,
+                            reason,
+                        ));
+                        return Ok(refused(Stage::Process, steps));
+                    }
                     Err(error) => {
                         steps.push(failed(Stage::Process, step, error));
                         return Err(steps);
@@ -1061,10 +1080,11 @@ impl Engine {
                 None => videos.push((found.path.clone(), vec![part])),
             }
         }
-        // The Release names quality and edition better than a file inside it.
+        // The Release names quality and edition better than a file inside it; Verify
+        // corrects the resolution from the container. Every video is verified before any
+        // is placed, so a refused Release leaves nothing in the Library.
         let parser = bowerbird_parser::for_kind(title.kind);
-        let mut media_files = Vec::new();
-        let mut events = Vec::new();
+        let mut verified = Vec::with_capacity(videos.len());
         for (path, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
             let mut matched = NewStepResult::new(
@@ -1077,10 +1097,45 @@ impl Engine {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
             steps.push(matched);
-            let parsed = match release_name {
+            let mut parsed = match release_name {
                 Some(name) => parser.parse(name),
                 None => parser.parse(&path.file_name().unwrap_or_default().to_string_lossy()),
             };
+            let checked = match plugins.container_reader.read(&path).await {
+                Ok(None) => None,
+                Ok(Some(container)) => Some(
+                    verify::verify(title.kind, &container, parsed.quality, profile)
+                        .map(|v| (v.quality, v.reason)),
+                ),
+                Err(error) => Some(Err(format!("unreadable: {}", error.message))),
+            };
+            let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+            match checked {
+                None => {}
+                Some(Ok((quality, reason))) => {
+                    parsed.quality = quality;
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "verify",
+                        StepOutcome::Ok,
+                        format!("{file_name}: {reason}"),
+                    ));
+                }
+                Some(Err(reason)) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "verify",
+                        StepOutcome::Rejected,
+                        format!("{file_name}: {reason}"),
+                    ));
+                    return Ok(refused(Stage::Place, steps));
+                }
+            }
+            verified.push((path, parts, parsed));
+        }
+        let mut media_files = Vec::new();
+        let mut events = Vec::new();
+        for (path, parts, parsed) in verified {
             let placed_path = match path.extension().and_then(|e| e.to_str()) {
                 // A multi-episode file is named for its first episode.
                 Some(extension) => {
@@ -1187,13 +1242,19 @@ impl Engine {
         })
     }
 
-    /// A copy of the Download's files that shares blocks where the filesystem can, by the
-    /// Placer, keeping their layout below the deepest directory they share.
+    /// A copy of the files that shares blocks where the filesystem can, by the Placer,
+    /// keeping their layout below the deepest directory they share.
     async fn workspace(
         &self,
         dir: &Path,
         files: Vec<DownloadFile>,
-    ) -> Result<Workspace, OperationError> {
+    ) -> Result<Vec<DownloadFile>, OperationError> {
+        tokio::fs::create_dir_all(dir).await.map_err(|error| {
+            OperationError::new(
+                ErrorKind::Unavailable,
+                format!("creating {}: {error}", dir.display()),
+            )
+        })?;
         let root = common_dir(&files);
         let mut copies = Vec::with_capacity(files.len());
         for file in files {
@@ -1232,10 +1293,7 @@ impl Engine {
                 bytes: file.bytes,
             });
         }
-        Ok(Workspace {
-            dir: dir.to_path_buf(),
-            files: copies,
-        })
+        Ok(copies)
     }
 }
 
@@ -1384,6 +1442,12 @@ fn ended(
         media_files: Vec::new(),
         retire: false,
     }
+}
+
+/// The Release cannot give its Parts what it claimed, so they are searched again. Nothing
+/// keeps the next search from choosing it again until #145 lands.
+fn refused(stage: Stage, steps: Vec<NewStepResult>) -> Transition {
+    ended(stage, JobState::Failed, PartState::Missing, steps)
 }
 
 fn stopped(stop: Stop) -> Transition {

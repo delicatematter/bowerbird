@@ -3,8 +3,10 @@
 
 mod catalogue;
 mod magnet;
+pub mod mkv;
 mod not_found;
 mod qbittorrent;
+pub mod rar;
 mod stubs;
 mod tmdb;
 mod torznab;

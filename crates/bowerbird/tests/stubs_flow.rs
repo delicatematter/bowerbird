@@ -331,3 +331,102 @@ async fn episodes_carry_their_names() {
         "{summary:#}"
     );
 }
+
+#[tokio::test]
+async fn a_stored_rar_set_is_unpacked_verified_and_placed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // The Stubs pack every Alien Release in a stored RAR set: .rar, .r00, .r01.
+    let add = json!({"kind": "film", "name": "Alien", "year": 1979,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+
+    let placed = bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files, ["Alien (1979)/Alien (1979) [Bluray-1080p].mkv"]);
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let job = bowerbird
+        .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
+        .await;
+    let steps: Vec<(&str, &str, &str)> = job["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|step| step["stage"] == "process" || step["step"] == "verify")
+        .map(|step| {
+            (
+                step["stage"].as_str().unwrap(),
+                step["step"].as_str().unwrap(),
+                step["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("process", "processor unpack", "done"),
+            (
+                "place",
+                "verify",
+                "Alien.1979.1080p.BluRay.x264-PLUME.mkv: 2h 1m, 1920x1080"
+            ),
+        ],
+        "{job:#}"
+    );
+    let release = dir
+        .path()
+        .join("downloads/Alien.1979.1080p.BluRay.x264-PLUME");
+    assert!(
+        release
+            .join("alien.1979.1080p.bluray.x264-plume.r01")
+            .is_file(),
+        "the volumes keep seeding"
+    );
+    let left = std::fs::read_dir(dir.path().join("workspaces")).map_or(0, Iterator::count);
+    assert_eq!(left, 0, "the unpacked files are removed after Place");
+}
+
+#[tokio::test]
+async fn an_encrypted_release_is_refused_with_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // The Stubs put every Arrival Release behind a password.
+    let add = json!({"kind": "film", "name": "Arrival", "year": 2016,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+
+    let started = Instant::now();
+    let job = loop {
+        let jobs = bowerbird
+            .call("job_list", json!({"want_id": want["id"]}))
+            .await;
+        if jobs["jobs"][0]["state"] == "failed" {
+            break bowerbird
+                .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
+                .await;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "never refused: {jobs:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let last = &job["steps"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        (&last["step"], &last["outcome"], &last["reason"]),
+        (
+            &json!("processor unpack"),
+            &json!("rejected"),
+            &json!(
+                "arrival.2016.1080p.bluray.x264-plume.rar: Arrival.2016.1080p.BluRay.x264-PLUME.mkv is encrypted, and Bowerbird has no password for it"
+            ),
+        ),
+        "{job:#}"
+    );
+    let got = bowerbird
+        .call("want_get", json!({"want_id": want["id"]}))
+        .await;
+    assert_eq!(
+        got["seasons"][0]["parts"][0]["state"], "missing",
+        "searched again: {got:#}"
+    );
+}

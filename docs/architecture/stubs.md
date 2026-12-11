@@ -11,11 +11,11 @@
 **Over:** a hidden `bowerbird stubs` subcommand.
 **Because:** stand-ins compiled into the product would ship to every user. Hard rule 1 describes the product binary.
 
-### Downloads leave placeholder files
-**Chose:** a download is a timer, one at a time in the order added, that leaves a few bytes per video named after the Release, one per episode for a season pack. The file list rides in the magnet (`x.file`), so the Indexer and torrent client Stubs share no state.
-**Over:** real torrent payloads, or a Download that completes with no files.
-**Because:** Process, Match and Place need real paths to act on; bytes on disk are what they check, not content.
-**Revisit if:** a Processor starts reading content (probe, verify): the placeholder then needs a real container header.
+### Downloads leave tiny Matroska files, some packed
+**Chose:** a download is a timer, one at a time in the order added, that leaves a Matroska file of a few hundred bytes per video named after the Release (one per episode for a season pack): headers only, with the picture size the name claims and a film's or an episode's running time. Alien's Releases come as a stored RAR set (`.rar`, `.r00`, `.r01`), Arrival's behind a password. The file list and packing ride in the magnet (`x.file`, `x.pack`), so the Indexer and torrent client Stubs share no state.
+**Over:** real torrent payloads or an embedded fixture video; a flag on each request to choose the packing.
+**Because:** Verify reads the headers, not the frames, and a generated file needs no fixture with a licence to track. A per-film packing needs no new request shape for Bowerbird's real clients to carry.
+**Revisit if:** a check starts decoding frames.
 
 ### The Playground's Bowerbird shares the Stubs' network
 **Chose:** `network_mode: service:stubs`, so one `settings.yaml` and one Config, all on `127.0.0.1`, serve both Compose and two local `cargo run`s.

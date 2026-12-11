@@ -14,7 +14,7 @@ use axum::routing::get;
 use jiff::civil::Date;
 
 use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, fold};
-use crate::magnet::Magnet;
+use crate::magnet::{Magnet, Pack};
 use crate::not_found::not_found;
 
 const PAGE: usize = 100;
@@ -82,6 +82,7 @@ pub struct StubRelease {
     pub ids: Ids,
     /// One per episode for a season pack; empty for a single video.
     pub files: Vec<String>,
+    pub pack: Pack,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -224,8 +225,16 @@ pub fn search(
     }
 }
 
+/// Films whose every Release comes packed, so Unpack has work: Alien in a stored RAR set,
+/// Arrival behind a password.
+const PACKED: &[(&str, Pack)] = &[("Alien", Pack::Rar), ("Arrival", Pack::EncryptedRar)];
+
 fn film_releases(film: &Film) -> Vec<StubRelease> {
     let base = format!("{}.{}", dotted(film.title), film.year());
+    let pack = PACKED
+        .iter()
+        .find(|(title, _)| *title == film.title)
+        .map_or(Pack::Loose, |&(_, pack)| pack);
     QUALITIES
         .iter()
         .map(|&(tag, gib, seeders)| StubRelease {
@@ -240,6 +249,7 @@ fn film_releases(film: &Film) -> Vec<StubRelease> {
                 tvdb: None,
             },
             files: Vec::new(),
+            pack,
         })
         .collect()
 }
@@ -288,6 +298,7 @@ fn anime_releases(show: &Show, today: Date, absolute: Option<u32>) -> Vec<StubRe
                     published: episode.air,
                     ids: show_ids(show),
                     files: Vec::new(),
+                    pack: Pack::Loose,
                 })
         })
         .collect()
@@ -318,6 +329,7 @@ fn episode_releases(show: &Show, episode: &Episode) -> Vec<StubRelease> {
             published: episode.air,
             ids: show_ids(show),
             files: Vec::new(),
+            pack: Pack::Loose,
         })
         .collect()
 }
@@ -343,6 +355,7 @@ fn pack(show: &Show, season: &Season) -> StubRelease {
         published: season.episodes.last().map_or(show.first_air, |e| e.air),
         ids: show_ids(show),
         files,
+        pack: Pack::Loose,
     }
 }
 
@@ -371,7 +384,12 @@ fn feed(releases: &[&StubRelease]) -> String {
 "#,
     );
     for release in releases {
-        let magnet = Magnet::new(&release.name, release.bytes, release.files.clone());
+        let magnet = Magnet::new(
+            &release.name,
+            release.bytes,
+            release.files.clone(),
+            release.pack,
+        );
         let link = escape(&magnet.link());
         let date = release.published.strftime("%a, %d %b %Y 12:00:00 +0000");
         let name = escape(&release.name);

@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{
-    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource, FakePlacer,
-    FakeProcessor,
+    FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
+    FakePlacer, FakeProcessor,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, WantId};
 use bowerbird_core::plugin::{
@@ -145,6 +145,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
             Vec::new()
         },
         matcher: Arc::new(FakeMatcher),
+        container_reader: Arc::new(FakeContainerReader),
         placer: placer.clone(),
     };
     let (_, libraries) = watch::channel(Arc::new(BTreeMap::from([(
@@ -401,6 +402,7 @@ async fn a_restart_resumes_a_download() {
                 plugin: h.processor.clone(),
             }],
             matcher: Arc::new(FakeMatcher),
+            container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
         watch::channel(Arc::new(BTreeMap::from([(
@@ -473,6 +475,7 @@ async fn a_failed_processor_needs_help() {
                 plugin: failing,
             }],
             matcher: Arc::new(FakeMatcher),
+            container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
         watch::channel(Arc::new(BTreeMap::new())).1,
@@ -666,6 +669,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             download_client: Some(h.client.clone()),
             processors: Vec::new(),
             matcher: Arc::new(FakeMatcher),
+            container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
             metadata_source: metadata_source(),
         },
@@ -787,6 +791,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             download_client: Some(h.client.clone()),
             processors: Vec::new(),
             matcher: Arc::new(bowerbird_library::KindMatcher),
+            container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         };
         let library = Library {
@@ -900,6 +905,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             download_client: Some(h.client.clone()),
             processors: Vec::new(),
             matcher: Arc::new(bowerbird_library::KindMatcher),
+            container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
         watch::channel(Arc::new(BTreeMap::from([(

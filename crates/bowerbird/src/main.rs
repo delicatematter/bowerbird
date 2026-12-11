@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource};
 use bowerbird_core::{EventBus, Registry};
-use bowerbird_engine::{Engine, Indexers, Plugins};
+use bowerbird_engine::{Engine, Indexers, Named, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::HttpClient;
 use bowerbird_rules::Profiles;
@@ -116,8 +116,12 @@ fn plugins(
         indexers,
         profiles,
         download_client,
-        processors: Vec::new(),
+        processors: vec![Named {
+            name: "unpack".to_owned(),
+            plugin: Arc::new(bowerbird_process::Unpack),
+        }],
         matcher: Arc::new(bowerbird_library::KindMatcher),
+        container_reader: Arc::new(bowerbird_process::HeaderReader),
         placer: Arc::new(bowerbird_placer::FilePlacer),
     }
 }

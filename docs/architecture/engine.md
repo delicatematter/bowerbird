@@ -57,7 +57,7 @@
 ### A Workspace never hardlinks
 **Chose:** `hardlink` is dropped from whatever order `engine.workspace_storage` gives, and an explicit `placement_methods` that names it is refused at startup.
 **Over:** letting `plain` hardlink Workspaces to save space.
-**Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. On a plain filesystem every Workspace is then a full copy.
+**Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. A Workspace is made only when a Processor applies, and files a Processor only reads (archive volumes) stay out of it, so on a plain filesystem the copy is of the loose files beside an archive, not the Download.
 **Revisit if:** Processors only ever write new files beside the originals.
 
 ### Indexers through a trait, Profiles, Libraries and Parsers direct

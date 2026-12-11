@@ -105,7 +105,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Decide | `decide` | Parse Releases and run the Rule chain. |
 | Fetch | `fetch` | Hand the chosen Release to a download client. |
 | Process | `process` | Run the Processor chain over the finished Download. |
-| Place | `place` | Match files to Parts and put them in the Library. |
+| Place | `place` | Match files to Parts, verify them, and put them in the Library. |
 | Announce | `announce` | Send Events to Sinks. |
 
 ## Engine
@@ -151,10 +151,14 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
+| Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska and MP4. |
 | Matcher | `Matcher` | `matcher` | Files to Parts. `FilmMatcher` for films, `EpisodeMatcher` for every show Kind; `KindMatcher` picks one by the Title's Kind. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
 | Sink | `Sink` | `sink` | Send Events out. The trait is `bowerbird_events::Sink`, not in `bowerbird_core::plugin`. |
-| Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Not the Cargo workspace. |
+| Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Made only when a Processor applies to the Download; files a Processor reads in place (`download`) are not copied. Not the Cargo workspace. |
+| Unpack | `Unpack` | `unpack` | The Processor that extracts the videos in a Download's RAR and zip archives into the Workspace, one nested level deep. |
+| Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
+| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a downloaded Release because it cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why; the Parts go back to `missing`. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |

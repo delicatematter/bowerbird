@@ -11,9 +11,10 @@ use futures::future::{self, BoxFuture};
 use crate::operation::{ErrorKind, OperationError};
 use crate::part::Part;
 use crate::plugin::{
-    ClientDownloadId, DestinationPath, DownloadClient, DownloadFile, DownloadState, DownloadStatus,
-    FileMatch, IndexerProtocol, Matcher, MetadataSource, Placed, PlacementMethod, Placer,
-    Processor, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
+    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient, DownloadFile,
+    DownloadState, DownloadStatus, FileMatch, IndexerProtocol, Matcher, MetadataSource, Placed,
+    PlacementMethod, Placer, Processed, Processor, RemoveFiles, SearchQuery, SourcePath,
+    TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -219,13 +220,29 @@ impl FakeProcessor {
 }
 
 impl Processor for FakeProcessor {
-    fn process<'a>(&'a self, _: &'a mut Workspace) -> BoxFuture<'a, Result<(), OperationError>> {
+    fn process<'a>(
+        &'a self,
+        _: &'a mut Workspace,
+    ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         *lock(&self.runs) += 1;
         let result = match &self.error {
             Some(error) => Err(error.clone()),
-            None => Ok(()),
+            None => Ok(Processed::Done),
         };
         future::ready(result).boxed()
+    }
+}
+
+/// Reads no container, so every file passes verify unread.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FakeContainerReader;
+
+impl ContainerReader for FakeContainerReader {
+    fn read<'a>(
+        &'a self,
+        _: &'a std::path::Path,
+    ) -> BoxFuture<'a, Result<Option<Container>, OperationError>> {
+        future::ready(Ok(None)).boxed()
     }
 }
 

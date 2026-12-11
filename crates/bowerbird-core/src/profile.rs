@@ -53,6 +53,31 @@ impl Profile {
     pub fn ladder(&self) -> QualityLadder<'_> {
         QualityLadder::new(self.ladder.as_deref().unwrap_or(BUILTIN_LADDER))
     }
+
+    /// Why the Quality is outside `minimum` and `maximum`; `None` within them. A Quality
+    /// on no rung is below any minimum.
+    pub fn out_of_bounds(&self, quality: &Quality) -> Option<String> {
+        let ladder = self.ladder();
+        let Some(rank) = ladder.rank(quality) else {
+            return self
+                .minimum
+                .is_some()
+                .then(|| format!("{quality} is on no rung, below the minimum"));
+        };
+        if let Some(minimum) = &self.minimum
+            && ladder.lowest(minimum).is_some_and(|lowest| rank < lowest)
+        {
+            return Some(format!("{quality} is below the minimum {minimum}"));
+        }
+        if let Some(maximum) = &self.maximum
+            && ladder
+                .highest(maximum)
+                .is_some_and(|highest| rank > highest)
+        {
+            return Some(format!("{quality} is above the maximum {maximum}"));
+        }
+        None
+    }
 }
 
 /// Core cannot see the Rules, so their arguments are checked when the rule chain is built.

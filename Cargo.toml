@@ -21,6 +21,7 @@ bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-observability = { path = "crates/bowerbird-observability" }
 bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
+bowerbird-process = { path = "crates/bowerbird-process" }
 bowerbird-qbittorrent = { path = "crates/bowerbird-qbittorrent" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-rules = { path = "crates/bowerbird-rules" }
@@ -43,8 +44,14 @@ hmac = "0.13"
 http = "1"
 # RFC 2822 parsing for feed dates; no time zone database needed.
 jiff = { version = "1", default-features = false, features = ["std"] }
+# Header parsing only, pure Rust (no ffmpeg: hard rule 1).
+matroska = "0.30"
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
+# Pure Rust RAR 2.9-5 reader, libarchive lineage; see process.md.
+rar-reader = "0.1"
+# Header parsing only, pure Rust (no ffmpeg: hard rule 1).
+re_mp4 = "0.6"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
@@ -71,6 +78,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
 webpki-root-certs = "1"
+# Defaults pull zstd-sys (C) and bzip2 (licence); deflate is all video zips use.
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
