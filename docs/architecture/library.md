@@ -29,3 +29,9 @@
 **Over:** our own snake_case words (`blu_ray`).
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan.
 **Revisit if:** the Parser stops reading these names.
+
+### A scan is one Event, with counts
+**Chose:** one `library_scanned` per scan carrying the Library id and counts, appended in the adoption's transaction; no progress reporting.
+**Over:** a `part_available` per adopted file, or progress Events during the walk.
+**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress.
+**Revisit if:** a scan on a cold spinning-disk Library takes more than a few seconds, or a Sink needs the adopted paths.

@@ -1,26 +1,32 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::{
-    CallContext, ErrorKind, Library, Operation, OperationError, Registry, RegistryError,
+    CallContext, ErrorKind, Event, EventBus, Library, Operation, OperationError, Registry,
+    RegistryError,
 };
-use bowerbird_store::Store;
+use bowerbird_store::{Store, StoreError, event_log};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{FilmMatcher, Unmatchable, is_film_video};
-use crate::media_file::{self, Adopted, Found, LibraryPath};
+use crate::media_file::{self, Adopted, Adoption, Found, LibraryPath};
 
 pub fn register(
     registry: &mut Registry,
     store: &Store,
+    bus: &EventBus,
     libraries: KindReceiver<Library>,
 ) -> Result<(), RegistryError> {
     registry.register(LibraryScan {
         store: store.clone(),
+        bus: bus.clone(),
         libraries,
     })?;
     Ok(())
@@ -48,6 +54,7 @@ pub struct Unmatched {
 
 pub struct LibraryScan {
     store: Store,
+    bus: EventBus,
     libraries: KindReceiver<Library>,
 }
 
@@ -73,21 +80,63 @@ impl Operation for LibraryScan {
             )
             .with_hint("config_list with kind library shows the Libraries and their errors"));
         };
+        let started = Instant::now();
         let root = library.path;
+        // Off the store's lock: only the adoption below holds it.
         let walked = tokio::task::spawn_blocking(move || walk(&root, FilmMatcher))
             .await
             .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        let library_id = input.library_id;
+        let walk_ms = started.elapsed().as_millis();
+        let library_id = input.library_id.clone();
+        let bus = self.bus.clone();
+        let unmatched = u32::try_from(walked.unmatched.len()).unwrap_or(u32::MAX);
         let adoption = self
             .store
-            .call(move |connection| media_file::adopt(connection, &library_id, walked.found))
+            .call(move |connection| {
+                record_scan(connection, &bus, &library_id, walked.found, unmatched)
+            })
             .await?;
+        tracing::info!(
+            library = %input.library_id,
+            adopted = adoption.adopted.len(),
+            known = adoption.known,
+            unmatched,
+            walk_ms,
+            total_ms = started.elapsed().as_millis(),
+            "library scan finished"
+        );
         Ok(LibraryScanOutput {
             adopted: adoption.adopted,
             known: adoption.known,
             unmatched: walked.unmatched,
         })
     }
+}
+
+/// Adopts what the walk found and appends the one `library_scanned` Event, in one
+/// transaction.
+fn record_scan(
+    connection: &mut Connection,
+    bus: &EventBus,
+    library_id: &LibraryId,
+    found: Vec<Found>,
+    unmatched: u32,
+) -> Result<Adoption, StoreError> {
+    let transaction = connection.transaction()?;
+    let adoption = media_file::adopt(&transaction, library_id, found)?;
+    let titles: BTreeSet<_> = adoption.adopted.iter().map(|a| a.title_id).collect();
+    let event = Event::LibraryScanned {
+        library_id: library_id.clone(),
+        titles: u32::try_from(titles.len()).unwrap_or(u32::MAX),
+        adopted: u32::try_from(adoption.adopted.len()).unwrap_or(u32::MAX),
+        known: adoption.known,
+        unmatched,
+    };
+    let logged = event_log::append(&transaction, &event)?;
+    transaction.commit()?;
+    // After the commit: subscribers must never see an Event the log rolled back.
+    bus.publish(logged);
+    Ok(adoption)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -232,7 +281,7 @@ mod tests {
     use bowerbird_store::want::{self, NewWant};
 
     use super::*;
-    use crate::media_file::{Adoption, MIGRATIONS};
+    use crate::media_file::MIGRATIONS;
 
     fn touch(root: &Path, path: &str, bytes: u64) {
         let path = root.join(path);
@@ -240,11 +289,15 @@ mod tests {
         fs::File::create(&path).unwrap().set_len(bytes).unwrap();
     }
 
-    async fn scan(store: &Store, root: &Path) -> (Adoption, Vec<Unmatched>) {
+    async fn scan(store: &Store, bus: &EventBus, root: &Path) -> (Adoption, Vec<Unmatched>) {
         let walked = walk(root, FilmMatcher).unwrap();
         let library_id = LibraryId::new("films");
+        let bus = bus.clone();
+        let unmatched = u32::try_from(walked.unmatched.len()).unwrap();
         let adoption = store
-            .call(move |connection| media_file::adopt(connection, &library_id, walked.found))
+            .call(move |connection| {
+                record_scan(connection, &bus, &library_id, walked.found, unmatched)
+            })
             .await
             .unwrap();
         (adoption, walked.unmatched)
@@ -289,7 +342,9 @@ mod tests {
             .await
             .unwrap();
 
-        let (adoption, unmatched) = scan(&store, &root).await;
+        let bus = EventBus::default();
+        let mut events = bus.subscribe();
+        let (adoption, unmatched) = scan(&store, &bus, &root).await;
         let adopted: Vec<(&str, bool)> = adoption
             .adopted
             .iter()
@@ -332,8 +387,34 @@ mod tests {
         assert_eq!(parts.len(), 1, "{parts:?}");
         assert_eq!(parts[0].state, PartState::Available);
 
-        let (again, _) = scan(&store, &root).await;
+        let summary = |adopted, known| Event::LibraryScanned {
+            library_id: LibraryId::new("films"),
+            titles: adopted,
+            adopted,
+            known,
+            unmatched: 3,
+        };
+        assert_eq!(events.try_recv().unwrap().event, summary(4, 0));
+
+        let (again, _) = scan(&store, &bus, &root).await;
         assert_eq!(again.adopted, Vec::new());
         assert_eq!(again.known, 4);
+        assert_eq!(events.try_recv().unwrap().event, summary(0, 4));
+        let logged = store
+            .call(|connection| {
+                event_log::recent(
+                    connection,
+                    &event_log::Recent {
+                        limit: 10,
+                        ..Default::default()
+                    },
+                )
+            })
+            .await
+            .unwrap();
+        let scans = logged
+            .iter()
+            .filter(|e| e.event.name() == "library_scanned");
+        assert_eq!(scans.count(), 2, "one Event per scan, in the log too");
     }
 }

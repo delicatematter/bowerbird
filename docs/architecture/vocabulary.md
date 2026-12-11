@@ -118,7 +118,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`. |
 | Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
 | Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
-| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. |
+| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
 | Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `extra_video`, `not_utf8`, `unreadable`. |
 
 ## Plugin points

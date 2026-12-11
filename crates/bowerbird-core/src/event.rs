@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
+use crate::id::LibraryId;
 use crate::part::Part;
 use crate::title::Title;
 use crate::want::Want;
@@ -26,6 +27,17 @@ pub enum Event {
         title: Title,
         part: Part,
     },
+    /// A Library scan finished. One per scan, never one per file: a first scan adopts
+    /// hundreds of films at once.
+    LibraryScanned {
+        library_id: LibraryId,
+        /// Titles that got a newly adopted media file.
+        titles: u32,
+        adopted: u32,
+        /// Files already recorded by an earlier scan or placement.
+        known: u32,
+        unmatched: u32,
+    },
 }
 
 impl Event {
@@ -37,6 +49,7 @@ impl Event {
             Self::WantMatched { .. } => "want_matched",
             Self::ConfigApplied { .. } => "config_applied",
             Self::PartAvailable { .. } => "part_available",
+            Self::LibraryScanned { .. } => "library_scanned",
         }
     }
 }
@@ -44,7 +57,7 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::{LibraryId, ProfileId, TitleId, WantId};
+    use crate::id::{ProfileId, TitleId, WantId};
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantState};
 

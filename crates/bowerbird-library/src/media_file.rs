@@ -66,16 +66,15 @@ pub struct Adoption {
 }
 
 /// Records each file as a media file of an existing or new film Title, and marks its Part
-/// `available`. One transaction: a failed scan leaves nothing half adopted.
+/// `available`. Runs in the caller's transaction: a failed scan must leave nothing half adopted.
 pub fn adopt(
-    connection: &mut Connection,
+    connection: &Connection,
     library_id: &LibraryId,
     found: Vec<Found>,
 ) -> Result<Adoption, StoreError> {
-    let transaction = connection.transaction()?;
     let mut adoption = Adoption::default();
     for file in found {
-        let known = transaction
+        let known = connection
             .query_row(
                 "SELECT 1 FROM media_file WHERE library_id = ?1 AND path = ?2",
                 (library_id.as_str(), file.path.as_str()),
@@ -87,11 +86,11 @@ pub fn adopt(
             continue;
         }
         let (title_id, title_created) =
-            want::film_title(&transaction, &file.film.name, file.film.year)?;
-        let part_id = want::film_part(&transaction, title_id)?;
-        want::set_part_state(&transaction, part_id, PartState::Available)?;
+            want::film_title(connection, &file.film.name, file.film.year)?;
+        let part_id = want::film_part(connection, title_id)?;
+        want::set_part_state(connection, part_id, PartState::Available)?;
         let media_file_id = record(
-            &transaction,
+            connection,
             &NewMediaFile {
                 part_id,
                 library_id: library_id.clone(),
@@ -108,7 +107,6 @@ pub fn adopt(
             title_created,
         });
     }
-    transaction.commit()?;
     Ok(adoption)
 }
 
