@@ -21,3 +21,9 @@
 **Chose:** `network_mode: service:stubs`, so one `settings.yaml` and one Config, all on `127.0.0.1`, serve both Compose and two local `cargo run`s.
 **Over:** service hostnames in Compose and a second set of files for a local run.
 **Because:** one copy cannot drift. Download and Library paths sit under `/tmp/bowerbird-playground` in both for the same reason.
+
+### Misbehaving Releases by name, on by default
+**Chose:** the torrent client Stub stalls, errors or leaves only a sample for a Release whose group is `STALL`, `ERROR` or `SAMPLE`. Gladiator, Inception and Interstellar each get one such Release that wins Decide.
+**Over:** a Stubs flag that turns misbehaviour on.
+**Because:** the marker rides in the name, so the two Stubs still share no state, and the Playground shows recovery with no setup. Every other film takes the happy path, so the tests that use them stay steady.
+**Revisit if:** a test needs one of those three films to behave.

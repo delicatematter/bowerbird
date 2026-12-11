@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use crate::magnet::Magnet;
+use crate::magnet::{Magnet, Misbehaviour};
 use crate::not_found::not_found;
 
 /// qBittorrent's "forever" ETA.
@@ -63,8 +63,16 @@ struct Torrent {
 #[derive(Clone, Copy)]
 enum TorrentState {
     Queued,
-    Downloading { started: Instant, takes: Duration },
-    Done { completed_on: i64 },
+    Downloading {
+        started: Instant,
+        takes: Duration,
+    },
+    Done {
+        completed_on: i64,
+    },
+    /// Never runs, so it holds up no other download.
+    Stalled,
+    Errored,
 }
 
 impl QbittorrentStub {
@@ -254,6 +262,8 @@ fn torrent_info(torrent: &Torrent, priority: usize, now: Instant) -> Value {
             ("downloading", progress, speed, eta, -1)
         }
         TorrentState::Done { completed_on } => ("stalledUP", 1.0, 0, 0, completed_on),
+        TorrentState::Stalled => ("stalledDL", 0.0, 0, NO_ETA, -1),
+        TorrentState::Errored => ("error", 0.0, 0, NO_ETA, -1),
     };
     let left = ((1.0 - progress) * size as f64) as u64;
     let save_path = torrent.save_path.to_string_lossy();
@@ -292,16 +302,21 @@ async fn files(
         return (StatusCode::NOT_FOUND, "Torrent hash was not found").into_response();
     };
     let done = matches!(torrent.state, TorrentState::Done { .. });
-    let files: Vec<Value> = torrent
-        .magnet
-        .payload()
+    let payload = torrent.magnet.payload();
+    // The size the torrent claims, not the placeholder's: Bowerbird compares it with the
+    // Release's. A sample is a sliver of it.
+    let size = match Misbehaviour::of(&torrent.magnet.name) {
+        Some(Misbehaviour::Sample) => torrent.size / 100,
+        _ => torrent.size / payload.len().max(1) as u64,
+    };
+    let files: Vec<Value> = payload
         .into_iter()
         .enumerate()
-        .map(|(index, (name, bytes))| {
+        .map(|(index, (name, _))| {
             json!({
                 "index": index,
                 "name": name,
-                "size": bytes.len(),
+                "size": size,
                 "progress": if done { 1.0 } else { 0.0 },
                 "priority": 1,
             })
@@ -355,13 +370,18 @@ async fn add(State(stub): State<QbittorrentStub>, mut form: Multipart) -> Respon
             }
             tracing::info!(name = %magnet.name, %category, "queued");
             queue.categories.insert(category.clone());
+            let state = match Misbehaviour::of(&magnet.name) {
+                Some(Misbehaviour::Stall) => TorrentState::Stalled,
+                Some(Misbehaviour::Error) => TorrentState::Errored,
+                Some(Misbehaviour::Sample) | None => TorrentState::Queued,
+            };
             queue.torrents.push(Torrent {
                 size: size_of(&magnet),
                 magnet,
                 category: category.clone(),
                 save_path: save_path.clone(),
                 added_on: now_seconds(),
-                state: TorrentState::Queued,
+                state,
             });
             added = true;
         }

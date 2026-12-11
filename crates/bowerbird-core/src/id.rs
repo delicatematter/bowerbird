@@ -118,6 +118,7 @@ row_id! {
     ReleaseId,
     DownloadId,
     JobId,
+    RefusalId,
     EventId,
     UserId,
     ApiTokenId,

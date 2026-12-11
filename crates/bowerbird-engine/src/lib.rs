@@ -8,7 +8,9 @@ mod job;
 mod match_attempt;
 mod operations;
 mod plugins;
+mod refusal;
 mod schedule;
+mod stall;
 mod verify;
 
 pub use engine::Engine;
@@ -17,3 +19,4 @@ pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
 pub use match_attempt::MatchAttempt;
 pub use operations::register;
 pub use plugins::{Indexers, Named, Plugins};
+pub use refusal::Refusal;

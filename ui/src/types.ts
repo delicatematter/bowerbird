@@ -319,6 +319,19 @@ export type LoggedEvent = {
   release_name: string | null;
   want: Want;
 } | {
+  job_id: number;
+  name: "release_refused";
+  parts: Part[];
+  reason: string;
+  release_name: string;
+  want: Want;
+} | {
+  job_id: number;
+  name: "part_needs_help";
+  part: Part;
+  reason: string;
+  want: Want;
+} | {
   name: "part_available";
   part: Part;
   title: Title;
@@ -485,6 +498,19 @@ export type RefreshedTitle = {
   /** Parts whose release dates changed; their states did not. */
   redated: number[];
   title_id: number;
+};
+
+export type Refusal = {
+  /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
+  client_download_id: ClientDownloadId | null;
+  id: number;
+  /** The Job that gave up on it; its step results say more. */
+  job_id: number;
+  part_id: number;
+  reason: string;
+  /** RFC 3339, UTC. */
+  refused_at: string;
+  release_name: string;
 };
 
 /** One offering as an Indexer found it. It gets a `ReleaseId` once the store records it. */
@@ -873,6 +899,16 @@ export type QbittorrentListOutput = {
   downloads: QbittorrentDownload[];
 };
 
+export type RefusalClearOutput = {
+  cleared: number;
+  part: Part;
+};
+
+export type RefusalListOutput = {
+  /** Newest first. */
+  refusals: Refusal[];
+};
+
 export type ReleaseExplainOutput = {
   profile: string;
   /** Best first: accepted by score, then rejected by score. */
@@ -1174,6 +1210,18 @@ export type PlaceFileInput = {
 export type ProfileListInput = Record<string, never>;
 
 export type QbittorrentListInput = Record<string, never>;
+
+export type RefusalClearInput = {
+  part_id: number;
+  /** Only this one; every Refusal of the Part when absent. */
+  refusal_id?: number | null;
+};
+
+export type RefusalListInput = {
+  title_id?: number | null;
+  /** One of `want_id` and `title_id`. */
+  want_id?: number | null;
+};
 
 export type ReleaseExplainInput = {
   /** How to read the names; `film` when absent. */

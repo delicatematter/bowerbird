@@ -187,6 +187,20 @@ function describe(event: LoggedEvent) {
       return <>Sent <TitleName title={event.want.title} />{partsOf(event.parts)} to the download client</>;
     case "release_placed":
       return <>Placed <TitleName title={event.want.title} />{partsOf(event.parts)} in the library</>;
+    case "release_refused":
+      return (
+        <>
+          Gave up on a release for <TitleName title={event.want.title} />
+          {partsOf(event.parts)}: {event.reason}
+        </>
+      );
+    case "part_needs_help":
+      return (
+        <>
+          <TitleName title={event.want.title} />
+          {partsOf([event.part])} needs help: too many releases failed
+        </>
+      );
     case "part_available":
       return (
         <>

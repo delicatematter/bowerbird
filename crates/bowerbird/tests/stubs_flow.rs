@@ -68,7 +68,8 @@ http: {{per_host_interval_ms: 0}}
 observability: {{log_level: warn}}
 tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
-engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
+engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0,
+          stall_minutes: 0.05, stall_unstarted_minutes: 0.02}}
 ",
                 tmdb = stubs.tmdb_url(),
                 qbittorrent = stubs.qbittorrent_url(),
@@ -425,35 +426,89 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
     let want = bowerbird.call("want_add", add).await;
 
     let started = Instant::now();
-    let job = loop {
-        let jobs = bowerbird
-            .call("job_list", json!({"want_id": want["id"]}))
+    let refused = loop {
+        let refused = bowerbird
+            .call("refusal_list", json!({"want_id": want["id"]}))
             .await;
-        if jobs["jobs"][0]["state"] == "failed" {
-            break bowerbird
-                .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
-                .await;
+        if let Some(first) = refused["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|refusal| refusal["release_name"] == "Arrival.2016.1080p.BluRay.x264-PLUME")
+        {
+            break first.clone();
         }
-        assert!(started.elapsed() < PLACED_WITHIN, "never refused: {jobs:#}");
+        assert!(
+            started.elapsed() < PLACED_WITHIN,
+            "never refused: {refused:#}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let last = &job["steps"].as_array().unwrap().last().unwrap();
     assert_eq!(
-        (&last["step"], &last["outcome"], &last["reason"]),
-        (
-            &json!("processor unpack"),
-            &json!("rejected"),
-            &json!(
-                "arrival.2016.1080p.bluray.x264-plume.rar: Arrival.2016.1080p.BluRay.x264-PLUME.mkv is encrypted, and Bowerbird has no password for it"
-            ),
-        ),
-        "{job:#}"
+        refused["reason"],
+        "arrival.2016.1080p.bluray.x264-plume.rar: Arrival.2016.1080p.BluRay.x264-PLUME.mkv is encrypted, and Bowerbird has no password for it",
+        "{refused:#}"
     );
-    let got = bowerbird
-        .call("want_get", json!({"want_id": want["id"]}))
-        .await;
-    assert_eq!(
-        got["seasons"][0]["parts"][0]["state"], "missing",
-        "searched again: {got:#}"
-    );
+}
+
+#[tokio::test]
+async fn a_failed_download_is_refused_and_the_next_release_placed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // Each film's best Release misbehaves in the Stubs, as its group says.
+    let films = [
+        ("Gladiator", 2000, "STALL", "stalled: no data for "),
+        ("Inception", 2010, "ERROR", "qBittorrent: error"),
+        ("Interstellar", 2014, "SAMPLE", "far below"),
+    ];
+    let mut wants = Vec::new();
+    for (name, year, _, _) in films {
+        let add = json!({"kind": "film", "name": name, "year": year,
+                         "profile_id": "1080p", "library_id": "films"});
+        wants.push(bowerbird.call("want_add", add).await);
+    }
+    for ((name, year, group, reason), want) in films.into_iter().zip(&wants) {
+        let placed = bowerbird.placed(&want["id"]).await;
+        let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+        assert_eq!(
+            files,
+            [format!(
+                "{name} ({year})/{name} ({year}) [Bluray-1080p].mkv"
+            )]
+        );
+        let refused = bowerbird
+            .call("refusal_list", json!({"want_id": want["id"]}))
+            .await;
+        let refusals = refused["refusals"].as_array().unwrap();
+        assert_eq!(refusals.len(), 1, "{refused:#}");
+        assert!(
+            refusals[0]["release_name"]
+                .as_str()
+                .unwrap()
+                .ends_with(group),
+            "{refused:#}"
+        );
+        assert!(
+            refusals[0]["reason"].as_str().unwrap().contains(reason),
+            "{refused:#}"
+        );
+        let events = bowerbird.events_of(&want["id"]).await;
+        let steps: Vec<&str> = events
+            .iter()
+            .map(String::as_str)
+            .filter(|name| name.starts_with("release_"))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                "release_chosen",
+                "release_grabbed",
+                "release_refused",
+                "release_chosen",
+                "release_grabbed",
+                "release_placed"
+            ],
+            "{name}: {events:?}"
+        );
+    }
 }

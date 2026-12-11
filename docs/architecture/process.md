@@ -30,8 +30,8 @@
 **Because:** `matroska` asserts on a bad SeekHead, and the files are the internet's. A panic there says the file is bad, not that Bowerbird's state is, so nothing is left half-written to distrust.
 **Revisit if:** `matroska` returns errors for malformed headers instead of asserting.
 
-### A refused Release sends its Parts back to missing
-**Chose:** a refusal ends the Job `failed` with the Parts `missing` and a `rejected` step result.
-**Over:** `needs_help`.
-**Because:** the fix is another Release, which the next search finds. Until #145 records refusals, that search can pick the same Release again; the back-off bounds the cost.
-**Revisit if:** #145 lands: its refusal path takes over.
+### A Processor or Verify refusal is a Refusal
+**Chose:** a `rejected` step result, then the Refusal path: the Release is recorded as refused and the Job searches again at once.
+**Over:** `needs_help` on the first one.
+**Because:** the fix is another Release; the Refusal keeps the next search off this one, and `engine.max_failures` bounds the retries.
+**Revisit if:** a Processor fails for a reason another Release would share (a missing tool), which should go `needs_help` instead.

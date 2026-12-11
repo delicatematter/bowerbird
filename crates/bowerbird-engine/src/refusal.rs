@@ -1,0 +1,211 @@
+//! Refusal rows: a Release given up on for a Part, and when a Part has had enough.
+
+use std::collections::HashMap;
+
+use bowerbird_core::PartState;
+use bowerbird_core::id::{JobId, PartId, RefusalId};
+use bowerbird_core::plugin::ClientDownloadId;
+use bowerbird_store::{StoreError, want};
+use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use crate::job::{self, JobState};
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct Refusal {
+    pub id: RefusalId,
+    pub part_id: PartId,
+    /// The Job that gave up on it; its step results say more.
+    pub job_id: JobId,
+    pub release_name: String,
+    /// The Download's id in the client, a torrent's info hash; absent when it never got one.
+    pub client_download_id: Option<ClientDownloadId>,
+    pub reason: String,
+    /// RFC 3339, UTC.
+    pub refused_at: String,
+}
+
+/// A Refusal `job::apply` writes, one row per Part.
+#[derive(Debug, Clone)]
+pub(crate) struct NewRefusal {
+    pub parts: Vec<PartId>,
+    pub release_name: String,
+    pub client_download_id: Option<ClientDownloadId>,
+    pub reason: String,
+}
+
+/// What Decide and the needs-help count read of one Refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refused {
+    pub job_id: JobId,
+    pub release_name: String,
+    pub reason: String,
+}
+
+impl Refused {
+    pub fn is(&self, release_name: &str) -> bool {
+        self.release_name.eq_ignore_ascii_case(release_name)
+    }
+}
+
+/// Why the Part needs help, when `refused` (newest first, the one just made included)
+/// has `max_failures` or more since `last_success`, the Part's last Job that succeeded.
+pub(crate) fn needs_help(
+    refused: &[Refused],
+    last_success: Option<JobId>,
+    max_failures: u32,
+) -> Option<String> {
+    let in_a_row: Vec<&Refused> = refused
+        .iter()
+        .take_while(|refused| last_success.is_none_or(|success| refused.job_id > success))
+        .collect();
+    let max = usize::try_from(max_failures.max(1)).unwrap_or(usize::MAX);
+    if in_a_row.len() < max {
+        return None;
+    }
+    let last: Vec<String> = in_a_row
+        .iter()
+        .take(max)
+        .map(|refused| format!("{}: {}", refused.release_name, refused.reason))
+        .collect();
+    Some(format!(
+        "{} Releases refused in a row; clear them to search again. Last: {}",
+        in_a_row.len(),
+        last.join("; ")
+    ))
+}
+
+pub(crate) fn record(
+    connection: &Connection,
+    job_id: JobId,
+    refusal: &NewRefusal,
+) -> Result<(), StoreError> {
+    for part_id in &refusal.parts {
+        connection.execute(
+            "INSERT INTO refusal (part_id, job_id, release_name, client_download_id, reason)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            (
+                part_id.get(),
+                job_id.get(),
+                &refusal.release_name,
+                refusal
+                    .client_download_id
+                    .as_ref()
+                    .map(ClientDownloadId::as_str),
+                &refusal.reason,
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// Each Part's Refusals, newest first; a Part with none is left out.
+pub(crate) fn refused(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<HashMap<PartId, Vec<Refused>>, StoreError> {
+    let mut refused: HashMap<PartId, Vec<Refused>> = HashMap::new();
+    for refusal in list(connection, parts)? {
+        refused.entry(refusal.part_id).or_default().push(Refused {
+            job_id: refusal.job_id,
+            release_name: refusal.release_name,
+            reason: refusal.reason,
+        });
+    }
+    Ok(refused)
+}
+
+/// The Part's last Job that succeeded: Refusals before it are not in a row.
+pub(crate) fn last_success(
+    connection: &Connection,
+    part_id: PartId,
+) -> Result<Option<JobId>, StoreError> {
+    let id: Option<i64> = connection.query_row(
+        "SELECT max(job.id) FROM job JOIN job_part ON job_part.job_id = job.id
+         WHERE job_part.part_id = ?1 AND job.state = ?2",
+        (part_id.get(), JobState::Succeeded.as_str()),
+        |row| row.get(0),
+    )?;
+    Ok(id.map(JobId::new))
+}
+
+/// Newest first.
+pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
+    let ids: Vec<i64> = parts.iter().map(|id| id.get()).collect();
+    let mut statement = connection.prepare(
+        "SELECT id, part_id, job_id, release_name, client_download_id, reason, refused_at
+         FROM refusal WHERE part_id IN (SELECT value FROM json_each(?1)) ORDER BY id DESC",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
+        let client_download_id: Option<String> = row.get(4)?;
+        Ok(Refusal {
+            id: RefusalId::new(row.get(0)?),
+            part_id: PartId::new(row.get(1)?),
+            job_id: JobId::new(row.get(2)?),
+            release_name: row.get(3)?,
+            client_download_id: client_download_id.map(ClientDownloadId::new),
+            reason: row.get(5)?,
+            refused_at: row.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<Refusal>, rusqlite::Error>>()?)
+}
+
+/// Deletes one of the Part's Refusals, or all of them, and takes the Part out of
+/// `needs_help`. Returns how many were deleted.
+pub(crate) fn clear(
+    connection: &mut Connection,
+    part_id: PartId,
+    id: Option<RefusalId>,
+) -> Result<usize, StoreError> {
+    let transaction = connection.transaction()?;
+    let part = want::part(&transaction, part_id)?;
+    let deleted = transaction.execute(
+        "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
+        (part_id.get(), id.map(RefusalId::get)),
+    )?;
+    if let Some(id) = id
+        && deleted == 0
+    {
+        return Err(StoreError::NotFound(format!(
+            "refusal {id} of part {part_id}"
+        )));
+    }
+    if part.state == PartState::NeedsHelp {
+        job::settle(&transaction, part_id, PartState::Missing)?;
+    }
+    transaction.commit()?;
+    Ok(deleted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(job: i64) -> Refused {
+        Refused {
+            job_id: JobId::new(job),
+            release_name: format!("Dune.2021.1080p-{job}"),
+            reason: "stalled".into(),
+        }
+    }
+
+    #[test]
+    fn a_part_needs_help_after_max_failures_in_a_row() {
+        let two = [refused(5), refused(4)];
+        assert_eq!(needs_help(&two, None, 3), None);
+        let three = [refused(6), refused(5), refused(4)];
+        let message = needs_help(&three, None, 3).unwrap();
+        assert!(
+            message.starts_with("3 Releases refused in a row")
+                && message.contains("Dune.2021.1080p-6: stalled"),
+            "{message}"
+        );
+        // A success between them starts the count again.
+        assert_eq!(needs_help(&three, Some(JobId::new(4)), 3), None);
+        assert!(needs_help(&three, Some(JobId::new(3)), 3).is_some());
+        // Zero would mean never trying; one is the least.
+        assert!(needs_help(&three[..1], None, 0).is_some());
+    }
+}

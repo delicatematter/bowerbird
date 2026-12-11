@@ -26,7 +26,7 @@ COMPOSE_PROJECT_NAME=bowerbird-playground-2 BOWERBIRD_PORT=17979 TMDB_PORT=17980
 
 A native run (below) also uses 7979 to 7982; move the playground's ports with the variables above.
 
-A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 6 shows; Attack on Titan is anime, its Releases numbered across seasons (`- 28`); Severance's third season is half aired, so its later episodes stay `unreleased`. Alien arrives as a stored RAR set to unpack; Arrival is encrypted, so each of its Releases is refused. Config is mounted read-only: edit the files in `config/` and restart.
+A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 6 shows; Attack on Titan is anime, its Releases numbered across seasons (`- 28`); Severance's third season is half aired, so its later episodes stay `unreleased`. Alien arrives as a stored RAR set to unpack; Arrival is encrypted, so each of its Releases is refused until it needs help. The best Release of Gladiator stalls, of Inception errors, and of Interstellar holds only a sample: Bowerbird refuses each and places the next, and Activity says so. Config is mounted read-only: edit the files in `config/` and restart.
 
 ## Without Docker
 

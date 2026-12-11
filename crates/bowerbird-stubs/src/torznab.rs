@@ -36,6 +36,8 @@ const QUALITIES: &[(&str, f64, u32)] = &[
     ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
 ];
 const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
+/// A misbehaving film's extra Release: PLUME's twin, listed first so it wins the tie.
+const MISBEHAVING_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 220);
 /// Group, tags, size of an episode in GiB, seeders: anime is named `[Group] Name - 28 (tags)`.
 const ANIME_QUALITIES: &[(&str, &str, f64, u32)] = &[
     ("NESTLE", "1080p WEB-DL x264", 1.4, 300),
@@ -239,9 +241,17 @@ fn film_releases(film: &Film) -> Vec<StubRelease> {
         .iter()
         .find(|(title, _)| *title == film.title)
         .map_or(Pack::Loose, |&(_, pack)| pack);
-    QUALITIES
+    let (tag, gib, seeders) = MISBEHAVING_QUALITY;
+    let misbehaving = film
+        .misbehaving
+        .map(|misbehaviour| (format!("{tag}-{}", misbehaviour.group()), gib, seeders));
+    let qualities = QUALITIES
         .iter()
-        .map(|&(tag, gib, seeders)| StubRelease {
+        .map(|&(tag, gib, seeders)| (tag.to_owned(), gib, seeders));
+    misbehaving
+        .into_iter()
+        .chain(qualities)
+        .map(|(tag, gib, seeders)| StubRelease {
             name: format!("{base}.{tag}"),
             bytes: (gib * GIB) as u64,
             seeders,
@@ -484,6 +494,16 @@ mod tests {
             "unknown id"
         );
         assert!(names("tvsearch", &[("q", "Dune")]).is_empty(), "not a show");
+    }
+
+    #[test]
+    fn a_misbehaving_film_lists_its_bad_release_first() {
+        let gladiator = names("movie", &[("q", "Gladiator 2000")]);
+        assert_eq!(gladiator.len(), QUALITIES.len() + 1);
+        assert_eq!(gladiator[0], "Gladiator.2000.1080p.BluRay.x264-STALL");
+        assert_eq!(gladiator[3], "Gladiator.2000.1080p.BluRay.x264-PLUME");
+        let inception = names("movie", &[("q", "Inception")]);
+        assert_eq!(inception[0], "Inception.2010.1080p.BluRay.x264-ERROR");
     }
 
     #[test]

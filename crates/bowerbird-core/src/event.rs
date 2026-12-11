@@ -63,6 +63,23 @@ pub enum Event {
         parts: Vec<Part>,
         release_name: Option<String>,
     },
+    /// The Release is refused for these Parts: its Download failed, stalled or vanished,
+    /// or held no video for them. Decide skips it for them from now on.
+    ReleaseRefused {
+        job_id: JobId,
+        want: Want,
+        parts: Vec<Part>,
+        release_name: String,
+        reason: String,
+    },
+    /// Too many Releases in a row were refused for the Part; nothing searches it until
+    /// someone clears its Refusals. `reason` names the last ones.
+    PartNeedsHelp {
+        job_id: JobId,
+        want: Want,
+        part: Part,
+        reason: String,
+    },
     /// A Job placed the Part in the Library: the Announce stage.
     PartAvailable {
         title: Title,
@@ -99,6 +116,8 @@ impl Event {
             Self::ReleaseChosen { .. } => "release_chosen",
             Self::ReleaseGrabbed { .. } => "release_grabbed",
             Self::ReleasePlaced { .. } => "release_placed",
+            Self::ReleaseRefused { .. } => "release_refused",
+            Self::PartNeedsHelp { .. } => "part_needs_help",
             Self::PartAvailable { .. } => "part_available",
             Self::LibraryScanned { .. } => "library_scanned",
         }

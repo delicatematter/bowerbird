@@ -10,7 +10,7 @@ mod operations;
 
 pub use bowerbird_store::want::TitleSummary;
 pub use episode_matcher::{EpisodeMatcher, KindMatcher};
-pub use film_matcher::{FilmMatcher, Identified, Unmatchable, is_video};
+pub use film_matcher::{FilmMatcher, Identified, Unmatchable, is_sample, is_video};
 pub use library_scan::{
     LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched, LibraryUnmatchedOutput,
     Unmatched,

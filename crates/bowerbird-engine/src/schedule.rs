@@ -44,7 +44,6 @@ pub(crate) struct PastJob {
 
 impl PastJob {
     /// Ended without the Part: nothing acceptable, shadowed, or a grab that failed.
-    /// Nothing blocklists a failed Release, so the next search most likely picks it again.
     fn fruitless(&self) -> bool {
         matches!(self.state, JobState::Failed | JobState::Shadowed)
     }

@@ -10,6 +10,7 @@ use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Profile, R
 use bowerbird_rules::{ChainDecision, OnDisk, RuleChain};
 
 use crate::job::StepOutcome;
+use crate::refusal::Refused;
 
 /// One Release after the rule chain.
 #[derive(Debug, Clone)]
@@ -40,6 +41,8 @@ pub(crate) struct Wanted<'a> {
     pub on_disk: &'a HashMap<PartId, OnDisk>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
+    /// Releases given up on for a Part: one refused for any Part it holds is rejected.
+    pub refused: &'a HashMap<PartId, Vec<Refused>>,
 }
 
 /// Judges every Release and returns the index of the winner among the accepted: the one
@@ -89,6 +92,19 @@ fn judge(
             };
         }
     };
+    let refusal = held.iter().find_map(|part_id| {
+        let refused = wanted.refused.get(part_id)?;
+        refused.iter().find(|refused| refused.is(&release.name))
+    });
+    if let Some(refusal) = refusal {
+        return Judged {
+            reason: format!("refused before: {}", refusal.reason),
+            release,
+            outcome: StepOutcome::Rejected,
+            decision: None,
+            held,
+        };
+    }
     let candidate = Candidate {
         release: &release,
         parsed: &parsed,
@@ -288,6 +304,15 @@ mod tests {
     }
 
     fn run(rules: serde_json::Value, names: &[&str]) -> (Vec<Judged>, Option<usize>) {
+        run_refused(rules, names, &HashMap::new())
+    }
+
+    /// As `run`, with the film's Refusals.
+    fn run_refused(
+        rules: serde_json::Value,
+        names: &[&str],
+        refused: &HashMap<PartId, Vec<Refused>>,
+    ) -> (Vec<Judged>, Option<usize>) {
         let profile: Profile = serde_json::from_value(json!({ "rules": rules })).unwrap();
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         let chain = RuleChain::new(&profile, &scripts).unwrap();
@@ -299,6 +324,7 @@ mod tests {
             parts: std::slice::from_ref(&film),
             on_disk: &HashMap::new(),
             sharing: &HashMap::new(),
+            refused,
         };
         decide(&FilmParser, &profile, &chain, &wanted, releases)
     }
@@ -337,6 +363,7 @@ mod tests {
             parts: &parts,
             on_disk,
             sharing,
+            refused: &HashMap::new(),
         };
         decide(&SeriesParser, &profile, &chain, &wanted, releases)
     }
@@ -558,6 +585,38 @@ mod tests {
             Some(2),
             "every Rule runs after a reject"
         );
+    }
+
+    #[test]
+    fn a_refused_release_loses_to_the_next_best() {
+        let rules = json!([
+            { "rule": "resolution", "arguments": { "scores": { "1080p": 100, "720p": 50 } } },
+        ]);
+        let names = [
+            "Dune.2021.720p.WEB-DL-A",
+            "Dune.2021.1080p.BluRay-B",
+            "Dune.2021.1080p.WEB-DL-C",
+        ];
+        let refused = |names: &[&str]| {
+            let refused = names.iter().map(|name| Refused {
+                job_id: bowerbird_core::id::JobId::new(1),
+                release_name: name.to_ascii_lowercase(),
+                reason: "stalled: no data for 20 minutes".into(),
+            });
+            HashMap::from([(PartId::new(1), refused.collect())])
+        };
+        let (_, best) = run_refused(rules.clone(), &names, &HashMap::new());
+        assert_eq!(best, Some(1));
+        let (judged, best) = run_refused(rules.clone(), &names, &refused(&names[1..2]));
+        assert_eq!(best, Some(2), "{judged:?}");
+        assert_eq!(
+            judged[1].reason,
+            "refused before: stalled: no data for 20 minutes"
+        );
+        let (_, best) = run_refused(rules.clone(), &names, &refused(&names[1..]));
+        assert_eq!(best, Some(0), "the 720p is all that is left");
+        let (_, best) = run_refused(rules, &names, &refused(&names));
+        assert_eq!(best, None);
     }
 
     #[test]

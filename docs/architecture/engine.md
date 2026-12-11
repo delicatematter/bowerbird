@@ -33,7 +33,7 @@
 ### The job table is the search schedule
 **Chose:** a Part is due again `search_interval_minutes` after its last Job ended, doubling from the second Job in a row that ended without the Part (failed or shadowed), up to `search_max_interval_minutes`: 6, 12, 24, then 48 hours. No schedule table.
 **Over:** a per-Part schedule row with its own next-search time.
-**Because:** the Jobs already say when each search happened and how it ended, and `want_search` Jobs count without extra writes. A failed grab counts too: nothing blocklists the Release, so the next search would grab it again. An Indexer outage also counts as a miss, pushing Parts toward the longest wait; acceptable for now.
+**Because:** the Jobs already say when each search happened and how it ended, and `want_search` Jobs count without extra writes. A Job that ran out of Releases after Refusals counts too. An Indexer outage also counts as a miss, pushing Parts toward the longest wait; acceptable for now.
 **Revisit if:** the window query over `job` gets slow, or a Part needs a schedule no Job explains.
 
 ### A fresh Part is searched every half hour
@@ -113,3 +113,27 @@
 **Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.
 **Because:** `title_get` and `title_list` live below the engine and cannot read its memory or tables, and a CLI process has no worker at all. The cost is one UPDATE per poll per running Download. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
+
+### A refused Release sends the Job back to Search
+**Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed` and the search back-off applies.
+**Over:** keeping the ranked Search results on the Job and taking the next one.
+**Because:** one path, Decide, picks Releases, so a Refusal needs no second ranking that could disagree with it, and no Releases (with links holding API keys) stored per Job. The cost is one more search per Refusal.
+**Revisit if:** Indexers rate-limit hard enough that the extra search matters.
+
+### Refusals are keyed by Release name
+**Chose:** a Refusal names the Release as Indexers list it, plus the client's id (a torrent's info hash) when there was one. Decide compares names, case aside.
+**Over:** an Indexer guid, or the info hash.
+**Because:** `Release` carries no guid, and the info hash is known only after Fetch. The same name on two Indexers is almost always the same upload, so refusing it everywhere is what we want.
+**Revisit if:** different uploads under one name get refused together often enough to matter.
+
+### Stall clocks live in memory
+**Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`.
+**Over:** a column per Download.
+**Because:** only the worker reads it, and a restart only restarts the clock: the limits are generous anyway. A Download queued or paused in the client waits on the client, not on its peers.
+**Revisit if:** restarts are frequent enough that stalled Downloads are never given up.
+
+### Refuse only what the Release is to blame for
+**Chose:** a Download that failed, stalled or vanished, came out under a quarter of the Release's size, or held no video the Matcher took for a Part refuses the Release. Naming, Placer and Processor failures still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the back-off searches the rest.
+**Over:** refusing on every failure after Fetch.
+**Because:** another Release cannot fix a broken naming template or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
+**Revisit if:** Processors learn to say a Release is bad (#146).

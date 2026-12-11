@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{JobId, WantId};
+use bowerbird_core::id::{JobId, PartId, RefusalId, TitleId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, PartNumber, Registry,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Part, PartNumber, Registry,
     RegistryError, Title,
 };
 use bowerbird_store::{Store, StoreError, want};
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::Engine;
 use crate::job::{self, Job, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
+use crate::refusal::{self, Refusal};
 
 const MAX_LIMIT: u32 = 500;
 
@@ -33,8 +34,124 @@ pub fn register(
         })?
         .register(MatchAttemptList {
             store: store.clone(),
+        })?
+        .register(RefusalList {
+            store: store.clone(),
+        })?
+        .register(RefusalClear {
+            store: store.clone(),
         })?;
     Ok(())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RefusalListInput {
+    /// One of `want_id` and `title_id`.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RefusalListOutput {
+    /// Newest first.
+    pub refusals: Vec<Refusal>,
+}
+
+pub struct RefusalList {
+    store: Store,
+}
+
+impl Operation for RefusalList {
+    const NAME: &'static str = "refusal_list";
+    const DESCRIPTION: &'static str = "List the Releases given up on for a Title's Parts, \
+        with why: a Download that failed, stalled or vanished, or held no video for the Part. \
+        Decide skips them. Clear them with refusal_clear.";
+    const READ_ONLY: bool = true;
+    type Input = RefusalListInput;
+    type Output = RefusalListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: RefusalListInput,
+    ) -> Result<RefusalListOutput, OperationError> {
+        enum Of {
+            Want(WantId),
+            Title(TitleId),
+        }
+        let of = match (input.want_id, input.title_id) {
+            (Some(want_id), None) => Of::Want(want_id),
+            (None, Some(title_id)) => Of::Title(title_id),
+            _ => {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "give one of want_id and title_id",
+                ));
+            }
+        };
+        let refusals = self
+            .store
+            .call(move |c| {
+                let title_id = match of {
+                    Of::Want(want_id) => want::get(c, want_id)?.title.id,
+                    Of::Title(title_id) => title_id,
+                };
+                let parts: Vec<PartId> = want::parts(c, title_id)?
+                    .iter()
+                    .map(|part| part.id)
+                    .collect();
+                refusal::list(c, &parts)
+            })
+            .await?;
+        Ok(RefusalListOutput { refusals })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RefusalClearInput {
+    pub part_id: PartId,
+    /// Only this one; every Refusal of the Part when absent.
+    #[serde(default)]
+    pub refusal_id: Option<RefusalId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RefusalClearOutput {
+    pub cleared: usize,
+    pub part: Part,
+}
+
+pub struct RefusalClear {
+    store: Store,
+}
+
+impl Operation for RefusalClear {
+    const NAME: &'static str = "refusal_clear";
+    const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so \
+        Decide may pick it again, and take the Part out of needs_help. The worker searches it \
+        again on its schedule; want_search does it now.";
+    type Input = RefusalClearInput;
+    type Output = RefusalClearOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: RefusalClearInput,
+    ) -> Result<RefusalClearOutput, OperationError> {
+        let output = self
+            .store
+            .call(move |c| {
+                let cleared = refusal::clear(c, input.part_id, input.refusal_id)?;
+                let part = want::part(c, input.part_id)?;
+                Ok(RefusalClearOutput { cleared, part })
+            })
+            .await?;
+        Ok(output)
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

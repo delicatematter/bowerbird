@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::refusal::{self, NewRefusal};
 use crate::schedule::PastJob;
 
 pub const MIGRATIONS: Migrations = Migrations {
@@ -23,6 +24,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0001_job.sql"),
         include_str!("../migrations/0002_match_attempt.sql"),
         include_str!("../migrations/0003_job_part.sql"),
+        include_str!("../migrations/0004_refusal.sql"),
     ],
 };
 
@@ -154,6 +156,11 @@ pub(crate) struct Transition {
     /// Mark each Part's other media files replaced by its new one. Only when the Profile
     /// upgrades: otherwise a second file is kept beside the first.
     pub retire: bool,
+    /// Recorded with the rest; also forgets the Job's Download, so the next Fetch adds
+    /// another.
+    pub refused: Option<NewRefusal>,
+    /// Parts that go `needs_help`, held or let go.
+    pub needs_help: Vec<PartId>,
 }
 
 /// What `apply` wrote that the engine acts on after the commit.
@@ -259,7 +266,8 @@ pub(crate) fn apply(
     let transaction = connection.transaction()?;
     transaction.execute(
         "UPDATE job SET stage = ?2, state = ?3, release = coalesce(?4, release),
-             client_download_id = coalesce(?5, client_download_id),
+             client_download_id = CASE WHEN ?6 THEN NULL
+                 ELSE coalesce(?5, client_download_id) END,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?1",
         (
@@ -271,8 +279,12 @@ pub(crate) fn apply(
                 .client_download_id
                 .as_ref()
                 .map(ClientDownloadId::as_str),
+            transition.refused.is_some(),
         ),
     )?;
+    if let Some(refused) = &transition.refused {
+        refusal::record(&transaction, job.id, refused)?;
+    }
     let mut parts = job.part_ids.clone();
     if let Some(now) = &transition.parts {
         for part_id in now {
@@ -313,6 +325,9 @@ pub(crate) fn apply(
     for part_id in parts {
         settle(&transaction, part_id, transition.part_state)?;
     }
+    for part_id in &transition.needs_help {
+        settle(&transaction, *part_id, PartState::NeedsHelp)?;
+    }
     for step in &transition.steps {
         transaction.execute(
             "INSERT INTO step_result (job_id, stage, step, outcome, reason, release_name, detail)
@@ -337,7 +352,11 @@ pub(crate) fn apply(
 }
 
 /// A Part skipped mid-Job stays skipped, and one with a live media file stays available.
-fn settle(connection: &Connection, part_id: PartId, state: PartState) -> Result<(), StoreError> {
+pub(crate) fn settle(
+    connection: &Connection,
+    part_id: PartId,
+    state: PartState,
+) -> Result<(), StoreError> {
     if want::part(connection, part_id)?.state == PartState::Skipped {
         return Ok(());
     }

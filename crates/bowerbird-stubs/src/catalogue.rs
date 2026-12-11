@@ -4,6 +4,8 @@
 use jiff::civil::Date;
 use jiff::{Span, ToSpan as _};
 
+use crate::magnet::Misbehaviour;
+
 /// Title, TMDB id, IMDb id, cinema date.
 const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Alien", 348, "tt0078748", "1979-05-25"),
@@ -52,6 +54,14 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Up", 14160, "tt1049413", "2009-05-29"),
     ("WALL·E", 10681, "tt0910970", "2008-06-27"),
     ("Whiplash", 244786, "tt2582802", "2014-10-10"),
+];
+
+/// Films with one more Release, best of the lot for the built-in Profiles, that the torrent
+/// client stub mistreats: the Playground shows recovery from each without setup.
+const MISBEHAVING: &[(&str, Misbehaviour)] = &[
+    ("Gladiator", Misbehaviour::Stall),
+    ("Inception", Misbehaviour::Error),
+    ("Interstellar", Misbehaviour::Sample),
 ];
 
 /// Episode names by show and season; the rest are "Episode N".
@@ -155,6 +165,7 @@ pub struct Film {
     pub imdb_id: &'static str,
     pub title: &'static str,
     pub cinema: Date,
+    pub misbehaving: Option<Misbehaviour>,
 }
 
 impl Film {
@@ -236,6 +247,10 @@ impl Catalogue {
                 imdb_id,
                 title,
                 cinema: date(cinema),
+                misbehaving: MISBEHAVING
+                    .iter()
+                    .find(|(name, _)| *name == title)
+                    .map(|(_, misbehaviour)| *misbehaviour),
             })
             .collect();
         let rows = SHOWS.iter().map(|row| (row, false));

@@ -144,12 +144,19 @@ pub fn is_disc_folder(name: &str) -> bool {
         .any(|folder| name.eq_ignore_ascii_case(folder))
 }
 
+/// A sample clip: `sample` as a word in the file's stem, so `Samples of Life` is not one.
+pub fn is_sample(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| SAMPLE_WORD.is_match(stem))
+}
+
 fn is_extra(path: &Path) -> bool {
     let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
         return false;
     };
     let lower = stem.to_ascii_lowercase();
-    EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || SAMPLE_WORD.is_match(stem)
+    EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || is_sample(path)
 }
 
 impl Matcher for FilmMatcher {

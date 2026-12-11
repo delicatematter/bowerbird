@@ -35,6 +35,36 @@ impl Pack {
     }
 }
 
+/// How the torrent client stub mistreats a Release whose name ends in its group
+/// (`-STALL`, `-ERROR`, `-SAMPLE`), so Bowerbird's recovery can be watched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Misbehaviour {
+    /// Downloading forever, no data.
+    Stall,
+    /// qBittorrent's `error` state at once.
+    Error,
+    /// Completes with only a sample in it.
+    Sample,
+}
+
+impl Misbehaviour {
+    const ALL: [Self; 3] = [Self::Stall, Self::Error, Self::Sample];
+
+    pub fn group(self) -> &'static str {
+        match self {
+            Self::Stall => "STALL",
+            Self::Error => "ERROR",
+            Self::Sample => "SAMPLE",
+        }
+    }
+
+    pub fn of(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|m| name.ends_with(&format!("-{}", m.group())))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Magnet {
     /// 40 lowercase hex characters, as qBittorrent reports `hash`.
@@ -126,7 +156,9 @@ impl Magnet {
     /// What completion leaves, relative to the save path: always in a folder named after
     /// the Release, as most torrents are.
     pub fn video_files(&self) -> Vec<String> {
-        let files = if self.files.is_empty() {
+        let files = if Misbehaviour::of(&self.name) == Some(Misbehaviour::Sample) {
+            vec![format!("{}-sample.mkv", self.name)]
+        } else if self.files.is_empty() {
             vec![format!("{}.mkv", self.name)]
         } else {
             self.files.clone()

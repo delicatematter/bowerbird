@@ -79,7 +79,7 @@ Rust `PartState`, column `state`.
 | `downloading` | Release grabbed, in the download client. |
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
-| `needs_help` | A Processor or the Matcher gave up. |
+| `needs_help` | A Processor, naming or the Placer failed, or `engine.max_failures` Releases in a row were refused for it. Not searched until `refusal_clear`. |
 | `skipped` | Outside the Want's Scope. A running Job is cancelled at its next Step boundary once every Part it holds is skipped; otherwise the skipped Part is not placed. |
 
 **Out** (`ReleaseDates::is_out`, `out_day`): a Part is out once Releases can exist: at its digital or physical date, the day after its air date (UTC), or 90 days after cinema when none is known. **Fresh**: out for less than `engine.fresh_days`, so searched every `engine.fresh_interval_minutes`. Out decides `missing` over `unreleased`.
@@ -117,6 +117,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
 | Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; Torznab's `bowerbird_torznab::Indexers` fills it. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
+| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear` | A Release given up on for a Part, by name, with the reason: its Download failed, stalled (no progress for `engine.stall_minutes`, no data for `engine.stall_unstarted_minutes`) or vanished from the client, came out far smaller than the Release said, held no video for the Part, or was refused by a Processor or Verify. Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. |
 
 ## Placement
 
@@ -160,7 +161,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Made only when a Processor applies to the Download; files a Processor reads in place (`download`) are not copied. Not the Cargo workspace. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts the videos in a Download's RAR and zip archives into the Workspace, one nested level deep. |
 | Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
-| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a downloaded Release because it cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why; the Parts go back to `missing`. |
+| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a downloaded Release because it cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
@@ -261,6 +262,7 @@ What the Parser reads from a Release name.
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Want, Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
+| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Want, Parts, Release name and reason; a Part gone `needs_help` after too many, with the last reasons. |
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
