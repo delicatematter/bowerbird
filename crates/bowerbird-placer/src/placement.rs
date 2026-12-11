@@ -78,9 +78,9 @@ fn is_opnotsupp(_: &io::Error) -> bool {
 /// The file a Placement reads. Never written.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(transparent)]
-pub struct Source(PathBuf);
+pub struct SourcePath(PathBuf);
 
-impl Source {
+impl SourcePath {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
     }
@@ -93,9 +93,9 @@ impl Source {
 /// Where a Placement puts the file, replacing what is there.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(transparent)]
-pub struct Destination(PathBuf);
+pub struct DestinationPath(PathBuf);
 
-impl Destination {
+impl DestinationPath {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
     }
@@ -109,8 +109,8 @@ impl Destination {
 /// destination is replaced atomically: readers see the old file or the whole new one.
 #[derive(Debug, Clone)]
 pub struct Placement {
-    pub source: Source,
-    pub destination: Destination,
+    pub source: SourcePath,
+    pub destination: DestinationPath,
     pub methods: Vec<PlacementMethod>,
 }
 
@@ -158,7 +158,7 @@ fn describe(fell_back: &[Fallback]) -> String {
 }
 
 impl Placement {
-    pub fn new(source: Source, destination: Destination) -> Self {
+    pub fn new(source: SourcePath, destination: DestinationPath) -> Self {
         Self {
             source,
             destination,
@@ -356,8 +356,8 @@ mod tests {
             Placement {
                 methods: methods.to_vec(),
                 ..Placement::new(
-                    Source::new(self.path("source")),
-                    Destination::new(self.path("library/film.mkv")),
+                    SourcePath::new(self.path("source")),
+                    DestinationPath::new(self.path("library/film.mkv")),
                 )
             }
         }
@@ -449,8 +449,10 @@ mod tests {
             dir.placement(&[]).place_blocking(),
             Err(PlacementError::NoMethods)
         ));
-        let directory =
-            Placement::new(Source::new(dir.dir.path()), Destination::new(dir.path("x")));
+        let directory = Placement::new(
+            SourcePath::new(dir.dir.path()),
+            DestinationPath::new(dir.path("x")),
+        );
         assert!(matches!(
             directory.place_blocking(),
             Err(PlacementError::NotAFile(_))

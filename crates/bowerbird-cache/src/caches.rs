@@ -35,6 +35,10 @@ impl Default for CacheSettings {
     }
 }
 
+impl bowerbird_settings::SettingsSection for CacheSettings {
+    const KEY: &'static str = "cache";
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CacheKind {

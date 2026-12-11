@@ -7,7 +7,9 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::placement::{Destination, Fallback, Placement, PlacementError, PlacementMethod, Source};
+use crate::placement::{
+    DestinationPath, Fallback, Placement, PlacementError, PlacementMethod, SourcePath,
+};
 
 pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
     registry.register(PlaceFile)?;
@@ -17,9 +19,9 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceFileInput {
-    pub source: Source,
+    pub source: SourcePath,
     /// Replaced atomically if it exists.
-    pub destination: Destination,
+    pub destination: DestinationPath,
     /// Try only this method. Default: block_share, then hardlink, then copy.
     #[serde(default)]
     pub method: Option<PlacementMethod>,

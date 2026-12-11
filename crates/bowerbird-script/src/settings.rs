@@ -36,3 +36,7 @@ impl Default for ScriptSettings {
         }
     }
 }
+
+impl bowerbird_settings::SettingsSection for ScriptSettings {
+    const KEY: &'static str = "script";
+}

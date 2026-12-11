@@ -12,8 +12,8 @@ fn registry(mut settings: Settings) -> anyhow::Result<Registry> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
-    bowerbird_script::register(&mut registry, bowerbird_script::ScriptSettings::default())?;
-    let caches = bowerbird_cache::Caches::new(bowerbird_cache::CacheSettings::default());
+    bowerbird_script::register(&mut registry, settings.section()?)?;
+    let caches = bowerbird_cache::Caches::new(settings.section()?);
     bowerbird_cache::register(&mut registry, &caches)?;
     // A crate with tables adds its `Migrations` to this list.
     let store = Store::new(settings.section()?, &[]);

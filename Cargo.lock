@@ -295,6 +295,7 @@ name = "bowerbird-cache"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-settings",
  "futures",
  "schemars",
  "serde",
@@ -399,6 +400,7 @@ name = "bowerbird-script"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-settings",
  "rhai",
  "schemars",
  "serde",

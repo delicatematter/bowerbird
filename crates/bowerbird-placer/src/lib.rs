@@ -5,5 +5,5 @@ mod placement;
 
 pub use place_file::{PlaceFile, PlaceFileInput, PlaceFileOutput, register};
 pub use placement::{
-    Destination, Fallback, Placed, Placement, PlacementError, PlacementMethod, Source,
+    DestinationPath, Fallback, Placed, Placement, PlacementError, PlacementMethod, SourcePath,
 };
