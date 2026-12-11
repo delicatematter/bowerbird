@@ -142,6 +142,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
 | Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
+| Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
@@ -239,3 +240,5 @@ What the Parser reads from a Release name.
 | HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host rate limit, an optional cached GET. Not a Download client. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
+| Client category | | `qbittorrent.category` | The label a Download client files Bowerbird's Downloads under, so they list apart from the rest. Not a Newznab Category. |
+| Path mapping | `PathMapping` | `path_mappings` | A prefix swap from a Download client's paths to the same place as Bowerbird sees it. |

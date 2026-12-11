@@ -1,0 +1,92 @@
+use std::path::{Path, PathBuf};
+
+use bowerbird_settings::{Secret, SettingsSection};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct QbittorrentSettings {
+    /// The Web UI's address, e.g. `http://qbittorrent:8080`. Unset turns the client off.
+    pub url: Option<String>,
+    /// Unset when qBittorrent skips authentication for Bowerbird's address.
+    pub login: Option<QbittorrentLogin>,
+    /// Bowerbird adds every Download under this category and lists only this one.
+    pub category: String,
+    /// Where qBittorrent saves, in its own paths. Unset leaves it to the category.
+    pub save_path: Option<PathBuf>,
+    /// Prefix swaps from qBittorrent's paths to Bowerbird's; the first that matches wins.
+    pub path_mappings: Vec<PathMapping>,
+}
+
+impl Default for QbittorrentSettings {
+    fn default() -> Self {
+        Self {
+            url: None,
+            login: None,
+            category: "bowerbird".to_owned(),
+            save_path: None,
+            path_mappings: Vec::new(),
+        }
+    }
+}
+
+// No `resolve_paths`: these are qBittorrent's paths, not under Bowerbird's data dir.
+impl SettingsSection for QbittorrentSettings {
+    const KEY: &'static str = "qbittorrent";
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QbittorrentLogin {
+    pub username: Secret,
+    pub password: Secret,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathMapping {
+    /// A path as qBittorrent reports it, e.g. `/downloads`.
+    pub client: PathBuf,
+    /// The same place as Bowerbird sees it, e.g. `/data/torrents`.
+    pub local: PathBuf,
+}
+
+/// Unchanged when no mapping matches.
+pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
+    for mapping in mappings {
+        if let Ok(rest) = path.strip_prefix(&mapping.client) {
+            return mapping.local.join(rest);
+        }
+    }
+    path.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_by_whole_components_and_first_match_wins() {
+        let mappings = [
+            PathMapping {
+                client: "/downloads/films".into(),
+                local: "/media/films".into(),
+            },
+            PathMapping {
+                client: "/downloads".into(),
+                local: "/data/torrents".into(),
+            },
+        ];
+        let map = |p: &str| map_path(&mappings, Path::new(p));
+        assert_eq!(
+            map("/downloads/films/a.mkv"),
+            Path::new("/media/films/a.mkv")
+        );
+        assert_eq!(
+            map("/downloads/b/b.mkv"),
+            Path::new("/data/torrents/b/b.mkv")
+        );
+        assert_eq!(map("/downloadsX/c.mkv"), Path::new("/downloadsX/c.mkv"));
+    }
+}

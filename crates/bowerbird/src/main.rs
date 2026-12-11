@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
+use bowerbird_core::plugin::DownloadClient;
 use bowerbird_core::{EventBus, Profile, Registry};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_events::Events;
@@ -36,6 +37,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // Built once: clones share the connection pool and the per-host rate limit. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new(&settings.section()?)?;
+    let qbittorrent =
+        bowerbird_qbittorrent::Qbittorrent::new(settings.section()?, http.clone())?.map(Arc::new);
+    let download_client = qbittorrent
+        .clone()
+        .map(|client| client as Arc<dyn DownloadClient>);
+    bowerbird_qbittorrent::register(&mut registry, qbittorrent)?;
     let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
     let store = Store::new(
@@ -61,7 +68,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         settings.section()?,
         store.clone(),
         bus.clone(),
-        plugins(),
+        plugins(download_client),
         libraries,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
@@ -78,14 +85,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     })
 }
 
-/// The one place plugins are chosen. Indexers, Rules, the download client and the Matcher
-/// join as their crates land; until then a Job records which one it lacked.
-fn plugins() -> Plugins {
+/// The one place plugins are chosen. Indexers, Rules and the Matcher join as their crates
+/// land; until then a Job records which one it lacked.
+fn plugins(download_client: Option<Arc<dyn DownloadClient>>) -> Plugins {
     Plugins {
         indexers: BTreeMap::new(),
         parser: Arc::new(bowerbird_parser::FilmParser),
         rule_chains: None,
-        download_client: None,
+        download_client,
         processors: Vec::new(),
         matcher: None,
         placer: Arc::new(bowerbird_placer::FilePlacer),

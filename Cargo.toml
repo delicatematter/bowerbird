@@ -20,6 +20,7 @@ bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-observability = { path = "crates/bowerbird-observability" }
 bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
+bowerbird-qbittorrent = { path = "crates/bowerbird-qbittorrent" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-rules = { path = "crates/bowerbird-rules" }
 bowerbird-script = { path = "crates/bowerbird-script" }
@@ -57,6 +58,7 @@ serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 serde_json = "1"
 serde_path_to_error = "0.1"
+sha1 = "0.11"
 sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
