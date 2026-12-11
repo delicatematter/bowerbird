@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use bowerbird_core::id::{JobId, PartId, WantId};
-use bowerbird_core::plugin::ClientDownloadId;
+use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
 use bowerbird_library::media_file;
 use bowerbird_library::{MediaFile, NewMediaFile};
@@ -62,7 +62,7 @@ text_enum! {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: JobId,
     pub want_id: WantId,
@@ -75,6 +75,8 @@ pub struct Job {
     /// The chosen Release's name. Not the Release: its link can hold an API key.
     pub release_name: Option<String>,
     pub client_download_id: Option<ClientDownloadId>,
+    /// The Download's latest progress while the Job is running and the client has it.
+    pub download: Option<DownloadProgress>,
     /// RFC 3339, UTC.
     pub started_at: String,
     pub updated_at: String,
@@ -369,13 +371,24 @@ pub(crate) fn download_shared(
 
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
-        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id) FROM job";
+        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id)
+    FROM job";
 
 pub(crate) fn get(connection: &Connection, id: JobId) -> Result<JobRow, StoreError> {
-    connection
+    let mut row = connection
         .query_row(&format!("{SELECT} WHERE id = ?1"), [id.get()], read)
         .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))
+        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
+    with_download(connection, &mut row.job)?;
+    Ok(row)
+}
+
+/// The progress lives on the Parts (the store owns it), so `title_get` reads it too.
+fn with_download(connection: &Connection, job: &mut Job) -> Result<(), StoreError> {
+    if job.state == JobState::Running {
+        job.download = want::download_of(connection, &job.part_ids)?;
+    }
+    Ok(())
 }
 
 /// Oldest first, so the worker takes Jobs in the order they started.
@@ -445,7 +458,11 @@ pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>,
     params.push(i64::from(filter.limit).into());
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map(params_from_iter(params), |row| Ok(read(row)?.job))?;
-    Ok(rows.collect::<Result<Vec<Job>, rusqlite::Error>>()?)
+    let mut jobs = rows.collect::<Result<Vec<Job>, rusqlite::Error>>()?;
+    for job in &mut jobs {
+        with_download(connection, job)?;
+    }
+    Ok(jobs)
 }
 
 /// In the order they were recorded.
@@ -492,6 +509,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
             shadow: row.get(4)?,
             release_name: release.as_ref().map(|release| release.name.clone()),
             client_download_id: client_download_id.map(ClientDownloadId::new),
+            download: None,
             started_at: row.get(7)?,
             updated_at: row.get(8)?,
         },

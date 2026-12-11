@@ -9,9 +9,9 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
-| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), and its Wants not cancelled (`want_count`). |
+| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
-| Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
+| Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
 | Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` and `title_get` (`seasons[]`); a film's one group has no season. |
 | Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. A seasonless show Part holds its Absolute number here until a match gives it a season. |
@@ -190,6 +190,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
+| Download progress | `DownloadProgress` | `Job::download`, `downloads` | A running Download's latest Download status without its files, with the Parts it is for. On a Job, `download` is its Download's progress; `title_get` and `title_list` list them as `downloads`. Its `state` tells a queued Download from one downloading; their Parts are `downloading` either way. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
 | File match | `FileMatch` | | A file the Matcher assigned to a Part. |
 
@@ -253,6 +254,7 @@ What the Parser reads from a Release name.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
+| Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Want, Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |

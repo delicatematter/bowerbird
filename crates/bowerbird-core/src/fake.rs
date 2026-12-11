@@ -126,6 +126,10 @@ impl FakeDownloadClient {
                 progress: 1.0,
                 message: None,
                 files,
+                bytes: None,
+                bytes_done: None,
+                bytes_per_second: None,
+                seconds_left: None,
             },
         );
     }
@@ -156,6 +160,10 @@ impl DownloadClient for FakeDownloadClient {
                 progress: 0.0,
                 message: None,
                 files: Vec::new(),
+                bytes: None,
+                bytes_done: None,
+                bytes_per_second: None,
+                seconds_left: None,
             },
         );
         future::ready(Ok(id)).boxed()
@@ -342,6 +350,7 @@ mod tests {
             state: PartState::Processing,
             season: None,
             number: None,
+            name: None,
             release_dates: ReleaseDates::default(),
         };
         let matches = matcher.match_files(&title, &[part], &status.files);

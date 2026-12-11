@@ -28,6 +28,9 @@ pub struct Part {
     /// air date or Absolute number before any match.
     pub season: Option<u32>,
     pub number: Option<u32>,
+    /// An episode's name from the metadata source.
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub release_dates: ReleaseDates,
 }

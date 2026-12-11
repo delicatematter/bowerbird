@@ -346,6 +346,7 @@ mod tests {
             state,
             season,
             number,
+            name: None,
             release_dates: ReleaseDates::default(),
         }
     }

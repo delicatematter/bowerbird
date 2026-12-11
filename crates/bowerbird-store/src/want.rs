@@ -1,10 +1,10 @@
 //! Want, Title and Part rows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, Part,
     PartChange, PartState, Scope, Selection, StoredWantState, Title, Want, WantState,
@@ -247,6 +247,7 @@ fn merge_parts(
         )?;
         refreshed.redated.push(known.id);
     }
+    set_part_names(connection, want.title.id, &metadata.parts)?;
     Ok(refreshed)
 }
 
@@ -287,13 +288,14 @@ pub fn add_part(
         state: PartState::Skipped,
         season: metadata.season,
         number: metadata.number,
+        name: metadata.name.clone(),
         release_dates: metadata.release_dates.clone(),
     };
     let state = want.scope.resolve(&part, announced, false, today);
     let dates = &part.release_dates;
     connection.execute(
-        "INSERT INTO part (title_id, state, season, number, cinema, digital, physical, air)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO part (title_id, state, season, number, cinema, digital, physical, air, name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             want.title.id.get(),
             state.as_str(),
@@ -303,6 +305,7 @@ pub fn add_part(
             &dates.digital,
             &dates.physical,
             &dates.air,
+            &part.name,
         ),
     )?;
     Ok(PartId::new(connection.last_insert_rowid()))
@@ -530,12 +533,16 @@ pub struct TitleFilter {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TitleSummary {
     pub title: Title,
-    /// Parts not `skipped`.
+    /// Parts out and not `skipped`.
     pub parts_wanted: u32,
     /// Of those, the ones in the Library.
     pub parts_available: u32,
+    /// Parts not out yet and not `skipped`; not in `parts_wanted`.
+    pub parts_unreleased: u32,
     /// Wants for it that are not cancelled; 0 for a Title only adopted from disk.
     pub want_count: u32,
+    /// Its running Downloads, one each.
+    pub downloads: Vec<DownloadProgress>,
 }
 
 /// One page of Titles by name, and how many match the filter in all.
@@ -565,8 +572,10 @@ pub fn titles(
     )?;
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS},
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state != ?3),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id
+                 AND part.state NOT IN (?3, ?8)),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?4),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?8),
              (SELECT count(*) FROM want WHERE want.title_id = title.id
                  AND want.state IS NOT ?7)
          FROM title WHERE {condition}
@@ -582,17 +591,25 @@ pub fn titles(
             filter.limit,
             filter.offset,
             StoredWantState::Cancelled.as_str(),
+            PartState::Unreleased.as_str(),
         ),
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
                 parts_wanted: row.get(8)?,
                 parts_available: row.get(9)?,
-                want_count: row.get(10)?,
+                parts_unreleased: row.get(10)?,
+                want_count: row.get(11)?,
+                downloads: Vec::new(),
             })
         },
     )?;
-    let titles = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    let mut titles = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    let ids: Vec<TitleId> = titles.iter().map(|summary| summary.title.id).collect();
+    let mut downloads = downloads(connection, &ids)?;
+    for summary in &mut titles {
+        summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
+    }
     Ok((titles, total))
 }
 
@@ -630,7 +647,7 @@ pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError>
 fn wanted(connection: &Connection, state: PartState) -> Result<Vec<WantedPart>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT want.id, want.profile_id, part.id, part.title_id, part.state, part.season,
-             part.number, part.cinema, part.digital, part.physical, part.air
+             part.number, part.cinema, part.digital, part.physical, part.air, part.name
          FROM want JOIN part ON part.title_id = want.title_id
          WHERE want.state IS NULL AND part.state = ?1
          ORDER BY want.id, part.season, part.number, part.id",
@@ -642,6 +659,7 @@ fn wanted(connection: &Connection, state: PartState) -> Result<Vec<WantedPart>, 
             state: parsed(row, 4)?,
             season: row.get(5)?,
             number: row.get(6)?,
+            name: row.get(11)?,
             release_dates: ReleaseDates {
                 cinema: row.get(7)?,
                 digital: row.get(8)?,
@@ -938,15 +956,105 @@ fn set_kind(connection: &Connection, id: TitleId, kind: Kind) -> Result<(), Stor
     Ok(())
 }
 
+/// A Part leaving `downloading` forgets its Download progress.
 pub fn set_part_state(
     connection: &Connection,
     id: PartId,
     state: PartState,
 ) -> Result<(), StoreError> {
     connection.execute(
-        "UPDATE part SET state = ?2 WHERE id = ?1",
-        (id.get(), state.as_str()),
+        "UPDATE part SET state = ?2, download = CASE WHEN ?2 = ?3 THEN download END
+         WHERE id = ?1",
+        (id.get(), state.as_str(), PartState::Downloading.as_str()),
     )?;
+    Ok(())
+}
+
+/// Keeps the progress on each of its Parts still `downloading`.
+pub fn set_download(
+    connection: &Connection,
+    progress: &DownloadProgress,
+) -> Result<(), StoreError> {
+    let ids: Vec<i64> = progress.part_ids.iter().map(|id| id.get()).collect();
+    connection.execute(
+        "UPDATE part SET download = ?2
+         WHERE id IN (SELECT value FROM json_each(?1)) AND state = ?3",
+        (
+            serde_json::to_string(&ids)?,
+            serde_json::to_string(progress)?,
+            PartState::Downloading.as_str(),
+        ),
+    )?;
+    Ok(())
+}
+
+/// The Download progress of each Title's Parts, one per Download.
+pub fn downloads(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashMap<TitleId, Vec<DownloadProgress>>, StoreError> {
+    let ids: Vec<i64> = title_ids.iter().map(|id| id.get()).collect();
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT title_id, download FROM part
+         WHERE download IS NOT NULL AND title_id IN (SELECT value FROM json_each(?1))
+         ORDER BY title_id, download",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
+        let text: String = row.get(1)?;
+        let progress: DownloadProgress = serde_json::from_str(&text).map_err(|e| invalid(1, e))?;
+        Ok((TitleId::new(row.get(0)?), progress))
+    })?;
+    let mut downloads: HashMap<TitleId, Vec<DownloadProgress>> = HashMap::new();
+    for row in rows {
+        let (title_id, progress) = row?;
+        let of_title = downloads.entry(title_id).or_default();
+        // Parts written apart can differ by a poll; Jobs sharing a Download each name their own Parts.
+        match of_title
+            .iter_mut()
+            .find(|known| known.client_download_id == progress.client_download_id)
+        {
+            Some(known) => {
+                known.part_ids.extend(progress.part_ids);
+                known.part_ids.sort_unstable();
+                known.part_ids.dedup();
+            }
+            None => of_title.push(progress),
+        }
+    }
+    Ok(downloads)
+}
+
+/// The progress of the Download these Parts are in, if one is running.
+pub fn download_of(
+    connection: &Connection,
+    part_ids: &[PartId],
+) -> Result<Option<DownloadProgress>, StoreError> {
+    let ids: Vec<i64> = part_ids.iter().map(|id| id.get()).collect();
+    let text: Option<String> = connection
+        .query_row(
+            "SELECT download FROM part
+             WHERE download IS NOT NULL AND id IN (SELECT value FROM json_each(?1))
+             ORDER BY id LIMIT 1",
+            [serde_json::to_string(&ids)?],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
+}
+
+/// Names each Part after the metadata, matched by season and number.
+fn set_part_names(
+    connection: &Connection,
+    title_id: TitleId,
+    parts: &[PartMetadata],
+) -> Result<(), StoreError> {
+    for part in parts {
+        connection.execute(
+            "UPDATE part SET name = ?4
+             WHERE title_id = ?1 AND season IS ?2 AND number IS ?3 AND name IS NOT ?4",
+            (title_id.get(), part.season, part.number, &part.name),
+        )?;
+    }
     Ok(())
 }
 
@@ -977,7 +1085,7 @@ pub fn comparable(name: &str) -> String {
 }
 
 const PART_SELECT: &str =
-    "SELECT id, title_id, state, season, number, cinema, digital, physical, air FROM part";
+    "SELECT id, title_id, state, season, number, cinema, digital, physical, air, name FROM part";
 
 fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     Ok(Part {
@@ -986,6 +1094,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
         state: parsed(row, 2)?,
         season: row.get(3)?,
         number: row.get(4)?,
+        name: row.get(9)?,
         release_dates: ReleaseDates {
             cinema: row.get(5)?,
             digital: row.get(6)?,

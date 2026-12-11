@@ -13,6 +13,13 @@ pub(crate) struct TorrentInfo {
     pub state: String,
     pub progress: f32,
     pub size: u64,
+    #[serde(default)]
+    pub amount_left: Option<u64>,
+    #[serde(default)]
+    pub dlspeed: Option<u64>,
+    /// Seconds; [`NO_ETA`] when qBittorrent cannot tell.
+    #[serde(default)]
+    pub eta: Option<u64>,
     pub save_path: PathBuf,
     #[serde(default)]
     pub category: String,
@@ -24,6 +31,9 @@ pub(crate) struct TorrentInfo {
     #[serde(default)]
     pub content_path: PathBuf,
 }
+
+/// qBittorrent's "infinity": 100 days.
+pub(crate) const NO_ETA: u64 = 8_640_000;
 
 impl TorrentInfo {
     /// What `/torrents/files` names are relative to right now.

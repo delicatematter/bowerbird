@@ -319,6 +319,7 @@ mod tests {
             state,
             season: Some(season),
             number: Some(number),
+            name: None,
             release_dates: Default::default(),
         };
         let parts = [

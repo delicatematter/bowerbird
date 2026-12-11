@@ -354,6 +354,7 @@ mod tests {
             state: PartState::Downloading,
             season: None,
             number: None,
+            name: None,
             release_dates: ReleaseDates::default(),
         };
         let file = |path: &str, bytes: u64| DownloadFile {

@@ -2,6 +2,7 @@
 //! want_add to a placed file with nothing faked inside Bowerbird.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -28,6 +29,11 @@ impl Drop for Bowerbird {
 
 impl Bowerbird {
     async fn start(dir: &Path) -> Self {
+        Self::start_downloading_for(dir, Duration::from_millis(10)..Duration::from_millis(50)).await
+    }
+
+    /// The qBittorrent Stub takes between `takes.start` and `takes.end` for each Download.
+    async fn start_downloading_for(dir: &Path, takes: Range<Duration>) -> Self {
         let stubs = Stubs::start(StubSettings {
             host: [127, 0, 0, 1].into(),
             tmdb_port: 0,
@@ -35,8 +41,8 @@ impl Bowerbird {
             qbittorrent_port: 0,
             qbittorrent: QbittorrentStubSettings {
                 downloads: dir.join("downloads"),
-                min_duration: Duration::from_millis(10),
-                max_duration: Duration::from_millis(50),
+                min_duration: takes.start,
+                max_duration: takes.end,
             },
         })
         .await
@@ -141,6 +147,20 @@ engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
         }
     }
 
+    /// The names of the Events about the Want, oldest first.
+    async fn events_of(&self, want_id: &Value) -> Vec<String> {
+        let listed = self.call("event_list", json!({"limit": 500})).await;
+        let mut names: Vec<String> = listed["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["want"]["id"] == *want_id)
+            .map(|event| event["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.reverse();
+        names
+    }
+
     async fn media_files(&self, title_id: &Value) -> Vec<String> {
         let title = self.call("title_get", json!({"title_id": title_id})).await;
         let files = title["media_files"].as_array().unwrap();
@@ -199,4 +219,115 @@ async fn an_anime_episode_is_searched_by_its_absolute_number() {
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].contains("S02E03"), "{files:?}");
+}
+
+#[tokio::test]
+async fn a_running_download_reports_progress_and_each_step_an_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let takes = Duration::from_secs(2)..Duration::from_secs(3);
+    let bowerbird = Bowerbird::start_downloading_for(dir.path(), takes).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+
+    // The engine polls each second, so it sees the Download mid-way at least once.
+    let started = Instant::now();
+    let (job, title_id) = loop {
+        let jobs = bowerbird
+            .call("job_list", json!({"want_id": want["id"]}))
+            .await;
+        let job = &jobs["jobs"][0];
+        let progress = job["download"]["progress"].as_f64().unwrap_or(0.0);
+        if job["download"]["state"] == "downloading" && progress > 0.0 {
+            let got = bowerbird
+                .call("want_get", json!({"want_id": want["id"]}))
+                .await;
+            break (job.clone(), got["want"]["title"]["id"].clone());
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "no progress: {jobs:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let download = &job["download"];
+    assert!(download["progress"].as_f64().unwrap() < 1.0, "{download}");
+    assert!(download["bytes"].as_u64().unwrap() > 0, "{download}");
+    assert!(
+        download["bytes_per_second"].as_u64().unwrap() > 0,
+        "{download}"
+    );
+    assert!(download["seconds_left"].as_u64().is_some(), "{download}");
+    assert_eq!(download["part_ids"], job["part_ids"]);
+
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(title["downloads"].as_array().unwrap().len(), 1, "{title:#}");
+    let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
+    let summary = listed["titles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|summary| summary["title"]["id"] == title_id)
+        .unwrap();
+    assert_eq!(
+        summary["downloads"].as_array().unwrap().len(),
+        1,
+        "{summary:#}"
+    );
+    assert_eq!(
+        summary["downloads"][0]["client_download_id"],
+        job["client_download_id"]
+    );
+
+    bowerbird.placed(&want["id"]).await;
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(title["downloads"], json!([]), "forgotten once placed");
+    let events = bowerbird.events_of(&want["id"]).await;
+    let steps: Vec<&str> = events
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.starts_with("release_"))
+        .collect();
+    assert_eq!(
+        steps,
+        ["release_chosen", "release_grabbed", "release_placed"],
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn episodes_carry_their_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "series", "name": "Breaking Bad",
+                     "scope": {"selection": {"seasons": [1]}, "future": false},
+                     "profile_id": "1080p", "library_id": "shows"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let title = bowerbird
+        .call(
+            "title_get",
+            json!({"title_id": placed["want"]["title"]["id"]}),
+        )
+        .await;
+    let first = title["seasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["season"] == 1)
+        .unwrap();
+    assert_eq!(first["parts"][0]["name"], "Pilot", "{first:#}");
+    let listed = bowerbird
+        .call("title_list", json!({"name": "Breaking Bad"}))
+        .await;
+    let summary = &listed["titles"][0];
+    assert_eq!(
+        (
+            summary["parts_wanted"].clone(),
+            summary["parts_available"].clone()
+        ),
+        (json!(7), json!(7)),
+        "{summary:#}"
+    );
 }

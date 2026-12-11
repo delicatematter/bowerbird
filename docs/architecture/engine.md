@@ -101,3 +101,9 @@
 **Over:** a table of refresh times; storing the status on the Title.
 **Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy the schedule nothing.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
+
+### Download progress lives on the Part rows, written each poll
+**Chose:** while a Job waits in Fetch, every poll writes the client's Download progress to each of its Parts (`part.download`, cleared when a Part leaves `downloading`); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state.
+**Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.
+**Because:** `title_get` and `title_list` live below the engine and cannot read its memory or tables, and a CLI process has no worker at all. The cost is one UPDATE per poll per running Download. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
+**Revisit if:** many Downloads at a short poll interval make the writes visible.

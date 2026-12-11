@@ -5,6 +5,7 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::id::PartId;
 use crate::operation::OperationError;
 use crate::release::Release;
 use crate::text_enum;
@@ -60,6 +61,59 @@ pub struct DownloadStatus {
     pub message: Option<String>,
     /// Empty until the client knows them, e.g. a magnet before its metadata arrives.
     pub files: Vec<DownloadFile>,
+    /// `None` where the client does not say.
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    #[serde(default)]
+    pub bytes_done: Option<u64>,
+    #[serde(default)]
+    pub bytes_per_second: Option<u64>,
+    /// `None` also when the client cannot tell, e.g. no peers.
+    #[serde(default)]
+    pub seconds_left: Option<u64>,
+}
+
+/// A running Download's latest Download status, without its files: what a page shows
+/// without asking the client.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DownloadProgress {
+    pub client_download_id: ClientDownloadId,
+    /// Every Part the Download is for.
+    pub part_ids: Vec<PartId>,
+    /// `queued` waits in the client's queue; the Parts are `downloading` either way.
+    pub state: DownloadState,
+    /// 0.0 to 1.0.
+    pub progress: f32,
+    pub bytes: Option<u64>,
+    pub bytes_done: Option<u64>,
+    pub bytes_per_second: Option<u64>,
+    pub seconds_left: Option<u64>,
+    pub message: Option<String>,
+}
+
+impl DownloadProgress {
+    pub fn new(
+        client_download_id: ClientDownloadId,
+        part_ids: Vec<PartId>,
+        status: &DownloadStatus,
+    ) -> Self {
+        let progress = if status.progress.is_nan() {
+            0.0
+        } else {
+            status.progress.clamp(0.0, 1.0)
+        };
+        Self {
+            client_download_id,
+            part_ids,
+            state: status.state,
+            progress,
+            bytes: status.bytes,
+            bytes_done: status.bytes_done,
+            bytes_per_second: status.bytes_per_second,
+            seconds_left: status.seconds_left,
+            message: status.message.clone(),
+        }
+    }
 }
 
 text_enum! {

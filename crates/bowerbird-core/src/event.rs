@@ -2,8 +2,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::LibraryId;
+use crate::id::{JobId, LibraryId};
 use crate::part::Part;
+use crate::plugin::ClientDownloadId;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
 
@@ -38,6 +39,30 @@ pub enum Event {
     ConfigApplied {
         changes: Vec<ConfigChange>,
     },
+    /// Decide chose the Release a Job grabs; not in shadow mode.
+    ReleaseChosen {
+        job_id: JobId,
+        want: Want,
+        /// Every Part the Release holds that the Job takes.
+        parts: Vec<Part>,
+        release_name: String,
+    },
+    /// Fetch handed the Release to the download client.
+    ReleaseGrabbed {
+        job_id: JobId,
+        want: Want,
+        parts: Vec<Part>,
+        release_name: String,
+        client_download_id: ClientDownloadId,
+    },
+    /// Place put files in the Library: one per Job, with the Parts it placed. Each also
+    /// gets a `part_available`.
+    ReleasePlaced {
+        job_id: JobId,
+        want: Want,
+        parts: Vec<Part>,
+        release_name: Option<String>,
+    },
     /// A Job placed the Part in the Library: the Announce stage.
     PartAvailable {
         title: Title,
@@ -68,6 +93,9 @@ impl Event {
             Self::WantResumed { .. } => "want_resumed",
             Self::WantCancelled { .. } => "want_cancelled",
             Self::ConfigApplied { .. } => "config_applied",
+            Self::ReleaseChosen { .. } => "release_chosen",
+            Self::ReleaseGrabbed { .. } => "release_grabbed",
+            Self::ReleasePlaced { .. } => "release_placed",
             Self::PartAvailable { .. } => "part_available",
             Self::LibraryScanned { .. } => "library_scanned",
         }

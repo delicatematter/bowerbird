@@ -338,6 +338,7 @@ mod tests {
             state,
             season: Some(season),
             number: Some(number),
+            name: None,
             release_dates: ReleaseDates {
                 digital: Some("2025-01-01".into()),
                 ..ReleaseDates::default()

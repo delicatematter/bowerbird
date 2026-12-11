@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, RemoveFiles,
-    SearchQuery, SourcePath, TitleQuery, Workspace,
+    ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
+    DownloadStatus, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, KindReceiver, Library, OperationError, Part, PartState,
@@ -498,8 +498,8 @@ impl Engine {
             (_, Stage::Search | Stage::Decide, _, _) => {
                 Some(self.search_and_decide(job, &want, &held, parts).await)
             }
-            (_, Stage::Fetch, Some(release), None) => self.fetch(release).await,
-            (_, Stage::Fetch, _, Some(id)) => self.watch(id).await,
+            (_, Stage::Fetch, Some(release), None) => self.fetch(job, &want, &held, release).await,
+            (_, Stage::Fetch, _, Some(id)) => self.watch(job, id).await,
             (_, Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
                 let release_name = release.as_ref().map(|r| r.name.as_str());
                 self.process_and_place(job, &want, held, release_name, id)
@@ -634,6 +634,7 @@ impl Engine {
         let found = releases.len();
         let parser = bowerbird_parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
+        let all_parts = parts.clone();
         // Script Rules are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
@@ -687,6 +688,15 @@ impl Engine {
             };
         }
         steps.push(choose);
+        let event = Event::ReleaseChosen {
+            job_id: job.id,
+            want: want.clone(),
+            parts: all_parts
+                .into_iter()
+                .filter(|part| chosen.held.contains(&part.id))
+                .collect(),
+            release_name: chosen.release.name.clone(),
+        };
         Transition {
             stage: Stage::Fetch,
             state: JobState::Running,
@@ -694,7 +704,7 @@ impl Engine {
             release: Some(chosen.release.clone()),
             client_download_id: None,
             steps,
-            events: Vec::new(),
+            events: vec![event],
             parts: Some(chosen.held.clone()),
             media_files: Vec::new(),
             retire: false,
@@ -703,7 +713,13 @@ impl Engine {
 
     /// A crash between `add` and the write below adds the Release again on restart; a
     /// torrent client sees the same info hash and keeps one.
-    async fn fetch(&self, release: &Release) -> Option<Transition> {
+    async fn fetch(
+        &self,
+        job: &Job,
+        want: &Want,
+        held: &[Part],
+        release: &Release,
+    ) -> Option<Transition> {
         let Some(client) = &self.inner.plugins.download_client else {
             return Some(stopped(Stop {
                 part_state: PartState::NeedsHelp,
@@ -724,6 +740,19 @@ impl Engine {
                     format!("added as {id}"),
                 );
                 step.release_name = Some(release.name.clone());
+                let event = Event::ReleaseGrabbed {
+                    job_id: job.id,
+                    want: want.clone(),
+                    parts: held
+                        .iter()
+                        .map(|part| Part {
+                            state: PartState::Downloading,
+                            ..part.clone()
+                        })
+                        .collect(),
+                    release_name: release.name.clone(),
+                    client_download_id: id.clone(),
+                };
                 Some(Transition {
                     stage: Stage::Fetch,
                     state: JobState::Running,
@@ -731,7 +760,7 @@ impl Engine {
                     release: None,
                     client_download_id: Some(id),
                     steps: vec![step],
-                    events: Vec::new(),
+                    events: vec![event],
                     parts: None,
                     media_files: Vec::new(),
                     retire: false,
@@ -753,11 +782,26 @@ impl Engine {
         }
     }
 
-    async fn watch(&self, id: &ClientDownloadId) -> Option<Transition> {
+    /// Keeps the Download's progress on its Parts while it runs: a store write per poll.
+    async fn watch(&self, job: &Job, id: &ClientDownloadId) -> Option<Transition> {
         let status = match self.status(Stage::Fetch, id).await {
             Ok(status) => status?,
             Err(stop) => return Some(stopped(stop)),
         };
+        if matches!(
+            status.state,
+            DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
+        ) {
+            let progress = DownloadProgress::new(id.clone(), job.part_ids.clone(), &status);
+            let written = self
+                .inner
+                .store
+                .call(move |c| want::set_download(c, &progress))
+                .await;
+            if let Err(error) = written {
+                tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
+            }
+        }
         match status.state {
             DownloadState::Completed => Some(Transition {
                 stage: Stage::Process,
@@ -905,14 +949,40 @@ impl Engine {
                 &workspace_dir,
                 &want.title,
                 &want.library_id,
-                held,
+                held.clone(),
                 release_name,
                 status.files,
             )
             .await
-            .map(|transition| Transition {
-                retire,
-                ..transition
+            .map(|mut transition| {
+                let placed: Vec<Part> = held
+                    .into_iter()
+                    .filter(|part| {
+                        transition
+                            .media_files
+                            .iter()
+                            .any(|file| file.part_id == part.id)
+                    })
+                    .map(|part| Part {
+                        state: PartState::Available,
+                        ..part
+                    })
+                    .collect();
+                if !placed.is_empty() {
+                    transition.events.insert(
+                        0,
+                        Event::ReleasePlaced {
+                            job_id: job.id,
+                            want: want.clone(),
+                            parts: placed,
+                            release_name: release_name.map(str::to_owned),
+                        },
+                    );
+                }
+                Transition {
+                    retire,
+                    ..transition
+                }
             });
         if !self.inner.plugins.processors.is_empty() {
             remove_dir(workspace_dir).await;

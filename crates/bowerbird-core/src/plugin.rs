@@ -12,7 +12,8 @@ mod processor;
 mod rule;
 
 pub use download_client::{
-    ClientDownloadId, DownloadClient, DownloadFile, DownloadState, DownloadStatus, RemoveFiles,
+    ClientDownloadId, DownloadClient, DownloadFile, DownloadProgress, DownloadState,
+    DownloadStatus, RemoveFiles,
 };
 pub use indexer_protocol::{IndexerProtocol, SearchQuery};
 pub use matcher::{FileMatch, Matcher};

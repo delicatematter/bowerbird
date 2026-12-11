@@ -54,6 +54,21 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Whiplash", 244786, "tt2582802", "2014-10-10"),
 ];
 
+/// Episode names by show and season; the rest are "Episode N".
+const EPISODE_NAMES: &[(&str, u32, &[&str])] = &[(
+    "Breaking Bad",
+    1,
+    &[
+        "Pilot",
+        "Cat's in the Bag...",
+        "...And the Bag's in the River",
+        "Cancer Man",
+        "Gray Matter",
+        "Crazy Handful of Nothin'",
+        "A No-Rough-Stuff-Type Deal",
+    ],
+)];
+
 /// Name, TMDB id, TVDB id, IMDb id, first air date, episodes per season, and whether the
 /// last season is airing now.
 type ShowRow = (
@@ -234,7 +249,7 @@ impl Catalogue {
                             } else {
                                 add_days(first_air, 365 * (number as i64 - 1))
                             };
-                            season(number as u32, count, start)
+                            season(name, number as u32, count, start)
                         })
                         .collect();
                     Show {
@@ -305,12 +320,18 @@ impl Catalogue {
     }
 }
 
-fn season(number: u32, count: u32, start: Date) -> Season {
+fn season(show: &str, number: u32, count: u32, start: Date) -> Season {
+    let names = EPISODE_NAMES
+        .iter()
+        .find(|(name, season, _)| *name == show && *season == number)
+        .map_or(&[][..], |(_, _, names)| *names);
     let episodes = (1..=count)
         .map(|episode| Episode {
             season: number,
             number: episode,
-            name: format!("Episode {episode}"),
+            name: names
+                .get(episode as usize - 1)
+                .map_or_else(|| format!("Episode {episode}"), |name| (*name).to_owned()),
             air: add_days(start, 7 * (i64::from(episode) - 1)),
         })
         .collect();

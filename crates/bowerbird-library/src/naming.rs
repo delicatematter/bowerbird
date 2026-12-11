@@ -158,6 +158,7 @@ mod tests {
             state: PartState::Missing,
             season,
             number,
+            name: None,
             release_dates: ReleaseDates::default(),
         }
     }

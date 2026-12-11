@@ -1,6 +1,7 @@
 //! Registers the library operations; `title_list` and `title_get` live here.
 
 use bowerbird_core::id::TitleId;
+use bowerbird_core::plugin::DownloadProgress;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, KindReceiver, Library, Operation, OperationError,
     Registry, RegistryError, Title, Want,
@@ -72,8 +73,9 @@ pub struct TitleList {
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
     const DESCRIPTION: &'static str = "List Titles by name, with how many of their Parts are \
-        wanted and how many of those are available. Titles adopted by library_scan are here \
-        without a Want.";
+        out and wanted, how many of those are available, how many are not out yet, and the \
+        progress of their running Downloads. Titles adopted by library_scan are here without \
+        a Want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;
@@ -118,6 +120,8 @@ pub struct TitleGetOutput {
     pub media_files: Vec<MediaFile>,
     /// Oldest first; empty for a Title only adopted from disk.
     pub wants: Vec<Want>,
+    /// Its running Downloads, one each, with the Parts they are for.
+    pub downloads: Vec<DownloadProgress>,
 }
 
 pub struct TitleGet {
@@ -126,8 +130,8 @@ pub struct TitleGet {
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str =
-        "Get one Title with its Parts by season, their media files and the Wants for it.";
+    const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
+        files, the Wants for it and the progress of its running Downloads.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -146,6 +150,9 @@ impl Operation for TitleGet {
                     seasons: by_season(want::parts(connection, id)?),
                     media_files: media_file::live_of_title(connection, id)?,
                     wants: want::of_title(connection, id)?,
+                    downloads: want::downloads(connection, &[id])?
+                        .remove(&id)
+                        .unwrap_or_default(),
                 })
             })
             .await?)

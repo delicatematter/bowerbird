@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 
 use crate::info_hash::InfoHash;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
-use crate::torrent::{TorrentFile, TorrentInfo, download_state};
+use crate::torrent::{NO_ETA, TorrentFile, TorrentInfo, download_state};
 
 /// What `torrents/add` gets: never the Indexer's URL, which may hold an API key.
 enum Upload {
@@ -321,6 +321,10 @@ impl Qbittorrent {
             progress: info.progress,
             message,
             files,
+            bytes: Some(info.size),
+            bytes_done: info.amount_left.map(|left| info.size.saturating_sub(left)),
+            bytes_per_second: info.dlspeed,
+            seconds_left: info.eta.filter(|eta| *eta < NO_ETA),
         })
     }
 
