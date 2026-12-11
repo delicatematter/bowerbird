@@ -146,5 +146,8 @@ What the Parser reads from a Release name.
 | Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
+| Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |
+| Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
+| HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host rate limit, an optional cached GET. Not a Download client. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | | `shadow` | Decide and log, never grab. |

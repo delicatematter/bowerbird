@@ -148,7 +148,8 @@ async fn call_remote(server: &str, name: &str, args: &Value) -> anyhow::Result<V
         server.trim_end_matches('/'),
         bowerbird_rest::OPERATIONS_PATH
     );
-    let response = reqwest::Client::new()
+    let response = bowerbird_http::client_builder()?
+        .build()?
         .post(&url)
         .json(args)
         .send()

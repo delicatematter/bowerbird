@@ -8,7 +8,9 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
+bowerbird-http.workspace = true
 bowerbird-mcp.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true
@@ -16,7 +18,6 @@ bowerbird-rest.workspace = true
 bowerbird-script.workspace = true
 bowerbird-ui.workspace = true
 clap.workspace = true
-reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

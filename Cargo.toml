@@ -9,7 +9,9 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+bowerbird-cache = { path = "crates/bowerbird-cache" }
 bowerbird-core = { path = "crates/bowerbird-core" }
+bowerbird-http = { path = "crates/bowerbird-http" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
@@ -31,11 +33,13 @@ rustix = { version = "1", features = ["fs"] }
 schemars = "1.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "io-std"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "fs", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+webpki-root-certs = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

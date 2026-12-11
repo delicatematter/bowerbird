@@ -10,6 +10,8 @@ fn registry() -> anyhow::Result<Registry> {
     bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
     bowerbird_script::register(&mut registry, bowerbird_script::ScriptSettings::default())?;
+    let caches = bowerbird_cache::Caches::new(bowerbird_cache::CacheSettings::default());
+    bowerbird_cache::register(&mut registry, &caches)?;
     system::register(&mut registry)?;
     Ok(registry)
 }

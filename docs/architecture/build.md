@@ -13,10 +13,10 @@
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### TLS roots compiled in
-**Chose:** the image carries no CA file, so TLS roots must be compiled into the binary (`webpki-roots`, tracked in #11).
-**Over:** a CA bundle copied into the image.
-**Because:** the image is `FROM scratch` and hard rule 1 allows no runtime dependency; a CA file is one more thing the binary needs from outside.
-**Revisit if:** an operator needs a private CA; then add a settings path for extra roots, not a system store.
+**Chose:** Mozilla's roots from `webpki-root-certs`, set with reqwest's `tls_certs_only` in `bowerbird_http::client_builder`.
+**Over:** reqwest's default platform verifier, which reads `/etc/ssl/certs` on Linux.
+**Because:** the image is `FROM scratch` with no CA store, and hard rule 1 allows no runtime dependency. The verifier stays linked (reqwest's `rustls` feature pulls it in) but is never called. Roots update when the crate does, not with the host.
+**Revisit if:** someone needs a private CA; add a setting that merges extra roots.
 
 ### Images assembled by crane, not Docker
 **Chose:** `crane` in `image.yml`, onto an empty base.
