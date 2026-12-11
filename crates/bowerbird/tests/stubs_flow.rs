@@ -64,9 +64,10 @@ impl Bowerbird {
             &format!(
                 "paths: {{data_dir: '{data}'}}
 serve: {{listen: '127.0.0.1:{port}'}}
-http: {{per_host_interval_ms: 0}}
+http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
 observability: {{log_level: warn}}
-tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}}}}
+tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
+       rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0,
           stall_minutes: 0.05, stall_unstarted_minutes: 0.02}}

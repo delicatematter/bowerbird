@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use crate::lock_or_reset;
+
 /// Spaces requests to one host at least `interval` apart, in arrival order.
-pub(crate) struct HostRateLimit {
+pub(crate) struct HostInterval {
     interval: Duration,
     next_slot: Mutex<HashMap<String, Instant>>,
 }
 
-impl HostRateLimit {
+impl HostInterval {
     pub(crate) fn new(interval: Duration) -> Self {
         Self {
             interval,
@@ -23,16 +25,7 @@ impl HostRateLimit {
             return;
         }
         let slot = {
-            let mut next_slot = match self.next_slot.lock() {
-                Ok(guard) => guard,
-                // Only timestamps; forgetting them at worst lets one burst through.
-                Err(poisoned) => {
-                    let mut guard = poisoned.into_inner();
-                    guard.clear();
-                    self.next_slot.clear_poison();
-                    guard
-                }
-            };
+            let mut next_slot = lock_or_reset(&self.next_slot);
             let now = Instant::now();
             let slot = next_slot.get(host).map_or(now, |next| (*next).max(now));
             next_slot.insert(host.to_owned(), slot + self.interval);
@@ -48,7 +41,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn requests_to_one_host_are_spaced_and_other_hosts_are_not() {
-        let limit = HostRateLimit::new(Duration::from_secs(1));
+        let limit = HostInterval::new(Duration::from_secs(1));
         let start = Instant::now();
         limit.wait_turn("a").await;
         limit.wait_turn("b").await;

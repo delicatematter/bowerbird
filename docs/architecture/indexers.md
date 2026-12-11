@@ -29,3 +29,9 @@
 **Over:** `season`/`ep`, as for other shows; one request each way.
 **Because:** anime releases are named `Name - 03`, so Indexers matching on names find nothing by season and episode. The ids are dropped as whenever the name says the Part. Sonarr asks the same way.
 **Revisit if:** an Indexer maps anime season and episode numbers well enough to find more that way.
+
+### Rate limits live in memory, in the HTTP client
+**Chose:** a token bucket per Indexer and for TMDB in the shared `HttpClient`, in memory.
+**Over:** limits stored in the Store; a limiter inside `Torznab`.
+**Because:** a restart forgets at most one burst, which no tracker bans for. `Torznab` is rebuilt on every Config apply and `indexer_test` builds its own, and the grab's `.torrent` fetch in the qBittorrent crate hits the Indexer too: only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up.
+**Revisit if:** several Bowerbird processes share one Indexer account, or a tracker counts a daily quota that a restart would reset.

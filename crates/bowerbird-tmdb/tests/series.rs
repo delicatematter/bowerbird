@@ -85,6 +85,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         url: fake_tmdb(Arc::clone(&later)).await,
         // Every refresh asks TMDB again.
         cache_hours: 0,
+        ..TmdbSettings::default()
     };
     let http = HttpClient::new(&HttpSettings {
         per_host_interval_ms: 0,

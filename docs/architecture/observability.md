@@ -15,7 +15,7 @@
 ### Sentry transport on a plain reqwest client
 **Chose:** `sentry` without default features, its reqwest transport with `rustls`, on a client from `bowerbird_http::client_builder` for the compiled-in roots ([build.md](build.md#tls-roots-compiled-in)).
 **Over:** sentry's default transport, and the shared `HttpClient`.
-**Because:** the default links native-tls (hard rule 1, banned in `deny.toml`). The transport wants a bare `reqwest::Client`, and error reports should not wait behind the per-host rate limit.
+**Because:** the default links native-tls (hard rule 1, banned in `deny.toml`). The transport wants a bare `reqwest::Client`, and error reports should not wait behind the per-host interval.
 **Revisit if:** error reports need the HTTP client's timeouts or settings.
 
 ### Probes are routes, not operations

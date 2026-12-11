@@ -4,7 +4,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
-use bowerbird_http::{HttpClient, HttpError};
+use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use reqwest::header::{COOKIE, LOCATION, SET_COOKIE};
@@ -245,11 +245,15 @@ impl Qbittorrent {
         }
     }
 
-    /// A torrent file, or the magnet the link redirects to.
+    /// A torrent file, or the magnet the link redirects to. The link is the Indexer's, so
+    /// it counts against that Indexer's rate limit.
     async fn fetch_link(&self, release: &Release) -> Result<Upload, OperationError> {
         let response = self
             .http
-            .send(self.http.request(Method::GET, release.link.as_str()))
+            .send_limited(
+                &RateLimitKey::indexer(&release.indexer_id),
+                self.http.request(Method::GET, release.link.as_str()),
+            )
             .await?;
         let status = response.status();
         let magnet = response

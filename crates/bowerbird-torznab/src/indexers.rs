@@ -86,6 +86,7 @@ mod tests {
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
+            rate_limit: None,
         };
         let id = IndexerId::new("prowlarr");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
@@ -99,6 +100,7 @@ mod tests {
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
+            rate_limit: None,
         };
         let id = IndexerId::new("prowlarr");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));

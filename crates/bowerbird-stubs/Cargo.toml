@@ -25,6 +25,7 @@ url.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 bowerbird-qbittorrent.workspace = true
+bowerbird-torznab.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

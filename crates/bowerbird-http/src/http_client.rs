@@ -3,11 +3,13 @@ use std::time::Duration;
 
 use bowerbird_cache::FileCache;
 use bowerbird_core::{ErrorKind, OperationError};
+use reqwest::header::RETRY_AFTER;
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::host_rate_limit::HostRateLimit;
+use crate::host_interval::HostInterval;
+use crate::rate_limiter::{RateLimit, RateLimitError, RateLimitKey, RateLimiter, retry_after};
 
 pub const USER_AGENT: &str = concat!(
     "bowerbird/",
@@ -23,6 +25,10 @@ pub struct HttpSettings {
     pub timeout_seconds: u64,
     /// Minimum gap between two requests to the same host. 0 turns the limit off.
     pub per_host_interval_ms: u64,
+    /// For each Indexer without its own `rate_limit`.
+    pub indexer_rate_limit: RateLimit,
+    /// A call that would wait longer than this for its turn fails instead.
+    pub rate_limit_max_wait_seconds: u64,
 }
 
 impl Default for HttpSettings {
@@ -31,6 +37,8 @@ impl Default for HttpSettings {
             connect_timeout_seconds: 10,
             timeout_seconds: 30,
             per_host_interval_ms: 500,
+            indexer_rate_limit: RateLimit::INDEXER,
+            rate_limit_max_wait_seconds: 5 * 60,
         }
     }
 }
@@ -46,6 +54,8 @@ pub enum HttpError {
     Request { host: String, error: reqwest::Error },
     #[error("{host} answered {status}")]
     Status { host: String, status: StatusCode },
+    #[error(transparent)]
+    RateLimited(#[from] RateLimitError),
 }
 
 impl HttpError {
@@ -61,6 +71,11 @@ impl HttpError {
     pub fn hint(&self) -> Option<String> {
         match self {
             HttpError::Build(_) => None,
+            HttpError::RateLimited(RateLimitError::QueueTooLong { .. }) => Some(
+                "too many calls at once: raise its rate_limit, or ask for less at a time"
+                    .to_owned(),
+            ),
+            HttpError::RateLimited(RateLimitError::Paused { .. }) => None,
             HttpError::Request { host, error } => request_hint(host, error),
             HttpError::Status { host, status } => match *status {
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(format!(
@@ -133,7 +148,9 @@ impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
         let kind = match error {
             HttpError::Build(_) => ErrorKind::Internal,
-            HttpError::Request { .. } | HttpError::Status { .. } => ErrorKind::Unavailable,
+            HttpError::Request { .. } | HttpError::Status { .. } | HttpError::RateLimited(_) => {
+                ErrorKind::Unavailable
+            }
         };
         let operation_error = OperationError::new(kind, error.to_string());
         match error.hint() {
@@ -175,12 +192,13 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
         .user_agent(USER_AGENT))
 }
 
-/// Shared by everything that calls out. Cloning shares the connection pool and the
-/// rate limit.
+/// Shared by everything that calls out. Cloning shares the connection pool, the per-host
+/// interval and the Rate limits.
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
-    rate_limit: Arc<HostRateLimit>,
+    host_interval: Arc<HostInterval>,
+    rate_limiter: Arc<RateLimiter>,
 }
 
 impl HttpClient {
@@ -201,13 +219,23 @@ impl HttpClient {
             .map_err(HttpError::Build)?;
         Ok(Self {
             client,
-            rate_limit: Arc::new(HostRateLimit::new(Duration::from_millis(
+            host_interval: Arc::new(HostInterval::new(Duration::from_millis(
                 settings.per_host_interval_ms,
             ))),
+            rate_limiter: Arc::new(RateLimiter::new(
+                settings.indexer_rate_limit,
+                Duration::from_secs(settings.rate_limit_max_wait_seconds),
+            )),
         })
     }
 
-    /// Send it with [`HttpClient::send`]; its own `send` skips the rate limit.
+    /// `None` is `indexer_rate_limit`. A key never set gets that too.
+    pub fn set_rate_limit(&self, key: &RateLimitKey, limit: Option<RateLimit>) {
+        self.rate_limiter.set_limit(key, limit);
+    }
+
+    /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
+    /// both the per-host interval and the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
         self.client.request(method, url)
     }
@@ -216,23 +244,51 @@ impl HttpClient {
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let request = request.build()?;
         let host = request.url().host_str().unwrap_or_default().to_owned();
-        self.rate_limit.wait_turn(&host).await;
+        self.host_interval.wait_turn(&host).await;
         Ok(self.client.execute(request).await?)
     }
 
-    /// Sends `request` unless `cache` holds `key`. The key must not hold a credential:
-    /// it names a file on disk. Only success bodies are kept; a cache write failure is
-    /// logged and the body still returned.
+    /// [`HttpClient::send`] after `key`'s turn. A 429, or a 503 with Retry-After, pauses
+    /// `key` and comes back as [`HttpError::RateLimited`].
+    pub async fn send_limited(
+        &self,
+        key: &RateLimitKey,
+        request: RequestBuilder,
+    ) -> Result<Response, HttpError> {
+        self.rate_limiter.wait_turn(key).await?;
+        let response = self.send(request).await?;
+        let status = response.status();
+        let wait = response
+            .headers()
+            .get(RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry_after);
+        let pause = match (status, wait) {
+            // A zero wait pauses nothing; the caller sees the status like any other.
+            (_, Some(Duration::ZERO)) => return Ok(response),
+            (StatusCode::TOO_MANY_REQUESTS, wait) => wait,
+            (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
+            _ => return Ok(response),
+        };
+        let paused = self.rate_limiter.pause(key, pause);
+        tracing::warn!(%paused, "a service asked Bowerbird to slow down");
+        Err(paused.into())
+    }
+
+    /// Sends `request` through `service`'s rate limit unless `cache` holds `key`. The key
+    /// must not hold a credential: it names a file on disk. Only success bodies are kept;
+    /// a cache write failure is logged and the body still returned.
     pub async fn get_cached(
         &self,
         cache: &FileCache,
         key: &str,
+        service: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Vec<u8>, HttpError> {
         if let Some(body) = cache.get(key).await {
             return Ok(body);
         }
-        let response = self.send(request).await?;
+        let response = self.send_limited(service, request).await?;
         let status = response.status();
         if !status.is_success() {
             return Err(HttpError::status(response.url(), status));
@@ -291,7 +347,10 @@ mod tests {
             let url = url.clone();
             async move {
                 let request = client.request(Method::GET, &url);
-                client.get_cached(&cache, &url, request).await.unwrap()
+                client
+                    .get_cached(&cache, &url, &RateLimitKey::tmdb(), request)
+                    .await
+                    .unwrap()
             }
         };
         let client = HttpClient::new(&http).unwrap();

@@ -49,7 +49,7 @@
 **Revisit if:** shadow runs need to notice a better Release soon after it appears.
 
 ### Paced starts, not per-host limits
-**Chose:** the worker starts at most one search, and one match, per `start_spacing_seconds`, most overdue first. The HttpClient's per-host limit stays as the backstop.
+**Chose:** the worker starts at most one search, and one match, per `start_spacing_seconds`, most overdue first. The HttpClient's per-host interval stays as the backstop; for Indexers and TMDB the Rate limit is.
 **Over:** starting every due Part at once and letting the per-host limit queue them.
 **Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
 **Revisit if:** one spacing is wrong for both Indexers and the metadata source.

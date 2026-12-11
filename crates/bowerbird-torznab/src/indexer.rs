@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::{ConfigKind, ValidationError};
+use bowerbird_http::RateLimit;
 use bowerbird_settings::Secret;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,9 @@ pub struct Indexer {
     /// At most this many pages per search.
     #[serde(default = "default_max_pages")]
     pub max_pages: u32,
+    /// Unset is the settings' `http.indexer_rate_limit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
 }
 
 /// Also keeps `page * page_size` far from overflowing.

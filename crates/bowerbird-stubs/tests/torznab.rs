@@ -1,0 +1,55 @@
+//! The Torznab stub through Bowerbird's real client.
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
+
+use std::time::Duration;
+
+use bowerbird_core::id::IndexerId;
+use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
+use bowerbird_torznab::{Indexer, Torznab};
+
+/// The stub answers `/busy/600/api` 429 once and normally after, so a second call that
+/// reached it would succeed.
+#[tokio::test]
+async fn an_indexer_answering_429_is_left_alone_for_its_retry_after() {
+    let downloads = tempfile::tempdir().unwrap();
+    let stubs = Stubs::start(StubSettings {
+        host: [127, 0, 0, 1].into(),
+        tmdb_port: 0,
+        torznab_port: 0,
+        qbittorrent_port: 0,
+        qbittorrent: QbittorrentStubSettings {
+            downloads: downloads.path().to_owned(),
+            min_duration: Duration::ZERO,
+            max_duration: Duration::ZERO,
+        },
+    })
+    .await
+    .unwrap();
+    let http = HttpClient::new(&HttpSettings {
+        per_host_interval_ms: 0,
+        ..HttpSettings::default()
+    })
+    .unwrap();
+    let indexer: Indexer = serde_json::from_value(
+        serde_json::json!({"url": format!("{}busy/600/", stubs.torznab_url())}),
+    )
+    .unwrap();
+    let torznab = Torznab::new(IndexerId::new("busy"), indexer, http).unwrap();
+
+    for call in ["the 429", "the call after"] {
+        let error = OperationError::from(torznab.capabilities().await.unwrap_err());
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{call}: {error:?}");
+        let seconds: Option<u64> = error
+            .message
+            .strip_prefix("Indexer busy asked Bowerbird to wait; it is left alone for another ")
+            .and_then(|rest| rest.strip_suffix('s'))
+            .and_then(|seconds| seconds.parse().ok());
+        assert!(
+            seconds.is_some_and(|s| (590..=600).contains(&s)),
+            "{call}: {}",
+            error.message
+        );
+    }
+}

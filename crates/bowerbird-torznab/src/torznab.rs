@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
 use bowerbird_core::{Kind, OperationError, Release};
-use bowerbird_http::{HttpClient, HttpError};
+use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
@@ -24,6 +24,7 @@ pub struct Torznab {
     indexer: Indexer,
     api_url: Url,
     http: HttpClient,
+    rate_limit_key: RateLimitKey,
     capabilities: OnceCell<Capabilities>,
 }
 
@@ -38,8 +39,11 @@ impl Torznab {
         if !base.path().ends_with('/') {
             base.set_path(&format!("{}/", base.path()));
         }
+        let rate_limit_key = RateLimitKey::indexer(&indexer_id);
+        http.set_rate_limit(&rate_limit_key, indexer.rate_limit);
         Ok(Self {
             api_url: base.join("api")?,
+            rate_limit_key,
             indexer_id,
             indexer,
             http,
@@ -100,7 +104,10 @@ impl Torznab {
         }
         let response = self
             .http
-            .send(self.http.request(Method::GET, url.as_str()))
+            .send_limited(
+                &self.rate_limit_key,
+                self.http.request(Method::GET, url.as_str()),
+            )
             .await?;
         let status = response.status();
         let not_ok = HttpError::status(response.url(), status);
@@ -456,6 +463,7 @@ mod tests {
                 api_key: None,
                 categories: BTreeMap::new(),
                 max_pages: 1,
+                rate_limit: None,
             };
             let torznab = Torznab::new(IndexerId::new("x"), indexer, http.clone()).unwrap();
             assert_eq!(torznab.api_url.as_str(), expected, "{url}");
@@ -484,6 +492,7 @@ mod tests {
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
+            rate_limit: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let error = torznab.capabilities().await.unwrap_err();
@@ -529,6 +538,7 @@ mod tests {
             api_key: None,
             categories: BTreeMap::from([(100001, 2040)]),
             max_pages: 5,
+            rate_limit: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let query = query(Kind::Film, "The Matrix", Some(1999), matrix_ids());

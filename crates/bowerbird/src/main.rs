@@ -36,7 +36,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_script::register(&mut registry, &scripts)?;
     let caches = bowerbird_cache::Caches::new(settings.section()?);
     bowerbird_cache::register(&mut registry, &caches)?;
-    // Built once: clones share the connection pool and the per-host rate limit. Plugin
+    // Built once: clones share the connection pool and the per-host interval. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new(&settings.section()?)?;
     let qbittorrent =

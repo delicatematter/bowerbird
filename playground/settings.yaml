@@ -7,8 +7,11 @@ auth:
   allow_anonymous: true
 http:
   per_host_interval_ms: 0
+  # The Stubs need no politeness; a playground should not wait.
+  indexer_rate_limit: {per_minute: 6000, burst: 100}
 tmdb:
   url: http://127.0.0.1:7980/3
+  rate_limit: {per_minute: 6000, burst: 100}
   # The stub takes any key.
   api_key: {env: TMDB_API_KEY}
 qbittorrent:

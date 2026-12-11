@@ -1,3 +1,4 @@
+use bowerbird_http::RateLimit;
 use bowerbird_settings::{Secret, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ pub struct TmdbSettings {
     pub url: String,
     /// How long a TMDB response is reused before it is fetched again.
     pub cache_hours: u64,
+    /// Far below TMDB's own limit: cached answers do not count.
+    pub rate_limit: RateLimit,
 }
 
 impl Default for TmdbSettings {
@@ -20,6 +23,10 @@ impl Default for TmdbSettings {
             api_key: None,
             url: "https://api.themoviedb.org/3".to_owned(),
             cache_hours: 24,
+            rate_limit: RateLimit {
+                per_minute: 120,
+                burst: 20,
+            },
         }
     }
 }

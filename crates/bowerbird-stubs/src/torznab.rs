@@ -1,13 +1,13 @@
 //! A Torznab Indexer at `/api`: caps, search, movie and tvsearch. Every catalogue Title
 //! has the same handful of made-up Releases, so Profiles and Rules have choices to make.
+//! `/busy/<seconds>/api` answers its first call 429 with that Retry-After, then as `/api`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::sync::Arc;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -71,10 +71,43 @@ static SEASON_EPISODE: LazyLock<regex::Regex> = LazyLock::new(|| {
 });
 
 pub fn router(catalogue: Arc<Catalogue>) -> Router {
+    let busy = Router::new()
+        .route("/busy/{seconds}/api", get(busy))
+        .with_state(Arc::new(Busy {
+            catalogue: Arc::clone(&catalogue),
+            answered: Mutex::default(),
+        }));
     Router::new()
         .route("/api", get(api))
         .fallback(not_found)
         .with_state(catalogue)
+        .merge(busy)
+}
+
+struct Busy {
+    catalogue: Arc<Catalogue>,
+    /// The `seconds` already answered 429.
+    answered: Mutex<HashSet<u64>>,
+}
+
+async fn busy(
+    State(busy): State<Arc<Busy>>,
+    Path(seconds): Path<u64>,
+    query: Query<HashMap<String, String>>,
+) -> Response {
+    let first = busy
+        .answered
+        .lock()
+        .map(|mut answered| answered.insert(seconds))
+        .unwrap_or(false);
+    if first {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, seconds.to_string())],
+        )
+            .into_response();
+    }
+    api(State(Arc::clone(&busy.catalogue)), query).await
 }
 
 /// One made-up offering, before it becomes an `<item>`.
