@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -79,7 +79,8 @@ impl From<StoreError> for OperationError {
 }
 
 /// The SQLite file holding state. Cheap to clone. Opens and migrates on first use, so
-/// commands that never touch it (`--help`, `--server`) create no file.
+/// commands that never touch it (`--help`, `--server`) create no file; `serve` opens it
+/// up front with [`Store::check`].
 #[derive(Debug, Clone)]
 pub struct Store {
     inner: Arc<Inner>,
@@ -103,6 +104,22 @@ impl Store {
                 connection: Mutex::new(None),
             }),
         }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.inner.settings.path
+    }
+
+    /// Opens and migrates if nothing has yet, then checks the connection answers. `serve`
+    /// calls it before binding and for `/health`.
+    pub async fn check(&self) -> Result<(), StoreError> {
+        self.call(|connection| Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?))
+            .await
+    }
+
+    /// A call panicked holding the connection; every later call fails until a restart.
+    pub fn poisoned(&self) -> bool {
+        self.inner.connection.is_poisoned()
     }
 
     /// Runs `f` on the connection on tokio's blocking pool, never on the async runtime.

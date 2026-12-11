@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, bail};
 use axum::Router;
+use axum::extract::State;
+use axum::http::StatusCode;
 use axum::middleware;
+use axum::routing::get;
 use bowerbird_auth::Auth;
 use bowerbird_core::Registry;
 use bowerbird_engine::Engine;
@@ -11,6 +14,7 @@ use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, track_requests};
 use bowerbird_settings::SettingsSection;
+use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -38,17 +42,29 @@ impl SettingsSection for ServeSettings {
 pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
+    store: Store,
     events: &Events,
     engine: &Engine,
     settings: ServeSettings,
     observability: &Observability,
 ) -> anyhow::Result<()> {
     let listen = settings.listen;
+    // Before binding, so a bad path or a failed migration fails the process, not a request
+    // after the pod is Ready.
+    store.check().await.context("store not ready")?;
     if !listen.ip().is_loopback() && !auth.configured().await? {
-        bail!(
-            "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
-             could call every operation. Add a user first (bowerbird user-add --name <name> \
-             --password <password>), configure auth.oidc, or listen on a loopback address"
+        if !auth.allow_anonymous() {
+            bail!(
+                "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
+                 could call every operation. Add a user first (bowerbird user-add --name <name> \
+                 --password <password>), configure auth.oidc, listen on a loopback address, or, \
+                 behind a proxy that authenticates, set auth.allow_anonymous"
+            );
+        }
+        tracing::warn!(
+            %listen,
+            "auth.allow_anonymous: nobody can sign in, so anyone who reaches this address can \
+             call every operation. Only safe behind a proxy that authenticates"
         );
     }
     let webhooks = events.router(Arc::clone(&registry))?;
@@ -65,6 +81,7 @@ pub async fn serve(
         // Each Webhook checks its own secret.
         .merge(webhooks)
         .merge(observability.router())
+        .merge(probes(store))
         .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
@@ -76,6 +93,34 @@ pub async fn serve(
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+/// Outside auth, like `/metrics`: the kubelet has no credentials. Plain routes rather than
+/// operations, because a probe needs a status code and no Caller.
+fn probes(store: Store) -> Router {
+    Router::new()
+        .route("/livez", get(livez))
+        .route("/health", get(health))
+        .with_state(store)
+}
+
+// A poisoned store never recovers, so only a restart helps.
+async fn livez(State(store): State<Store>) -> (StatusCode, &'static str) {
+    if store.poisoned() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "store poisoned");
+    }
+    (StatusCode::OK, "ok")
+}
+
+// A fixed body: the route is unauthenticated, and the error names paths.
+async fn health(State(store): State<Store>) -> (StatusCode, &'static str) {
+    match store.check().await {
+        Ok(()) => (StatusCode::OK, "ok"),
+        Err(error) => {
+            tracing::warn!(%error, "store unavailable");
+            (StatusCode::SERVICE_UNAVAILABLE, "store unavailable")
+        }
+    }
 }
 
 // SIGTERM matters: in a container the binary is PID 1.

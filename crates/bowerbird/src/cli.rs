@@ -46,6 +46,7 @@ pub async fn run() -> anyhow::Result<()> {
                 auth,
                 events,
                 engine,
+                store,
             },
     } = match loaded {
         Ok(loaded) => loaded,
@@ -79,6 +80,7 @@ pub async fn run() -> anyhow::Result<()> {
             crate::serve::serve(
                 registry,
                 auth,
+                store,
                 &events,
                 &engine,
                 serve_settings,

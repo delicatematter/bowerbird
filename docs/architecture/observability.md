@@ -17,3 +17,9 @@
 **Over:** sentry's default transport, and the shared `HttpClient`.
 **Because:** the default links native-tls (hard rule 1, banned in `deny.toml`). The transport wants a bare `reqwest::Client`, and error reports should not wait behind the per-host rate limit.
 **Revisit if:** error reports need the HTTP client's timeouts or settings.
+
+### Probes are routes, not operations
+**Chose:** `/livez` and `/health` as plain routes outside auth, beside `/metrics`. `/health` answers a bare 503 when the store does not; `/livez` fails once the store is poisoned, since only a restart clears that.
+**Over:** a `health` operation.
+**Because:** a probe needs a status code and no credentials; an operation answers through the error envelope, needs a Caller, and would add a CLI and MCP tool that `system_info` already covers.
+**Revisit if:** an agent needs health detail beyond the status code.

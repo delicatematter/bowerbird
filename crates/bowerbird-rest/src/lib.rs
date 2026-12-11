@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Extension, Json, Router};
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
 use serde_json::{Value, json};
@@ -19,7 +19,15 @@ pub fn router(registry: Arc<Registry>) -> Router {
     Router::new()
         .route(OPERATIONS_PATH, get(list))
         .route(&format!("{OPERATIONS_PATH}/{{name}}"), post(call))
+        // Otherwise the UI fallback answers 200 with its HTML shell, and a client or probe
+        // with a wrong path never notices.
+        .route("/api", any(not_found))
+        .route("/api/{*path}", any(not_found))
         .with_state(registry)
+}
+
+async fn not_found(uri: Uri) -> ApiError {
+    OperationError::new(ErrorKind::NotFound, format!("no API route {}", uri.path())).into()
 }
 
 async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {

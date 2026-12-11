@@ -196,7 +196,7 @@ What the Parser reads from a Release name.
 | Token | `Token`, `TokenHash` | `token`, `token_hash` | The random secret behind a Session or an API token. |
 | Credential | `Credential` | | A Token as presented on a request, before it is verified. |
 | OIDC subject | | `oidc_subject` | The provider's `sub` claim, linked to one User. |
-| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers are `Anonymous` and `serve` binds loopback only. |
+| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers are `Anonymous`, and `serve` binds loopback only unless `auth.allow_anonymous` is set. |
 
 ## Cross-cutting
 
@@ -231,6 +231,7 @@ What the Parser reads from a Release name.
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
+| Probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
 | Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |

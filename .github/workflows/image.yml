@@ -64,6 +64,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: cargo build --release
+        env:
+          BOWERBIRD_COMMIT: ${{ github.sha }}
         run: cargo build --locked --release --all-features
 
       - name: binary is statically linked and runs
@@ -75,7 +77,7 @@ jobs:
           if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
             echo "::error::$bin links a shared library"; exit 1
           fi
-          "$bin" system-info
+          "$bin" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
 
       - name: crane
         run: |

@@ -7,10 +7,10 @@
 **Revisit if:** a second person or a less trusted agent needs access.
 
 ### No credentials means Anonymous until anyone can sign in
-**Chose:** while no user exists and OIDC is off, HTTP callers without credentials are `Anonymous` and `serve` refuses a non-loopback address. Once a user is seen, a process never goes back, even if the last user is removed.
-**Over:** requiring sign-in from the first start.
-**Because:** a fresh install on loopback has the same reach as the CLI, and the first user comes from the CLI anyway. The one-way latch means removing users can never reopen a running server.
-**Revisit if:** something besides a user should count as configured, such as a reverse proxy that authenticates.
+**Chose:** while no user exists and OIDC is off, HTTP callers without credentials are `Anonymous` and `serve` refuses a non-loopback address unless `auth.allow_anonymous` is set, which it then warns about at start. Once a user is seen, a process never goes back, even if the last user is removed.
+**Over:** requiring sign-in from the first start; trusting a proxy's identity headers.
+**Because:** a fresh install on loopback has the same reach as the CLI, and the first user comes from the CLI anyway. The one-way latch means removing users can never reopen a running server. The opt-out, off by default, covers a deployment behind an SSO proxy before its users or OIDC exist; it says nothing about who the caller is, so the proxy must not be bypassable.
+**Revisit if:** a proxy's identity should become the Caller instead of `Anonymous`.
 
 ### API tokens and sessions stored as SHA-256
 **Chose:** 256 random bits per token, stored as SHA-256. Argon2id only for passwords.

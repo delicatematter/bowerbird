@@ -57,6 +57,7 @@ struct Inner {
     session_days: u32,
     secure_cookies: bool,
     oidc: Option<Oidc>,
+    allow_anonymous: bool,
     // Only ever goes from false to true: removing the last user must not reopen the server.
     configured: AtomicBool,
     // Each Argon2 run holds 19 MiB and a blocking thread, and /login is unauthenticated: a
@@ -101,6 +102,7 @@ impl Auth {
                 secure_cookies: public_url.is_some_and(|url| url.scheme() == "https"),
                 configured: AtomicBool::new(oidc.is_some()),
                 oidc,
+                allow_anonymous: settings.allow_anonymous,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
             }),
         })
@@ -122,8 +124,13 @@ impl Auth {
         self.inner.secure_cookies
     }
 
+    /// `auth.allow_anonymous`: `serve` may bind any address while nobody can sign in.
+    pub fn allow_anonymous(&self) -> bool {
+        self.inner.allow_anonymous
+    }
+
     /// Whether anyone can sign in: a user exists or OIDC is set. Until then HTTP callers
-    /// are `Anonymous`, and `serve` binds loopback only.
+    /// are `Anonymous`, and `serve` binds loopback only unless `allow_anonymous`.
     pub async fn configured(&self) -> Result<bool, StoreError> {
         if self.inner.configured.load(Ordering::Relaxed) {
             return Ok(true);

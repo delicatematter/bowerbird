@@ -12,6 +12,9 @@ pub struct AuthSettings {
     pub public_url: Option<String>,
     /// Sign in through an OpenID Connect provider as well as with a password.
     pub oidc: Option<OidcSettings>,
+    /// Serve a non-loopback address while nobody can sign in, so every caller there is
+    /// anonymous. Only behind something else that authenticates, such as an SSO proxy.
+    pub allow_anonymous: bool,
 }
 
 impl Default for AuthSettings {
@@ -20,6 +23,7 @@ impl Default for AuthSettings {
             session_days: 30,
             public_url: None,
             oidc: None,
+            allow_anonymous: false,
         }
     }
 }

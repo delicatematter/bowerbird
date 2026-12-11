@@ -20,6 +20,7 @@ struct App {
     auth: Auth,
     events: Events,
     engine: Engine,
+    store: Store,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
@@ -64,7 +65,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         libraries,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
-    let events = Events::new(settings.section()?, store, bus, http);
+    let events = Events::new(settings.section()?, store.clone(), bus, http);
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     bowerbird_settings::register(&mut registry, settings.finish()?)?;
@@ -73,6 +74,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         auth,
         events,
         engine,
+        store,
     })
 }
 
