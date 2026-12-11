@@ -324,6 +324,8 @@ export type LoggedEvent = {
   title: Title;
 } | {
   adopted: number;
+  /** Media files found missing from disk and marked gone. */
+  gone: number;
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   library_id: string;
@@ -813,8 +815,16 @@ export type JobListOutput = {
 };
 
 export type LibraryScanOutput = {
-  /** One per Part: a multi-episode file is listed once for each episode it holds. */
+  /**
+   * One per Part: a multi-episode file is listed once for each episode it holds. A
+   * file marked gone that is back is listed again.
+   */
   adopted: Adopted[];
+  /**
+   * Media files missing from disk, now marked gone. A Part left without a file is
+   * `missing` again, unless `skipped`.
+   */
+  gone: LibraryPath[];
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   unmatched: Unmatched[];
@@ -1127,6 +1137,11 @@ export type JobListInput = {
 };
 
 export type LibraryScanInput = {
+  /**
+   * Mark files gone even when more are missing than the Library's `max_gone_percent`,
+   * or its root is empty. Check the Library is mounted first.
+   */
+  confirm_gone?: boolean;
   library_id: string;
 };
 

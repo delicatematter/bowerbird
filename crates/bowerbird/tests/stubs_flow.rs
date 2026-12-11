@@ -195,7 +195,7 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     let add = json!({"kind": "series", "name": "Breaking Bad",
                      "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
                      "profile_id": "1080p", "library_id": "shows"});
-    let want = bowerbird.call("want_add", add).await;
+    let want = bowerbird.call("want_add", add.clone()).await;
 
     let placed = bowerbird.placed(&want["id"]).await;
     assert_eq!(placed["want"]["state"], "fulfilled", "{placed:#}");
@@ -203,6 +203,21 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].contains("S01E01"), "{files:?}");
     assert!(bowerbird.dir.join("shows").join(&files[0]).is_file());
+
+    // Wanted again after a cancel: the same Title, its episode already in the Library.
+    bowerbird
+        .call("want_cancel", json!({"want_id": want["id"]}))
+        .await;
+    let again = bowerbird.call("want_add", add).await;
+    let replaced = bowerbird.placed(&again["id"]).await;
+    assert_eq!(
+        replaced["want"]["title"]["id"],
+        placed["want"]["title"]["id"]
+    );
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": again["id"]}))
+        .await;
+    assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
 }
 
 #[tokio::test]

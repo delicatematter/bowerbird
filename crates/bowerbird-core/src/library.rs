@@ -22,10 +22,18 @@ pub struct Library {
     pub naming: NamingScheme,
     #[serde(default)]
     pub storage: Storage,
+    /// The most of its media files, in percent, one `library_scan` may find missing from
+    /// disk before it asks for `confirm_gone`. Default 10.
+    #[serde(default = "default_max_gone_percent")]
+    pub max_gone_percent: u8,
 }
 
 fn every_kind() -> Vec<Kind> {
     Kind::ALL.to_vec()
+}
+
+fn default_max_gone_percent() -> u8 {
+    10
 }
 
 impl Library {
@@ -53,6 +61,9 @@ impl ConfigKind for Library {
         }
         if (1..self.kinds.len()).any(|i| self.kinds[..i].contains(&self.kinds[i])) {
             errors.push(ValidationError::new("kinds", "names a Kind twice"));
+        }
+        if self.max_gone_percent > 100 {
+            errors.push(ValidationError::new("max_gone_percent", "must be 0 to 100"));
         }
         let naming = &self.naming;
         // An episode file without its number would overwrite the season's other episodes.
@@ -176,6 +187,7 @@ mod tests {
                 ..NamingScheme::default()
             },
             storage: Storage::default(),
+            max_gone_percent: 10,
         }
     }
 

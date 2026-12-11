@@ -418,6 +418,7 @@ mod tests {
             kinds: kinds.to_vec(),
             naming: Default::default(),
             storage: Default::default(),
+            max_gone_percent: 10,
         }
     }
 

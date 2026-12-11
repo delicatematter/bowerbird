@@ -29,15 +29,23 @@ use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundS
 #[serde(deny_unknown_fields)]
 pub struct LibraryScanInput {
     pub library_id: LibraryId,
+    /// Mark files gone even when more are missing than the Library's `max_gone_percent`,
+    /// or its root is empty. Check the Library is mounted first.
+    #[serde(default)]
+    pub confirm_gone: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryScanOutput {
-    /// One per Part: a multi-episode file is listed once for each episode it holds.
+    /// One per Part: a multi-episode file is listed once for each episode it holds. A
+    /// file marked gone that is back is listed again.
     pub adopted: Vec<Adopted>,
     /// Files already recorded by an earlier scan or placement.
     pub known: u32,
     pub unmatched: Vec<Unmatched>,
+    /// Media files missing from disk, now marked gone. A Part left without a file is
+    /// `missing` again, unless `skipped`.
+    pub gone: Vec<LibraryPath>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -57,9 +65,11 @@ impl Operation for LibraryScan {
     const DESCRIPTION: &'static str = "Adopt the films and episodes already in a Library: \
         match each film or show folder to a Title (creating it if none matches), record its \
         video files as media files and mark their Parts available. An episode's season and \
-        number come from its file name or season folder. Reads the Library, never changes \
-        it. Safe to rerun; files recorded before are counted as known. Lists what it could \
-        not match and why.";
+        number come from its file name or season folder. Never changes files on \
+        disk. Safe to rerun; files recorded before are counted as known. Lists what it could \
+        not match and why. Recorded files missing from disk are marked gone and their Parts \
+        are missing again; it refuses instead, changing nothing, when the root is empty or \
+        more than the Library's max_gone_percent are missing, unless confirm_gone is set.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -78,17 +88,32 @@ impl Operation for LibraryScan {
         };
         let started = Instant::now();
         let Library {
-            path: root, kinds, ..
+            path: root,
+            kinds,
+            max_gone_percent,
+            ..
         } = library;
+        let library_id = input.library_id.clone();
+        let recorded = self
+            .store
+            .call(move |connection| media_file::live_paths(connection, &library_id))
+            .await?;
+        let recorded_count = recorded.len();
         // Off the store's lock: only the adoption below holds it.
-        let walked = tokio::task::spawn_blocking(move || walk(&root, &kinds))
-            .await
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
+        let (walked, gone) = tokio::task::spawn_blocking(move || {
+            let walked = walk(&root, &kinds)?;
+            Ok::<_, WalkError>((walked, missing_from_disk(&root, recorded)))
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
+        if !input.confirm_gone {
+            check_gone(gone.len(), recorded_count, walked.empty, max_gone_percent)?;
+        }
         let walk_ms = started.elapsed().as_millis();
         let library_id = input.library_id.clone();
         let bus = self.bus.clone();
         let unmatched = walked.unmatched;
-        let (adoption, unmatched) = self
+        let (adoption, unmatched, gone) = self
             .store
             .call(move |connection| {
                 let adoption = record_scan(
@@ -98,8 +123,9 @@ impl Operation for LibraryScan {
                     walked.films,
                     walked.shows,
                     &unmatched,
+                    &gone,
                 )?;
-                Ok((adoption, unmatched))
+                Ok((adoption, unmatched, gone))
             })
             .await?;
         tracing::info!(
@@ -107,6 +133,7 @@ impl Operation for LibraryScan {
             adopted = adoption.adopted.len(),
             known = adoption.known,
             unmatched = unmatched.len(),
+            gone = gone.len(),
             walk_ms,
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
@@ -115,8 +142,53 @@ impl Operation for LibraryScan {
             adopted: adoption.adopted,
             known: adoption.known,
             unmatched,
+            gone,
         })
     }
+}
+
+/// Only `NotFound` counts: a file the process may not read is still there.
+fn missing_from_disk(root: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath> {
+    recorded
+        .into_iter()
+        .filter(|path| {
+            fs::metadata(root.join(path.as_str()))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        })
+        .collect()
+}
+
+/// An unmounted Library looks like one whose files were all deleted, so marking files gone
+/// stops at an empty root and at more than `max_percent` of the recorded files unless the
+/// caller confirms.
+fn check_gone(
+    gone: usize,
+    recorded: usize,
+    root_empty: bool,
+    max_percent: u8,
+) -> Result<(), OperationError> {
+    if gone == 0 {
+        return Ok(());
+    }
+    let hint = "check the Library is mounted, then rerun with confirm_gone: true";
+    if root_empty {
+        return Err(OperationError::new(
+            ErrorKind::Unavailable,
+            format!("the Library's root is empty but {recorded} media files are recorded there"),
+        )
+        .with_hint(hint));
+    }
+    if gone * 100 > recorded * usize::from(max_percent) {
+        return Err(OperationError::new(
+            ErrorKind::Conflict,
+            format!(
+                "{gone} of {recorded} media files are missing from disk, more than the \
+                 Library's max_gone_percent ({max_percent}%)"
+            ),
+        )
+        .with_hint(hint));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -174,8 +246,8 @@ fn unmatched_by_library(
     Ok(libraries)
 }
 
-/// Adopts what the walk found, replaces the Library's unmatched list and appends the one
-/// `library_scanned` Event, in one transaction.
+/// Adopts what the walk found, marks `gone` files gone, replaces the Library's unmatched
+/// list and appends the one `library_scanned` Event, in one transaction.
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
@@ -183,9 +255,12 @@ fn record_scan(
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     unmatched: &[Unmatched],
+    gone: &[LibraryPath],
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
     let adoption = media_file::adopt(&transaction, library_id, films, shows)?;
+    // After adopting: a file moved within the Library keeps its Part available.
+    media_file::mark_gone(&transaction, library_id, gone)?;
     transaction.execute(
         "DELETE FROM library_unmatched WHERE library_id = ?1",
         [library_id.as_str()],
@@ -209,6 +284,7 @@ fn record_scan(
         adopted: u32::try_from(adoption.adopted.len()).unwrap_or(u32::MAX),
         known: adoption.known,
         unmatched: u32::try_from(unmatched.len()).unwrap_or(u32::MAX),
+        gone: u32::try_from(gone.len()).unwrap_or(u32::MAX),
     };
     let logged = event_log::append(&transaction, &event)?;
     transaction.commit()?;
@@ -240,6 +316,8 @@ struct Walked {
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     unmatched: Vec<Unmatched>,
+    /// The root holds nothing but dot files.
+    empty: bool,
 }
 
 impl Walked {
@@ -276,11 +354,15 @@ fn season_folder(name: &str) -> Option<u32> {
 fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
     let films = kinds.contains(&Kind::Film);
     let shows: Vec<Kind> = kinds.iter().copied().filter(|k| k.is_show()).collect();
-    let mut walked = Walked::default();
-    for entry in entries(root).map_err(|source| WalkError {
+    let top = entries(root).map_err(|source| WalkError {
         path: root.to_owned(),
         source,
-    })? {
+    })?;
+    let mut walked = Walked {
+        empty: top.is_empty(),
+        ..Walked::default()
+    };
+    for entry in top {
         let Some(name) = entry.name.to_str() else {
             walked.unmatched(entry.name.to_string_lossy(), Unmatchable::NotUtf8);
             continue;
@@ -552,8 +634,11 @@ mod tests {
         let library_id = LibraryId::new("films");
         let bus = bus.clone();
         let unmatched = walked.unmatched;
+        let root = root.to_owned();
         store
             .call(move |connection| {
+                let recorded = media_file::live_paths(connection, &library_id)?;
+                let gone = missing_from_disk(&root, recorded);
                 let adoption = record_scan(
                     connection,
                     &bus,
@@ -561,6 +646,7 @@ mod tests {
                     walked.films,
                     walked.shows,
                     &unmatched,
+                    &gone,
                 )?;
                 Ok((adoption, unmatched))
             })
@@ -677,6 +763,7 @@ mod tests {
             adopted,
             known,
             unmatched: 5,
+            gone: 0,
         };
         assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 
@@ -714,6 +801,97 @@ mod tests {
             ],
             "a rescan replaces the Library's list"
         );
+    }
+
+    #[tokio::test]
+    async fn a_deleted_file_is_gone_and_its_part_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        let dune = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
+        let heat = "Heat (1995)/Heat (1995) [Bluray-1080p].mkv";
+        let double = "Fargo/Season 01/Fargo.S01E01E02.720p.mkv";
+        touch(&root, dune, 2000);
+        touch(&root, heat, 2000);
+        touch(&root, double, 900);
+        let settings = StoreSettings {
+            path: dir.path().join("bowerbird.db"),
+        };
+        let store = Store::new(settings, &[MIGRATIONS]);
+        let bus = EventBus::default();
+        let (adoption, _) = scan(&store, &bus, &root).await;
+        let part_of = |path: &str| {
+            let adopted = adoption.adopted.iter().filter(|a| a.path.as_str() == path);
+            adopted.map(|a| a.part_id).collect::<Vec<_>>()
+        };
+        let (dune_part, heat_part, fargo) = (part_of(dune)[0], part_of(heat)[0], part_of(double));
+        let mut ids = vec![dune_part, heat_part];
+        ids.extend(&fargo);
+        let states = |store: &Store| {
+            let ids = ids.clone();
+            let store = store.clone();
+            async move {
+                store
+                    .call(move |connection| {
+                        ids.iter()
+                            .map(|id| Ok(want::part(connection, *id)?.state))
+                            .collect::<Result<Vec<_>, StoreError>>()
+                    })
+                    .await
+            }
+        };
+        // S01E02 is in the Library a second time, so it keeps a file.
+        let single = "Fargo/Season 01/Fargo.S01E02.1080p.mkv";
+        touch(&root, single, 1000);
+        scan(&store, &bus, &root).await;
+        store
+            .call(move |connection| {
+                let skipped = want::part(connection, heat_part)?;
+                want::set_part_state(connection, skipped.id, PartState::Skipped)
+            })
+            .await
+            .unwrap();
+
+        let mut events = bus.subscribe();
+        for path in [dune, heat, double] {
+            fs::remove_file(root.join(path)).unwrap();
+        }
+        let (adoption, _) = scan(&store, &bus, &root).await;
+        assert!(adoption.adopted.is_empty());
+        use PartState::{Available, Missing, Skipped};
+        assert_eq!(
+            states(&store).await.unwrap(),
+            [Missing, Skipped, Missing, Available],
+            "Dune is missing, Heat stays skipped, S01E02 has its other file"
+        );
+        let Event::LibraryScanned { gone, known, .. } = events.try_recv().unwrap().event else {
+            panic!("not a scan")
+        };
+        assert_eq!((gone, known), (3, 1));
+        let (again, _) = scan(&store, &bus, &root).await;
+        assert!(again.adopted.is_empty(), "gone stays gone");
+        let Event::LibraryScanned { gone, .. } = events.try_recv().unwrap().event else {
+            panic!("not a scan")
+        };
+        assert_eq!(gone, 0);
+
+        touch(&root, dune, 2000);
+        let (back, _) = scan(&store, &bus, &root).await;
+        let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, [dune], "a file that is back is adopted again");
+        assert_eq!(states(&store).await.unwrap()[0], Available);
+    }
+
+    #[test]
+    fn marking_gone_stops_at_an_empty_root_or_too_many() {
+        assert!(check_gone(0, 100, true, 10).is_ok(), "nothing gone");
+        assert!(check_gone(10, 100, false, 10).is_ok(), "at the limit");
+        let too_many = check_gone(11, 100, false, 10).unwrap_err();
+        assert_eq!(too_many.kind, ErrorKind::Conflict);
+        assert!(too_many.message.contains("11 of 100"), "{too_many}");
+        let empty = check_gone(1, 1, true, 100).unwrap_err();
+        assert_eq!(empty.kind, ErrorKind::Unavailable);
+        assert!(check_gone(1, 1, false, 100).is_ok());
+        assert!(check_gone(1, 1, false, 0).is_err(), "0 asks every time");
     }
 
     fn numbered(season: u32, number: u32) -> FileNumbering {

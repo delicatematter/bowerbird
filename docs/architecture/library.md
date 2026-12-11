@@ -59,3 +59,9 @@
 **Over:** carrying the paths and reasons in the Event, or keeping the list in the memory of the process that scanned.
 **Because:** a CLI or stdio MCP scan runs in its own process, so an in-memory list never reached `serve`'s UI. The Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.
+
+### A rescan marks deleted files gone, behind a guard
+**Chose:** a recorded media file whose path no longer exists (`NotFound` only) gets `gone_at`; a Part left with no live file goes from `available` to `missing`, so the Want's normal schedule searches it again, and a `skipped` Part stays skipped. A gone file that comes back is adopted again. The scan refuses, changing nothing, when the root is empty or more than the Library's `max_gone_percent` (default 10) of its files are gone, unless `confirm_gone` is set.
+**Over:** deleting the rows; marking gone with no limit; refusing an empty root even when confirmed.
+**Because:** an unmounted Library looks exactly like one whose files were all deleted, and marking them gone would queue the whole Library for download. A deliberate cleanup removes a few Titles; a lost disk or mount removes far more, and a refused scan costs one rerun. Keeping the row keeps the Part's history. A confirmed empty root lets a Library that really was emptied catch up.
+**Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed, or scans run on a schedule, where a refusal would also stop adoption.

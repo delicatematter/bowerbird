@@ -197,7 +197,7 @@ function describe(event: LoggedEvent) {
       return (
         <>
           Scanned library <b>{event.library_id}</b>: {event.adopted} new, {event.known} known,{" "}
-          {event.unmatched} not matched
+          {event.unmatched} not matched{event.gone > 0 ? `, ${event.gone} gone from disk` : ""}
         </>
       );
     case "config_applied":

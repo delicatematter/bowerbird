@@ -116,7 +116,13 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let again = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     assert_eq!(again, Err(ErrorKind::Conflict));
 
-    // A second Want for the same film shares its Title and is matched by its id.
+    // A second Want for the same film waits for the first to be cancelled, then shares
+    // its Title and is matched by its id.
+    let refused = call(&registry, "want_add", add.clone()).await;
+    assert_eq!(refused, Err(ErrorKind::Conflict));
+    call(&registry, "want_cancel", json!({"want_id": want["id"]}))
+        .await
+        .unwrap();
     let second = call(&registry, "want_add", add).await.unwrap();
     assert_eq!(second["title"]["id"], title["id"]);
     let rematched = call(&registry, "want_match", json!({"want_id": second["id"]}))

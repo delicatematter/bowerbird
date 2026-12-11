@@ -19,6 +19,7 @@ pub fn want_add_choices(library_ids: &[&str]) -> (Profiles, KindReceiver<Library
             kinds: Kind::ALL.to_vec(),
             naming: Default::default(),
             storage: Default::default(),
+            max_gone_percent: 10,
         };
         (LibraryId::new(*id), library)
     });

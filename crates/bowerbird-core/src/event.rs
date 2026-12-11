@@ -78,6 +78,9 @@ pub enum Event {
         /// Files already recorded by an earlier scan or placement.
         known: u32,
         unmatched: u32,
+        /// Media files found missing from disk and marked gone.
+        #[serde(default)]
+        gone: u32,
     },
 }
 

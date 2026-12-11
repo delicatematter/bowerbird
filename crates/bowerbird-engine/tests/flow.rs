@@ -155,6 +155,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
             kinds: vec![Kind::Film],
             naming: Default::default(),
             storage: Storage::default(),
+            max_gone_percent: 10,
         },
     )])));
     let settings = EngineSettings {
@@ -412,6 +413,7 @@ async fn a_restart_resumes_a_download() {
                 kinds: vec![Kind::Film],
                 naming: Default::default(),
                 storage: Storage::default(),
+                max_gone_percent: 10,
             },
         )])))
         .1,
@@ -680,6 +682,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
                 kinds: vec![Kind::Film],
                 naming: Default::default(),
                 storage: Storage::default(),
+                max_gone_percent: 10,
             },
         )])))
         .1,
@@ -799,6 +802,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             kinds: vec![Kind::Series],
             naming: Default::default(),
             storage: Storage::default(),
+            max_gone_percent: 10,
         };
         let libraries = watch::channel(Arc::new(BTreeMap::from([(
             LibraryId::new("shows"),
@@ -915,6 +919,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
                 kinds: vec![Kind::Series],
                 naming: Default::default(),
                 storage: Storage::default(),
+                max_gone_percent: 10,
             },
         )])))
         .1,

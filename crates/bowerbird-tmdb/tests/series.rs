@@ -124,11 +124,14 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(pilot["release_dates"]["air"], "2022-02-18");
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
-    // The same show again, without episodes announced after the match.
-    let add = json!({"kind": "series", "name": "severance", "scope": {"future": false},
-                     "profile_id": "1080p", "library_id": "tv2"});
-    let no_future = call(&registry, "want_add", add).await;
-    call(&registry, "want_match", json!({"want_id": no_future["id"]})).await;
+    // The same show again, in another Library: one Want not cancelled per Title.
+    let again = json!({"kind": "series", "name": "severance", "scope": {"future": false},
+                       "profile_id": "1080p", "library_id": "tv2"});
+    let context = CallContext {
+        caller: Caller::Local,
+    };
+    let refused = registry.call(context, "want_add", again.clone()).await;
+    assert!(refused.is_err_and(|e| e.message.contains("want_rescope")));
 
     // Episode 10 was found and placed before TMDB moved its date.
     let finale_id = part(parts, 2, 10)["id"].as_i64().unwrap();
@@ -161,20 +164,19 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     );
     assert_eq!(finale["release_dates"]["air"], "2025-03-28");
 
-    let parts = want_parts(&registry, &no_future).await;
-    assert_eq!(part(&parts, 2, 11)["state"], "skipped", "future off");
-    assert_eq!(
-        part(&parts, 2, 10)["state"],
-        "missing",
-        "known at the match"
-    );
-
     // Nothing new the second time.
-    let again = call(&registry, "title_refresh", json!({"want_id": want["id"]})).await;
+    let unchanged = call(&registry, "title_refresh", json!({"want_id": want["id"]})).await;
     assert_eq!(
-        again["refreshed"][0],
+        unchanged["refreshed"][0],
         json!({"title_id": title["id"], "added": [], "redated": []})
     );
+
+    // Wanted again after a cancel: the same Title, its finale still in the Library.
+    call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
+    let readded = call(&registry, "want_add", again).await;
+    let matched = call(&registry, "want_match", json!({"want_id": readded["id"]})).await;
+    assert_eq!(matched["want"]["title"]["id"], title["id"]);
+    assert_eq!(part(&matched["parts"], 2, 10)["state"], "available");
 }
 
 /// Every Part of the Want, across its seasons.

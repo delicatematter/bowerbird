@@ -26,7 +26,7 @@
 ### Rule arguments are checked when the chain is built
 **Chose:** `Profile::validate` in core checks only shape; the Rules check their arguments in `RuleChain::new`.
 **Over:** a catalog of Rules in core.
-**Because:** core cannot see the Rules or the Script host. A bad Profile passes apply and fails on use, naming the entry (#53).
+**Because:** core cannot see the Rules or the Script host. The binary hands `config_plan` the chain check (`validate_profile`), so a bad Profile is refused under `rules.<n>` and one already on disk is skipped at load (#74).
 
 ### Dub-only keeps original and English by default
 **Chose:** `reject_dub_only` keeps `[original, english]` unless the Profile lists `keep`; `original` is the tag, not the Title's language.

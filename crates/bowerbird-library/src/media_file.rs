@@ -20,6 +20,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0002_upgrades.sql"),
         include_str!("../migrations/0003_one_file_many_parts.sql"),
         include_str!("../migrations/0004_library_unmatched.sql"),
+        include_str!("../migrations/0005_media_file_gone.sql"),
     ],
 };
 
@@ -107,6 +108,9 @@ pub fn adopt(
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
+        if adoption.revive(connection, library_id, &file.path)? {
+            continue;
+        }
         if is_known(connection, library_id, &file.path)? {
             adoption.known += 1;
             continue;
@@ -138,6 +142,9 @@ pub fn adopt(
         // Looked up at the first new episode: a rescan finds every file known.
         let mut title = None;
         for episode in show.episodes {
+            if adoption.revive(connection, library_id, &episode.path)? {
+                continue;
+            }
             if is_known(connection, library_id, &episode.path)? {
                 adoption.known += 1;
                 continue;
@@ -195,6 +202,88 @@ fn folder_title(
         .map(TitleId::new))
 }
 
+impl Adoption {
+    /// A file marked gone that is back: its rows are live again and each Part it holds
+    /// that went `missing` meanwhile is `available`. `false` when no row at `path` is gone.
+    fn revive(
+        &mut self,
+        connection: &Connection,
+        library_id: &LibraryId,
+        path: &LibraryPath,
+    ) -> Result<bool, StoreError> {
+        let mut statement = connection.prepare(
+            "UPDATE media_file SET gone_at = NULL
+             WHERE library_id = ?1 AND path = ?2 AND gone_at IS NOT NULL AND replaced_by IS NULL
+             RETURNING id, part_id, (SELECT title_id FROM part WHERE part.id = part_id)",
+        )?;
+        let rows = statement.query_map((library_id.as_str(), path.as_str()), |row| {
+            Ok((
+                MediaFileId::new(row.get(0)?),
+                PartId::new(row.get(1)?),
+                TitleId::new(row.get(2)?),
+            ))
+        })?;
+        let revived = rows.collect::<Result<Vec<_>, _>>()?;
+        for &(media_file_id, part_id, title_id) in &revived {
+            // Any other state is a Job's or the Scope's.
+            if want::part(connection, part_id)?.state == PartState::Missing {
+                want::set_part_state(connection, part_id, PartState::Available)?;
+            }
+            self.adopted.push(Adopted {
+                path: path.clone(),
+                media_file_id,
+                title_id,
+                part_id,
+                title_created: false,
+            });
+        }
+        Ok(!revived.is_empty())
+    }
+}
+
+/// Live paths of the Library's media files, one per file however many Parts it holds.
+pub fn live_paths(
+    connection: &Connection,
+    library_id: &LibraryId,
+) -> Result<Vec<LibraryPath>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT DISTINCT path FROM media_file
+         WHERE library_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY path",
+    )?;
+    let rows = statement.query_map([library_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Marks the files at `paths` gone. Each Part they held that is `available` and has no
+/// other live file goes back to `missing`, so the Want's schedule searches it again; a
+/// `skipped` Part stays skipped.
+pub fn mark_gone(
+    connection: &Connection,
+    library_id: &LibraryId,
+    paths: &[LibraryPath],
+) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(
+        "UPDATE media_file SET gone_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE library_id = ?1 AND path = ?2 AND replaced_by IS NULL AND gone_at IS NULL
+         RETURNING part_id",
+    )?;
+    for path in paths {
+        let rows = statement.query_map((library_id.as_str(), path.as_str()), |row| {
+            row.get(0).map(PartId::new)
+        })?;
+        for part_id in rows.collect::<Result<Vec<PartId>, _>>()? {
+            if want::part(connection, part_id)?.state == PartState::Available
+                && live(connection, part_id)?.is_empty()
+            {
+                want::set_part_state(connection, part_id, PartState::Missing)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn is_known(
     connection: &Connection,
     library_id: &LibraryId,
@@ -237,6 +326,7 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (library_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
              quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
+             gone_at = NULL,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
@@ -258,7 +348,7 @@ pub fn live(connection: &Connection, part_id: PartId) -> Result<Vec<MediaFile>, 
     read(
         connection,
         "SELECT id, part_id, library_id, path, bytes, quality, revision FROM media_file
-         WHERE part_id = ?1 AND replaced_by IS NULL ORDER BY id DESC",
+         WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY id DESC",
         part_id.get(),
     )
 }
@@ -272,7 +362,7 @@ pub fn live_of_title(
         connection,
         "SELECT media_file.id, part_id, library_id, path, bytes, quality, revision
          FROM media_file JOIN part ON part.id = media_file.part_id
-         WHERE part.title_id = ?1 AND replaced_by IS NULL
+         WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
          ORDER BY part.season, part.number, part.id, media_file.id DESC",
         title_id.get(),
     )
@@ -318,6 +408,7 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
     let mut statement = connection.prepare(
         "SELECT part_id FROM media_file
          WHERE library_id = ?1 AND path = ?2 AND part_id != ?3 AND replaced_by IS NULL
+             AND gone_at IS NULL
          ORDER BY part_id",
     )?;
     let rows = statement.query_map(
