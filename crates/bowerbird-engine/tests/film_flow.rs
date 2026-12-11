@@ -9,47 +9,44 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{
-    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeParser, FakePlacer, FakeProcessor,
-    FakeRule,
+    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakePlacer, FakeProcessor,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, WantId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Rule};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
     PartState, Profile, Release, Scope, Storage, WantState,
 };
 use bowerbird_engine::{
-    Engine, EngineSettings, Job, JobState, Named, Plugins, RuleChain, RuleChains, Stage,
-    StepOutcome, StepResult,
+    Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage, StepOutcome, StepResult,
 };
+use bowerbird_parser::FilmParser;
+use bowerbird_rules::Profiles;
+use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreSettings};
 use rusqlite::OptionalExtension;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-struct Chains;
+/// `hd`: web-dl only, so a cam is rejected.
+fn profiles() -> Profiles {
+    let hd: Profile = serde_json::from_value(serde_json::json!({
+        "rules": [{ "rule": "source", "arguments": { "scores": { "web_dl": 10 } } }]
+    }))
+    .unwrap();
+    let (_, config) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("hd"), hd)])));
+    Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())))
+}
 
-impl RuleChains for Chains {
-    fn rule_chain(&self, profile_id: &ProfileId) -> Result<RuleChain, OperationError> {
-        if profile_id.as_str() != "hd" {
-            return Err(OperationError::new(ErrorKind::NotFound, "no such Profile"));
-        }
-        let no_cams: Arc<dyn Rule> = Arc::new(FakeRule::new(|candidate| {
-            if candidate.release.name.contains("CAM") {
-                bowerbird_core::plugin::Decision::reject("cam")
-            } else {
-                bowerbird_core::plugin::Decision::accept(10, "not a cam")
-            }
-        }));
-        Ok(RuleChain {
-            profile: Profile { rules: Vec::new() },
-            rules: vec![Named {
-                name: "no cams".into(),
-                plugin: no_cams,
-            }],
-        })
-    }
+fn indexers(releases: Vec<Release>) -> Arc<dyn Indexers> {
+    let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
+    let all = BTreeMap::from([(IndexerId::new("fake"), indexer)]);
+    Arc::new(move || all.clone())
+}
+
+fn no_indexers() -> Arc<dyn Indexers> {
+    Arc::new(BTreeMap::new)
 }
 
 fn release(name: &str) -> Release {
@@ -83,20 +80,19 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
         },
-        &[bowerbird_engine::MIGRATIONS],
+        &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();
     let client = Arc::new(FakeDownloadClient::default());
     let placer = Arc::new(FakePlacer::default());
     let processor = Arc::new(FakeProcessor::default());
-    let indexer = FakeIndexerProtocol::new(vec![
-        release("Dune.2021.CAM-X"),
-        release("Dune.2021.1080p.WEB-DL-GROUP"),
-    ]);
     let plugins = Plugins {
-        indexers: BTreeMap::from([(IndexerId::new("fake"), Arc::new(indexer) as _)]),
-        parser: Arc::new(FakeParser::default()),
-        rule_chains: Some(Arc::new(Chains)),
+        indexers: indexers(vec![
+            release("Dune.2021.CAM-X"),
+            release("Dune.2021.1080p.WEB-DL-GROUP"),
+        ]),
+        parser: Arc::new(FilmParser),
+        profiles: profiles(),
         download_client: Some(client.clone()),
         processors: if processors {
             vec![Named {
@@ -106,7 +102,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         } else {
             Vec::new()
         },
-        matcher: Some(Arc::new(FakeMatcher)),
+        matcher: Arc::new(FakeMatcher),
         placer: placer.clone(),
     };
     let (_, libraries) = watch::channel(Arc::new(BTreeMap::from([(
@@ -257,7 +253,20 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     assert_eq!(placed.len(), 1);
     assert_eq!(
         placed[0].as_path(),
-        PathBuf::from("/films/Dune (2021)/Dune (2021).mkv")
+        PathBuf::from("/films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
+    );
+    let media_file: (String, i64) = h
+        .store
+        .call(|c| {
+            Ok(c.query_row("SELECT path, bytes FROM media_file", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        media_file,
+        ("Dune (2021)/Dune (2021) [WEBDL-1080p].mkv".to_owned(), 0)
     );
 
     let (job, steps) = h.job(&jobs[0]).await;
@@ -271,7 +280,11 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .find(|s| s.outcome == StepOutcome::Rejected)
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
-    assert_eq!(rejected.reason, "no cams: cam");
+    assert!(
+        rejected.reason.starts_with("source: "),
+        "{}",
+        rejected.reason
+    );
     let stages: Vec<Stage> = steps.iter().map(|s| s.stage).collect();
     for stage in [
         Stage::Search,
@@ -333,15 +346,15 @@ async fn a_restart_resumes_a_download() {
         h.store.clone(),
         h.bus.clone(),
         Plugins {
-            indexers: BTreeMap::new(),
-            parser: Arc::new(FakeParser::default()),
-            rule_chains: None,
+            indexers: no_indexers(),
+            parser: Arc::new(FilmParser),
+            profiles: profiles(),
             download_client: Some(h.client.clone()),
             processors: vec![Named {
                 name: "fake".into(),
                 plugin: h.processor.clone(),
             }],
-            matcher: Some(Arc::new(FakeMatcher)),
+            matcher: Arc::new(FakeMatcher),
             placer: h.placer.clone(),
         },
         watch::channel(Arc::new(BTreeMap::from([(
@@ -379,18 +392,15 @@ async fn a_failed_processor_needs_help() {
         h.store.clone(),
         h.bus.clone(),
         Plugins {
-            indexers: BTreeMap::from([(
-                IndexerId::new("fake"),
-                Arc::new(FakeIndexerProtocol::new(vec![release("Dune.2021.1080p")])) as _,
-            )]),
-            parser: Arc::new(FakeParser::default()),
-            rule_chains: Some(Arc::new(Chains)),
+            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
+            parser: Arc::new(FilmParser),
+            profiles: profiles(),
             download_client: Some(h.client.clone()),
             processors: vec![Named {
                 name: "unpack".into(),
                 plugin: failing,
             }],
-            matcher: Some(Arc::new(FakeMatcher)),
+            matcher: Arc::new(FakeMatcher),
             placer: h.placer.clone(),
         },
         watch::channel(Arc::new(BTreeMap::new())).1,
@@ -455,7 +465,11 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
     assert!(
-        steps.last().unwrap().reason.contains("no such Profile"),
+        steps
+            .last()
+            .unwrap()
+            .reason
+            .contains("no Profile named unknown"),
         "{steps:?}"
     );
     let running: Option<i64> = h

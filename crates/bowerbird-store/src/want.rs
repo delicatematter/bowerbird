@@ -227,6 +227,25 @@ pub fn set_part_state(
     Ok(())
 }
 
+/// Moves every `unreleased` Part that is out on `today` to `missing`, and returns them.
+pub fn mark_out(connection: &mut Connection, today: &str) -> Result<Vec<PartId>, StoreError> {
+    let transaction = connection.transaction()?;
+    let unreleased = {
+        let mut statement = transaction.prepare(&format!("{PART_SELECT} WHERE state = ?1"))?;
+        let rows = statement.query_map([PartState::Unreleased.as_str()], read_part)?;
+        rows.collect::<Result<Vec<Part>, rusqlite::Error>>()?
+    };
+    let mut out = Vec::new();
+    for part in unreleased {
+        if part.release_dates.is_out(today) {
+            set_part_state(&transaction, part.id, PartState::Missing)?;
+            out.push(part.id);
+        }
+    }
+    transaction.commit()?;
+    Ok(out)
+}
+
 /// Lowercase letters and digits only, so `Spider-Man` matches `Spider Man` and a colon
 /// the filesystem turned into ` - ` still matches the Title.
 pub fn comparable(name: &str) -> String {
@@ -434,6 +453,35 @@ mod tests {
             matches!(missing, Err(StoreError::NotFound(_))),
             "{missing:?}"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn unreleased_parts_go_missing_once_out() {
+        let path = temp_path("mark-out");
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let (out, states) = store
+            .call(|connection| {
+                let want = add(connection, &EventBus::default(), input())?;
+                connection.execute(
+                    "INSERT INTO part (title_id, state, digital) VALUES
+                     (?1, 'unreleased', '2021-11-23'), (?1, 'unreleased', '2099-01-01'),
+                     (?1, 'available', '2021-11-23')",
+                    [want.title.id.get()],
+                )?;
+                let out = mark_out(connection, "2026-12-11")?;
+                let states: Vec<PartState> = parts(connection, want.title.id)?
+                    .iter()
+                    .map(|p| p.state)
+                    .collect();
+                Ok((out, states))
+            })
+            .await
+            .unwrap();
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(states.contains(&PartState::Missing), "{states:?}");
+        assert!(states.contains(&PartState::Unreleased), "{states:?}");
+        assert!(states.contains(&PartState::Available), "{states:?}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

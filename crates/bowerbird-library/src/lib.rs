@@ -3,9 +3,9 @@
 
 mod film_matcher;
 mod library_scan;
-mod media_file;
+pub mod media_file;
 pub mod naming;
 
 pub use film_matcher::{FilmMatcher, Identified, Unmatchable};
 pub use library_scan::{LibraryScan, LibraryScanInput, LibraryScanOutput, Unmatched, register};
-pub use media_file::{Adopted, LibraryPath, MIGRATIONS};
+pub use media_file::{Adopted, LibraryPath, MIGRATIONS, NewMediaFile};

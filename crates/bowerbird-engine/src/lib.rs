@@ -12,4 +12,4 @@ pub use engine::Engine;
 pub use engine_settings::EngineSettings;
 pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
 pub use operations::register;
-pub use plugins::{Named, Plugins, RuleChain, RuleChains};
+pub use plugins::{Indexers, Named, Plugins};

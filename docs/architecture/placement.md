@@ -3,7 +3,7 @@
 ### Assume copy-on-write storage
 **Chose:** build for block sharing on ZFS by default; each Library and the Workspace pick a filesystem preset (`zfs`, `btrfs`, `xfs`, `plain`) or an explicit method list.
 **Over:** a lowest-common-denominator default of hardlink then copy, as Sonarr and Radarr have.
-**Because:** ZFS is the first target. Block sharing gives an independent Library file and Workspace at no space cost, so Processors and tag edits never touch the seeding file. The cost falls on ext4 and other plain filesystems: they must set `plain`, which hardlinks (the Library file is the seeding file) or copies (double the space, and every Workspace is a full copy). Left on `zfs`, `block_share` there is a kernel copy that succeeds and silently doubles the space.
+**Because:** ZFS is the first target. Block sharing gives an independent Library file and Workspace at no space cost, so Processors and tag edits never touch the seeding file. The cost falls on ext4 and other plain filesystems: they must set `plain`, which hardlinks a Library file (it is then the seeding file; a Workspace never hardlinks, engine.md) or copies (double the space, and every Workspace is a full copy). Left on `zfs`, `block_share` there is a kernel copy that succeeds and silently doubles the space.
 **Revisit if:** plain filesystems become a common deployment; then detect the filesystem instead of assuming.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS

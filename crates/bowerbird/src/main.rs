@@ -2,15 +2,15 @@ mod cli;
 mod serve;
 mod system;
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::DownloadClient;
 use bowerbird_core::{EventBus, Registry};
-use bowerbird_engine::{Engine, Plugins};
+use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::HttpClient;
+use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
 use bowerbird_store::Store;
@@ -63,28 +63,29 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let libraries = config.kind::<bowerbird_core::Library>()?;
-    let profiles = config.kind_validated(bowerbird_rules::validate_profile(&scripts))?;
-    bowerbird_rules::register(&mut registry, &scripts, profiles)?;
+    let profiles = Profiles::new(
+        config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
+        &scripts,
+    );
+    bowerbird_rules::register(&mut registry, &profiles)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
-    bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
+    bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
+    let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
+    let indexers: Arc<dyn Indexers> = Arc::new(move || torznab.indexers());
     bowerbird_library::register(&mut registry, &store, libraries.clone())?;
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
     let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
-    // Settings sections have no validate hook; caught here rather than at the first Workspace.
-    if let Some(error) = engine_settings
-        .workspace_storage
-        .validate("engine.workspace_storage")
-        .first()
-    {
+    // Caught here rather than at the first Workspace.
+    if let Some(error) = engine_settings.validate().first() {
         anyhow::bail!("{}: {}", error.field, error.message);
     }
     let engine = Engine::new(
         engine_settings,
         store.clone(),
         bus.clone(),
-        plugins(download_client),
+        plugins(indexers, profiles, download_client),
         libraries,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
@@ -101,16 +102,19 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     })
 }
 
-/// The one place plugins are chosen. Indexers, Rules and the Matcher join as their crates
-/// land; until then a Job records which one it lacked.
-fn plugins(download_client: Option<Arc<dyn DownloadClient>>) -> Plugins {
+/// The one place plugins are chosen.
+fn plugins(
+    indexers: Arc<dyn Indexers>,
+    profiles: Profiles,
+    download_client: Option<Arc<dyn DownloadClient>>,
+) -> Plugins {
     Plugins {
-        indexers: BTreeMap::new(),
+        indexers,
         parser: Arc::new(bowerbird_parser::FilmParser),
-        rule_chains: None,
+        profiles,
         download_client,
         processors: Vec::new(),
-        matcher: None,
+        matcher: Arc::new(bowerbird_library::FilmMatcher),
         placer: Arc::new(bowerbird_placer::FilePlacer),
     }
 }

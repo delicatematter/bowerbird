@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use bowerbird_core::PartState;
 use bowerbird_core::id::{LibraryId, MediaFileId, PartId, TitleId};
+use bowerbird_core::{PartState, Quality};
 use bowerbird_store::{Migrations, StoreError, want};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -90,21 +90,19 @@ pub fn adopt(
             want::film_title(&transaction, &file.film.name, file.film.year)?;
         let part_id = want::film_part(&transaction, title_id)?;
         want::set_part_state(&transaction, part_id, PartState::Available)?;
-        let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
-        transaction.execute(
-            "INSERT INTO media_file (part_id, library_id, path, bytes, quality)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            (
-                part_id.get(),
-                library_id.as_str(),
-                file.path.as_str(),
-                bytes,
-                serde_json::to_string(&file.film.parsed.quality)?,
-            ),
+        let media_file_id = record(
+            &transaction,
+            &NewMediaFile {
+                part_id,
+                library_id: library_id.clone(),
+                path: file.path.clone(),
+                bytes: file.bytes,
+                quality: file.film.parsed.quality,
+            },
         )?;
         adoption.adopted.push(Adopted {
             path: file.path,
-            media_file_id: MediaFileId::new(transaction.last_insert_rowid()),
+            media_file_id,
             title_id,
             part_id,
             title_created,
@@ -112,4 +110,36 @@ pub fn adopt(
     }
     transaction.commit()?;
     Ok(adoption)
+}
+
+/// A file just put in a Library.
+#[derive(Debug, Clone)]
+pub struct NewMediaFile {
+    pub part_id: PartId,
+    pub library_id: LibraryId,
+    pub path: LibraryPath,
+    pub bytes: u64,
+    pub quality: Quality,
+}
+
+/// A row already at the path is taken over: the Placement replaced its file.
+pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
+    let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
+    let id = connection.query_row(
+        "INSERT INTO media_file (part_id, library_id, path, bytes, quality)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (library_id, path) DO UPDATE SET part_id = excluded.part_id,
+             bytes = excluded.bytes, quality = excluded.quality,
+             added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         RETURNING id",
+        (
+            file.part_id.get(),
+            file.library_id.as_str(),
+            file.path.as_str(),
+            bytes,
+            serde_json::to_string(&file.quality)?,
+        ),
+        |row| row.get(0),
+    )?;
+    Ok(MediaFileId::new(id))
 }

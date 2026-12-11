@@ -5,6 +5,8 @@ use std::str::FromStr;
 use bowerbird_core::id::{JobId, PartId, WantId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
+use bowerbird_library::NewMediaFile;
+use bowerbird_library::media_file;
 use bowerbird_store::{Migrations, StoreError, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
@@ -131,6 +133,8 @@ pub(crate) struct Transition {
     pub client_download_id: Option<ClientDownloadId>,
     pub steps: Vec<NewStepResult>,
     pub event: Option<Event>,
+    /// Recorded with the rest, so a later `library_scan` knows the file.
+    pub media_file: Option<NewMediaFile>,
 }
 
 /// One Job per Part given, each `running` at Search, its Part `searching`. Parts that
@@ -202,6 +206,9 @@ pub(crate) fn apply(
         ),
     )?;
     want::set_part_state(&transaction, job.part_id, transition.part_state)?;
+    if let Some(file) = &transition.media_file {
+        media_file::record(&transaction, file)?;
+    }
     for step in &transition.steps {
         transaction.execute(
             "INSERT INTO step_result (job_id, stage, step, outcome, reason, release_name, detail)

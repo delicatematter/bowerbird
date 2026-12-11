@@ -9,8 +9,9 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
-    Title, Want, WantState,
+    Title, Want, WantState, date,
 };
+use bowerbird_library::{NewMediaFile, naming};
 use bowerbird_store::{Store, StoreError, want};
 use tokio::sync::Notify;
 
@@ -88,6 +89,18 @@ impl Engine {
     /// Advances every running Job as far as it goes now. A failing Job is logged and
     /// left for the next tick; it never holds back the others.
     pub async fn tick(&self) -> Result<(), StoreError> {
+        match self
+            .inner
+            .store
+            .call(|c| want::mark_out(c, &date::today()))
+            .await
+        {
+            Ok(out) if !out.is_empty() => {
+                tracing::info!(parts = out.len(), "unreleased Parts are out, now missing");
+            }
+            Ok(_) => {}
+            Err(error) => tracing::error!(%error, "marking out Parts missing"),
+        }
         let running = self.inner.store.call(|c| job::running(c)).await?;
         for mut job in running {
             loop {
@@ -169,8 +182,10 @@ impl Engine {
             (Stage::Search | Stage::Decide, _, _) => Some(self.search_and_decide(job, &want).await),
             (Stage::Fetch, Some(release), None) => self.fetch(release).await,
             (Stage::Fetch, _, Some(id)) => self.watch(id).await,
-            (Stage::Process | Stage::Place | Stage::Announce, _, Some(id)) => {
-                self.process_and_place(job, &want, part, id).await
+            (Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
+                let release_name = release.as_ref().map(|r| r.name.as_str());
+                self.process_and_place(job, &want, part, release_name, id)
+                    .await
             }
             (stage, _, _) => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -210,7 +225,8 @@ impl Engine {
         };
         let mut steps = Vec::new();
         let mut releases = Vec::new();
-        for (id, indexer) in &plugins.indexers {
+        let indexers = plugins.indexers.indexers();
+        for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
             match indexer.search(&query).await {
                 Ok(found) => {
@@ -231,7 +247,7 @@ impl Engine {
                 )),
             }
         }
-        if plugins.indexers.is_empty() {
+        if indexers.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Search,
                 "indexers",
@@ -239,15 +255,8 @@ impl Engine {
                 "no Indexers configured",
             ));
         }
-        let chain = match &plugins.rule_chains {
-            Some(chains) => chains.rule_chain(&want.profile_id),
-            None => Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "no Rules are available to build a rule chain",
-            )),
-        };
-        let chain = match chain {
-            Ok(chain) => chain,
+        let (profile, chain) = match plugins.profiles.rule_chain(&want.profile_id) {
+            Ok(built) => built,
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
@@ -259,7 +268,25 @@ impl Engine {
             }
         };
         let found = releases.len();
-        let (judged, best) = decide::decide(plugins.parser.as_ref(), &chain, title, releases);
+        let parser = Arc::clone(&plugins.parser);
+        let decide_title = title.clone();
+        // Script Rules are CPU-bound up to their wall-time limit.
+        let decided = tokio::task::spawn_blocking(move || {
+            decide::decide(parser.as_ref(), &profile, &chain, &decide_title, releases)
+        })
+        .await;
+        let (judged, best) = match decided {
+            Ok(decided) => decided,
+            Err(error) => {
+                steps.push(NewStepResult::new(
+                    Stage::Decide,
+                    "rule chain",
+                    StepOutcome::Failed,
+                    error.to_string(),
+                ));
+                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+            }
+        };
         steps.extend(judged.iter().map(judged_step));
         let Some(best) = best else {
             steps.push(NewStepResult::new(
@@ -275,7 +302,7 @@ impl Engine {
             Stage::Decide,
             "choose",
             StepOutcome::Ok,
-            format!("best of {found} Releases, score {}", chosen.score),
+            format!("best of {found} Releases, score {}", chosen.score()),
         );
         choose.release_name = Some(chosen.release.name.clone());
         if job.shadow {
@@ -292,6 +319,7 @@ impl Engine {
             client_download_id: None,
             steps,
             event: None,
+            media_file: None,
         }
     }
 
@@ -326,6 +354,7 @@ impl Engine {
                     client_download_id: Some(id),
                     steps: vec![step],
                     event: None,
+                    media_file: None,
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
@@ -363,6 +392,7 @@ impl Engine {
                     format!("completed, {} files", status.files.len()),
                 )],
                 event: None,
+                media_file: None,
             }),
             DownloadState::Failed => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -421,6 +451,7 @@ impl Engine {
         job: &Job,
         want: &Want,
         part: Part,
+        release_name: Option<&str>,
         id: &ClientDownloadId,
     ) -> Option<Transition> {
         let status = match self.status(Stage::Process, id).await {
@@ -434,6 +465,7 @@ impl Engine {
                 &want.title,
                 &want.library_id,
                 part,
+                release_name,
                 status.files,
             )
             .await;
@@ -453,6 +485,7 @@ impl Engine {
         title: &Title,
         library_id: &LibraryId,
         part: Part,
+        release_name: Option<&str>,
         files: Vec<DownloadFile>,
     ) -> Result<Transition, Vec<NewStepResult>> {
         let plugins = &self.inner.plugins;
@@ -484,16 +517,9 @@ impl Engine {
             }
             workspace.files
         };
-        let Some(matcher) = &plugins.matcher else {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                "matcher",
-                StepOutcome::Failed,
-                "no Matcher configured",
-            ));
-            return Err(steps);
-        };
-        let matches = matcher.match_files(title, std::slice::from_ref(&part), &files);
+        let matches = plugins
+            .matcher
+            .match_files(title, std::slice::from_ref(&part), &files);
         let Some(file) = matches.into_iter().find(|m| m.part_id == part.id) else {
             steps.push(NewStepResult::new(
                 Stage::Place,
@@ -519,9 +545,33 @@ impl Engine {
             ));
             return Err(steps);
         };
-        let destination = destination(&library, title, &file.path);
-        let shown = destination.as_path().display().to_string();
-        match plugins
+        // The Release names quality and edition better than a file inside it.
+        let parsed = match release_name {
+            Some(name) => plugins.parser.parse(name),
+            None => plugins
+                .parser
+                .parse(&file.path.file_name().unwrap_or_default().to_string_lossy()),
+        };
+        let extension = file.path.extension().and_then(|e| e.to_str());
+        let placed_path = match extension {
+            Some(extension) => naming::placed_path(&library.naming, title, &parsed, extension)
+                .map_err(|error| error.to_string()),
+            None => Err(format!("{} has no extension", file.path.display())),
+        };
+        let placed_path = match placed_path {
+            Ok(path) => path,
+            Err(reason) => {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    "naming",
+                    StepOutcome::Failed,
+                    reason,
+                ));
+                return Err(steps);
+            }
+        };
+        let destination = DestinationPath::new(library.path.join(placed_path.as_str()));
+        let placed = match plugins
             .placer
             .place(
                 SourcePath::new(&file.path),
@@ -530,17 +580,25 @@ impl Engine {
             )
             .await
         {
-            Ok(placed) => steps.push(NewStepResult::new(
-                Stage::Place,
-                "placer",
-                StepOutcome::Ok,
-                format!("{shown} by {}, {} bytes", placed.method, placed.bytes),
-            )),
+            Ok(placed) => placed,
             Err(error) => {
                 steps.push(failed(Stage::Place, "placer", error));
                 return Err(steps);
             }
-        }
+        };
+        steps.push(NewStepResult::new(
+            Stage::Place,
+            "placer",
+            StepOutcome::Ok,
+            format!("{placed_path} by {}, {} bytes", placed.method, placed.bytes),
+        ));
+        let media_file = NewMediaFile {
+            part_id: part.id,
+            library_id: library_id.clone(),
+            path: placed_path,
+            bytes: placed.bytes,
+            quality: parsed.quality,
+        };
         let part = Part {
             state: PartState::Available,
             ..part
@@ -562,11 +620,12 @@ impl Engine {
                 title: title.clone(),
                 part,
             }),
+            media_file: Some(media_file),
         })
     }
 
-    /// A block-shared copy of the Download's files, by the Placer, keeping their layout
-    /// below the deepest directory they share.
+    /// A copy of the Download's files that shares blocks where the filesystem can, by the
+    /// Placer, keeping their layout below the deepest directory they share.
     async fn workspace(
         &self,
         dir: &Path,
@@ -602,7 +661,7 @@ impl Engine {
                 .place(
                     SourcePath::new(&file.path),
                     DestinationPath::new(&target),
-                    self.inner.settings.workspace_storage.methods(),
+                    &self.inner.settings.workspace_methods(),
                 )
                 .await?;
             copies.push(DownloadFile {
@@ -625,7 +684,10 @@ fn judged_step(judged: &Judged) -> NewStepResult {
         judged.reason.clone(),
     );
     step.release_name = Some(judged.release.name.clone());
-    step.detail = serde_json::to_value(&judged.decisions).ok();
+    step.detail = judged
+        .decision
+        .as_ref()
+        .and_then(|d| serde_json::to_value(&d.rules).ok());
     step
 }
 
@@ -647,6 +709,7 @@ fn ended(
         client_download_id: None,
         steps,
         event: None,
+        media_file: None,
     }
 }
 
@@ -657,38 +720,6 @@ fn stopped(stop: Stop) -> Transition {
         stop.part_state,
         vec![stop.step],
     )
-}
-
-/// `<library>/<Name> (<year>)/<Name> (<year>).<ext>`, Plex and Jellyfin's film layout.
-/// Stands in until a Library carries its own naming scheme.
-fn destination(library: &Library, title: &Title, file: &Path) -> DestinationPath {
-    let name: String = title
-        .name
-        .chars()
-        .map(|c| {
-            if matches!(c, '/' | '\\' | '\0') {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let name = name.trim();
-    // A name of "", "." or ".." would resolve outside its folder or the Library.
-    let name = if name.chars().all(|c| c == '.') {
-        format!("title-{}", title.id)
-    } else {
-        name.to_owned()
-    };
-    let folder = match title.year {
-        Some(year) => format!("{name} ({year})"),
-        None => name,
-    };
-    let file_name = match file.extension() {
-        Some(extension) => format!("{folder}.{}", extension.to_string_lossy()),
-        None => folder.clone(),
-    };
-    DestinationPath::new(library.path.join(&folder).join(file_name))
 }
 
 fn common_dir(files: &[DownloadFile]) -> PathBuf {
@@ -718,42 +749,6 @@ async fn remove_dir(dir: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bowerbird_core::id::TitleId;
-    use bowerbird_core::{ExternalIds, Kind, Storage};
-
-    #[test]
-    fn films_go_in_a_folder_named_like_the_file() {
-        let library = Library {
-            path: PathBuf::from("/films"),
-            naming: Default::default(),
-            storage: Storage::default(),
-        };
-        let title = Title {
-            id: TitleId::new(1),
-            kind: Kind::Film,
-            name: "Face/Off".into(),
-            year: Some(1997),
-            ids: ExternalIds::default(),
-        };
-        let destination = destination(&library, &title, Path::new("/dl/x/face.off.mkv"));
-        assert_eq!(
-            destination.as_path(),
-            Path::new("/films/Face-Off (1997)/Face-Off (1997).mkv")
-        );
-        for name in ["..", ".", "  "] {
-            let title = Title {
-                name: name.into(),
-                year: None,
-                ..title.clone()
-            };
-            let placed = super::destination(&library, &title, Path::new("/dl/x.mkv"));
-            assert_eq!(
-                placed.as_path(),
-                Path::new("/films/title-1/title-1.mkv"),
-                "{name:?}"
-            );
-        }
-    }
 
     #[test]
     fn workspace_keeps_layout_below_the_shared_dir() {

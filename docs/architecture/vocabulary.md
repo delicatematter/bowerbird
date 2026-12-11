@@ -96,7 +96,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Engine | `Engine`, `EngineSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings section `engine`. |
-| Plugins | `Plugins`, `Named`, `RuleChains` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry; `RuleChains` builds a Profile's Rule chain for Decide. The engine's interim `RuleChain` trait gives way to `bowerbird_rules::RuleChain` in #61. |
+| Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
+| Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; Torznab's `bowerbird_torznab::Indexers` fills it. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 
 ## Placement
@@ -133,7 +134,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Matcher | `Matcher` | `matcher` | Files to Parts. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
 | Sink | `Sink` | `sink` | Send Events out. The trait is `bowerbird_events::Sink`, not in `bowerbird_core::plugin`. |
-| Workspace | `Workspace` | `workspace` | A block-shared copy of a Download that Processors change, so the original keeps seeding. Not the Cargo workspace. |
+| Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Not the Cargo workspace. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 
 ## Crossing the plugin points
@@ -155,6 +156,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Rule chain | `RuleChain` | | A Profile's Rules, built from its Rule entries, run in order. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. `rules[]` here holds Decisions, not Rule entries. |
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
+| Profiles | `Profiles` | | Every Profile by id, Config's over the built-in ones, and the Rule chain each builds. What Decide and `release_explain` look a Profile up in. |
 | Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
 | Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |

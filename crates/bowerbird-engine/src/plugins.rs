@@ -1,23 +1,36 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, ProfileId};
-use bowerbird_core::plugin::{
-    DownloadClient, IndexerProtocol, Matcher, Parser, Placer, Processor, Rule,
-};
-use bowerbird_core::{OperationError, Profile};
+use bowerbird_core::id::IndexerId;
+use bowerbird_core::plugin::{DownloadClient, IndexerProtocol, Matcher, Parser, Placer, Processor};
+use bowerbird_rules::Profiles;
 
-/// The plugins a Job runs over. Built once in `main.rs`. A missing one fails the Step that
-/// needs it, with the reason recorded, so shadow mode runs without a download client.
+/// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
+/// Fetch with the reason recorded, so shadow mode runs without one.
 #[derive(Clone)]
 pub struct Plugins {
-    pub indexers: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+    pub indexers: Arc<dyn Indexers>,
     pub parser: Arc<dyn Parser>,
-    pub rule_chains: Option<Arc<dyn RuleChains>>,
+    pub profiles: Profiles,
     pub download_client: Option<Arc<dyn DownloadClient>>,
     pub processors: Vec<Named<dyn Processor>>,
-    pub matcher: Option<Arc<dyn Matcher>>,
+    pub matcher: Arc<dyn Matcher>,
     pub placer: Arc<dyn Placer>,
+}
+
+/// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
+/// Indexer change reaches the next Job without a restart.
+pub trait Indexers: Send + Sync {
+    fn indexers(&self) -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
+}
+
+impl<F> Indexers for F
+where
+    F: Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync,
+{
+    fn indexers(&self) -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> {
+        self()
+    }
 }
 
 /// A plugin with the name its step results carry.
@@ -33,19 +46,4 @@ impl<T: ?Sized> Clone for Named<T> {
             plugin: Arc::clone(&self.plugin),
         }
     }
-}
-
-/// A Profile's Rules, built and in order: what Decide runs.
-#[derive(Clone)]
-pub struct RuleChain {
-    pub profile: Profile,
-    pub rules: Vec<Named<dyn Rule>>,
-}
-
-/// Builds the rule chain of a Want's Profile. Asked at every Decide, so an applied Profile
-/// change reaches the next Job.
-pub trait RuleChains: Send + Sync {
-    /// `not_found` for an unknown Profile; `invalid_input` when a Rule cannot read its
-    /// arguments.
-    fn rule_chain(&self, profile_id: &ProfileId) -> Result<RuleChain, OperationError>;
 }

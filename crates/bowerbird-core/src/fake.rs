@@ -9,13 +9,11 @@ use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
 use crate::operation::{ErrorKind, OperationError};
-use crate::parsed_release::ParsedRelease;
 use crate::part::Part;
 use crate::plugin::{
-    Candidate, ClientDownloadId, Decision, DestinationPath, DownloadClient, DownloadFile,
-    DownloadState, DownloadStatus, FileMatch, IndexerProtocol, Matcher, MetadataSource, Parser,
-    Placed, PlacementMethod, Placer, Processor, RemoveFiles, Rule, SearchQuery, SourcePath,
-    TitleMetadata, TitleQuery, Workspace,
+    ClientDownloadId, DestinationPath, DownloadClient, DownloadFile, DownloadState, DownloadStatus,
+    FileMatch, IndexerProtocol, Matcher, MetadataSource, Placed, PlacementMethod, Placer,
+    Processor, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Title};
@@ -96,60 +94,6 @@ impl IndexerProtocol for FakeIndexerProtocol {
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         lock(&self.queries).push(query.clone());
         future::ready(Ok(self.releases.clone())).boxed()
-    }
-}
-
-/// Returns what was set for a name; any other name parses to just its title.
-#[derive(Debug, Clone, Default)]
-pub struct FakeParser {
-    parsed: HashMap<String, ParsedRelease>,
-}
-
-impl FakeParser {
-    pub fn with(mut self, name: impl Into<String>, parsed: ParsedRelease) -> Self {
-        self.parsed.insert(name.into(), parsed);
-        self
-    }
-}
-
-impl Parser for FakeParser {
-    fn parse(&self, name: &str) -> ParsedRelease {
-        self.parsed
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| ParsedRelease {
-                titles: vec![name.to_owned()],
-                ..ParsedRelease::default()
-            })
-    }
-}
-
-type Decide = dyn Fn(&Candidate<'_>) -> Decision + Send + Sync;
-
-/// Decides by a closure.
-pub struct FakeRule {
-    decide: Box<Decide>,
-}
-
-impl FakeRule {
-    pub fn new(decide: impl Fn(&Candidate<'_>) -> Decision + Send + Sync + 'static) -> Self {
-        Self {
-            decide: Box::new(decide),
-        }
-    }
-
-    pub fn accept_all(score: i32) -> Self {
-        Self::new(move |_| Decision::accept(score, "fake accepts everything"))
-    }
-
-    pub fn reject_all() -> Self {
-        Self::new(|_| Decision::reject("fake rejects everything"))
-    }
-}
-
-impl Rule for FakeRule {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        Ok((self.decide)(candidate))
     }
 }
 

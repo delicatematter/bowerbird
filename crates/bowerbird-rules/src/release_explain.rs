@@ -1,7 +1,3 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use bowerbird_core::KindReceiver;
 use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
@@ -9,22 +5,15 @@ use bowerbird_core::{
     ParsedRelease, Profile, Registry, RegistryError, Release, Title,
 };
 use bowerbird_parser::FilmParser;
-use bowerbird_script::ScriptHost;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::builtin_profiles::builtin_profiles;
+use crate::profiles::Profiles;
 use crate::rule_chain::{ChainDecision, RuleChain};
 
-pub fn register(
-    registry: &mut Registry,
-    scripts: &Arc<ScriptHost>,
-    profiles: KindReceiver<Profile>,
-) -> Result<(), RegistryError> {
+pub fn register(registry: &mut Registry, profiles: &Profiles) -> Result<(), RegistryError> {
     registry.register(ReleaseExplain {
-        scripts: Arc::clone(scripts),
-        profiles,
-        builtin: builtin_profiles(),
+        profiles: profiles.clone(),
     })?;
     Ok(())
 }
@@ -72,33 +61,7 @@ pub struct ExplainedRelease {
 }
 
 pub struct ReleaseExplain {
-    scripts: Arc<ScriptHost>,
-    profiles: KindReceiver<Profile>,
-    builtin: BTreeMap<ProfileId, Profile>,
-}
-
-impl ReleaseExplain {
-    fn profile(&self, id: &ProfileId) -> Result<Profile, OperationError> {
-        if let Some(profile) = self.profiles.borrow().get(id) {
-            return Ok(profile.clone());
-        }
-        if let Some(profile) = self.builtin.get(id) {
-            return Ok(profile.clone());
-        }
-        let mut known: Vec<String> = self
-            .profiles
-            .borrow()
-            .keys()
-            .map(|id| id.to_string())
-            .collect();
-        known.extend(self.builtin.keys().map(|id| id.to_string()));
-        known.sort();
-        known.dedup();
-        Err(
-            OperationError::new(ErrorKind::NotFound, format!("no Profile named {id}"))
-                .with_hint(format!("known: {}", known.join(", "))),
-        )
-    }
+    profiles: Profiles,
 }
 
 impl Operation for ReleaseExplain {
@@ -114,21 +77,7 @@ impl Operation for ReleaseExplain {
         _: CallContext,
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
-        let profile = self.profile(&input.profile)?;
-        let chain = RuleChain::new(&profile, &self.scripts).map_err(|errors| {
-            let errors: Vec<String> = errors
-                .iter()
-                .map(|e| format!("{}: {}", e.field, e.message))
-                .collect();
-            OperationError::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "Profile {} is invalid: {}",
-                    input.profile,
-                    errors.join("; ")
-                ),
-            )
-        })?;
+        let (profile, chain) = self.profiles.rule_chain(&input.profile)?;
         // Script Rules are CPU-bound up to their wall-time limit.
         tokio::task::spawn_blocking(move || {
             let releases = explain(&chain, &profile, &input)?;
@@ -226,7 +175,12 @@ fn rank(releases: &mut [ExplainedRelease]) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use bowerbird_script::ScriptHost;
+
     use super::*;
+    use crate::builtin_profiles::builtin_profiles;
 
     fn run(profile: &str, title: &str, year: u16, names: &[&str]) -> Vec<ExplainedRelease> {
         let profile = builtin_profiles().remove(&ProfileId::new(profile)).unwrap();

@@ -322,6 +322,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]
@@ -406,6 +407,10 @@ name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-library",
+ "bowerbird-parser",
+ "bowerbird-rules",
+ "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
  "rusqlite",
