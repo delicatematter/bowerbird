@@ -11,12 +11,12 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, KindReceiver, Library, OperationError, Part, PartState,
-    Profile, Release, Title, Want, WantState, date,
+    Profile, Release, Title, Want, date,
 };
 use bowerbird_library::{MediaFile, NewMediaFile, media_file, naming};
 use bowerbird_rules::OnDisk;
 use bowerbird_store::want::{self, WantedPart};
-use bowerbird_store::{Store, StoreError};
+use bowerbird_store::{Store, StoreError, WantSettings, warning};
 use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Judged, Wanted};
@@ -40,6 +40,7 @@ pub struct Engine {
 struct Inner {
     settings: EngineSettings,
     downloads: DownloadSettings,
+    wants: WantSettings,
     store: Store,
     bus: EventBus,
     plugins: Plugins,
@@ -49,7 +50,7 @@ struct Inner {
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
     /// This process's last refresh of each show.
-    refreshed: Mutex<HashMap<WantId, LastRefresh>>,
+    refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
 }
@@ -57,7 +58,7 @@ struct Inner {
 /// What one advance did: the worker keeps going while a Job moves.
 enum Advanced {
     Moved,
-    /// Waiting on something outside: a Download, a paused Want, a client that is down.
+    /// Waiting on something outside: a Download, or a client that is down.
     Waiting,
 }
 
@@ -96,6 +97,7 @@ impl Engine {
     pub fn new(
         settings: EngineSettings,
         downloads: DownloadSettings,
+        wants: WantSettings,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -109,6 +111,7 @@ impl Engine {
                 watches: Mutex::default(),
                 settings,
                 downloads,
+                wants,
                 store,
                 bus,
                 plugins,
@@ -175,6 +178,7 @@ impl Engine {
                 }
             }
         }
+        self.settle_wants().await;
         if let Err(error) = self.end_seeding().await {
             tracing::error!(%error, "removing placed Downloads");
         }
@@ -254,6 +258,27 @@ impl Engine {
         }
     }
 
+    /// Wants a Library scan filled go, and ones long out with nothing found ask whether
+    /// they are still wanted. Errors are logged; the next tick retries.
+    async fn settle_wants(&self) {
+        let bus = self.inner.bus.clone();
+        let after_days = self.inner.wants.ask_after_days;
+        let settled = self
+            .inner
+            .store
+            .call(move |c| {
+                let fulfilled = want::fulfil_all(c, &bus)?;
+                let asked = warning::ask_still_wanted(c, &bus, &date::today(), after_days)?;
+                Ok((fulfilled, asked))
+            })
+            .await;
+        match settled {
+            Ok((0, 0)) => {}
+            Ok((fulfilled, asked)) => tracing::info!(fulfilled, asked, "settled Wants"),
+            Err(error) => tracing::error!(%error, "settling Wants"),
+        }
+    }
+
     /// What the worker does unasked: match pending Wants and start Jobs for missing Parts
     /// and upgrades that are due, as far as the pacers allow. Errors are logged; the next
     /// run retries.
@@ -279,7 +304,10 @@ impl Engine {
         let (pending, tried) = self
             .inner
             .store
-            .call(|c| Ok((want::pending(c)?, match_attempt::tried(c)?)))
+            .call(|c| {
+                match_attempt::sweep(c)?;
+                Ok((want::unmatched(c)?, match_attempt::tried(c)?))
+            })
             .await?;
         let due = schedule::due(
             now,
@@ -365,34 +393,34 @@ impl Engine {
             return Ok(());
         }
         let intervals = self.inner.settings.refresh_intervals();
-        let shows = self.inner.store.call(|c| want::matched_shows(c)).await?;
+        let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
-        refreshed.retain(|id, _| shows.iter().any(|want| want.id == *id));
+        refreshed.retain(|id, _| shows.iter().any(|title| title.id == *id));
         let due = schedule::due(
             now,
-            shows.into_iter().map(|want| {
-                let at = schedule::refresh_due_at(refreshed.get(&want.id).copied(), intervals);
-                (want, Some(at))
+            shows.into_iter().map(|title| {
+                let at = schedule::refresh_due_at(refreshed.get(&title.id).copied(), intervals);
+                (title, Some(at))
             }),
         );
         drop(refreshed);
         let taken = pacer.take(now, due.len());
         drop(pacer);
-        for want in due.into_iter().take(taken) {
-            self.refresh_show(want, now).await?;
+        for title in due.into_iter().take(taken) {
+            self.refresh_show(title, now).await?;
         }
         Ok(())
     }
 
     /// A failed lookup waits a whole interval too, so a source that is down is not asked
     /// at every spacing, keeping the status it last learned.
-    async fn refresh_show(&self, want: Want, now: i64) -> Result<(), StoreError> {
-        let want_id = want.id;
+    async fn refresh_show(&self, title: Title, now: i64) -> Result<(), StoreError> {
+        let title_id = title.id;
         self.inner
             .refreshed
             .lock()
             .await
-            .entry(want_id.clone())
+            .entry(title_id.clone())
             .or_insert(LastRefresh {
                 at: now,
                 status: None,
@@ -402,37 +430,38 @@ impl Engine {
             .inner
             .plugins
             .metadata_source
-            .lookup(want.title.kind, &want.title.ids)
+            .lookup(title.kind, &title.ids)
             .await
         {
             Ok(metadata) => {
-                if let Some(last) = self.inner.refreshed.lock().await.get_mut(&want_id) {
+                if let Some(last) = self.inner.refreshed.lock().await.get_mut(&title_id) {
                     last.status = metadata.status;
                 }
                 metadata
             }
             Err(error) => {
-                tracing::warn!(%want_id, %error, "refreshing a show");
+                tracing::warn!(%title_id, %error, "refreshing a show");
                 return Ok(());
             }
         };
         let today = date::today();
-        let id = want_id.clone();
+        let (id, bus) = (title_id.clone(), self.inner.bus.clone());
         let refreshed = self
             .inner
             .store
-            .call(move |c| want::refresh_title(c, &id, &metadata, &today))
+            .call(move |c| want::refresh_title(c, &bus, &id, &metadata, &today))
             .await;
         match refreshed {
             Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
             Ok(refreshed) => {
-                tracing::info!(%want_id, added = refreshed.added.len(),
-                    redated = refreshed.redated.len(), "refreshed a show");
+                tracing::info!(%title_id, added = refreshed.added.len(),
+                    redated = refreshed.redated.len(), wanted = refreshed.wanted.is_some(),
+                    "refreshed a show");
                 Ok(())
             }
-            // Cancelled or reset to pending meanwhile.
+            // A Want asked for again, not matched yet.
             Err(StoreError::Conflict(reason)) => {
-                tracing::info!(%want_id, %reason, "show not refreshed");
+                tracing::info!(%title_id, %reason, "show not refreshed");
                 Ok(())
             }
             Err(error) => Err(error),
@@ -494,15 +523,15 @@ impl Engine {
         if taken == 0 {
             return Ok(());
         }
-        let starts: Vec<(WantId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
+        let starts: Vec<(TitleId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
         let shadow = self.inner.settings.shadow;
         let started = self
             .inner
             .store
             .call(move |c| {
                 let mut started = 0;
-                for (want_id, parts) in starts {
-                    started += job::start(c, &want_id, &[parts], shadow)?.len();
+                for (title_id, parts) in starts {
+                    started += job::start(c, &title_id, &[parts], shadow)?.len();
                 }
                 Ok(started)
             })
@@ -530,37 +559,30 @@ impl Engine {
             .flatten()
     }
 
-    /// Starts a Job for each `missing` Part, or each whole missing season, and for each
-    /// `available` Part below its Profile's cutoff. Parts outside the Scope are `skipped`.
+    /// [`Engine::search_title`] for a matched Want's Title.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
+        let id = want_id.clone();
+        let want = self.inner.store.call(move |c| want::get(c, &id)).await?;
+        if !want.matched {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!("want {want_id} is not matched to a Title yet"),
+            ));
+        }
+        self.search_title(want.title.id).await
+    }
+
+    /// Starts a Job for each `missing` Part, or each whole missing season, and for each
+    /// `available` Part below the Title's Profile's cutoff, now: the upgrade interval does
+    /// not apply.
+    pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
-        let (want, parts) = self
+        let id = title_id.clone();
+        let (title, parts) = self
             .inner
             .store
-            .call({
-                let want_id = want_id.clone();
-                move |connection| {
-                    let want = want::get(connection, &want_id)?;
-                    let parts = want::parts(connection, &want.title.id)?;
-                    Ok((want, parts))
-                }
-            })
+            .call(move |c| Ok((want::title(c, &id)?, want::parts(c, &id)?)))
             .await?;
-        match want.state {
-            WantState::Pending => {
-                return Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!("want {want_id} is not matched to a Title yet"),
-                ));
-            }
-            WantState::Paused | WantState::Cancelled => {
-                return Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!("want {want_id} is {}", want.state),
-                ));
-            }
-            _ => {}
-        }
         let mut missing = Vec::new();
         let mut available = Vec::new();
         for part in &parts {
@@ -582,9 +604,12 @@ impl Engine {
                 Ok(on_disk_by_part)
             })
             .await?;
-        let mut groups = schedule::search_groups(want.title.kind, &parts, &missing);
-        // Asked for, so the upgrade interval doesn't apply.
-        if let Ok(profile) = self.inner.plugins.profiles.get(&want.profile_id) {
+        let mut groups = schedule::search_groups(title.kind, &parts, &missing);
+        let profile = title
+            .profile_id
+            .as_ref()
+            .and_then(|id| self.inner.plugins.profiles.get(id).ok());
+        if let Some(profile) = profile {
             for (part_id, file) in on_disk {
                 if file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file)) {
                     groups.push(vec![part_id]);
@@ -594,7 +619,7 @@ impl Engine {
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, &want_id, &groups, shadow))
+            .call(move |connection| job::start(connection, &title_id, &groups, shadow))
             .await?;
         if !jobs.is_empty() {
             self.inner.wake.notify_one();
@@ -604,35 +629,30 @@ impl Engine {
 
     async fn advance(&self, running: &JobRow) -> Result<Advanced, StoreError> {
         let job = &running.job;
-        let want_id = job.want_id.clone();
-        let (want, parts) = self
+        let title_id = job.title_id.clone();
+        let (title, parts) = self
             .inner
             .store
-            .call(move |c| {
-                let want = want::get(c, &want_id)?;
-                let parts = want::parts(c, &want.title.id)?;
-                Ok((want, parts))
-            })
+            .call(move |c| Ok((want::title(c, &title_id)?, want::parts(c, &title_id)?)))
             .await?;
         let held: Vec<Part> = parts
             .iter()
             .filter(|part| job.part_ids.contains(&part.id))
             .cloned()
             .collect();
-        let stop = stop_reason(want.state, &held);
+        let stop = stop_reason(&held);
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
-            _ if want.state == WantState::Paused => return Ok(Advanced::Waiting),
             (_, Stage::Search | Stage::Decide, _, _) => {
-                Some(self.search_and_decide(job, &want, &held, parts).await)
+                Some(self.search_and_decide(job, &title, &held, parts).await)
             }
-            (_, Stage::Fetch, Some(release), None) => self.fetch(job, &want, &held, release).await,
+            (_, Stage::Fetch, Some(release), None) => self.fetch(job, &title, &held, release).await,
             (_, Stage::Fetch, release, Some(id)) => {
-                self.watch(job, &want, &held, release.as_ref(), id).await
+                self.watch(job, &title, &held, release.as_ref(), id).await
             }
             (_, Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
                 let release_name = release.as_ref().map(|r| r.name.as_str());
-                self.process_and_place(job, &want, held, release_name, id)
+                self.process_and_place(job, &title, held, release_name, id)
                     .await
             }
             (_, stage, _, _) => Some(stopped(Stop {
@@ -668,12 +688,11 @@ impl Engine {
     async fn search_and_decide(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: &[Part],
         parts: Vec<Part>,
     ) -> Transition {
         let plugins = &self.inner.plugins;
-        let title = &want.title;
         let query = search_query(title, held, &parts);
         let mut steps = Vec::new();
         let mut releases = Vec::new();
@@ -707,12 +726,21 @@ impl Engine {
                 "no Indexers configured",
             ));
         }
-        let (profile, chain) = match plugins.profiles.rule_chain(&want.profile_id) {
+        let Some(profile_id) = &title.profile_id else {
+            steps.push(NewStepResult::new(
+                Stage::Decide,
+                "profile",
+                StepOutcome::Failed,
+                "the Title has no Profile; give it one with title_set",
+            ));
+            return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+        };
+        let (profile, chain) = match plugins.profiles.rule_chain(profile_id) {
             Ok(built) => built,
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
-                    format!("rule chain {}", want.profile_id),
+                    format!("rule chain {profile_id}"),
                     StepOutcome::Failed,
                     error.to_string(),
                 ));
@@ -823,7 +851,8 @@ impl Engine {
         steps.push(choose);
         let event = Event::ReleaseChosen {
             job_id: job.id.clone(),
-            want: want.clone(),
+            title: title.clone(),
+            want_id: job.want_id.clone(),
             parts: all_parts
                 .into_iter()
                 .filter(|part| chosen.held.contains(&part.id))
@@ -852,7 +881,7 @@ impl Engine {
     async fn fetch(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: &[Part],
         release: &Release,
     ) -> Option<Transition> {
@@ -878,7 +907,8 @@ impl Engine {
                 step.release_name = Some(release.name.clone());
                 let event = Event::ReleaseGrabbed {
                     job_id: job.id.clone(),
-                    want: want.clone(),
+                    title: title.clone(),
+                    want_id: job.want_id.clone(),
                     parts: held
                         .iter()
                         .map(|part| Part {
@@ -911,7 +941,7 @@ impl Engine {
             }
             // A plain failure would grab the same Release again at the next search.
             Err(error) => {
-                self.refuse_all(job, want, held, Stage::Fetch, error.to_string())
+                self.refuse_all(job, title, held, Stage::Fetch, error.to_string())
                     .await
             }
         }
@@ -923,7 +953,7 @@ impl Engine {
     async fn watch(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: &[Part],
         release: Option<&Release>,
         id: &ClientDownloadId,
@@ -935,7 +965,9 @@ impl Engine {
                 return Some(stopped(stop));
             }
             Err(Lost::Gone(reason)) => {
-                return self.refuse_all(job, want, held, Stage::Fetch, reason).await;
+                return self
+                    .refuse_all(job, title, held, Stage::Fetch, reason)
+                    .await;
             }
         };
         if matches!(
@@ -989,14 +1021,15 @@ impl Engine {
                 stall::stalled(&watch, self.inner.downloads.give_up_after(), now)?
             }
         };
-        self.refuse_all(job, want, held, Stage::Fetch, reason).await
+        self.refuse_all(job, title, held, Stage::Fetch, reason)
+            .await
     }
 
     /// Refuses the Release for every Part the Job holds that is still wanted.
     async fn refuse_all(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: &[Part],
         stage: Stage,
         reason: String,
@@ -1013,7 +1046,7 @@ impl Engine {
             steps: Vec::new(),
             placed: None,
         };
-        self.refuse(job, want, held, refusing).await
+        self.refuse(job, title, held, refusing).await
     }
 
     /// Records the Refusal, removes the Download when nothing was placed from it, and
@@ -1023,7 +1056,7 @@ impl Engine {
     async fn refuse(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: &[Part],
         refusing: Refusing,
     ) -> Option<Transition> {
@@ -1100,7 +1133,8 @@ impl Engine {
             .iter()
             .map(|release_id| Event::ReleaseRefused {
                 job_id: job_id.clone(),
-                want: want.clone(),
+                title: title.clone(),
+                want_id: job.want_id.clone(),
                 parts: held
                     .iter()
                     .filter(|part| parts.contains(&part.id))
@@ -1123,7 +1157,8 @@ impl Engine {
             ));
             events.push(Event::PartNeedsHelp {
                 job_id: job_id.clone(),
-                want: want.clone(),
+                title: title.clone(),
+                want_id: job.want_id.clone(),
                 part: Part {
                     state: PartState::NeedsHelp,
                     ..part.clone()
@@ -1280,7 +1315,7 @@ impl Engine {
     async fn process_and_place(
         &self,
         job: &Job,
-        want: &Want,
+        title: &Title,
         held: Vec<Part>,
         release_name: Option<&str>,
         id: &ClientDownloadId,
@@ -1290,19 +1325,22 @@ impl Engine {
             Err(Lost::Stop(stop)) => return Some(stopped(stop)),
             Err(Lost::Gone(reason)) => {
                 return self
-                    .refuse_all(job, want, &held, Stage::Process, reason)
+                    .refuse_all(job, title, &held, Stage::Process, reason)
                     .await;
             }
         };
         let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
         // Never remove anything in shadow mode, and never without a Profile that upgrades:
         // the old file may be one the scan adopted.
-        let profile = self.inner.plugins.profiles.get(&want.profile_id).ok();
+        let profile = title
+            .profile_id
+            .as_ref()
+            .and_then(|id| self.inner.plugins.profiles.get(id).ok());
         let retire = !job.shadow && profile.as_ref().is_some_and(|p| p.upgrade.allowed);
         let placing = self
             .place(
                 &workspace_dir,
-                want,
+                title,
                 profile.as_ref(),
                 held.clone(),
                 release_name,
@@ -1329,7 +1367,8 @@ impl Engine {
                     0,
                     Event::ReleasePlaced {
                         job_id: job.id.clone(),
-                        want: want.clone(),
+                        title: title.clone(),
+                        want_id: job.want_id.clone(),
                         parts: placed,
                         release_id: job.release_id.clone(),
                         release_name: release_name.map(str::to_owned),
@@ -1354,7 +1393,7 @@ impl Engine {
                     placed: refusing.placed.map(with_placed),
                     ..refusing
                 };
-                self.refuse(job, want, &held, refusing).await
+                self.refuse(job, title, &held, refusing).await
             }
         }
     }
@@ -1365,13 +1404,12 @@ impl Engine {
     async fn place(
         &self,
         workspace_dir: &Path,
-        want: &Want,
+        title: &Title,
         profile: Option<&Profile>,
         held: Vec<Part>,
         release_name: Option<&str>,
         files: Vec<DownloadFile>,
     ) -> Placing {
-        let (title, library_id) = (&want.title, &want.library_id);
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
         let processors: Vec<_> = plugins
@@ -1424,6 +1462,15 @@ impl Engine {
                 }
             }
             workspace.files
+        };
+        let Some(library_id) = &title.library_id else {
+            steps.push(NewStepResult::new(
+                Stage::Place,
+                "library",
+                StepOutcome::Failed,
+                "the Title has no Library",
+            ));
+            return Placing::NeedsHelp(steps);
         };
         let library = self.inner.libraries.borrow().get(library_id).cloned();
         let Some(library) = library else {
@@ -1706,20 +1753,73 @@ impl Engine {
 }
 
 impl Engine {
-    /// The row already says replaced; a file left behind is logged, not retried.
+    /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
+    /// when `delete_removed_files` permits; their rows stay, marked gone, as history.
+    /// Returns the Title and how many files were deleted.
+    pub async fn remove_title(&self, title_id: TitleId) -> Result<(Title, u32), OperationError> {
+        let delete = self.inner.settings.delete_removed_files;
+        let (title, files, logged) = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let (_, mut logged) = want::remove_title(&transaction, &title_id)?;
+                let mut files: Vec<MediaFile> = Vec::new();
+                if delete {
+                    for file in media_file::live_of_title(&transaction, &title_id)? {
+                        if !files
+                            .iter()
+                            .any(|f| f.library_id == file.library_id && f.path == file.path)
+                        {
+                            files.push(file);
+                        }
+                    }
+                    for file in &files {
+                        media_file::mark_gone(
+                            &transaction,
+                            &file.library_id,
+                            std::slice::from_ref(&file.path),
+                        )?;
+                    }
+                    // Nothing is on disk: asked for again, every Part is fetched anew.
+                    for part in want::parts(&transaction, &title_id)? {
+                        want::set_part_state(&transaction, &part.id, PartState::Skipped)?;
+                    }
+                }
+                let title = want::title(&transaction, &title_id)?;
+                let event = Event::TitleRemoved {
+                    title: title.clone(),
+                    files_deleted: delete,
+                };
+                logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
+                transaction.commit()?;
+                Ok((title, files, logged))
+            })
+            .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
+        let deleted = u32::try_from(files.len()).unwrap_or(u32::MAX);
+        for file in files {
+            self.remove(file).await;
+        }
+        Ok((title, deleted))
+    }
+
+    /// The row already says replaced or gone; a file left behind is logged, not retried.
     async fn remove(&self, file: MediaFile) {
         let library = self.inner.libraries.borrow().get(&file.library_id).cloned();
         let Some(library) = library else {
             tracing::warn!(library_id = %file.library_id, path = %file.path,
-                "a replaced media file's Library is not in config; file left in place");
+                "a media file's Library is not in config; file left in place");
             return;
         };
         let path = library.path.join(file.path.as_str());
         match tokio::fs::remove_file(&path).await {
-            Ok(()) => tracing::info!(path = %path.display(), "removed a replaced media file"),
+            Ok(()) => tracing::info!(path = %path.display(), "removed a media file"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "removing a replaced media file");
+                tracing::warn!(path = %path.display(), %error, "removing a media file");
             }
         }
     }
@@ -1747,20 +1847,14 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     }
 }
 
-/// Due Parts as Jobs to start, in queue order: a Want's missing Parts grouped by
+/// Due Parts as Jobs to start, in queue order: a Title's missing Parts grouped by
 /// `schedule::search_groups`, the rest alone.
 fn job_starts(
     due: &[WantedPart],
     titles: &HashMap<TitleId, (Kind, Vec<Part>)>,
-) -> Vec<(WantId, Vec<PartId>)> {
-    type Key = (WantId, TitleId, PartState);
-    let key = |wanted: &WantedPart| {
-        (
-            wanted.want_id.clone(),
-            wanted.part.title_id.clone(),
-            wanted.part.state,
-        )
-    };
+) -> Vec<(TitleId, Vec<PartId>)> {
+    type Key = (TitleId, PartState);
+    let key = |wanted: &WantedPart| (wanted.part.title_id.clone(), wanted.part.state);
     let mut buckets: Vec<(Key, Vec<PartId>)> = Vec::new();
     for wanted in due {
         match buckets.iter_mut().find(|(k, _)| *k == key(wanted)) {
@@ -1770,17 +1864,17 @@ fn job_starts(
     }
     let grouped: Vec<(Key, Vec<Vec<PartId>>)> = buckets
         .into_iter()
-        .map(|((want_id, title_id, state), ids)| {
+        .map(|((title_id, state), ids)| {
             let groups = match titles.get(&title_id) {
                 Some((kind, parts)) if state == PartState::Missing => {
                     schedule::search_groups(*kind, parts, &ids)
                 }
                 _ => ids.iter().map(|id| vec![id.clone()]).collect(),
             };
-            ((want_id, title_id, state), groups)
+            ((title_id, state), groups)
         })
         .collect();
-    let mut starts: Vec<(WantId, Vec<PartId>)> = Vec::new();
+    let mut starts: Vec<(TitleId, Vec<PartId>)> = Vec::new();
     for wanted in due {
         let Some((_, groups)) = grouped.iter().find(|(k, _)| *k == key(wanted)) else {
             continue;
@@ -1789,7 +1883,7 @@ fn job_starts(
         if let Some(group) = group
             && !starts.iter().any(|(_, started)| started == group)
         {
-            starts.push((wanted.want_id.clone(), group.clone()));
+            starts.push((wanted.part.title_id.clone(), group.clone()));
         }
     }
     starts
@@ -1807,16 +1901,12 @@ fn on_disk(
     }))
 }
 
-/// Why a running Job stops at this Step boundary, if it does. A paused Want only waits,
-/// and a Job goes on while any Part it holds is still in the Scope.
-fn stop_reason(want: WantState, held: &[Part]) -> Option<&'static str> {
-    if want == WantState::Cancelled {
-        Some("want cancelled")
-    } else if held.iter().all(|part| part.state == PartState::Skipped) {
-        Some("every Part it holds left the Want's Scope")
-    } else {
-        None
-    }
+/// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
+/// it holds is still wanted. A cancelled Want leaves its Parts `skipped`.
+fn stop_reason(held: &[Part]) -> Option<&'static str> {
+    held.iter()
+        .all(|part| part.state == PartState::Skipped)
+        .then_some("no Part it holds is wanted any more")
 }
 
 fn judged_step(judged: &Judged) -> NewStepResult {

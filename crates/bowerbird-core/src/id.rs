@@ -281,6 +281,7 @@ entity_id! {
     EventId = "event",
     UserId = "user",
     ApiTokenId = "api_token",
+    WarningId = "warning",
 }
 
 generated_id! {
@@ -294,6 +295,7 @@ generated_id! {
     EventId,
     UserId,
     ApiTokenId,
+    WarningId,
 }
 
 impl ReleaseId {

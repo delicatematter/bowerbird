@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{LibraryId, ProfileId, WantId};
 use crate::part::{Part, PartState};
-use crate::text_enum;
 use crate::title::Title;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -13,9 +12,14 @@ pub struct Want {
     pub id: WantId,
     pub title: Title,
     pub scope: Scope,
+    /// The Title's: a Want and its Title share one Profile, which stays with the Title
+    /// once the Want is gone.
     pub profile_id: ProfileId,
+    /// The Title's, like the Profile.
     pub library_id: LibraryId,
-    pub state: WantState,
+    /// False until a metadata source matches the Title; the Parts come with the match.
+    pub matched: bool,
+    pub progress: WantProgress,
     /// RFC 3339, UTC.
     pub added_at: String,
 }
@@ -176,78 +180,44 @@ pub struct PartChange {
     pub to: PartState,
 }
 
-text_enum! {
-    pub enum WantState ("want state") {
-        Pending = "pending",
-        Active = "active",
-        Waiting = "waiting",
-        Fulfilled = "fulfilled",
-        Stuck = "stuck",
-        Paused = "paused",
-        Cancelled = "cancelled",
-    }
+/// Where a Want stands: its Parts in scope, by what each waits on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WantProgress {
+    /// Parts in scope.
+    pub parts: u32,
+    pub available: u32,
+    /// Out, and nothing running for it.
+    pub missing: u32,
+    /// Searching, downloading or processing.
+    pub in_progress: u32,
+    pub unreleased: u32,
+    pub needs_help: u32,
 }
 
-text_enum! {
-    /// The Want states set by hand; only these are stored. The rest are derived.
-    pub enum StoredWantState ("stored want state") {
-        Pending = "pending",
-        Paused = "paused",
-        Cancelled = "cancelled",
-    }
-}
-
-impl From<StoredWantState> for WantState {
-    fn from(state: StoredWantState) -> Self {
-        match state {
-            StoredWantState::Pending => Self::Pending,
-            StoredWantState::Paused => Self::Paused,
-            StoredWantState::Cancelled => Self::Cancelled,
-        }
-    }
-}
-
-impl WantState {
-    /// A stored state wins. Otherwise the most urgent Part decides: one that needs help
-    /// makes the Want `stuck`, then any Part still to get makes it `active`, then any
-    /// unreleased Part makes it `waiting`. `parts` are the Parts in scope; `skipped` ones
-    /// are ignored. With none left there is nothing to do yet, so `waiting`.
-    ///
-    /// "Nothing acceptable turned up in time" is also `stuck`, but needs a clock: the
-    /// engine records it as a Part that needs help.
-    pub fn derive(
-        stored: Option<StoredWantState>,
-        parts: impl IntoIterator<Item = PartState>,
-    ) -> Self {
-        if let Some(stored) = stored {
-            return stored.into();
-        }
-        let mut state = None;
+impl WantProgress {
+    /// `skipped` Parts are outside the Scope and not counted.
+    pub fn of(parts: impl IntoIterator<Item = PartState>) -> Self {
+        let mut progress = Self::default();
         for part in parts {
-            let implied = match part {
-                PartState::NeedsHelp => Self::Stuck,
-                PartState::Missing
-                | PartState::Searching
-                | PartState::Downloading
-                | PartState::Processing => Self::Active,
-                PartState::Unreleased => Self::Waiting,
-                PartState::Available => Self::Fulfilled,
+            let count = match part {
                 PartState::Skipped => continue,
+                PartState::Available => &mut progress.available,
+                PartState::Missing => &mut progress.missing,
+                PartState::Searching | PartState::Downloading | PartState::Processing => {
+                    &mut progress.in_progress
+                }
+                PartState::Unreleased => &mut progress.unreleased,
+                PartState::NeedsHelp => &mut progress.needs_help,
             };
-            if state.is_none_or(|current| urgency(implied) > urgency(current)) {
-                state = Some(implied);
-            }
+            *count += 1;
+            progress.parts += 1;
         }
-        state.unwrap_or(Self::Waiting)
+        progress
     }
-}
 
-fn urgency(state: WantState) -> u8 {
-    match state {
-        WantState::Stuck => 3,
-        WantState::Active => 2,
-        WantState::Waiting => 1,
-        _ => 0,
+    /// Nothing it asked for is missing: a matched Want in this state goes away.
+    pub fn fulfilled(&self) -> bool {
+        self.available == self.parts
     }
 }
 
@@ -256,65 +226,29 @@ mod tests {
     use super::*;
     use crate::id::TitleId;
     use crate::plugin::ReleaseDates;
-    use PartState::{
-        Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
-    };
-
-    fn derive(parts: &[PartState]) -> WantState {
-        WantState::derive(None, parts.iter().copied())
-    }
+    use PartState::{Available, Downloading, Missing, NeedsHelp, Skipped, Unreleased};
 
     #[test]
-    fn stored_state_wins() {
-        for stored in StoredWantState::ALL {
-            assert_eq!(
-                WantState::derive(Some(*stored), [NeedsHelp, Missing]),
-                WantState::from(*stored),
-                "{stored}"
-            );
-        }
-    }
-
-    #[test]
-    fn every_part_available_is_fulfilled() {
-        assert_eq!(derive(&[Available]), WantState::Fulfilled);
-        assert_eq!(derive(&[Available, Skipped]), WantState::Fulfilled);
-    }
-
-    #[test]
-    fn unreleased_parts_wait() {
-        assert_eq!(derive(&[Available, Unreleased]), WantState::Waiting);
-        assert_eq!(derive(&[Unreleased]), WantState::Waiting);
-    }
-
-    #[test]
-    fn nothing_in_scope_waits() {
-        assert_eq!(derive(&[]), WantState::Waiting);
-        assert_eq!(derive(&[Skipped, Skipped]), WantState::Waiting);
-    }
-
-    #[test]
-    fn a_part_to_get_is_active() {
-        for part in [Missing, Searching, Downloading, Processing] {
-            assert_eq!(
-                derive(&[Available, Unreleased, part]),
-                WantState::Active,
-                "{part}"
-            );
-        }
-    }
-
-    #[test]
-    fn needs_help_is_stuck_whatever_else() {
-        assert_eq!(derive(&[Downloading, NeedsHelp, Missing]), WantState::Stuck);
-        assert_eq!(derive(&[NeedsHelp, Available]), WantState::Stuck);
-    }
-
-    #[test]
-    fn stored_states_are_want_states() {
-        for stored in StoredWantState::ALL {
-            assert_eq!(stored.as_str(), WantState::from(*stored).as_str());
-        }
+    fn progress_counts_parts_in_scope() {
+        let progress = WantProgress::of([Available, Skipped, Missing, Downloading, Unreleased]);
+        assert_eq!(
+            progress,
+            WantProgress {
+                parts: 4,
+                available: 1,
+                missing: 1,
+                in_progress: 1,
+                unreleased: 1,
+                needs_help: 0,
+            }
+        );
+        assert!(!progress.fulfilled());
+        assert!(WantProgress::of([Available, Skipped]).fulfilled());
+        assert!(
+            WantProgress::of([Skipped]).fulfilled(),
+            "waiting for nothing"
+        );
+        assert!(!WantProgress::of([NeedsHelp]).fulfilled());
     }
 
     #[test]
@@ -323,7 +257,7 @@ mod tests {
             assert_eq!(serde_json::json!(state), serde_json::json!(state.as_str()));
             assert_eq!(state.as_str().parse::<PartState>(), Ok(*state));
         }
-        assert!("done".parse::<WantState>().is_err(), "unknown word parses");
+        assert!("done".parse::<PartState>().is_err(), "unknown word parses");
     }
 
     use crate::id::PartId;

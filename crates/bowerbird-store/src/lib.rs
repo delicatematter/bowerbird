@@ -6,7 +6,10 @@ mod operations;
 mod store;
 mod store_settings;
 pub mod want;
+mod want_settings;
+pub mod warning;
 
 pub use operations::{PartGroup, by_season, register};
 pub use store::{MIGRATIONS, Migrations, OpenError, Store, StoreError};
 pub use store_settings::StoreSettings;
+pub use want_settings::WantSettings;

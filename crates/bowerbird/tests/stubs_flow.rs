@@ -133,25 +133,26 @@ downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
         body
     }
 
-    /// The Want once every Part it covers is `available`.
+    /// The `want_fulfilled` Event of the Want: `want` as it went and the `parts` it got.
+    /// A fulfilled Want is gone; only the event log still has it.
     async fn placed(&self, want_id: &Value) -> Value {
         let started = Instant::now();
         loop {
-            let got = self.call("want_get", json!({"want_id": want_id})).await;
-            let parts: Vec<&Value> = got["seasons"]
+            let listed = self
+                .call(
+                    "event_list",
+                    json!({"name": "want_fulfilled", "limit": 500}),
+                )
+                .await;
+            let fulfilled = listed["events"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .flat_map(|season| season["parts"].as_array().unwrap())
-                .filter(|part| part["state"] != "skipped")
-                .collect();
-            if !parts.is_empty() && parts.iter().all(|part| part["state"] == "available") {
-                return got;
+                .find(|event| event["want"]["id"] == *want_id);
+            if let Some(event) = fulfilled {
+                return event.clone();
             }
-            assert!(
-                started.elapsed() < PLACED_WITHIN,
-                "not placed in time: {got:#}"
-            );
+            assert!(started.elapsed() < PLACED_WITHIN, "not placed in time");
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
@@ -163,7 +164,7 @@ downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
             .as_array()
             .unwrap()
             .iter()
-            .filter(|event| event["want"]["id"] == *want_id)
+            .filter(|event| event["want"]["id"] == *want_id || event["want_id"] == *want_id)
             .map(|event| event["name"].as_str().unwrap().to_owned())
             .collect();
         names.reverse();
@@ -196,15 +197,37 @@ async fn a_film_want_is_placed_from_the_stubs() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p", "library_id": "films"});
-    let want = bowerbird.call("want_add", add).await;
-    assert_eq!(want["state"], "pending", "{want}");
+    let want = bowerbird.call("want_add", add.clone()).await;
+    assert_eq!(want["matched"], false, "{want}");
 
     let placed = bowerbird.placed(&want["id"]).await;
-    assert_eq!(placed["want"]["state"], "fulfilled", "{placed:#}");
-    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(placed["parts"][0]["state"], "available", "{placed:#}");
+    let wants = bowerbird.call("want_list", json!({})).await;
+    assert_eq!(wants["wants"], json!([]), "fulfilled, so gone");
+    let title_id = &placed["want"]["title"]["id"];
+    let files = bowerbird.media_files(title_id).await;
     // The built-in 1080p Profile takes the BluRay over the WEB-DLs and the HC WEBRip.
     assert_eq!(files, ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"]);
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(title["title"]["profile_id"], "1080p", "the Profile stays");
+
+    // Removed: hidden, its file left on disk. Asked for again: back, nothing fetched.
+    bowerbird
+        .call("title_remove", json!({"title_id": title_id}))
+        .await;
+    let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
+    assert_eq!(listed["titles"], json!([]), "{listed:#}");
+    assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
+    let again = bowerbird.call("want_add", add).await;
+    assert_eq!(&again["title"]["id"], title_id);
+    bowerbird.placed(&again["id"]).await;
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": again["id"]}))
+        .await;
+    assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
 }
 
 #[tokio::test]
@@ -217,16 +240,12 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     let want = bowerbird.call("want_add", add.clone()).await;
 
     let placed = bowerbird.placed(&want["id"]).await;
-    assert_eq!(placed["want"]["state"], "fulfilled", "{placed:#}");
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].contains("S01E01"), "{files:?}");
     assert!(bowerbird.dir.join("shows").join(&files[0]).is_file());
 
-    // Wanted again after a cancel: the same Title, its episode already in the Library.
-    bowerbird
-        .call("want_cancel", json!({"want_id": want["id"]}))
-        .await;
+    // Wanted again: the same Title, its episode already in the Library.
     let again = bowerbird.call("want_add", add).await;
     let replaced = bowerbird.placed(&again["id"]).await;
     assert_eq!(
@@ -497,7 +516,10 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
             )]
         );
         let refused = bowerbird
-            .call("refusal_list", json!({"want_id": want["id"]}))
+            .call(
+                "refusal_list",
+                json!({"title_id": placed["want"]["title"]["id"]}),
+            )
             .await;
         let refusals = refused["refusals"].as_array().unwrap();
         assert_eq!(refusals.len(), 1, "{refused:#}");

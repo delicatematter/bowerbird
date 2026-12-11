@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::TitleId;
+use crate::id::{LibraryId, ProfileId, TitleId};
 use crate::text_enum;
 
 text_enum! {
@@ -36,6 +36,19 @@ pub struct Title {
     /// titles. A Release under any of them is the Title's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
+    /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
+    /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+    /// Where a Want's files go, kept like the Profile.
+    #[serde(default)]
+    pub library_id: Option<LibraryId>,
+    /// A show's newly announced episodes are wanted by themselves.
+    #[serde(default)]
+    pub follow: bool,
+    /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
+    #[serde(default)]
+    pub removed: bool,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

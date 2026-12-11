@@ -127,8 +127,8 @@ pub struct TitleGetOutput {
     pub seasons: Vec<PartGroup>,
     /// Live media files only, by Part.
     pub media_files: Vec<MediaFile>,
-    /// Oldest first; empty for a Title only adopted from disk.
-    pub wants: Vec<Want>,
+    /// Its open Want: what is still missing or on its way.
+    pub want: Option<Want>,
     /// Its running Downloads, one each, with the Parts they are for.
     pub downloads: Vec<DownloadProgress>,
 }
@@ -140,7 +140,7 @@ pub struct TitleGet {
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
     const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
-        files, the Wants for it and the progress of its running Downloads.";
+        files, its open Want and the progress of its running Downloads.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -158,7 +158,7 @@ impl Operation for TitleGet {
                     title: want::title(connection, &id)?,
                     seasons: by_season(want::parts(connection, &id)?),
                     media_files: media_file::live_of_title(connection, &id)?,
-                    wants: want::of_title(connection, &id)?,
+                    want: want::of_title(connection, &id)?,
                     downloads: want::downloads(connection, std::slice::from_ref(&id))?
                         .remove(&id)
                         .unwrap_or_default(),
@@ -246,6 +246,6 @@ mod tests {
         assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
         let paths: Vec<&str> = got.media_files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
-        assert_eq!(got.wants.len(), 1);
+        assert!(got.want.is_some());
     }
 }

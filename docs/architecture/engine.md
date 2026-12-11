@@ -19,10 +19,10 @@
 **Revisit if:** someone wants to promote a shadowed decision into a grab; that is a new Job.
 
 ### Matching is not a Job Step
-**Chose:** `want_search` refuses a `pending` Want. The worker matches pending Wants on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
+**Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
 **Over:** a match Step at the start of every Job.
 **Because:** matching writes Titles and Parts, not one Part's attempt. One writer of Parts keeps the two paths from disagreeing.
-**Revisit if:** agents keep calling `want_search` on pending Wants.
+**Revisit if:** agents keep calling `want_search` on unmatched Wants.
 
 ### The worker matches only an unambiguous result
 **Chose:** the worker takes a search result only when it is the one result whose name (as `title::comparable` sees it) and year agree with the Want's, or when the Want's Title already has ids. Otherwise it records a Match attempt with the candidates and retries later.

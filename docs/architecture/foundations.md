@@ -17,6 +17,7 @@ Decisions taken before any code, 2026-12-11.
 **Chose:** only `pending`, `paused` and `cancelled` are stored; the rest is computed.
 **Over:** storing a state at both levels.
 **Because:** two stored states drift apart.
+**Superseded:** a Want has no state now; see "A Want exists only while something is missing" in [model.md](model.md).
 
 ### Copy files with `copy_file_range` in record-aligned rounds
 **Chose:** call `copy_file_range` directly, the whole file in one call or in rounds that are a multiple of 1 GiB, and test the result against the pool's clone counters.

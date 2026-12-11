@@ -1,14 +1,14 @@
 //! Want, Title and Part rows.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, Part,
-    PartChange, PartState, Scope, Selection, StoredWantState, Title, Want, WantState,
+    AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, LoggedEvent,
+    Part, PartChange, PartNumber, PartState, Scope, Selection, Title, Want, WantProgress,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -30,10 +30,11 @@ pub struct NewWant {
     pub library_id: LibraryId,
 }
 
-/// Adds the Want, `pending` until a metadata source matches it, and publishes
-/// `want_added` once committed. It reuses a Title that is the same as the one named, such
-/// as one `library_scan` adopted or a cancelled Want held, so files on disk are not fetched
-/// again; one another Want still holds is refused ([`refuse_held`]).
+/// Adds a Want, unmatched until a metadata source matches it, and publishes `want_added`.
+/// It reuses a Title that is the same as the one named, such as one `library_scan` adopted
+/// or a Want before it held, so files on disk are not fetched again; a removed Title comes
+/// back. When the Title already has a Want, that Want takes this Scope and Profile
+/// instead (`want_changed`): one Want per Title.
 pub fn add(
     connection: &mut Connection,
     bus: &EventBus,
@@ -49,7 +50,6 @@ pub fn add(
     };
     let title_id = match find_title(&transaction, &named, None)? {
         Some(id) => {
-            refuse_held(&transaction, &id, None)?;
             set_missing_ids(&transaction, &id, &input.ids)?;
             // A scan guessed the show Kind; the person adding the Want knows it.
             set_kind(&transaction, &id, input.kind)?;
@@ -57,31 +57,78 @@ pub fn add(
         }
         None => insert_title(&transaction, &named)?,
     };
-    let id = WantId::generate();
     transaction.execute(
-        "INSERT INTO want (id, title_id, scope, profile_id, library_id, state)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "UPDATE title SET profile_id = ?2, library_id = ?3, follow = ?4, removed_at = NULL
+         WHERE id = ?1",
         (
-            &id,
             &title_id,
-            serde_json::to_string(&input.scope)?,
             input.profile_id.as_str(),
             input.library_id.as_str(),
-            StoredWantState::Pending.as_str(),
+            follows(input.kind, &input.scope),
         ),
     )?;
-    let want = get(&transaction, &id)?;
-    let event = event_log::append(&transaction, &Event::WantAdded { want: want.clone() })?;
+    let mut logged = Vec::new();
+    let id = match held_by(&transaction, &title_id, None)? {
+        Some(id) => {
+            let today = bowerbird_core::date::today();
+            set_scope(&transaction, &id, &input.scope, &today)?;
+            let want = get(&transaction, &id)?;
+            logged.push(event_log::append(
+                &transaction,
+                &Event::WantChanged { want },
+            )?);
+            logged.extend(fulfil(&transaction, &title_id)?);
+            id
+        }
+        None => {
+            let id = WantId::generate();
+            transaction.execute(
+                "INSERT INTO want (id, title_id, scope) VALUES (?1, ?2, ?3)",
+                (&id, &title_id, serde_json::to_string(&input.scope)?),
+            )?;
+            let want = get(&transaction, &id)?;
+            logged.push(event_log::append(&transaction, &Event::WantAdded { want })?);
+            id
+        }
+    };
+    let want = snapshot(&transaction, &id, &logged)?;
     transaction.commit()?;
-    bus.publish(event);
+    publish(bus, logged);
     Ok(want)
 }
 
-/// Fills a pending Want's Title from a metadata source and adds the Parts it lacks, each
-/// `missing` or `unreleased` by its release dates on `today`. When the metadata names
+/// A show with `future` on follows: its newly announced episodes are wanted by themselves.
+fn follows(kind: Kind, scope: &Scope) -> bool {
+    kind.is_show() && scope.future
+}
+
+/// The Want as it is, or as its `want_fulfilled` left it when that is among `logged`.
+fn snapshot(
+    connection: &Connection,
+    id: &WantId,
+    logged: &[LoggedEvent],
+) -> Result<Want, StoreError> {
+    for logged in logged {
+        if let Event::WantFulfilled { want, .. } = &logged.event
+            && want.id == *id
+        {
+            return Ok(want.clone());
+        }
+    }
+    get(connection, id)
+}
+
+fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
+    for event in logged {
+        bus.publish(event);
+    }
+}
+
+/// Fills an unmatched Want's Title from a metadata source and adds the Parts it lacks,
+/// each `missing` or `unreleased` by its release dates on `today`. When the metadata names
 /// another Title that is the same, the Want moves to that one and its own empty Title is
-/// dropped. The Want leaves `pending`, so its state derives from the Parts from now on.
-/// Publishes `want_matched`.
+/// dropped. Publishes `want_matched`, and `want_fulfilled` when everything is already on
+/// disk; the Want returned is then the one that went.
 pub fn match_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -91,10 +138,9 @@ pub fn match_title(
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let mut want = get(&transaction, id)?;
-    if want.state != WantState::Pending {
+    if want.matched {
         return Err(StoreError::Conflict(format!(
-            "want {id} is {}, not pending",
-            want.state
+            "want {id} is already matched"
         )));
     }
     if metadata.kind != want.title.kind {
@@ -112,10 +158,15 @@ pub fn match_title(
     if let Some(same) = find_title(&transaction, &named, Some(&want.title.id))? {
         refuse_held(&transaction, &same, Some(id))?;
         let own = want.title.id;
+        transaction.execute(
+            "UPDATE title SET (profile_id, library_id, follow, removed_at) =
+                 (SELECT profile_id, library_id, follow, NULL FROM title WHERE id = ?2)
+             WHERE id = ?1",
+            (&same, &own),
+        )?;
         transaction.execute("UPDATE want SET title_id = ?2 WHERE id = ?1", (&id, &same))?;
         transaction.execute(
             "DELETE FROM title WHERE id = ?1
-             AND NOT EXISTS (SELECT 1 FROM want WHERE title_id = ?1)
              AND NOT EXISTS (SELECT 1 FROM part WHERE title_id = ?1)",
             [&own],
         )?;
@@ -137,15 +188,30 @@ pub fn match_title(
             aliases_json(&metadata.aliases)?,
         ),
     )?;
-    // A reused Title may hold Parts already: what a scan adopted, or a cancelled Want's
+    // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
-    merge_parts(&transaction, &want, metadata, Announced::Before, today)?;
+    merge_parts(
+        &transaction,
+        &want.title.id,
+        &want.scope,
+        metadata,
+        Announced::Before,
+        today,
+    )?;
     apply_scope(&transaction, &want.title.id, &want.scope, today)?;
-    transaction.execute("UPDATE want SET state = NULL WHERE id = ?1", [&id])?;
-    let want = get(&transaction, id)?;
-    let event = event_log::append(&transaction, &Event::WantMatched { want: want.clone() })?;
+    transaction.execute(
+        "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
+        [&id],
+    )?;
+    let matched = get(&transaction, id)?;
+    let mut logged = vec![event_log::append(
+        &transaction,
+        &Event::WantMatched { want: matched },
+    )?];
+    logged.extend(fulfil(&transaction, &want.title.id)?);
+    let want = snapshot(&transaction, id, &logged)?;
     transaction.commit()?;
-    bus.publish(event);
+    publish(bus, logged);
     Ok(want)
 }
 
@@ -155,32 +221,41 @@ pub struct Refreshed {
     pub added: Vec<PartId>,
     /// Parts whose release dates changed.
     pub redated: Vec<PartId>,
+    /// The Want a followed show got for its new episodes.
+    pub wanted: Option<WantId>,
 }
 
-/// Brings a matched Want's Parts up to date with its Title's metadata. A Part the
-/// metadata has and the Title lacks (by season and number) is added as
-/// [`Announced::Later`], so the Scope's `future` decides; an existing Part only gets its
-/// new release dates, never a new state, since it may be mid-Job or in the Library.
-/// Parts the metadata dropped stay: a file may hold one.
+/// Brings a matched Title's Parts up to date with its metadata. A Part the metadata has
+/// and the Title lacks (by season and number) is added as [`Announced::Later`]: its Want's
+/// Scope decides, or without a Want whether the Title is followed. A followed show with no
+/// Want gets one for its new episodes, with the Title's Profile. An existing Part only
+/// gets its new release dates, never a new state, since it may be mid-Job or in the
+/// Library. Parts the metadata dropped stay: a file may hold one.
 pub fn refresh_title(
     connection: &mut Connection,
-    id: &WantId,
+    bus: &EventBus,
+    title_id: &TitleId,
     metadata: &TitleMetadata,
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
-    let want = get(&transaction, id)?;
-    if want.state == WantState::Pending {
-        return Err(StoreError::Conflict(format!("want {id} is pending")));
+    let title = title(&transaction, title_id)?;
+    let want = match held_by(&transaction, title_id, None)? {
+        Some(id) => Some(get(&transaction, &id)?),
+        None => None,
+    };
+    if want.as_ref().is_some_and(|want| !want.matched) {
+        return Err(StoreError::Conflict(format!(
+            "title {title_id} has a Want not matched yet"
+        )));
     }
-    let title_id = want.title.id.clone();
     // Ids a source learns later, such as a new show's TVDB id, fill in; none is lost.
     transaction.execute(
         "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
          tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster),
          aliases = ?6 WHERE id = ?1",
         (
-            &title_id,
+            title_id,
             sql_id(metadata.ids.tmdb_id)?,
             &metadata.ids.imdb_id,
             sql_id(metadata.ids.tvdb_id)?,
@@ -188,23 +263,73 @@ pub fn refresh_title(
             aliases_json(&metadata.aliases)?,
         ),
     )?;
-    let refreshed = merge_parts(&transaction, &want, metadata, Announced::Later, today)?;
+    let followed = Scope {
+        selection: Selection::Chosen {
+            seasons: BTreeSet::new(),
+            parts: BTreeSet::new(),
+        },
+        future: title.follow,
+    };
+    let scope = want.as_ref().map_or(&followed, |want| &want.scope);
+    let mut refreshed = merge_parts(
+        &transaction,
+        title_id,
+        scope,
+        metadata,
+        Announced::Later,
+        today,
+    )?;
+    let mut logged = Vec::new();
+    if want.is_none() && !title.removed {
+        let new = parts(&transaction, title_id)?
+            .into_iter()
+            .filter(|part| refreshed.added.contains(&part.id) && part.state != PartState::Skipped);
+        let numbers: BTreeSet<PartNumber> = new
+            .filter_map(|part| {
+                Some(PartNumber {
+                    season: part.season?,
+                    number: part.number?,
+                })
+            })
+            .collect();
+        if !numbers.is_empty() && title.profile_id.is_some() && title.library_id.is_some() {
+            let scope = Scope {
+                selection: Selection::Chosen {
+                    seasons: BTreeSet::new(),
+                    parts: numbers,
+                },
+                future: true,
+            };
+            let id = WantId::generate();
+            transaction.execute(
+                "INSERT INTO want (id, title_id, scope, matched_at)
+                 VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                (&id, title_id, serde_json::to_string(&scope)?),
+            )?;
+            let want = get(&transaction, &id)?;
+            logged.push(event_log::append(&transaction, &Event::WantAdded { want })?);
+            refreshed.wanted = Some(id);
+        }
+    }
     transaction.commit()?;
+    publish(bus, logged);
     Ok(refreshed)
 }
 
-/// Adds the metadata's Parts the Title lacks and brings the release dates of those it has
-/// up to date, never their state: a Part may be mid-Job or in the Library. A seasonless
-/// Part a scan adopted by air date or Absolute number gets the metadata's season and
-/// number, so its media file stays with it. `redated` lists those too.
+/// Adds the metadata's Parts the Title lacks, under `scope`, and brings the release dates
+/// of those it has up to date, never their state: a Part may be mid-Job or in the
+/// Library. A seasonless Part a scan adopted by air date or Absolute number gets the
+/// metadata's season and number, so its media file stays with it. `redated` lists those
+/// too.
 fn merge_parts(
     connection: &Connection,
-    want: &Want,
+    title_id: &TitleId,
+    scope: &Scope,
     metadata: &TitleMetadata,
     announced: Announced,
     today: &str,
 ) -> Result<Refreshed, StoreError> {
-    let existing = parts(connection, &want.title.id)?;
+    let existing = parts(connection, title_id)?;
     let absolutes = AbsoluteNumbers::new(metadata.parts.iter().map(|p| (p.season, p.number)));
     let mut taken = HashSet::new();
     let mut refreshed = Refreshed::default();
@@ -228,9 +353,9 @@ fn merge_parts(
             .find(same_number)
             .or_else(|| existing.iter().filter(free).find(seasonless));
         let Some(known) = same else {
-            refreshed
-                .added
-                .push(add_part(connection, want, part, announced, today)?);
+            refreshed.added.push(add_part(
+                connection, title_id, scope, part, announced, today,
+            )?);
             continue;
         };
         taken.insert(known.id.clone());
@@ -255,58 +380,51 @@ fn merge_parts(
         )?;
         refreshed.redated.push(known.id.clone());
     }
-    set_part_names(connection, &want.title.id, &metadata.parts)?;
+    set_part_names(connection, title_id, &metadata.parts)?;
     Ok(refreshed)
 }
 
-/// Matched Wants of a show that are not cancelled, oldest first: the ones a refresh
-/// looks at.
-pub fn matched_shows(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+/// Matched shows still in the Library that are followed or have a matched Want, oldest
+/// first: the ones a refresh looks at.
+pub fn followed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE title.kind != ?1 AND title.tmdb_id IS NOT NULL
-         AND want.state IS NOT ?2 AND want.state IS NOT ?3 ORDER BY want.id"
+        "SELECT {TITLE_COLUMNS} FROM title WHERE title.kind != ?1
+         AND title.tmdb_id IS NOT NULL AND title.removed_at IS NULL
+         AND (title.follow OR EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
+             AND want.matched_at IS NOT NULL))
+         ORDER BY title.id"
     ))?;
-    let rows = statement.query_map(
-        (
-            Kind::Film.as_str(),
-            StoredWantState::Pending.as_str(),
-            StoredWantState::Cancelled.as_str(),
-        ),
-        WantRow::read,
-    )?;
-    let mut wants = Vec::new();
-    for row in rows {
-        wants.push(row?.into_want(connection)?);
-    }
-    Ok(wants)
+    let rows = statement.query_map([Kind::Film.as_str()], |row| read_title(row, 0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-/// Adds one Part to the Want's Title, `skipped` outside its Scope. Under
-/// [`Announced::Later`] the Scope's `future` decides.
+/// Adds one Part to the Title, `skipped` outside `scope`. Under [`Announced::Later`] the
+/// Scope's `future` decides.
 pub fn add_part(
     connection: &Connection,
-    want: &Want,
+    title_id: &TitleId,
+    scope: &Scope,
     metadata: &PartMetadata,
     announced: Announced,
     today: &str,
 ) -> Result<PartId, StoreError> {
     let part = Part {
         id: PartId::generate(),
-        title_id: want.title.id.clone(),
+        title_id: title_id.clone(),
         state: PartState::Skipped,
         season: metadata.season,
         number: metadata.number,
         name: metadata.name.clone(),
         release_dates: metadata.release_dates.clone(),
     };
-    let state = want.scope.resolve(&part, announced, false, today);
+    let state = scope.resolve(&part, announced, false, today);
     let dates = &part.release_dates;
     connection.execute(
         "INSERT INTO part (id, title_id, state, season, number, cinema, digital, physical, air, name)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
             &part.id,
-            &want.title.id,
+            title_id,
             state.as_str(),
             part.season,
             part.number,
@@ -343,10 +461,13 @@ pub struct Rescoped {
     pub want: Want,
     pub unskipped: Vec<PartChange>,
     pub skipped: Vec<PartChange>,
+    /// Nothing in the new Scope is missing, so the Want went.
+    pub fulfilled: bool,
 }
 
 /// Sets the Want's Scope and moves its Parts into or out of `skipped`; media files, Jobs
-/// and history stay. Every Part counts as [`Announced::Before`] from now on.
+/// and history stay. Every Part counts as [`Announced::Before`] from now on. A Scope with
+/// nothing missing fulfils the Want.
 pub fn rescope(
     connection: &mut Connection,
     bus: &EventBus,
@@ -358,32 +479,62 @@ pub fn rescope(
     let transaction = connection.transaction()?;
     let want = get(&transaction, id)?;
     check_scope(want.title.kind, &scope)?;
-    let (unskipped, skipped) = apply_scope(&transaction, &want.title.id, &scope, today)?;
+    let (unskipped, skipped) = set_scope(&transaction, id, &scope, today)?;
     transaction.execute(
-        "UPDATE want SET scope = ?2 WHERE id = ?1",
-        (&id, serde_json::to_string(&scope)?),
+        "UPDATE title SET follow = ?2 WHERE id = ?1",
+        (&want.title.id, follows(want.title.kind, &scope)),
     )?;
     let want = get(&transaction, id)?;
+    let mut logged = vec![event_log::append(
+        &transaction,
+        &Event::WantRescoped {
+            want,
+            unskipped: unskipped.clone(),
+            skipped: skipped.clone(),
+        },
+    )?];
+    let fulfilled = fulfil(&transaction, &want_title(&transaction, id)?)?;
     let rescoped = Rescoped {
-        want,
+        want: snapshot(&transaction, id, fulfilled.as_slice())?,
         unskipped,
         skipped,
+        fulfilled: fulfilled.is_some(),
     };
     if commit == Commit::Plan {
         // Dropping the transaction rolls it back.
         return Ok(rescoped);
     }
-    let event = event_log::append(
-        &transaction,
-        &Event::WantRescoped {
-            want: rescoped.want.clone(),
-            unskipped: rescoped.unskipped.clone(),
-            skipped: rescoped.skipped.clone(),
-        },
-    )?;
+    logged.extend(fulfilled);
     transaction.commit()?;
-    bus.publish(event);
+    publish(bus, logged);
     Ok(rescoped)
+}
+
+fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreError> {
+    connection
+        .query_row("SELECT title_id FROM want WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("want {id}")))
+}
+
+/// Stores the Want's Scope and, once it is matched, moves its Parts to fit.
+fn set_scope(
+    connection: &Connection,
+    id: &WantId,
+    scope: &Scope,
+    today: &str,
+) -> Result<(Vec<PartChange>, Vec<PartChange>), StoreError> {
+    let want = get(connection, id)?;
+    connection.execute(
+        "UPDATE want SET scope = ?2 WHERE id = ?1",
+        (id, serde_json::to_string(scope)?),
+    )?;
+    if !want.matched {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    apply_scope(connection, &want.title.id, scope, today)
 }
 
 /// Moves the Title's Parts into or out of `skipped` under `scope`, every Part counting as
@@ -412,109 +563,253 @@ fn apply_scope(
     Ok((unskipped, skipped))
 }
 
-/// One Want not cancelled per Title, whatever its Library: Part state, Scope included, lives on the
-/// Title, so a second Want would share the first one's skipped Parts and files. `asking`
-/// is the Want being matched, if any.
+/// The Title's Want, if it has one other than `except`.
+fn held_by(
+    connection: &Connection,
+    title_id: &TitleId,
+    except: Option<&WantId>,
+) -> Result<Option<WantId>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT id FROM want WHERE title_id = ?1 AND id IS NOT ?2",
+            (title_id, except.map(WantId::as_str)),
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// One Want per Title: Part state, Scope included, lives on the Title, so a second Want
+/// would share the first one's skipped Parts and files. `asking` is the Want being
+/// matched.
 fn refuse_held(
     connection: &Connection,
     title_id: &TitleId,
     asking: Option<&WantId>,
 ) -> Result<(), StoreError> {
-    let held: Option<(WantId, String, Kind)> = connection
-        .query_row(
-            "SELECT want.id, title.name, title.kind FROM want JOIN title ON title.id = want.title_id
-             WHERE want.title_id = ?1 AND want.state IS NOT ?2 AND want.id IS NOT ?3
-             ORDER BY want.id LIMIT 1",
-            (
-                &title_id,
-                StoredWantState::Cancelled.as_str(),
-                asking.map(WantId::as_str),
-            ),
-            |row| Ok((row.get(0)?, row.get(1)?, parsed(row, 2)?)),
-        )
-        .optional()?;
-    let Some((id, name, kind)) = held else {
+    let Some(id) = held_by(connection, title_id, asking)? else {
         return Ok(());
     };
-    let instead = if !kind.is_show() {
-        "cancel it first to want it again"
-    } else {
-        "change its Scope with want_rescope, or cancel it first"
-    };
+    let name = title(connection, title_id)?.name;
     Err(StoreError::Conflict(format!(
-        "{name} is already wanted by want {id}: {instead}"
+        "{name} is already wanted by want {id}: change that one with want_rescope or \
+         want_set, or cancel it"
     )))
 }
 
-/// Pauses a matched Want: no Job starts for it and a running one waits. A pending Want has
-/// nothing to pause, and resuming could not tell it from a matched one. Pausing twice
-/// changes nothing.
-pub fn pause(connection: &mut Connection, bus: &EventBus, id: &WantId) -> Result<Want, StoreError> {
-    let to = Some(StoredWantState::Paused);
-    let event = |want| Event::WantPaused { want };
-    set_stored(connection, bus, id, to, event, |state| match state {
-        WantState::Paused => Ok(false),
-        WantState::Pending | WantState::Cancelled => Err(format!(
-            "want {id} is {state}; only a matched Want can be paused"
-        )),
-        _ => Ok(true),
-    })
+/// When the Title's matched Want has nothing missing, deletes it and logs
+/// `want_fulfilled` with the Parts it got. Every caller that can complete a Want calls
+/// this in its own transaction.
+pub fn fulfil(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let Some(id) = held_by(connection, title_id, None)? else {
+        return Ok(None);
+    };
+    let want = get(connection, &id)?;
+    if !want.matched || !want.progress.fulfilled() {
+        return Ok(None);
+    }
+    let got: Vec<Part> = parts(connection, title_id)?
+        .into_iter()
+        .filter(|part| part.state == PartState::Available)
+        .collect();
+    let event = Event::WantFulfilled { want, parts: got };
+    let logged = event_log::append(connection, &event)?;
+    let_go(connection, &id, title_id)?;
+    Ok(Some(logged))
 }
 
-/// Lets a paused Want go on; its waiting Jobs carry on where they stopped.
-pub fn resume(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-) -> Result<Want, StoreError> {
-    let event = |want| Event::WantResumed { want };
-    set_stored(connection, bus, id, None, event, |state| match state {
-        WantState::Paused => Ok(true),
-        WantState::Pending | WantState::Cancelled => {
-            Err(format!("want {id} is {state}, not paused"))
+/// Every matched Want with nothing missing goes, as [`fulfil`]: what the worker runs for
+/// Parts a Library scan filled.
+pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
+    let transaction = connection.transaction()?;
+    let titles: Vec<TitleId> = {
+        let mut statement =
+            transaction.prepare("SELECT title_id FROM want WHERE matched_at IS NOT NULL")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut logged = Vec::new();
+    for title_id in titles {
+        logged.extend(fulfil(&transaction, &title_id)?);
+    }
+    transaction.commit()?;
+    let count = u32::try_from(logged.len()).unwrap_or(u32::MAX);
+    publish(bus, logged);
+    Ok(count)
+}
+
+/// Deletes the Want. A Part with a live file is `available`, whatever the Scope said; any
+/// other Part not available is no longer wanted, so `skipped`, and a running Job for it
+/// stops at its next Step.
+fn let_go(connection: &Connection, id: &WantId, title_id: &TitleId) -> Result<(), StoreError> {
+    connection.execute("DELETE FROM want WHERE id = ?1", [id])?;
+    for part in parts(connection, title_id)? {
+        if part.state == PartState::Available {
+            continue;
         }
-        _ => Ok(false),
-    })
+        let to = if has_file(connection, &part.id)? {
+            PartState::Available
+        } else {
+            PartState::Skipped
+        };
+        if to != part.state {
+            set_part_state(connection, &part.id, to)?;
+        }
+    }
+    Ok(())
 }
 
-/// Withdraws a Want for good: no Job starts for it, the worker stops a running one, and
-/// its files stay. Cancelling twice changes nothing.
+/// Withdraws a Want: it is deleted, nothing more is searched or fetched for it, a running
+/// Job stops, and what is in the Library stays. A show stops being followed.
 pub fn cancel(
     connection: &mut Connection,
     bus: &EventBus,
     id: &WantId,
 ) -> Result<Want, StoreError> {
-    let to = Some(StoredWantState::Cancelled);
-    let event = |want| Event::WantCancelled { want };
-    set_stored(connection, bus, id, to, event, |state| {
-        Ok(state != WantState::Cancelled)
-    })
-}
-
-/// Writes `to` when `changes` says so; `Ok(false)` leaves the Want as it is and logs
-/// nothing, an `Err` is a conflict.
-fn set_stored(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-    to: Option<StoredWantState>,
-    event: fn(Want) -> Event,
-    changes: impl FnOnce(WantState) -> Result<bool, String>,
-) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let want = get(&transaction, id)?;
-    if !changes(want.state).map_err(StoreError::Conflict)? {
-        return Ok(want);
-    }
-    transaction.execute(
-        "UPDATE want SET state = ?2 WHERE id = ?1",
-        (&id, to.map(StoredWantState::as_str)),
-    )?;
-    let want = get(&transaction, id)?;
-    let logged = event_log::append(&transaction, &event(want.clone()))?;
+    let logged = cancel_in(&transaction, &want)?;
     transaction.commit()?;
     bus.publish(logged);
     Ok(want)
+}
+
+pub(crate) fn cancel_in(connection: &Connection, want: &Want) -> Result<LoggedEvent, StoreError> {
+    let logged = event_log::append(connection, &Event::WantCancelled { want: want.clone() })?;
+    let_go(connection, &want.id, &want.title.id)?;
+    connection.execute(
+        "UPDATE title SET follow = 0 WHERE id = ?1",
+        [&want.title.id],
+    )?;
+    Ok(logged)
+}
+
+/// Sets the Want's Profile, which is its Title's, and publishes `want_changed`.
+pub fn set_profile(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+    profile_id: &ProfileId,
+) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    let title_id = want_title(&transaction, id)?;
+    transaction.execute(
+        "UPDATE title SET profile_id = ?2 WHERE id = ?1",
+        (&title_id, profile_id.as_str()),
+    )?;
+    let want = get(&transaction, id)?;
+    let logged = event_log::append(&transaction, &Event::WantChanged { want: want.clone() })?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(want)
+}
+
+/// What [`set_title`] changes; `None` keeps it.
+#[derive(Debug, Clone, Default)]
+pub struct TitleChange {
+    pub profile_id: Option<ProfileId>,
+    pub follow: Option<bool>,
+}
+
+/// Changes a Title's Profile or whether it is followed, and publishes `title_changed`.
+/// A Title adopted from disk takes the Library of its files. Its Want, if any, follows
+/// along: same Profile, and `future` as followed.
+pub fn set_title(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &TitleId,
+    change: &TitleChange,
+) -> Result<Title, StoreError> {
+    let transaction = connection.transaction()?;
+    let title = title(&transaction, id)?;
+    if title.removed {
+        return Err(StoreError::Conflict(format!(
+            "title {id} is removed; want_add brings it back"
+        )));
+    }
+    if change.follow == Some(true) && !title.kind.is_show() {
+        return Err(StoreError::Conflict(
+            "only a show has new episodes to follow".into(),
+        ));
+    }
+    let profile_id = change.profile_id.clone().or(title.profile_id.clone());
+    if profile_id.is_none() {
+        return Err(StoreError::Conflict(format!(
+            "title {id} has no Profile; give profile_id"
+        )));
+    }
+    let library_id = match title.library_id.clone() {
+        Some(library_id) => Some(library_id),
+        None => transaction
+            .query_row(
+                "SELECT media_file.library_id FROM media_file
+                 JOIN part ON part.id = media_file.part_id
+                 WHERE part.title_id = ?1 ORDER BY media_file.id DESC LIMIT 1",
+                [id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .map(LibraryId::new),
+    };
+    if library_id.is_none() {
+        return Err(StoreError::Conflict(format!(
+            "title {id} has no Library and no files; ask for it with want_add"
+        )));
+    }
+    let follow = change.follow.unwrap_or(title.follow);
+    transaction.execute(
+        "UPDATE title SET profile_id = ?2, library_id = ?3, follow = ?4 WHERE id = ?1",
+        (
+            id,
+            profile_id.as_ref().map(ProfileId::as_str),
+            library_id.as_ref().map(LibraryId::as_str),
+            follow,
+        ),
+    )?;
+    if let Some(want_id) = held_by(&transaction, id, None)? {
+        let mut scope = get(&transaction, &want_id)?.scope;
+        if title.kind.is_show() && scope.future != follow {
+            scope.future = follow;
+            transaction.execute(
+                "UPDATE want SET scope = ?2 WHERE id = ?1",
+                (&want_id, serde_json::to_string(&scope)?),
+            )?;
+        }
+    }
+    let title = self::title(&transaction, id)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TitleChanged {
+            title: title.clone(),
+        },
+    )?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(title)
+}
+
+/// Takes the Title out of the Library: hidden from lists, no longer followed, and a scan
+/// leaves its files alone. Its Want is cancelled. Run in the caller's transaction, which
+/// deletes files when settings permit; the returned Events are logged, to publish after
+/// commit.
+pub fn remove_title(
+    connection: &Connection,
+    id: &TitleId,
+) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
+    let mut logged = Vec::new();
+    if let Some(want_id) = held_by(connection, id, None)? {
+        let want = get(connection, &want_id)?;
+        logged.push(cancel_in(connection, &want)?);
+    }
+    connection.execute(
+        "UPDATE title SET follow = 0,
+             removed_at = coalesce(removed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok((title(connection, id)?, logged))
 }
 
 /// Reads the library area's `media_file` table, which the binary always migrates. Only
@@ -558,17 +853,12 @@ pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     Ok(wants)
 }
 
-/// The Title's Wants, oldest first.
-pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Vec<Want>, StoreError> {
-    let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE want.title_id = ?1 ORDER BY want.id"
-    ))?;
-    let rows = statement.query_map([&title_id], WantRow::read)?;
-    let mut wants = Vec::new();
-    for row in rows {
-        wants.push(row?.into_want(connection)?);
+/// The Title's Want, if it has one.
+pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Want>, StoreError> {
+    match held_by(connection, title_id, None)? {
+        Some(id) => Ok(Some(get(connection, &id)?)),
+        None => Ok(None),
     }
-    Ok(wants)
 }
 
 pub fn title(connection: &Connection, id: &TitleId) -> Result<Title, StoreError> {
@@ -605,7 +895,7 @@ pub struct TitleSummary {
     pub parts_unreleased: u32,
     /// Of `parts_wanted`, the ones in `needs_help`.
     pub parts_needs_help: u32,
-    /// Wants for it that are not cancelled; 0 for a Title only adopted from disk.
+    /// 1 while a Want for it is open, else 0.
     pub want_count: u32,
     /// Its running Downloads, one each.
     pub downloads: Vec<DownloadProgress>,
@@ -645,7 +935,8 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             .replace('_', "\\_");
         format!("%{escaped}%")
     });
-    let condition = "(?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
+    let condition = "title.removed_at IS NULL
+        AND (?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
         AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')";
     let (total, available): (u32, u32) = connection.query_row(
         &format!(
@@ -663,12 +954,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS},
              (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND part.state NOT IN (?3, ?8)),
+                 AND part.state NOT IN (?3, ?7)),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?4),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?7),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?8),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?9),
-             (SELECT count(*) FROM want WHERE want.title_id = title.id
-                 AND want.state IS NOT ?7)
+             (SELECT count(*) FROM want WHERE want.title_id = title.id)
          FROM title WHERE {condition}
          ORDER BY {SORT_NAME}, title.year, title.id
          LIMIT ?5 OFFSET ?6"
@@ -681,18 +971,17 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             PartState::Available.as_str(),
             filter.limit,
             filter.offset,
-            StoredWantState::Cancelled.as_str(),
             PartState::Unreleased.as_str(),
             PartState::NeedsHelp.as_str(),
         ),
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_wanted: row.get(9)?,
-                parts_available: row.get(10)?,
-                parts_unreleased: row.get(11)?,
-                parts_needs_help: row.get(12)?,
-                want_count: row.get(13)?,
+                parts_wanted: row.get(13)?,
+                parts_available: row.get(14)?,
+                parts_unreleased: row.get(15)?,
+                parts_needs_help: row.get(16)?,
+                want_count: row.get(17)?,
                 downloads: Vec::new(),
             })
         },
@@ -714,10 +1003,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
 }
 
 /// Wants no metadata source has matched yet, oldest first.
-pub fn pending(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    let mut statement =
-        connection.prepare(&format!("{SELECT} WHERE want.state = ?1 ORDER BY want.id"))?;
-    let rows = statement.query_map([StoredWantState::Pending.as_str()], WantRow::read)?;
+pub fn unmatched(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{SELECT} WHERE want.matched_at IS NULL ORDER BY want.id"
+    ))?;
+    let rows = statement.query_map([], WantRow::read)?;
     let mut wants = Vec::new();
     for row in rows {
         wants.push(row?.into_want(connection)?);
@@ -725,64 +1015,61 @@ pub fn pending(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     Ok(wants)
 }
 
-/// A Part of a Want, with the Want's Profile.
+/// A Part to search for, with its Title's Profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedPart {
-    pub want_id: WantId,
     pub profile_id: ProfileId,
     pub part: Part,
 }
 
-/// Every `missing` Part of a matched Want that is not paused or cancelled,
-/// oldest Want first. A Part two Wants cover is listed once, under the older.
+/// Every `missing` Part of a Title with a matched Want, oldest Title first.
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
-    wanted(connection, PartState::Missing)
+    wanted(
+        connection,
+        PartState::Missing,
+        "EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id AND want.matched_at IS NOT NULL)",
+    )
 }
 
-/// Every `available` Part, listed as `missing` lists them: what an upgrade may replace.
+/// Every `available` Part of a Title in the Library with a Profile: what an upgrade may
+/// replace, with or without a Want.
 pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
-    wanted(connection, PartState::Available)
+    wanted(connection, PartState::Available, "title.removed_at IS NULL")
 }
 
-fn wanted(connection: &Connection, state: PartState) -> Result<Vec<WantedPart>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT want.id, want.profile_id, part.id, part.title_id, part.state, part.season,
+fn wanted(
+    connection: &Connection,
+    state: PartState,
+    condition: &str,
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.profile_id, part.id, part.title_id, part.state, part.season,
              part.number, part.cinema, part.digital, part.physical, part.air, part.name
-         FROM want JOIN part ON part.title_id = want.title_id
-         WHERE want.state IS NULL AND part.state = ?1
-         ORDER BY want.id, part.season, part.number, part.id",
-    )?;
+         FROM title JOIN part ON part.title_id = title.id
+         WHERE title.profile_id IS NOT NULL AND part.state = ?1 AND {condition}
+         ORDER BY title.id, part.season, part.number, part.id"
+    ))?;
     let rows = statement.query_map([state.as_str()], |row| {
         let part = Part {
-            id: row.get(2)?,
-            title_id: row.get(3)?,
-            state: parsed(row, 4)?,
-            season: row.get(5)?,
-            number: row.get(6)?,
-            name: row.get(11)?,
+            id: row.get(1)?,
+            title_id: row.get(2)?,
+            state: parsed(row, 3)?,
+            season: row.get(4)?,
+            number: row.get(5)?,
+            name: row.get(10)?,
             release_dates: ReleaseDates {
-                cinema: row.get(7)?,
-                digital: row.get(8)?,
-                physical: row.get(9)?,
-                air: row.get(10)?,
+                cinema: row.get(6)?,
+                digital: row.get(7)?,
+                physical: row.get(8)?,
+                air: row.get(9)?,
             },
         };
-        let profile_id = ProfileId::new(row.get::<_, String>(1)?);
-        Ok((row.get::<_, WantId>(0)?, profile_id, part))
+        Ok(WantedPart {
+            profile_id: ProfileId::new(row.get::<_, String>(0)?),
+            part,
+        })
     })?;
-    let mut seen = HashSet::new();
-    let mut wanted = Vec::new();
-    for row in rows {
-        let (want_id, profile_id, part) = row?;
-        if seen.insert(part.id.clone()) {
-            wanted.push(WantedPart {
-                want_id,
-                profile_id,
-                part,
-            });
-        }
-    }
-    Ok(wanted)
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Every Part of the Title, in scope or not.
@@ -802,12 +1089,12 @@ pub fn part(connection: &Connection, id: &PartId) -> Result<Part, StoreError> {
 }
 
 /// The film Title with this year and a name that compares equal, or a new one; `true` when
-/// it was created.
+/// it was created. `None` when that Title was removed: its files are left alone.
 pub fn film_title(
     connection: &Connection,
     name: &str,
     year: u16,
-) -> Result<(TitleId, bool), StoreError> {
+) -> Result<Option<(TitleId, bool)>, StoreError> {
     let named = Named {
         kind: Kind::Film,
         name,
@@ -815,8 +1102,9 @@ pub fn film_title(
         ids: &ExternalIds::default(),
     };
     match find_title(connection, &named, None)? {
-        Some(id) => Ok((id, false)),
-        None => Ok((insert_title(connection, &named)?, true)),
+        Some(id) if title(connection, &id)?.removed => Ok(None),
+        Some(id) => Ok(Some((id, false))),
+        None => Ok(Some((insert_title(connection, &named)?, true))),
     }
 }
 
@@ -863,13 +1151,13 @@ fn find_title(
     let by_id = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
     let show = named.kind.is_show();
     // Without an id only a Title of the same year can match: skip reading the others.
-    let mut statement = connection.prepare(
-        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id, poster, aliases FROM title
+    let mut statement = connection.prepare(&format!(
+        "SELECT {TITLE_COLUMNS} FROM title
          WHERE (kind = ?1 OR (?5 AND kind != 'film'))
          AND (?2 OR year IS ?3 OR (?5 AND (year IS NULL OR ?3 IS NULL)))
          AND id IS NOT ?4
-         ORDER BY id",
-    )?;
+         ORDER BY id"
+    ))?;
     let rows = statement.query_map(
         (
             named.kind.as_str(),
@@ -948,13 +1236,13 @@ pub fn film_part(connection: &Connection, title_id: &TitleId) -> Result<PartId, 
 
 /// The show Title with a name that compares equal and no other year, or a new one of
 /// `kind`; `true` when it was created. A matched Title counts: its new episodes are adopted
-/// into it.
+/// into it. `None` when that Title was removed.
 pub fn show_title(
     connection: &Connection,
     kind: Kind,
     name: &str,
     year: Option<u16>,
-) -> Result<(TitleId, bool), StoreError> {
+) -> Result<Option<(TitleId, bool)>, StoreError> {
     let named = Named {
         kind,
         name,
@@ -962,8 +1250,9 @@ pub fn show_title(
         ids: &ExternalIds::default(),
     };
     match find_title(connection, &named, None)? {
-        Some(id) => Ok((id, false)),
-        None => Ok((insert_title(connection, &named)?, true)),
+        Some(id) if title(connection, &id)?.removed => Ok(None),
+        Some(id) => Ok(Some((id, false))),
+        None => Ok(Some((insert_title(connection, &named)?, true))),
     }
 }
 
@@ -1186,7 +1475,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The nine `TITLE_COLUMNS` from `first` on.
+/// The thirteen `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: row.get(first)?,
@@ -1213,6 +1502,12 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
             .transpose()
             .map_err(|e| invalid(first + 8, e))?
             .unwrap_or_default(),
+        profile_id: row.get::<_, Option<String>>(first + 9)?.map(ProfileId::new),
+        library_id: row
+            .get::<_, Option<String>>(first + 10)?
+            .map(LibraryId::new),
+        follow: row.get(first + 11)?,
+        removed: row.get(first + 12)?,
     })
 }
 
@@ -1226,20 +1521,20 @@ fn aliases_json(aliases: &[String]) -> Result<Option<String>, StoreError> {
 
 const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
-     title.poster, title.aliases";
+     title.poster, title.aliases, title.profile_id, title.library_id, title.follow,
+     title.removed_at IS NOT NULL";
 
-const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
-        want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
-        title.imdb_id, title.tvdb_id, title.poster, title.aliases
+const SELECT: &str = "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at,
+        title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id,
+        title.tvdb_id, title.poster, title.aliases, title.profile_id, title.library_id,
+        title.follow, title.removed_at IS NOT NULL
     FROM want JOIN title ON title.id = want.title_id";
 
-/// A `want` row before its state is derived from the Parts.
+/// A `want` row before its progress is counted from the Parts.
 struct WantRow {
     id: WantId,
     scope: Scope,
-    profile_id: ProfileId,
-    library_id: LibraryId,
-    stored: Option<StoredWantState>,
+    matched: bool,
     added_at: String,
     title: Title,
 }
@@ -1247,36 +1542,33 @@ struct WantRow {
 impl WantRow {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         let scope: String = row.get(1)?;
-        let stored: Option<String> = row.get(4)?;
         Ok(Self {
             id: row.get(0)?,
             scope: serde_json::from_str(&scope).map_err(|e| invalid(1, e))?,
-            profile_id: ProfileId::new(row.get::<_, String>(2)?),
-            library_id: LibraryId::new(row.get::<_, String>(3)?),
-            stored: stored
-                .map(|text| text.parse::<StoredWantState>())
-                .transpose()
-                .map_err(|e| invalid(4, e))?,
-            added_at: row.get(5)?,
-            title: read_title(row, 6)?,
+            matched: row.get(2)?,
+            added_at: row.get(3)?,
+            title: read_title(row, 4)?,
         })
     }
 
     fn into_want(self, connection: &Connection) -> Result<Want, StoreError> {
-        let state = match self.stored {
-            Some(stored) => stored.into(),
-            None => {
-                let parts = parts(connection, &self.title.id)?;
-                WantState::derive(None, parts.iter().map(|part| part.state))
-            }
+        let parts = parts(connection, &self.title.id)?;
+        let (Some(profile_id), Some(library_id)) =
+            (self.title.profile_id.clone(), self.title.library_id.clone())
+        else {
+            return Err(StoreError::Conflict(format!(
+                "want {}: its Title has no Profile or Library",
+                self.id
+            )));
         };
         Ok(Want {
             id: self.id,
             title: self.title,
             scope: self.scope,
-            profile_id: self.profile_id,
-            library_id: self.library_id,
-            state,
+            profile_id,
+            library_id,
+            matched: self.matched,
+            progress: WantProgress::of(parts.iter().map(|part| part.state)),
             added_at: self.added_at,
         })
     }
@@ -1291,7 +1583,10 @@ where
     text.parse().map_err(|e| invalid(index, e))
 }
 
-fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
+pub(crate) fn invalid(
+    index: usize,
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
 }
 
@@ -1299,15 +1594,39 @@ fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) 
 mod tests {
     use std::path::PathBuf;
 
-    use bowerbird_core::PartNumber;
+    use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
-    use crate::{Store, StoreSettings};
+    use crate::{Store, StoreSettings, warning};
+
+    const TODAY: &str = "2026-12-11";
 
     fn temp_path(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bowerbird-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir.join("bowerbird.db")
+    }
+
+    /// A store with the library area's stand-in `media_file` table, which the Want
+    /// lifecycle reads.
+    async fn with_store<T: Send + 'static>(
+        name: &str,
+        f: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+    ) -> T {
+        let path = temp_path(name);
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let out = store
+            .call(move |connection| {
+                connection.execute_batch(
+                    "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
+                         library_id TEXT, replaced_by TEXT, gone_at TEXT)",
+                )?;
+                f(connection)
+            })
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        out
     }
 
     fn input() -> NewWant {
@@ -1322,6 +1641,518 @@ mod tests {
         }
     }
 
+    fn show(scope: Scope) -> NewWant {
+        NewWant {
+            kind: Kind::Series,
+            name: "Severance".into(),
+            year: Some(2022),
+            scope,
+            ..input()
+        }
+    }
+
+    fn episode(season: u32, number: u32, digital: &str) -> PartMetadata {
+        PartMetadata {
+            season: Some(season),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates {
+                digital: Some(digital.into()),
+                ..ReleaseDates::default()
+            },
+        }
+    }
+
+    fn show_metadata() -> TitleMetadata {
+        TitleMetadata {
+            kind: Kind::Series,
+            status: None,
+            name: "Severance".into(),
+            year: Some(2022),
+            ids: ExternalIds {
+                tmdb_id: Some(95396),
+                ..ExternalIds::default()
+            },
+            parts: vec![
+                episode(1, 1, "2022-02-18"),
+                episode(1, 2, "2022-02-18"),
+                episode(2, 1, "2025-01-17"),
+                episode(3, 1, "2099-01-01"),
+            ],
+            poster: None,
+            aliases: Vec::new(),
+        }
+    }
+
+    fn film_metadata(digital: &str) -> TitleMetadata {
+        TitleMetadata {
+            kind: Kind::Film,
+            status: None,
+            name: "Dune".into(),
+            aliases: Vec::new(),
+            year: Some(2021),
+            ids: ExternalIds {
+                tmdb_id: Some(438631),
+                ..ExternalIds::default()
+            },
+            parts: vec![PartMetadata {
+                season: None,
+                number: None,
+                name: None,
+                release_dates: ReleaseDates {
+                    digital: Some(digital.into()),
+                    ..ReleaseDates::default()
+                },
+            }],
+            poster: None,
+        }
+    }
+
+    fn states(connection: &Connection, title_id: &TitleId) -> Vec<(u32, u32, PartState)> {
+        let parts = parts(connection, title_id).unwrap();
+        let rows = parts.iter().map(|p| {
+            let (season, number) = (p.season.unwrap(), p.number.unwrap());
+            (season, number, p.state)
+        });
+        rows.collect()
+    }
+
+    fn chosen(seasons: &[u32], parts: &[(u32, u32)], future: bool) -> Scope {
+        Scope {
+            selection: Selection::Chosen {
+                seasons: seasons.iter().copied().collect(),
+                parts: parts
+                    .iter()
+                    .map(|&(season, number)| PartNumber { season, number })
+                    .collect(),
+            },
+            future,
+        }
+    }
+
+    /// What a Job's Place does to the store: a live media file, the Part `available`, and
+    /// the Want fulfilled when that was its last missing Part.
+    fn place(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
+        connection.execute(
+            "INSERT INTO media_file (id, part_id, library_id) VALUES (?1, ?2, 'films')",
+            (bowerbird_core::id::MediaFileId::generate(), part_id),
+        )?;
+        set_part_state(connection, part_id, PartState::Available)?;
+        fulfil(connection, &part(connection, part_id)?.title_id)?;
+        Ok(())
+    }
+
+    fn event_names(connection: &Connection) -> Vec<String> {
+        let mut statement = connection
+            .prepare("SELECT name FROM event ORDER BY seq")
+            .unwrap();
+        let rows = statement.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// Invariant 7: media is in the Library, wanted, or absent, and exactly one.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Where {
+        Library,
+        Wanted,
+        Absent,
+    }
+
+    fn where_is(connection: &Connection, name: &str) -> Where {
+        let named = Named {
+            kind: Kind::Film,
+            name,
+            year: Some(2021),
+            ids: &ExternalIds::default(),
+        };
+        let Some(id) = find_title(connection, &named, None).unwrap() else {
+            return Where::Absent;
+        };
+        let title = title(connection, &id).unwrap();
+        let wanted = of_title(connection, &id).unwrap().is_some();
+        let held = !title.removed
+            && parts(connection, &id)
+                .unwrap()
+                .iter()
+                .any(|part| part.state == PartState::Available);
+        match (wanted, held, title.removed) {
+            (true, _, false) => Where::Wanted,
+            (false, true, false) => Where::Library,
+            (false, _, true) | (false, false, false) => Where::Absent,
+            (true, _, true) => panic!("a removed Title has a Want"),
+        }
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Step {
+        Ask,
+        Match,
+        Place,
+        Cancel,
+        Remove,
+    }
+
+    #[tokio::test]
+    async fn a_film_is_in_the_library_wanted_or_absent() {
+        use Step::{Ask, Cancel, Match, Place, Remove};
+        use Where::{Absent, Library, Wanted};
+        let steps = [
+            (Ask, Wanted),
+            (Cancel, Absent),
+            (Ask, Wanted),
+            (Match, Wanted),
+            (Place, Library),
+            (Remove, Absent),
+            (Ask, Wanted),
+            (Match, Library),
+            (Remove, Absent),
+            (Ask, Wanted),
+            (Cancel, Library),
+        ];
+        let seen = with_store("film-lifecycle", move |connection| {
+            let bus = EventBus::default();
+            let mut want: Option<Want> = None;
+            let mut seen = Vec::new();
+            for (step, _) in &steps {
+                match step {
+                    Ask => want = Some(add(connection, &bus, input())?),
+                    Match => {
+                        let id = want.as_ref().unwrap().id.clone();
+                        let matched = match_title(
+                            connection,
+                            &bus,
+                            &id,
+                            &film_metadata("2021-11-23"),
+                            TODAY,
+                        )?;
+                        want = Some(matched);
+                    }
+                    Place => {
+                        let title_id = &want.as_ref().unwrap().title.id;
+                        let part = film_part(connection, title_id)?;
+                        place(connection, &part)?;
+                    }
+                    Cancel => {
+                        cancel(connection, &bus, &want.as_ref().unwrap().id)?;
+                    }
+                    Remove => {
+                        let title_id = want.as_ref().unwrap().title.id.clone();
+                        let transaction = connection.transaction()?;
+                        remove_title(&transaction, &title_id)?;
+                        transaction.commit()?;
+                    }
+                }
+                seen.push(where_is(connection, "Dune"));
+            }
+            Ok(seen)
+        })
+        .await;
+        let expected: Vec<Where> = steps.iter().map(|(_, at)| *at).collect();
+        assert_eq!(seen, expected, "{steps:?}");
+    }
+
+    #[tokio::test]
+    async fn a_want_goes_once_fulfilled_and_the_log_keeps_it() {
+        with_store("fulfilled", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], false)))?;
+            assert!(!want.matched);
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            assert_eq!(want.progress.parts, 2);
+            assert_eq!(want.progress.missing, 2);
+            let title_id = want.title.id.clone();
+            let s1 = parts(connection, &title_id)?;
+
+            place(connection, &s1[0].id)?;
+            let partly = get(connection, &want.id)?;
+            assert_eq!((partly.progress.available, partly.progress.missing), (1, 1));
+
+            place(connection, &s1[1].id)?;
+            assert!(matches!(
+                get(connection, &want.id),
+                Err(StoreError::NotFound(_))
+            ));
+            let title = title(connection, &title_id)?;
+            assert_eq!(
+                title.profile_id,
+                Some(ProfileId::new("hd")),
+                "the Profile stays"
+            );
+            assert!(!title.follow, "future was off");
+            assert_eq!(
+                states(connection, &title_id),
+                [
+                    (1, 1, PartState::Available),
+                    (1, 2, PartState::Available),
+                    (2, 1, PartState::Skipped),
+                    (3, 1, PartState::Skipped)
+                ]
+            );
+            let payload: String = connection.query_row(
+                "SELECT payload FROM event WHERE name = 'want_fulfilled'",
+                [],
+                |row| row.get(0),
+            )?;
+            let Event::WantFulfilled { want: gone, parts } = serde_json::from_str(&payload)? else {
+                panic!("{payload}");
+            };
+            assert_eq!(gone.id, want.id);
+            assert_eq!(gone.title.name, "Severance");
+            assert_eq!(parts.len(), 2, "what it got");
+            assert_eq!(
+                available(connection)?.len(),
+                2,
+                "upgrades run from the Title"
+            );
+            assert!(missing(connection)?.is_empty());
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_followed_show_gets_a_want_for_a_new_episode() {
+        with_store("follow", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1], &[], true)))?;
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            let title_id = want.title.id.clone();
+            for part in parts(connection, &title_id)? {
+                if part.state == PartState::Missing {
+                    place(connection, &part.id)?;
+                }
+            }
+            assert!(
+                of_title(connection, &title_id)?.is_none(),
+                "waiting for nothing"
+            );
+            assert!(title(connection, &title_id)?.follow);
+
+            let mut metadata = show_metadata();
+            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(refreshed.wanted, None, "nothing new");
+
+            metadata.parts.push(episode(3, 2, "2099-01-08"));
+            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let wanted = refreshed.wanted.expect("a Want for S03E02");
+            let new = get(connection, &wanted)?;
+            assert!(new.matched);
+            assert_eq!(new.profile_id, ProfileId::new("hd"), "the Title's Profile");
+            assert_eq!(new.scope, chosen(&[], &[(3, 2)], true));
+            assert_eq!(new.progress.unreleased, 1);
+            let s3e2 = parts(connection, &title_id)?
+                .into_iter()
+                .find(|part| part.number == Some(2) && part.season == Some(3))
+                .unwrap();
+            assert_eq!(s3e2.state, PartState::Unreleased);
+            set_part_state(connection, &s3e2.id, PartState::Missing)?;
+            place(connection, &s3e2.id)?;
+            assert!(of_title(connection, &title_id)?.is_none(), "in, so gone");
+
+            let unfollowed = set_title(
+                connection,
+                &bus,
+                &title_id,
+                &TitleChange {
+                    profile_id: None,
+                    follow: Some(false),
+                },
+            )?;
+            assert!(!unfollowed.follow);
+            metadata.parts.push(episode(3, 3, "2099-01-15"));
+            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            assert_eq!(refreshed.wanted, None, "not followed");
+            assert_eq!(refreshed.added.len(), 1);
+            assert_eq!(
+                part(connection, &refreshed.added[0])?.state,
+                PartState::Skipped
+            );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn asking_again_changes_the_open_want() {
+        with_store("ask-again", |connection| {
+            let bus = EventBus::default();
+            let first = add(connection, &bus, show(chosen(&[2], &[], false)))?;
+            let first = match_title(connection, &bus, &first.id, &show_metadata(), TODAY)?;
+            let again = add(
+                connection,
+                &bus,
+                NewWant {
+                    profile_id: ProfileId::new("4k"),
+                    ..show(chosen(&[1, 2], &[], false))
+                },
+            )?;
+            assert_eq!(again.id, first.id, "one Want per Title");
+            assert_eq!(again.profile_id, ProfileId::new("4k"));
+            assert_eq!(again.progress.missing, 3);
+            assert_eq!(list(connection)?.len(), 1);
+            assert!(event_names(connection).contains(&"want_changed".to_owned()));
+
+            // Same show, named so only the match can tell.
+            let typo = add(
+                connection,
+                &bus,
+                NewWant {
+                    name: "Severence".into(),
+                    ..show(chosen(&[1], &[], false))
+                },
+            )?;
+            assert_ne!(typo.title.id, first.title.id);
+            let refused = match_title(connection, &bus, &typo.id, &show_metadata(), TODAY);
+            assert!(
+                matches!(refused, Err(StoreError::Conflict(_))),
+                "{refused:?}"
+            );
+            assert!(!get(connection, &typo.id)?.matched);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn cancelling_leaves_the_library_alone() {
+        with_store("cancel", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()))?;
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            let title_id = want.title.id.clone();
+            let s1e1 = parts(connection, &title_id)?[0].id.clone();
+            place(connection, &s1e1)?;
+            let s1e2 = parts(connection, &title_id)?[1].id.clone();
+            set_part_state(connection, &s1e2, PartState::Downloading)?;
+
+            let cancelled = cancel(connection, &bus, &want.id)?;
+            assert_eq!(cancelled.id, want.id);
+            assert!(of_title(connection, &title_id)?.is_none());
+            assert_eq!(
+                states(connection, &title_id),
+                [
+                    (1, 1, PartState::Available),
+                    (1, 2, PartState::Skipped),
+                    (2, 1, PartState::Skipped),
+                    (3, 1, PartState::Skipped)
+                ],
+                "the file stays; the rest is no longer wanted, so a running Job stops"
+            );
+            assert!(!title(connection, &title_id)?.follow);
+            assert!(matches!(
+                cancel(connection, &bus, &want.id),
+                Err(StoreError::NotFound(_))
+            ));
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_removed_title_is_hidden_and_not_adopted() {
+        with_store("removed", |connection| {
+            let bus = EventBus::default();
+            let (id, created) = film_title(connection, "Dune", 2021)?.unwrap();
+            assert!(created);
+            let transaction = connection.transaction()?;
+            let (removed, logged) = remove_title(&transaction, &id)?;
+            transaction.commit()?;
+            assert!(removed.removed && logged.is_empty());
+            assert_eq!(
+                film_title(connection, "Dune", 2021)?,
+                None,
+                "a scan leaves it"
+            );
+            let filter = TitleFilter {
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            assert_eq!(titles(connection, &filter)?.total, 0, "hidden");
+            let back = add(connection, &bus, input())?;
+            assert_eq!(back.title.id, id, "asking again brings it back");
+            assert!(!back.title.removed);
+            assert_eq!(titles(connection, &filter)?.total, 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_want_long_out_with_nothing_found_asks_if_still_wanted() {
+        with_store("still-wanted", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, input())?;
+            // Out on 2026-06-01: 193 days before TODAY.
+            let want = match_title(
+                connection,
+                &bus,
+                &want.id,
+                &film_metadata("2026-06-01"),
+                TODAY,
+            )?;
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                0,
+                "just asked for"
+            );
+            connection.execute(
+                "UPDATE want SET matched_at = '2026-06-01T00:00:00Z' WHERE id = ?1",
+                [&want.id],
+            )?;
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 200)?,
+                0,
+                "too soon"
+            );
+            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                0,
+                "open"
+            );
+            let open = warning::list(connection)?;
+            assert_eq!(open.len(), 1);
+            assert_eq!(open[0].kind, WarningKind::StillWanted);
+            assert_eq!(open[0].want_id.as_ref(), Some(&want.id));
+            assert_eq!(
+                open[0].answers,
+                [WarningAnswer::Keep, WarningAnswer::Cancel]
+            );
+
+            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Keep)?;
+            assert!(warning::list(connection)?.is_empty());
+            assert!(get(connection, &want.id).is_ok(), "kept, still searched");
+            let soon = "2027-01-01";
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, soon, 180)?,
+                0,
+                "just kept"
+            );
+            connection.execute(
+                "UPDATE want SET kept_at = '2026-01-01T00:00:00Z' WHERE id = ?1",
+                [&want.id],
+            )?;
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                1,
+                "again"
+            );
+
+            let open = warning::list(connection)?;
+            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Cancel)?;
+            assert!(matches!(
+                get(connection, &want.id),
+                Err(StoreError::NotFound(_))
+            ));
+            let names = event_names(connection);
+            for name in ["warning_raised", "warning_answered", "want_cancelled"] {
+                assert!(names.contains(&name.to_owned()), "{name}: {names:?}");
+            }
+            Ok(())
+        })
+        .await;
+    }
+
     #[tokio::test]
     async fn wants_and_events_survive_a_restart() {
         let path = temp_path("restart");
@@ -1330,7 +2161,7 @@ mod tests {
             .call(|connection| add(connection, &EventBus::default(), input()))
             .await
             .unwrap();
-        assert_eq!(added.state, WantState::Pending);
+        assert!(!added.matched);
         assert_eq!(added.title.kind, Kind::Film);
 
         let store = Store::new(settings, &[]);
@@ -1359,52 +2190,55 @@ mod tests {
 
     #[tokio::test]
     async fn titles_filter_page_and_count() {
-        let path = temp_path("titles");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        let (page, article, shows, literal) = store
-            .call(|connection| {
-                for (n, kind, name) in [
-                    (1, Kind::Film, "Alien"),
-                    (2, Kind::Film, "Aliens"),
-                    (3, Kind::Series, "Alien: Earth"),
-                    (4, Kind::Film, "100%_Wolf"),
-                    (5, Kind::Series, "The Alienist"),
-                ] {
-                    connection.execute(
-                        "INSERT INTO title (id, kind, name) VALUES (printf('title_%017d', ?1), ?2, ?3)",
-                        (n, kind.as_str(), name),
-                    )?;
-                }
+        let (page, article, shows, literal) = with_store("titles", |connection| {
+            for (n, kind, name) in [
+                (1, Kind::Film, "Alien"),
+                (2, Kind::Film, "Aliens"),
+                (3, Kind::Series, "Alien: Earth"),
+                (4, Kind::Film, "100%_Wolf"),
+                (5, Kind::Series, "The Alienist"),
+                (6, Kind::Film, "Alien 3"),
+            ] {
                 connection.execute(
-                    "INSERT INTO part (id, title_id, state)
-                     SELECT printf('part_%017d', row_number() OVER ()),
-                         printf('title_%017d', column1), column2
-                     FROM (VALUES (1, 'available'), (3, 'skipped'), (3, 'missing'),
-                         (3, 'needs_help'), (3, 'needs_help'), (3, 'unreleased'))",
-                    [],
+                    "INSERT INTO title (id, kind, name, profile_id, library_id)
+                     VALUES (printf('title_%017d', ?1), ?2, ?3, 'p', 'l')",
+                    (n, kind.as_str(), name),
                 )?;
-                connection.execute(
-                    "INSERT INTO want (id, title_id, scope, profile_id, library_id, state)
-                     VALUES (printf('want_%017d', 1), printf('title_%017d', 3), '{}', 'p', 'l', NULL),
-                         (printf('want_%017d', 2), printf('title_%017d', 3), '{}', 'p', 'l',
-                             'cancelled')",
-                    [],
-                )?;
-                let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
-                    kinds,
-                    name: Some(name.to_owned()),
-                    offset,
-                    limit: 1,
-                };
-                let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
-                let article = titles(connection, &filter(vec![], "alien", 2))?;
-                let shows = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
-                let literal = titles(connection, &filter(vec![], "%_", 0))?;
-                Ok((page, article, shows, literal))
-            })
-            .await
-            .unwrap();
-        assert_eq!(page.total, 4, "case aside, every Kind");
+            }
+            connection.execute(
+                "UPDATE title SET removed_at = '2026-12-11T00:00:00Z' WHERE name = 'Alien 3'",
+                [],
+            )?;
+            connection.execute(
+                "INSERT INTO part (id, title_id, state)
+                 SELECT printf('part_%017d', row_number() OVER ()),
+                     printf('title_%017d', column1), column2
+                 FROM (VALUES (1, 'available'), (3, 'skipped'), (3, 'missing'),
+                     (3, 'needs_help'), (3, 'needs_help'), (3, 'unreleased'))",
+                [],
+            )?;
+            connection.execute(
+                "INSERT INTO want (id, title_id, scope)
+                 VALUES (printf('want_%017d', 1), printf('title_%017d', 3), '{}')",
+                [],
+            )?;
+            let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
+                kinds,
+                name: Some(name.to_owned()),
+                offset,
+                limit: 1,
+            };
+            let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
+            let article = titles(connection, &filter(vec![], "alien", 2))?;
+            let shows = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
+            let literal = titles(connection, &filter(vec![], "%_", 0))?;
+            Ok((page, article, shows, literal))
+        })
+        .await;
+        assert_eq!(
+            page.total, 4,
+            "case aside, every Kind, the removed one hidden"
+        );
         assert_eq!(page.available, 1, "only Alien has an available Part");
         assert_eq!(page.titles[0].title.name, "Alien: Earth", "second by name");
         assert_eq!(
@@ -1421,14 +2255,13 @@ mod tests {
                 show.want_count,
             ),
             (3, 0, 1, 2, 1),
-            "wanted, available, unreleased, needs help, Wants not cancelled"
+            "wanted, available, unreleased, needs help, open Wants"
         );
         assert_eq!(
             literal.titles[0].title.name, "100%_Wolf",
             "% and _ match themselves"
         );
         assert_eq!(literal.titles.len(), 1);
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
     #[test]
@@ -1446,6 +2279,10 @@ mod tests {
             ids,
             poster: None,
             aliases: Vec::new(),
+            profile_id: None,
+            library_id: None,
+            follow: false,
+            removed: false,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,
@@ -1506,413 +2343,167 @@ mod tests {
 
     #[tokio::test]
     async fn a_want_reuses_the_title_a_scan_adopted() {
-        let path = temp_path("reuse");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        store
-            .call(|connection| {
-                let bus = EventBus::default();
-                let (adopted, created) = film_title(connection, "Dune", 2021)?;
-                assert!(created);
-                let part = film_part(connection, &adopted)?;
-                set_part_state(connection, &part, PartState::Available)?;
+        with_store("reuse", |connection| {
+            let bus = EventBus::default();
+            let (adopted, created) = film_title(connection, "Dune", 2021)?.unwrap();
+            assert!(created);
+            let part = film_part(connection, &adopted)?;
+            place(connection, &part)?;
 
-                let want = add(connection, &bus, input())?;
-                assert_eq!(want.title.id, adopted, "same name and year");
-                cancel(connection, &bus, &want.id)?;
-
-                // Without a year only the match can tell, and the Want moves then.
-                let mut undated = input();
-                undated.year = None;
-                let undated = add(connection, &bus, undated)?;
-                assert_ne!(undated.title.id, adopted);
-                let metadata = TitleMetadata {
-                    kind: Kind::Film,
-                    status: None,
-                    name: "Dune".into(),
-                    year: Some(2021),
-                    ids: ExternalIds {
-                        tmdb_id: Some(438631),
-                        ..ExternalIds::default()
-                    },
-                    parts: vec![PartMetadata {
-                        season: None,
-                        number: None,
-                        name: None,
-                        release_dates: ReleaseDates::default(),
-                    }],
-                    poster: None,
-                    aliases: Vec::new(),
-                };
-                let matched = match_title(connection, &bus, &undated.id, &metadata, "2026-12-11")?;
-                assert_eq!(matched.title.id, adopted);
-                assert_eq!(matched.state, WantState::Fulfilled, "the film is on disk");
-                assert_eq!(parts(connection, &adopted)?.len(), 1, "no second Part");
-                let dropped: i64 = connection.query_row(
-                    "SELECT count(*) FROM title WHERE id = ?1",
-                    [&undated.title.id],
-                    |row| row.get(0),
-                )?;
-                assert_eq!(dropped, 0, "the empty Title is gone");
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[tokio::test]
-    async fn state_is_derived_from_parts_in_scope() {
-        let path = temp_path("derive");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        let want = store
-            .call(|connection| {
-                let want = add(connection, &EventBus::default(), input())?;
-                connection.execute("UPDATE want SET state = NULL WHERE id = ?1", [&want.id])?;
-                connection.execute(
-                    "INSERT INTO part (id, title_id, state, season, number) VALUES
-                     (printf('part_%017d', 1), ?1, 'available', 1, 1),
-                     (printf('part_%017d', 2), ?1, 'skipped', 2, 1)",
-                    [&want.title.id],
-                )?;
-                get(connection, &want.id)
-            })
-            .await
-            .unwrap();
-        assert_eq!(want.state, WantState::Fulfilled, "season 2 is skipped");
-        let missing = store
-            .call(|connection| get(connection, &WantId::generate()))
-            .await;
-        assert!(
-            matches!(missing, Err(StoreError::NotFound(_))),
-            "{missing:?}"
-        );
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[tokio::test]
-    async fn pause_resume_cancel() {
-        let path = temp_path("set-stored");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        store
-            .call(|connection| {
-                let bus = EventBus::default();
-                let id = add(connection, &bus, input())?.id;
-                assert!(matches!(
-                    pause(connection, &bus, &id),
-                    Err(StoreError::Conflict(_))
-                ));
-                connection.execute("UPDATE want SET state = NULL WHERE id = ?1", [&id])?;
-                assert_eq!(resume(connection, &bus, &id)?.state, WantState::Waiting);
-                assert_eq!(pause(connection, &bus, &id)?.state, WantState::Paused);
-                assert_eq!(pause(connection, &bus, &id)?.state, WantState::Paused);
-                assert_eq!(resume(connection, &bus, &id)?.state, WantState::Waiting);
-                assert_eq!(cancel(connection, &bus, &id)?.state, WantState::Cancelled);
-                assert_eq!(cancel(connection, &bus, &id)?.state, WantState::Cancelled);
-                assert!(matches!(
-                    resume(connection, &bus, &id),
-                    Err(StoreError::Conflict(_))
-                ));
-                let logged: i64 = connection.query_row(
-                    "SELECT count(*) FROM event WHERE name IN
-                     ('want_paused', 'want_resumed', 'want_cancelled')",
-                    [],
-                    |row| row.get(0),
-                )?;
-                assert_eq!(logged, 3, "a repeat logs nothing");
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    fn show_metadata() -> TitleMetadata {
-        let episode = |season, number, digital: &str| PartMetadata {
-            season: Some(season),
-            number: Some(number),
-            name: None,
-            release_dates: ReleaseDates {
-                digital: Some(digital.into()),
-                ..ReleaseDates::default()
-            },
-        };
-        TitleMetadata {
-            kind: Kind::Series,
-            status: None,
-            name: "Severance".into(),
-            year: Some(2022),
-            ids: ExternalIds::default(),
-            parts: vec![
-                episode(1, 1, "2022-02-18"),
-                episode(1, 2, "2022-02-18"),
-                episode(2, 1, "2025-01-17"),
-                episode(3, 1, "2099-01-01"),
-            ],
-            poster: None,
-            aliases: Vec::new(),
-        }
-    }
-
-    fn states(connection: &Connection, title_id: &TitleId) -> Vec<(u32, u32, PartState)> {
-        let parts = parts(connection, title_id).unwrap();
-        let rows = parts.iter().map(|p| {
-            let (season, number) = (p.season.unwrap(), p.number.unwrap());
-            (season, number, p.state)
-        });
-        rows.collect()
-    }
-
-    fn chosen(seasons: &[u32], parts: &[(u32, u32)], future: bool) -> Scope {
-        Scope {
-            selection: Selection::Chosen {
-                seasons: seasons.iter().copied().collect(),
-                parts: parts
-                    .iter()
-                    .map(|&(season, number)| PartNumber { season, number })
-                    .collect(),
-            },
-            future,
-        }
-    }
-
-    /// The library area's table, which `has_file` reads.
-    fn media_file_table(connection: &Connection) -> rusqlite::Result<()> {
-        connection.execute_batch(
-            "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
-                 replaced_by TEXT, gone_at TEXT)",
-        )
-    }
-
-    #[tokio::test]
-    async fn a_show_wanted_again_reuses_its_title_and_files() {
-        use PartState::{Available, Missing, Skipped, Unreleased};
-        const TODAY: &str = "2026-12-11";
-        let path = temp_path("show-again");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        store
-            .call(|connection| {
-                media_file_table(connection)?;
-                let bus = EventBus::default();
-                let show = |scope| NewWant {
-                    kind: Kind::Series,
-                    name: "Severance".into(),
-                    year: Some(2022),
-                    scope,
-                    ..input()
-                };
-                let first = add(connection, &bus, show(chosen(&[2], &[], false)))?;
-                let first = match_title(connection, &bus, &first.id, &show_metadata(), TODAY)?;
-                let title = first.title.id;
-                let s2e1 = parts(connection, &title)?[2].id.clone();
-                set_part_state(connection, &s2e1, Available)?;
-                connection.execute("INSERT INTO media_file (id, part_id) VALUES (printf('media_file_%017d', 1), ?1)", [&s2e1])?;
-
-                let refused = add(connection, &bus, show(Scope::default()));
-                assert!(
-                    matches!(&refused, Err(StoreError::Conflict(m)) if m.contains("want_rescope")),
-                    "a second Want not cancelled: {refused:?}"
-                );
-                let mut film = add(connection, &bus, input())?;
-                film = match_title(connection, &bus, &film.id, &film_metadata(), TODAY)?;
-                assert!(
-                    matches!(add(connection, &bus, input()), Err(StoreError::Conflict(_))),
-                    "films alike"
-                );
-                cancel(connection, &bus, &film.id)?;
-                assert_eq!(add(connection, &bus, input())?.title.id, film.title.id);
-
-                cancel(connection, &bus, &first.id)?;
-                let again = add(connection, &bus, show(Scope::default()))?;
-                assert_eq!(again.title.id, title, "the cancelled Want's Title");
-                let again = match_title(connection, &bus, &again.id, &show_metadata(), TODAY)?;
-                assert_eq!(
-                    states(connection, &title),
-                    [
-                        (1, 1, Missing),
-                        (1, 2, Missing),
-                        (2, 1, Available),
-                        (3, 1, Unreleased)
-                    ],
-                    "the first Want's skipped Parts take this Scope; the file stays"
-                );
-                assert_eq!(again.state, WantState::Active);
-
-                // Same show, named so only the match can tell.
-                let typo = NewWant {
-                    name: "Severence".into(),
-                    ..show(chosen(&[1], &[], false))
-                };
-                let typo = add(connection, &bus, typo)?;
-                assert_ne!(typo.title.id, title);
-                let refused = match_title(connection, &bus, &typo.id, &show_metadata(), TODAY);
-                assert!(
-                    matches!(refused, Err(StoreError::Conflict(_))),
-                    "{refused:?}"
-                );
-                assert_eq!(get(connection, &typo.id)?.state, WantState::Pending);
-                assert!(states(connection, &title).iter().all(|p| p.2 != Skipped));
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    fn film_metadata() -> TitleMetadata {
-        TitleMetadata {
-            kind: Kind::Film,
-            status: None,
-            name: "Dune".into(),
-            aliases: Vec::new(),
-            year: Some(2021),
-            ids: ExternalIds::default(),
-            parts: vec![PartMetadata {
-                season: None,
-                number: None,
-                name: None,
-                release_dates: ReleaseDates::default(),
-            }],
-            poster: None,
-        }
+            // Without a year only the match can tell, and the Want moves then.
+            let mut undated = input();
+            undated.year = None;
+            let undated = add(connection, &bus, undated)?;
+            assert_ne!(undated.title.id, adopted);
+            let matched = match_title(
+                connection,
+                &bus,
+                &undated.id,
+                &film_metadata("2021-11-23"),
+                TODAY,
+            )?;
+            assert_eq!(matched.title.id, adopted);
+            assert!(matched.progress.fulfilled(), "the film is on disk");
+            assert!(
+                of_title(connection, &adopted)?.is_none(),
+                "so the Want went"
+            );
+            assert_eq!(
+                title(connection, &adopted)?.profile_id,
+                Some(ProfileId::new("hd")),
+                "the adopted Title took the Want's Profile"
+            );
+            assert_eq!(parts(connection, &adopted)?.len(), 1, "no second Part");
+            let dropped: i64 = connection.query_row(
+                "SELECT count(*) FROM title WHERE id = ?1",
+                [&undated.title.id],
+                |row| row.get(0),
+            )?;
+            assert_eq!(dropped, 0, "the empty Title is gone");
+            Ok(())
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn a_scope_narrows_and_widens_without_losing_files() {
         use PartState::{Available, Missing, Skipped, Unreleased};
-        const TODAY: &str = "2026-12-11";
-        let path = temp_path("scope");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        store
-            .call(|connection| {
-                // The library area's table, which rescope reads.
-                media_file_table(connection)?;
-                let bus = EventBus::default();
-                let mut new = input();
-                new.kind = Kind::Series;
-                new.scope = chosen(&[2], &[], false);
-                let want = add(connection, &bus, new)?;
-                let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
-                let title = want.title.id;
-                assert_eq!(
-                    states(connection, &title),
-                    [
-                        (1, 1, Skipped),
-                        (1, 2, Skipped),
-                        (2, 1, Missing),
-                        (3, 1, Skipped)
-                    ],
-                    "matched under the Scope"
-                );
+        with_store("scope", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[2], &[], false)))?;
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            let title = want.title.id;
+            assert_eq!(
+                states(connection, &title),
+                [
+                    (1, 1, Skipped),
+                    (1, 2, Skipped),
+                    (2, 1, Missing),
+                    (3, 1, Skipped)
+                ],
+                "matched under the Scope"
+            );
 
-                let narrow = chosen(&[2, 3], &[(1, 2)], false);
-                let plan = rescope(
-                    connection,
-                    &bus,
-                    &want.id,
-                    narrow.clone(),
-                    TODAY,
-                    Commit::Plan,
-                )?;
-                assert_eq!(plan.want.scope, narrow);
-                let moved: Vec<_> = plan.unskipped.iter().map(|c| c.to).collect();
-                assert_eq!(moved, [Missing, Unreleased]);
-                assert!(plan.skipped.is_empty());
-                assert_eq!(get(connection, &want.id)?.scope, chosen(&[2], &[], false));
-                assert_eq!(
-                    states(connection, &title)[1].2,
-                    Skipped,
-                    "a plan rolls back"
-                );
+            let narrow = chosen(&[2, 3], &[(1, 2)], false);
+            let plan = rescope(
+                connection,
+                &bus,
+                &want.id,
+                narrow.clone(),
+                TODAY,
+                Commit::Plan,
+            )?;
+            assert_eq!(plan.want.scope, narrow);
+            let moved: Vec<_> = plan.unskipped.iter().map(|c| c.to).collect();
+            assert_eq!(moved, [Missing, Unreleased]);
+            assert!(plan.skipped.is_empty());
+            assert_eq!(get(connection, &want.id)?.scope, chosen(&[2], &[], false));
+            assert_eq!(
+                states(connection, &title)[1].2,
+                Skipped,
+                "a plan rolls back"
+            );
 
-                rescope(connection, &bus, &want.id, narrow, TODAY, Commit::Apply)?;
-                assert_eq!(
-                    states(connection, &title),
-                    [
-                        (1, 1, Skipped),
-                        (1, 2, Missing),
-                        (2, 1, Missing),
-                        (3, 1, Unreleased)
-                    ]
-                );
+            rescope(connection, &bus, &want.id, narrow, TODAY, Commit::Apply)?;
+            assert_eq!(
+                states(connection, &title),
+                [
+                    (1, 1, Skipped),
+                    (1, 2, Missing),
+                    (2, 1, Missing),
+                    (3, 1, Unreleased)
+                ]
+            );
 
-                let s2e1 = parts(connection, &title)?[2].id.clone();
-                set_part_state(connection, &s2e1, Available)?;
-                connection.execute("INSERT INTO media_file (id, part_id) VALUES (printf('media_file_%017d', 1), ?1)", [&s2e1])?;
-                let future_only = chosen(&[], &[], true);
-                let narrowed = rescope(
-                    connection,
-                    &bus,
-                    &want.id,
-                    future_only,
-                    TODAY,
-                    Commit::Apply,
-                )?;
-                assert_eq!(narrowed.skipped.len(), 3, "{narrowed:?}");
-                assert_eq!(narrowed.want.state, WantState::Waiting, "nothing in scope");
-                assert!(
-                    states(connection, &title).iter().all(|p| p.2 == Skipped),
-                    "every known Part is skipped"
-                );
+            let s2e1 = parts(connection, &title)?[2].id.clone();
+            place(connection, &s2e1)?;
+            let elsewhere = rescope(
+                connection,
+                &bus,
+                &want.id,
+                chosen(&[], &[(1, 1)], false),
+                TODAY,
+                Commit::Apply,
+            )?;
+            assert_eq!(
+                states(connection, &title),
+                [
+                    (1, 1, Missing),
+                    (1, 2, Skipped),
+                    (2, 1, Skipped),
+                    (3, 1, Skipped)
+                ],
+                "the filed Part is outside the Scope"
+            );
+            assert!(!elsewhere.fulfilled);
 
-                let widened = rescope(
-                    connection,
-                    &bus,
-                    &want.id,
-                    Scope::default(),
-                    TODAY,
-                    Commit::Apply,
-                )?;
-                assert_eq!(widened.unskipped.len(), 4);
-                assert_eq!(
-                    states(connection, &title),
-                    [
-                        (1, 1, Missing),
-                        (1, 2, Missing),
-                        (2, 1, Available),
-                        (3, 1, Unreleased)
-                    ],
-                    "the filed Part is available again"
-                );
-                let scoped: i64 = connection.query_row(
-                    "SELECT count(*) FROM event WHERE name = 'want_rescoped'",
-                    [],
-                    |row| row.get(0),
-                )?;
-                assert_eq!(scoped, 3, "a plan logs nothing");
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+            let nothing = rescope(
+                connection,
+                &bus,
+                &want.id,
+                chosen(&[2], &[], false),
+                TODAY,
+                Commit::Apply,
+            )?;
+            assert!(nothing.fulfilled, "only the filed Part is in scope");
+            assert!(of_title(connection, &title)?.is_none());
+            assert_eq!(
+                states(connection, &title),
+                [
+                    (1, 1, Skipped),
+                    (1, 2, Skipped),
+                    (2, 1, Available),
+                    (3, 1, Skipped)
+                ],
+                "a Want gone: what has a file is available"
+            );
+            Ok(())
+        })
+        .await;
     }
 
     #[tokio::test]
     async fn unreleased_parts_go_missing_once_out() {
-        let path = temp_path("mark-out");
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        let (out, states) = store
-            .call(|connection| {
-                let want = add(connection, &EventBus::default(), input())?;
-                connection.execute(
-                    "INSERT INTO part (id, title_id, state, digital) VALUES
-                     (printf('part_%017d', 1), ?1, 'unreleased', '2021-11-23'),
-                     (printf('part_%017d', 2), ?1, 'unreleased', '2099-01-01'),
-                     (printf('part_%017d', 3), ?1, 'available', '2021-11-23')",
-                    [&want.title.id],
-                )?;
-                let out = mark_out(connection, "2026-12-11")?;
-                let states: Vec<PartState> = parts(connection, &want.title.id)?
-                    .iter()
-                    .map(|p| p.state)
-                    .collect();
-                Ok((out, states))
-            })
-            .await
-            .unwrap();
+        let (out, states) = with_store("mark-out", |connection| {
+            let want = add(connection, &EventBus::default(), input())?;
+            connection.execute(
+                "INSERT INTO part (id, title_id, state, digital) VALUES
+                 (printf('part_%017d', 1), ?1, 'unreleased', '2021-11-23'),
+                 (printf('part_%017d', 2), ?1, 'unreleased', '2099-01-01'),
+                 (printf('part_%017d', 3), ?1, 'available', '2021-11-23')",
+                [&want.title.id],
+            )?;
+            let out = mark_out(connection, TODAY)?;
+            let states: Vec<PartState> = parts(connection, &want.title.id)?
+                .iter()
+                .map(|p| p.state)
+                .collect();
+            Ok((out, states))
+        })
+        .await;
         assert_eq!(out.len(), 1, "{out:?}");
         assert!(states.contains(&PartState::Missing), "{states:?}");
         assert!(states.contains(&PartState::Unreleased), "{states:?}");
         assert!(states.contains(&PartState::Available), "{states:?}");
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

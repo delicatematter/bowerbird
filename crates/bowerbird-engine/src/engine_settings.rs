@@ -57,6 +57,9 @@ pub struct EngineSettings {
     /// After this many Releases refused in a row for a Part, it goes `needs_help` and is
     /// not searched until its Refusals are cleared.
     pub max_failures: u32,
+    /// Whether `title_remove` deletes the Title's files from disk. Off, they stay and a
+    /// scan leaves them alone.
+    pub delete_removed_files: bool,
 }
 
 impl Default for EngineSettings {
@@ -78,6 +81,7 @@ impl Default for EngineSettings {
             refresh_interval_hours: 24,
             ended_refresh_interval_hours: 7 * 24,
             max_failures: 3,
+            delete_removed_files: false,
         }
     }
 }

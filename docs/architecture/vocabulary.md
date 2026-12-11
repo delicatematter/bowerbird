@@ -8,9 +8,12 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `api_token`. Things defined in config are named by their file instead. |
-| Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
-| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), those in `needs_help` (`parts_needs_help`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
+| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `api_token`, `warning`. Things defined in config are named by their file instead. |
+| Want | `Want`, `WantId` | `want`, `want_id` | A request for what a Title is missing, with a Scope; it reads its Profile and Library from the Title. `want_get` returns it with its Parts, `want_set` changes the Title's Profile through it. |
+| Follow | `Title::follow` | `follow` | A show whose newly announced episodes get a Want on their own, with the Title's Profile. Set by `want_add` from the Scope's `future`, or `title_set` (Event `title_changed`); a cancel turns it off. |
+| Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and not adopted again by a scan. Its files stay unless `engine.delete_removed_files` (default off). Asking for it again brings it back. |
+| Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer` | `warning`, `warning_list`, `warning_answer`, `warning_raised`, `warning_answered` | Something a person should decide on, open until answered; work carries on meanwhile. `still_wanted`: a Want found nothing for `wants.ask_after_days` (default 180) after its Parts came out; answer `keep` (ask again after the same time) or `cancel`. |
+| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), those in `needs_help` (`parts_needs_help`), whether it has a Want (`want_count`, 0 or 1) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by: the metadata source's original and alternative titles in Latin script, set at match and refresh. A Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
@@ -23,7 +26,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Future | `Scope::future` | `future` | Whether Parts announced later join a Scope. An empty Selection with future on is "future only". |
 | Announced | `Announced` | | When a Part became known: `Before` (at match or the last re-scope; the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped`, `plan`, `applied` | Set a Want's Scope: Parts move between `skipped` and their real state; media files, Jobs and history stay. Plan, apply in one operation: `plan: true` returns the moves and changes nothing. |
-| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4k-preferred`. Defined in config. |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences, e.g. `4k-preferred`, set on a Title (`title_set`) and used by its Want and upgrades. Defined in config. |
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. Its `kinds` (default: every Kind) are the Kinds of Title `want_add` lets in. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
@@ -45,29 +48,25 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Show | `Kind::is_show` | `show` | A Title of a series kind; in code it is a `Title`, and `Kind::is_show` tells which. |
 | Episode | | `episode` | Prose for a Part of a show; in code it is a `Part`. |
 
-## Want states
+## Want lifecycle
 
-Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are stored (Rust `StoredWantState`); a `NULL` column means derive the state from the Parts.
+A Want has no state column: it exists while something it asked for is missing.
 
-| State | Meaning |
+| Step | Meaning |
 |---|---|
-| `pending` | Accepted, not yet matched to a Title. |
-| `active` | At least one Part is out and not in the Library. |
-| `waiting` | Nothing to do now; the remaining Parts are unreleased. |
-| `fulfilled` | Every Part in scope is in the Library and nothing more is coming. |
-| `stuck` | A Part needs help, or nothing acceptable turned up in time. |
-| `paused` | Held by a person or agent (`want_pause`, `want_resume`; Events `want_paused`, `want_resumed`): no Job starts, a running one waits. Only a matched Want pauses. |
-| `cancelled` | Withdrawn for good (`want_cancel`, Event `want_cancelled`); a running Job stops and its Download is removed. Library files stay. |
+| Ask | `want_add`, Event `want_added`; asking for a Title that has a Want changes it (`want_changed`): one Want per Title. Sets the Title's Profile, Library and Follow, and brings back a Removed Title. |
+| Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. Until then the Want only waits for a match. |
+| Progress | `WantProgress` (`progress`): its Parts in scope by state, counted at read. |
+| Fulfilled | Every Part in scope `available`: the Want is deleted and Event `want_fulfilled` keeps it, with its Parts. Upgrades carry on from the Title's Profile. |
+| Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted and the show stops being followed; a running Job stops and its Download is removed. Library files stay. |
 
-Pausing, resuming or cancelling twice changes nothing.
-
-**Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in a pending Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
+**Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in an unmatched Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
 
 **Lookup** (operation `title_lookup`, `MetadataSource::lookup`): fetching one Title with its Parts from the Metadata source, storing nothing. Search finds candidates by name; lookup reads one by id.
 
-**Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
+**Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a Want on its own, with the reason and the candidates for an agent to pick from.
 
-**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`. The worker refreshes each matched show every `engine.refresh_interval_hours`, an ended one every `engine.ended_refresh_interval_hours`.
+**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted, or Follow when there is no Want; existing Parts keep their state. `title_id` picks one Title; without it every followed show is refreshed. The worker refreshes each matched show every `engine.refresh_interval_hours`, an ended one every `engine.ended_refresh_interval_hours`.
 
 ## Part states
 
@@ -96,7 +95,7 @@ Rust `JobState`, column `state`.
 | `succeeded` | Every Part it holds that is still wanted is in the Library. |
 | `failed` | Ended without some of its Parts; the last step result says which and why. |
 | `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
-| `cancelled` | Stopped at a Step boundary: its Want was cancelled or every Part it holds left the Scope. |
+| `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more. |
 
 ## Stages
 
@@ -265,8 +264,8 @@ What the Parser reads from a Release name.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
-| Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Want, Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
-| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Want, Parts, Release name and reason; a Part gone `needs_help` after too many, with the last reasons. |
+| Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Title, Want id (if any), Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
+| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Title, Want id, Parts, Release name and reason; a Part gone `needs_help` after too many, with the last reasons. |
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |

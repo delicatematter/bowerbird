@@ -495,6 +495,10 @@ mod tests {
             ids: ExternalIds::default(),
             poster: None,
             aliases: Vec::new(),
+            profile_id: None,
+            library_id: None,
+            follow: false,
+            removed: false,
         }
     }
 

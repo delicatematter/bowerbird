@@ -12,14 +12,16 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
     FakePlacer, FakeProcessor,
 };
-use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, WantId};
+use bowerbird_core::id::{
+    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, TitleId, WantId,
+};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
     TitleMetadata,
 };
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
-    PartState, Profile, Release, Scope, Storage, WantState,
+    PartState, Profile, Release, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage,
@@ -28,7 +30,7 @@ use bowerbird_engine::{
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreSettings};
+use bowerbird_store::{Store, StoreError, StoreSettings, WantSettings};
 use rusqlite::OptionalExtension;
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -171,6 +173,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
     let engine = Engine::new(
         settings,
         DownloadSettings::default(),
+        WantSettings::default(),
         store.clone(),
         bus.clone(),
         plugins,
@@ -188,8 +191,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
 }
 
 impl Harness {
-    /// A pending Want, then matched the way a metadata source leaves it: one missing Part,
-    /// stored state cleared.
+    /// A Want, then matched the way a metadata source leaves it: one missing Part.
     async fn matched_want(&self) -> WantId {
         let bus = self.bus.clone();
         let want = self
@@ -208,12 +210,15 @@ impl Harness {
             })
             .await
             .unwrap();
-        assert_eq!(want.state, WantState::Pending, "a new Want");
+        assert!(!want.matched, "a new Want");
         let id = want.id;
         let want_id = id.clone();
         self.store
             .call(move |connection| {
-                connection.execute("UPDATE want SET state = NULL WHERE id = ?1", [&want_id])?;
+                connection.execute(
+                    "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
+                    [&want_id],
+                )?;
                 connection.execute(
                     "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'missing')",
                     (PartId::generate(), &want.title.id),
@@ -225,19 +230,38 @@ impl Harness {
         id
     }
 
-    async fn want_state(&self, id: WantId) -> WantState {
+    /// `None` once it is gone, fulfilled or cancelled.
+    async fn want(&self, id: WantId) -> Option<Want> {
         self.store
-            .call(move |c| want::get(c, &id))
+            .call(move |c| match want::get(c, &id) {
+                Ok(want) => Ok(Some(want)),
+                Err(StoreError::NotFound(_)) => Ok(None),
+                Err(error) => Err(error),
+            })
             .await
             .unwrap()
-            .state
+    }
+
+    /// From the event log, which outlives the Want.
+    async fn title_of(&self, id: WantId) -> TitleId {
+        self.store
+            .call(move |c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.want.title.id') FROM event
+                     WHERE name = 'want_added' AND json_extract(payload, '$.want.id') = ?1",
+                    [&id],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
     }
 
     async fn part_state(&self, id: WantId) -> PartState {
-        let want = self.store.call(move |c| want::get(c, &id)).await.unwrap();
+        let title_id = self.title_of(id).await;
         let parts = self
             .store
-            .call(move |c| want::parts(c, &want.title.id))
+            .call(move |c| want::parts(c, &title_id))
             .await
             .unwrap();
         parts[0].state
@@ -281,7 +305,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     let h = harness(false, false);
     let mut events = h.bus.subscribe();
     let want_id = h.matched_want().await;
-    assert_eq!(h.want_state(want_id.clone()).await, WantState::Active);
+    assert_eq!(h.want(want_id.clone()).await.unwrap().progress.missing, 1);
 
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
     assert_eq!(jobs.len(), 1, "{jobs:?}");
@@ -307,7 +331,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     h.engine.tick().await.unwrap();
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
-    assert_eq!(h.want_state(want_id).await, WantState::Fulfilled);
+    assert_eq!(h.want(want_id).await, None, "fulfilled, so gone");
     let placed = h.placer.destinations();
     assert_eq!(placed.len(), 1);
     assert_eq!(
@@ -375,7 +399,7 @@ async fn shadow_mode_stops_after_the_decision() {
 
     assert!(h.client.added().is_empty(), "shadow mode grabbed");
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Missing);
-    assert_eq!(h.want_state(want_id).await, WantState::Active);
+    assert_eq!(h.want(want_id).await.unwrap().progress.missing, 1);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!((job.stage, job.state), (Stage::Decide, JobState::Shadowed));
     let choose = steps.last().unwrap();
@@ -403,6 +427,7 @@ async fn a_restart_resumes_a_download() {
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
+        WantSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -458,7 +483,7 @@ async fn a_part_leaving_the_scope_stops_its_download() {
     assert_eq!((job.stage, job.state), (Stage::Fetch, JobState::Cancelled));
     assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
     let reason = &steps.last().unwrap().reason;
-    assert!(reason.contains("Scope"), "{reason}");
+    assert!(reason.contains("wanted"), "{reason}");
     assert_eq!(h.part_state(want_id).await, PartState::Skipped);
     assert!(h.placer.destinations().is_empty());
 }
@@ -478,6 +503,7 @@ async fn a_failed_processor_needs_help() {
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
+        WantSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -501,7 +527,7 @@ async fn a_failed_processor_needs_help() {
     engine.tick().await.unwrap();
 
     assert_eq!(h.part_state(want_id.clone()).await, PartState::NeedsHelp);
-    assert_eq!(h.want_state(want_id).await, WantState::Stuck);
+    assert_eq!(h.want(want_id).await.unwrap().progress.needs_help, 1);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
     let last = steps.last().unwrap();
@@ -544,7 +570,8 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
     h.store
         .call(move |c| {
             c.execute(
-                "UPDATE want SET profile_id = 'unknown' WHERE id = ?1",
+                "UPDATE title SET profile_id = 'unknown'
+                 WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
                 [&id],
             )?;
             Ok(())
@@ -607,12 +634,8 @@ async fn the_worker_matches_and_searches_on_its_own() {
 
     h.engine.schedule().await;
     h.engine.tick().await.unwrap();
-    assert_eq!(
-        h.want_state(undated.clone()).await,
-        WantState::Pending,
-        "ambiguous"
-    );
-    assert_eq!(h.want_state(dated.clone()).await, WantState::Active);
+    assert!(!h.want(undated.clone()).await.unwrap().matched, "ambiguous");
+    assert!(h.want(dated.clone()).await.unwrap().matched);
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
     let context = || bowerbird_core::CallContext {
@@ -626,7 +649,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     assert_eq!(
         (jobs[0].want_id.clone(), jobs[0].state),
-        (dated, JobState::Shadowed)
+        (Some(dated), JobState::Shadowed)
     );
     let attempts = registry
         .call(context(), "match_attempt_list", serde_json::json!({}))
@@ -644,6 +667,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
 async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
+    let title_id = h.title_of(want_id.clone()).await;
     let library = h._dir.path().join("films");
     let old_path = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
     std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
@@ -651,7 +675,11 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
     let id = want_id.clone();
     h.store
         .call(move |c| {
-            c.execute("UPDATE want SET profile_id = 'up' WHERE id = ?1", [&id])?;
+            c.execute(
+                "UPDATE title SET profile_id = 'up'
+                 WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
+                [&id],
+            )?;
             c.execute("UPDATE part SET state = 'available'", [])?;
             c.execute(
                 "INSERT INTO media_file (id, part_id, library_id, path, bytes, quality)
@@ -681,6 +709,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
+        WantSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -724,7 +753,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             release(name),
             release("Dune.2021.2160p.BluRay-GROUP"),
         ];
-        let jobs = engine.search(want_id.clone()).await.unwrap();
+        let jobs = engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "round {round}");
         assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
         engine.tick().await.unwrap();
@@ -750,7 +779,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
 
     *offered.lock().unwrap() = vec![release("Dune.2021.1080p.BluRay.REMUX-GROUP")];
     assert!(
-        engine.search(want_id).await.unwrap().is_empty(),
+        engine.search_title(title_id).await.unwrap().is_empty(),
         "searched past the cutoff"
     );
 }
@@ -830,6 +859,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         Engine::new(
             settings,
             DownloadSettings::default(),
+            WantSettings::default(),
             h.store.clone(),
             h.bus.clone(),
             plugins,
@@ -856,11 +886,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         .unwrap();
 
     engine.schedule().await;
-    assert_eq!(
-        h.want_state(want.id.clone()).await,
-        WantState::Active,
-        "matched"
-    );
+    assert!(h.want(want.id.clone()).await.unwrap().matched);
     engine.tick().await.unwrap();
     let query = &indexer.queries()[0];
     assert_eq!((query.season, query.number), (Some(1), Some(1)));
@@ -881,13 +907,16 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         ],
     );
     engine.tick().await.unwrap();
-    assert_eq!(h.part_state(want.id).await, PartState::Available);
+    assert_eq!(h.part_state(want.id.clone()).await, PartState::Available);
     assert_eq!(
         h.placer.destinations()[0].as_path(),
         PathBuf::from("/shows/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
     );
 
-    // E02 announced since: the Scope's `future` wants it, so the worker searches it.
+    assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
+
+    // E02 announced since: the show is followed, so it gets a Want and the worker
+    // searches it.
     shows(severance(2), true).schedule().await;
     let title_id = want.title.id;
     let parts = h
@@ -925,6 +954,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
+        WantSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -1018,7 +1048,5 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .await
         .unwrap();
     assert_eq!(media_files, 3);
-    assert_eq!(h.want_state(want.id.clone()).await, WantState::Fulfilled);
-    let jobs = engine.search(want.id).await.unwrap();
-    assert!(jobs.is_empty(), "{jobs:?}");
+    assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
 }

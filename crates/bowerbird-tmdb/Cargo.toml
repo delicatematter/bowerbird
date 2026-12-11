@@ -19,6 +19,7 @@ serde_json.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+bowerbird-library.workspace = true
 bowerbird-rules = { workspace = true, features = ["fake"] }
 axum.workspace = true
 tempfile.workspace = true

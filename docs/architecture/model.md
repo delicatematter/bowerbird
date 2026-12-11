@@ -19,28 +19,46 @@
 **Revisit if:** core grows past ids, the registry and plain model data.
 
 ### A Title row from the moment a Want is added
-**Chose:** `want_add` reuses the same Title (next entry) or creates one from the name, year and Kind given, and the Want is `pending` until a metadata source confirms it. Match moves the Want onto an older Title its metadata names and drops the empty one.
+**Chose:** `want_add` reuses the same Title (next entry) or creates one from the name, year and Kind given, and the Want is not `matched` until a metadata source confirms it. Match moves the Want onto an older Title its metadata names and drops the empty one.
 **Over:** a nullable `want.title_id` with the request text on the Want.
 **Because:** one join path and no nullable Title anywhere; matching only fills in or merges the Title.
 **Revisit if:** duplicate Titles appear that merging cannot clean up.
 
 ### One test for "the same Title"
-**Chose:** `bowerbird_store::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `bowerbird_core::title::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever cancelled Wants held it, and sets its Kind.
+**Chose:** `bowerbird_store::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `bowerbird_core::title::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever Wants held it before, and sets its Kind.
 **Over:** name alone, refusing a Want whose Title is already on disk, or a fresh show Title per Want.
 **Because:** an id survives translated and retitled names; without one, the year is all that tells remakes apart, so a film Want without a year reuses nothing until match supplies it. Reusing keeps the adopted files and Parts, so the Want is fulfilled instead of searching for what the Library holds; a fresh show Title would download every episode again into the same folders. A scan can only guess a show's Kind, and Sonarr's default folder name has no year.
 **Revisit if:** remade shows whose folders carry no year get merged.
 
-### One Want not cancelled per Title
-**Chose:** `want_add` and match refuse a Want for a Title another Want not cancelled holds, in any Library, pointing at `want_rescope` or a cancel. Match applies the Want's Scope to every Part the Title already has, so a cancelled Want's `skipped` Parts take the new Scope.
-**Over:** several Wants not cancelled whose Scopes add up per Part, the oldest Want's Profile deciding.
-**Because:** Part state, Scope included, is per Title (next entry). Adding up Scopes needs to know when each Part was announced to each Want, or a Want's `future` episodes get skipped when another Want changes; and a second Library would share the first one's files, so it would never get its own copy. A pending Want only shows to be the same at match (no ids, a misspelt name), so match refuses too and the Want stays pending with the reason for an agent.
+### One Want per Title
+**Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want changes that Want's Scope (and the Title's Profile and Library) instead of refusing. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
+**Over:** several Wants whose Scopes add up per Part.
+**Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want; and a second Library would share the first one's files. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
 **Revisit if:** people want one show in two Libraries, or two Profiles for one film.
+
+### A Want exists only while something is missing
+**Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile, Library and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
+**Over:** a Want kept forever with derived states (`fulfilled`, `waiting`, `paused`) and the Profile on the Want.
+**Because:** the project's invariants: the list of Wants is the list of what is missing, and a show waiting for nothing has no Want. Pause went too: cancel and ask again does the same with less to explain. A cancel unfollows the show, or the next refresh would raise a new Want for what was just cancelled.
+**Revisit if:** people need to look up past Wants beyond the event log.
+
+### "Still wanted?" is a Warning, not a state
+**Chose:** after `wants.ask_after_days` (default 180) with nothing found for Parts that are out, the worker raises one `still_wanted` Warning per Want; searching continues. `keep` restarts the clock from the answer, `cancel` cancels. A Warning is its own table and Events, answered and then deleted; it names a Title, maybe a Want, and Parts.
+**Over:** a `stuck` Want state, or a flag on the Want.
+**Because:** a Warning only asks; it has to outlive the thing it is about being looked at and be reusable (#190 raises one for files that disappeared). `needs_help` stays a fact about a Part.
+**Revisit if:** Warnings pile up unanswered and need expiry.
+
+### Removing a Title keeps its files by default
+**Chose:** `title_remove` marks the Title `removed_at`, cancels its Want, hides it and stops scans adopting it again; files are deleted only with `engine.delete_removed_files` (default off). `want_add` for it clears the mark.
+**Over:** deleting the rows, or deleting files by default.
+**Because:** deleting rows would let the next scan adopt the files again; a remove that deletes media by default is one wrong click from data loss.
+**Revisit if:** people expect "remove" to free disk space.
 
 ### Scope is stored as Part states
 **Chose:** Parts outside a Want's Scope are `skipped` in `part.state`; `Announced` only matters when a Part is added or the Scope changes, so it is never stored. Re-scoping recomputes the real state of a Part leaving `skipped` (a media file, else its release dates).
 **Over:** keeping the real state and filtering by Scope wherever Parts are read.
 **Because:** every reader (Want state, Search, upgrades) already ignores `skipped`; a filter has to be remembered in each. The cost: a Part's state before it was skipped is lost, so `needs_help` comes back as `missing`.
-**Revisit if:** two Wants not cancelled need to share one Title (see "One Want not cancelled per Title").
+**Revisit if:** two Wants need to share one Title (see "One Want per Title").
 
 ### A Selection names Parts by season and number
 **Chose:** `PartNumber {season, number}` in a Selection.

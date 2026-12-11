@@ -3,7 +3,7 @@ use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
-    RegistryError, Want, WantState,
+    RegistryError, Title, Want,
 };
 use bowerbird_store::{Store, want};
 use schemars::JsonSchema;
@@ -28,6 +28,7 @@ pub fn register(
         .register(TitleRefresh {
             tmdb: tmdb.clone(),
             store: store.clone(),
+            bus: bus.clone(),
         })?;
     Ok(())
 }
@@ -139,7 +140,7 @@ pub struct WantMatch {
 
 impl Operation for WantMatch {
     const NAME: &'static str = "want_match";
-    const DESCRIPTION: &'static str = "Match a pending Want to a Title from the metadata source: fills in the Title's ids and adds its Parts with their release dates.";
+    const DESCRIPTION: &'static str = "Match an unmatched Want to a Title from the metadata source: fills in the Title's ids and adds its Parts with their release dates.";
     type Input = WantMatchInput;
     type Output = WantMatchOutput;
 
@@ -155,10 +156,10 @@ impl Operation for WantMatch {
             .call(move |connection| want::get(connection, &id))
             .await?;
         // Checked again when stored; this saves the fetch.
-        if current.state != WantState::Pending {
+        if current.matched {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                format!("want {want_id} is {}, not pending", current.state),
+                format!("want {want_id} is already matched"),
             ));
         }
         let known = &current.title.ids;
@@ -229,10 +230,10 @@ impl WantMatch {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
-    /// Refresh this Want's Title. Without it, every matched show whose Want is not
-    /// cancelled.
+    /// Refresh this matched Title. Without it, every matched show that is followed or has
+    /// a Want.
     #[serde(default)]
-    pub want_id: Option<WantId>,
+    pub title_id: Option<TitleId>,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -248,6 +249,8 @@ pub struct RefreshedTitle {
     pub added: Vec<PartId>,
     /// Parts whose release dates changed; their states did not.
     pub redated: Vec<PartId>,
+    /// The Want a followed show got for its new episodes.
+    pub wanted: Option<WantId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -259,11 +262,12 @@ pub struct RefreshFailure {
 pub struct TitleRefresh {
     tmdb: Tmdb,
     store: Store,
+    bus: EventBus,
 }
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones) and updates changed release dates, leaving existing Parts' states alone.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -272,46 +276,47 @@ impl Operation for TitleRefresh {
         _: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
-        refresh(&self.tmdb, &self.store, input.want_id).await
+        refresh(&self.tmdb, &self.store, &self.bus, input.title_id).await
     }
 }
 
-/// What `title_refresh` runs; the engine calls it on a timer with no Want.
+/// What `title_refresh` runs.
 pub async fn refresh(
     source: &dyn MetadataSource,
     store: &Store,
-    want_id: Option<WantId>,
+    bus: &EventBus,
+    asked: Option<TitleId>,
 ) -> Result<TitleRefreshOutput, OperationError> {
-    let wants = match &want_id {
+    let titles: Vec<Title> = match &asked {
         Some(id) => {
-            let want = store
+            let title = store
                 .call({
                     let id = id.clone();
-                    move |connection| want::get(connection, &id)
+                    move |connection| want::title(connection, &id)
                 })
                 .await?;
-            if want.state == WantState::Pending {
+            if title.ids == ExternalIds::default() {
                 return Err(OperationError::new(
                     ErrorKind::Conflict,
-                    format!("want {id} is pending"),
+                    format!("title {id} is not matched"),
                 )
-                .with_hint("want_match it first"));
+                .with_hint("want_match its Want first"));
             }
-            vec![want]
+            vec![title]
         }
         None => {
             store
-                .call(|connection| want::matched_shows(connection))
+                .call(|connection| want::followed_shows(connection))
                 .await?
         }
     };
     let today = bowerbird_core::date::today();
     let mut output = TitleRefreshOutput::default();
-    for want in wants {
-        let (id, title_id) = (want.id, want.title.id);
-        let metadata = match source.lookup(want.title.kind, &want.title.ids).await {
+    for title in titles {
+        let title_id = title.id;
+        let metadata = match source.lookup(title.kind, &title.ids).await {
             Ok(metadata) => metadata,
-            Err(error) if want_id.is_some() => return Err(error),
+            Err(error) if asked.is_some() => return Err(error),
             Err(error) => {
                 output.failed.push(RefreshFailure {
                     title_id,
@@ -320,14 +325,15 @@ pub async fn refresh(
                 continue;
             }
         };
-        let today = today.clone();
+        let (today, bus, id) = (today.clone(), bus.clone(), title_id.clone());
         let refreshed = store
-            .call(move |connection| want::refresh_title(connection, &id, &metadata, &today))
+            .call(move |connection| want::refresh_title(connection, &bus, &id, &metadata, &today))
             .await?;
         output.refreshed.push(RefreshedTitle {
             title_id,
             added: refreshed.added,
             redated: refreshed.redated,
+            wanted: refreshed.wanted,
         });
     }
     Ok(output)

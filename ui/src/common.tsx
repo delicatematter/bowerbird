@@ -8,9 +8,9 @@ import type {
   PartState,
   ProfileListOutput,
   ProfileSummary,
-  WantState,
 } from "./types";
 import {
+  type WantState,
   DOWNLOAD_STATE_LABEL,
   KIND_LABEL,
   PART_STATE_LABEL,

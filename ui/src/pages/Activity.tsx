@@ -193,39 +193,52 @@ function describe(event: LoggedEvent) {
           {event.skipped.length} out
         </>
       );
-    case "want_paused":
-      return <>Paused <TitleName title={event.want.title} /></>;
-    case "want_resumed":
-      return <>Resumed <TitleName title={event.want.title} /></>;
+    case "want_changed":
+      return <>Changed what is wanted of <TitleName title={event.want.title} /></>;
+    case "want_fulfilled":
+      return <>Got everything wanted of <TitleName title={event.want.title} /></>;
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
+    case "title_changed":
+      return <>Changed the Profile or following of <TitleName title={event.title} /></>;
+    case "title_removed":
+      return (
+        <>
+          Removed <TitleName title={event.title} /> from the library
+          {event.files_deleted ? ", its files deleted" : ""}
+        </>
+      );
+    case "warning_raised":
+      return <><TitleName title={event.warning.title} />: {event.warning.message}</>;
+    case "warning_answered":
+      return <>Answered “{event.answer}” for <TitleName title={event.warning.title} /></>;
     case "release_chosen":
       return (
         <>
-          Chose <code>{event.release_name}</code> for <TitleName title={event.want.title} />
+          Chose <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}
         </>
       );
     case "release_grabbed":
       return (
         <>
-          Sent <code>{event.release_name}</code> for <TitleName title={event.want.title} />
+          Sent <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)} to the download client
         </>
       );
     case "release_placed":
-      return <>Placed <TitleName title={event.want.title} />{partsOf(event.parts)} in the library</>;
+      return <>Placed <TitleName title={event.title} />{partsOf(event.parts)} in the library</>;
     case "release_refused":
       return (
         <>
-          Gave up on <code>{event.release_name}</code> for <TitleName title={event.want.title} />
+          Gave up on <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );
     case "part_needs_help":
       return (
         <>
-          <TitleName title={event.want.title} />
+          <TitleName title={event.title} />
           {partsOf([event.part])} needs help: too many releases failed
         </>
       );

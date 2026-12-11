@@ -9,7 +9,7 @@ import { TitlePage } from "./pages/TitlePage";
 import { Wants } from "./pages/Wants";
 import { Link, useLocation } from "./router";
 import type { WantListOutput } from "./types";
-import { WANT_STATE_LABEL } from "./words";
+import { WANT_STATE_LABEL, wantState } from "./words";
 
 export function App() {
   const { path, query } = useLocation();
@@ -50,8 +50,8 @@ function HelpBadge({ path }: { path: string }) {
   // Not useLoad: it would blank the badge while each page change rereads it.
   useEffect(() => {
     let current = true;
-    call<WantListOutput>("want_list", { state: "stuck" }).then(
-      ({ wants }) => current && setCount(wants.length),
+    call<WantListOutput>("want_list", {}).then(
+      ({ wants }) => current && setCount(wants.filter((want) => wantState(want) === "stuck").length),
       () => undefined,
     );
     return () => {

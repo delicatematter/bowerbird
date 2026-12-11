@@ -22,6 +22,7 @@ pub mod storage;
 mod text_enum;
 pub mod title;
 pub mod want;
+pub mod warning;
 
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
@@ -43,6 +44,6 @@ pub use storage::{FilesystemPreset, Storage};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{
-    Announced, FileNumbering, PartChange, PartNumber, Scope, Selection, StoredWantState, Want,
-    WantState,
+    Announced, FileNumbering, PartChange, PartNumber, Scope, Selection, Want, WantProgress,
 };
+pub use warning::{Warning, WarningAnswer, WarningKind};

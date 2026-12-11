@@ -12,7 +12,14 @@ CREATE TABLE title (
     -- An image URL from the metadata source.
     poster TEXT,
     -- A JSON array of the other names the metadata source knows the Title by.
-    aliases TEXT
+    aliases TEXT,
+    -- Set by a Want and kept after it; NULL for a Title only adopted from disk.
+    profile_id TEXT,
+    library_id TEXT,
+    -- A show whose newly announced episodes get a Want by themselves.
+    follow INTEGER NOT NULL DEFAULT 0,
+    -- Taken out of the Library; a scan does not take its files in again.
+    removed_at TEXT
 ) STRICT;
 
 CREATE TABLE part (
@@ -35,16 +42,32 @@ CREATE TABLE part (
 
 CREATE INDEX part_title_id ON part (title_id);
 
--- NULL state: derived from the Parts (docs/architecture/foundations.md).
+-- A row only while something it asked for is missing: fulfilled or cancelled, it is
+-- deleted and the event log keeps it. Its Profile and Library are the Title's.
 CREATE TABLE want (
     id TEXT PRIMARY KEY,
-    title_id TEXT NOT NULL REFERENCES title (id),
+    title_id TEXT NOT NULL UNIQUE REFERENCES title (id),
     scope TEXT NOT NULL,
-    profile_id TEXT NOT NULL,
-    library_id TEXT NOT NULL,
-    state TEXT CHECK (state IN ('pending', 'paused', 'cancelled')),
+    -- NULL until a metadata source matches the Title.
+    matched_at TEXT,
+    -- When a person last said it is still wanted; the next ask waits from here.
+    kept_at TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
+
+-- Open Warnings only: answering one deletes it, and the event log keeps it.
+CREATE TABLE warning (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title_id TEXT NOT NULL REFERENCES title (id),
+    want_id TEXT REFERENCES want (id) ON DELETE CASCADE,
+    -- A JSON array of part ids.
+    part_ids TEXT NOT NULL,
+    message TEXT NOT NULL,
+    raised_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+) STRICT;
+
+CREATE INDEX warning_title_id ON warning (title_id);
 
 -- `seq` is the log's order, not `id`: two processes (the CLI and `serve`) can write ids
 -- out of order, and a Sink's cursor must never skip an Event.

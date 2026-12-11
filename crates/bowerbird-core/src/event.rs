@@ -2,11 +2,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{JobId, LibraryId, ReleaseId};
+use crate::id::{JobId, LibraryId, ReleaseId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
+use crate::warning::{Warning, WarningAnswer};
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
 /// log never has to look the row up again (it may have changed since).
@@ -26,15 +27,36 @@ pub enum Event {
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    WantPaused {
+    /// The Want's Profile changed, and with it its Title's.
+    WantChanged {
         want: Want,
     },
-    WantResumed {
+    /// The last Part the Want asked for is in the Library and the Want is gone. `parts`
+    /// are what it got, as they are now.
+    WantFulfilled {
         want: Want,
+        parts: Vec<Part>,
     },
-    /// Final: a cancelled Want is never resumed.
+    /// The Want is gone; what is in the Library stays.
     WantCancelled {
         want: Want,
+    },
+    /// A Title's Profile or follow choice changed outside a Want.
+    TitleChanged {
+        title: Title,
+    },
+    /// Taken out of the Library; any Want for it is gone.
+    TitleRemoved {
+        title: Title,
+        /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
+        files_deleted: bool,
+    },
+    WarningRaised {
+        warning: Warning,
+    },
+    WarningAnswered {
+        warning: Warning,
+        answer: WarningAnswer,
     },
     ConfigApplied {
         changes: Vec<ConfigChange>,
@@ -42,7 +64,9 @@ pub enum Event {
     /// Decide chose the Release a Job grabs; not in shadow mode.
     ReleaseChosen {
         job_id: JobId,
-        want: Want,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
         /// Every Part the Release holds that the Job takes.
         parts: Vec<Part>,
         release_id: ReleaseId,
@@ -51,7 +75,9 @@ pub enum Event {
     /// Fetch handed the Release to the download client.
     ReleaseGrabbed {
         job_id: JobId,
-        want: Want,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
@@ -61,7 +87,9 @@ pub enum Event {
     /// gets a `part_available`.
     ReleasePlaced {
         job_id: JobId,
-        want: Want,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: Option<ReleaseId>,
         release_name: Option<String>,
@@ -70,7 +98,9 @@ pub enum Event {
     /// or held no video for them. Decide skips it for them from now on.
     ReleaseRefused {
         job_id: JobId,
-        want: Want,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
@@ -80,7 +110,9 @@ pub enum Event {
     /// someone clears its Refusals. `reason` names the last ones.
     PartNeedsHelp {
         job_id: JobId,
-        want: Want,
+        title: Title,
+        /// The Want the Job is for; none for an upgrade.
+        want_id: Option<WantId>,
         part: Part,
         reason: String,
     },
@@ -113,9 +145,13 @@ impl Event {
             Self::WantAdded { .. } => "want_added",
             Self::WantMatched { .. } => "want_matched",
             Self::WantRescoped { .. } => "want_rescoped",
-            Self::WantPaused { .. } => "want_paused",
-            Self::WantResumed { .. } => "want_resumed",
+            Self::WantChanged { .. } => "want_changed",
+            Self::WantFulfilled { .. } => "want_fulfilled",
             Self::WantCancelled { .. } => "want_cancelled",
+            Self::TitleChanged { .. } => "title_changed",
+            Self::TitleRemoved { .. } => "title_removed",
+            Self::WarningRaised { .. } => "warning_raised",
+            Self::WarningAnswered { .. } => "warning_answered",
             Self::ConfigApplied { .. } => "config_applied",
             Self::ReleaseChosen { .. } => "release_chosen",
             Self::ReleaseGrabbed { .. } => "release_grabbed",
@@ -131,9 +167,9 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::{ProfileId, TitleId, WantId};
+    use crate::id::{ProfileId, TitleId};
     use crate::title::{Kind, Title};
-    use crate::want::{Scope, WantState};
+    use crate::want::{Scope, WantProgress};
 
     #[test]
     fn name_is_the_serde_tag() {
@@ -148,11 +184,16 @@ mod tests {
                     ids: Default::default(),
                     poster: None,
                     aliases: Vec::new(),
+                    profile_id: None,
+                    library_id: None,
+                    follow: false,
+                    removed: false,
                 },
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
                 library_id: LibraryId::new("films"),
-                state: WantState::Pending,
+                matched: false,
+                progress: WantProgress::default(),
                 added_at: "2026-12-11T00:00:00Z".into(),
             },
         };

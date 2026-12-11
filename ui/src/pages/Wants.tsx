@@ -3,10 +3,10 @@ import { MAX_PAGE, call } from "../api";
 import { WantActions } from "../actions";
 import { Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
 import { Link, navigate } from "../router";
-import type { DownloadProgress, JobListOutput, WantListOutput, WantState } from "../types";
-import { WANT_STATE_LABEL, dateLabel, downloadsLabel, profileWords, scopeLabel } from "../words";
+import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
+import { WANT_STATE_LABEL, type WantState, dateLabel, downloadsLabel, profileWords, scopeLabel, wantState } from "../words";
 
-const STATES: WantState[] = ["pending", "active", "waiting", "stuck", "fulfilled", "paused", "cancelled"];
+const STATES: WantState[] = ["pending", "active", "waiting", "stuck"];
 
 /** `state` comes from the query string, so the header's count can link to the stuck ones. */
 export function Wants({ state: asked }: { state: string | null }) {
@@ -14,14 +14,17 @@ export function Wants({ state: asked }: { state: string | null }) {
   const [version, setVersion] = useState(0);
   const loaded = useLoad(
     async () => {
-      const [{ wants }, { jobs }] = await Promise.all([
-        call<WantListOutput>("want_list", state ? { state } : {}),
+      const [{ wants: all }, { jobs }] = await Promise.all([
+        call<WantListOutput>("want_list", {}),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
       for (const job of jobs) {
-        if (job.download) downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
+        if (job.download && job.want_id) {
+          downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
+        }
       }
+      const wants = state ? all.filter((want) => wantState(want) === state) : all;
       return { wants, downloads, running: jobs.length > 0 };
     },
     [state, version],
@@ -90,7 +93,7 @@ export function Wants({ state: asked }: { state: string | null }) {
                     <KindTag kind={want.title.kind} />
                   </td>
                   <td>
-                    <StatePill state={want.state} label={WANT_STATE_LABEL[want.state]} />
+                    <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
                     <span className="cell-note">{downloadsLabel(loaded.value.downloads.get(want.id) ?? [])}</span>
                   </td>
                   <td>{scopeLabel(want.scope, want.title.kind)}</td>

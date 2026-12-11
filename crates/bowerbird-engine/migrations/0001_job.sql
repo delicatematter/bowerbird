@@ -1,6 +1,9 @@
 CREATE TABLE job (
     id TEXT PRIMARY KEY,
-    want_id TEXT NOT NULL REFERENCES want (id),
+    title_id TEXT NOT NULL REFERENCES title (id),
+    -- The Want it was started for, NULL for an upgrade. No foreign key: a Want is deleted
+    -- once fulfilled or cancelled, and its Jobs stay as history.
+    want_id TEXT,
     stage TEXT NOT NULL,
     state TEXT NOT NULL,
     -- Set when the Job starts, so changing the setting never strands a Job halfway.
@@ -15,6 +18,7 @@ CREATE TABLE job (
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
+CREATE INDEX job_title_id ON job (title_id);
 CREATE INDEX job_want_id ON job (want_id);
 CREATE INDEX job_state ON job (state);
 CREATE INDEX job_seeding ON job (seeding_since) WHERE seeding_since IS NOT NULL;
@@ -44,7 +48,8 @@ CREATE INDEX step_result_job_id ON step_result (job_id);
 
 -- Why a Want could not be matched to metadata yet.
 CREATE TABLE match_attempt (
-    want_id TEXT PRIMARY KEY REFERENCES want (id),
+    -- No foreign key: the Want may be deleted first; the worker sweeps such rows.
+    want_id TEXT PRIMARY KEY,
     -- In a row; the wait before the next try grows with it.
     attempts INTEGER NOT NULL,
     reason TEXT NOT NULL,

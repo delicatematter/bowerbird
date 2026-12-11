@@ -58,6 +58,15 @@ pub(crate) fn clear(connection: &Connection, want_id: &WantId) -> Result<(), Sto
     Ok(())
 }
 
+/// Forgets the tries of Wants that are gone.
+pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM match_attempt WHERE want_id NOT IN (SELECT id FROM want)",
+        [],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn tried(connection: &Connection) -> Result<HashMap<WantId, Tried>, StoreError> {
     let mut statement = connection
         .prepare("SELECT want_id, attempts, unixepoch(attempted_at) FROM match_attempt")?;
@@ -71,9 +80,9 @@ pub(crate) fn tried(connection: &Connection) -> Result<HashMap<WantId, Tried>, S
     Ok(rows.collect::<Result<HashMap<WantId, Tried>, rusqlite::Error>>()?)
 }
 
-/// For Wants still pending, oldest first: one matched since is no longer a question.
+/// For Wants still unmatched, oldest first: one matched since is no longer a question.
 pub(crate) fn list(connection: &Connection) -> Result<Vec<MatchAttempt>, StoreError> {
-    let pending = want::pending(connection)?;
+    let pending = want::unmatched(connection)?;
     let mut statement = connection.prepare(
         "SELECT attempts, reason, candidates, attempted_at FROM match_attempt WHERE want_id = ?1",
     )?;

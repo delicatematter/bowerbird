@@ -109,8 +109,12 @@ pub fn adopt(
             adoption.known += 1;
             continue;
         }
-        let (title_id, title_created) =
-            want::film_title(connection, &file.film.name, file.film.year)?;
+        let Some((title_id, title_created)) =
+            want::film_title(connection, &file.film.name, file.film.year)?
+        else {
+            // Removed from the Library: its files are left alone.
+            continue;
+        };
         let part_id = want::film_part(connection, &title_id)?;
         want::set_part_state(connection, &part_id, PartState::Available)?;
         let media_file_id = record(
@@ -147,8 +151,12 @@ pub fn adopt(
                 Some(known) => known.clone(),
                 None => {
                     let found = match folder_title(connection, library_id, &show.folder)? {
-                        Some(id) => (id, false),
+                        Some(id) => Some((id, false)),
                         None => want::show_title(connection, show.kind, &show.name, show.year)?,
+                    };
+                    // Removed from the Library: its files are left alone.
+                    let Some(found) = found else {
+                        break;
                     };
                     title = Some(found.clone());
                     found
@@ -191,7 +199,9 @@ fn folder_title(
     Ok(connection
         .query_row(
             "SELECT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
+             JOIN title ON title.id = part.title_id
              WHERE media_file.library_id = ?1 AND substr(media_file.path, 1, length(?2)) = ?2
+                 AND title.removed_at IS NULL
              LIMIT 1",
             (library_id.as_str(), &prefix),
             |row| row.get(0),

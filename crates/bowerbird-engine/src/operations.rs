@@ -40,6 +40,9 @@ pub fn register(
         })?
         .register(RefusalClear {
             store: store.clone(),
+        })?
+        .register(TitleRemove {
+            engine: engine.clone(),
         })?;
     Ok(())
 }
@@ -221,6 +224,8 @@ pub struct JobListInput {
     #[serde(default)]
     pub want_id: Option<WantId>,
     #[serde(default)]
+    pub title_id: Option<TitleId>,
+    #[serde(default)]
     pub state: Option<JobState>,
     /// Only Jobs older than this id; pass the last id of a page to get the next.
     #[serde(default)]
@@ -239,7 +244,7 @@ pub struct JobListOutput {
     pub jobs: Vec<JobSummary>,
 }
 
-/// A Job with what it is for, so a list can name it without reading each Want.
+/// A Job with what it is for, so a list can name it without reading each Title.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobSummary {
     #[serde(flatten)]
@@ -250,14 +255,14 @@ pub struct JobSummary {
 }
 
 fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
-    let mut titles: BTreeMap<WantId, Title> = BTreeMap::new();
+    let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
     let mut summaries = Vec::with_capacity(jobs.len());
     for job in jobs {
-        let title = match titles.get(&job.want_id) {
+        let title = match titles.get(&job.title_id) {
             Some(title) => title.clone(),
             None => {
-                let title = want::get(connection, &job.want_id)?.title;
-                titles.insert(job.want_id.clone(), title.clone());
+                let title = want::title(connection, &job.title_id)?;
+                titles.insert(job.title_id.clone(), title.clone());
                 title
             }
         };
@@ -303,6 +308,7 @@ impl Operation for JobList {
         }
         let filter = job::Filter {
             want_id: input.want_id,
+            title_id: input.title_id,
             state: input.state,
             before: input.before,
             limit: input.limit,
@@ -354,5 +360,44 @@ impl Operation for JobGet {
             })
             .await?;
         Ok(output)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleRemoveInput {
+    pub title_id: TitleId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleRemoveOutput {
+    pub title: Title,
+    /// Files deleted from disk; 0 unless `engine.delete_removed_files` is on.
+    pub files_deleted: u32,
+}
+
+pub struct TitleRemove {
+    engine: Engine,
+}
+
+impl Operation for TitleRemove {
+    const NAME: &'static str = "title_remove";
+    const DESCRIPTION: &'static str = "Take a Title out of the Library: it is hidden from \
+        lists, its Want is cancelled, and a scan no longer takes its files in. Its files are \
+        deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
+        want_add brings it back.";
+    type Input = TitleRemoveInput;
+    type Output = TitleRemoveOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TitleRemoveInput,
+    ) -> Result<TitleRemoveOutput, OperationError> {
+        let (title, files_deleted) = self.engine.remove_title(input.title_id).await?;
+        Ok(TitleRemoveOutput {
+            title,
+            files_deleted,
+        })
     }
 }

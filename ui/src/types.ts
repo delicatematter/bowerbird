@@ -234,13 +234,15 @@ export type Job = {
   /** RFC 3339, UTC. */
   started_at: string;
   state: JobState;
+  title_id: string;
   updated_at: string;
-  want_id: string;
+  /** The Want it was started for; none for an upgrade. The Want may be gone since. */
+  want_id: string | null;
 };
 
 export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancelled";
 
-/** A Job with what it is for, so a list can name it without reading each Want. */
+/** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
@@ -260,8 +262,10 @@ export type JobSummary = {
   started_at: string;
   state: JobState;
   title: Title;
+  title_id: string;
   updated_at: string;
-  want_id: string;
+  /** The Want it was started for; none for an upgrade. The Want may be gone since. */
+  want_id: string | null;
 };
 
 export type Kind = "film" | "series" | "daily_show" | "anime";
@@ -289,14 +293,30 @@ export type LoggedEvent = {
   unskipped: PartChange[];
   want: Want;
 } | {
-  name: "want_paused";
+  name: "want_changed";
   want: Want;
 } | {
-  name: "want_resumed";
+  name: "want_fulfilled";
+  parts: Part[];
   want: Want;
 } | {
   name: "want_cancelled";
   want: Want;
+} | {
+  name: "title_changed";
+  title: Title;
+} | {
+  /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
+  files_deleted: boolean;
+  name: "title_removed";
+  title: Title;
+} | {
+  name: "warning_raised";
+  warning: Warning;
+} | {
+  answer: WarningAnswer;
+  name: "warning_answered";
+  warning: Warning;
 } | {
   changes: ConfigChange[];
   name: "config_applied";
@@ -307,7 +327,9 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: string;
   release_name: string;
-  want: Want;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: string | null;
 } | {
   client_download_id: ClientDownloadId;
   job_id: string;
@@ -315,14 +337,18 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: string;
   release_name: string;
-  want: Want;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: string | null;
 } | {
   job_id: string;
   name: "release_placed";
   parts: Part[];
   release_id: string | null;
   release_name: string | null;
-  want: Want;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: string | null;
 } | {
   job_id: string;
   name: "release_refused";
@@ -330,13 +356,17 @@ export type LoggedEvent = {
   reason: string;
   release_id: string;
   release_name: string;
-  want: Want;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: string | null;
 } | {
   job_id: string;
   name: "part_needs_help";
   part: Part;
   reason: string;
-  want: Want;
+  title: Title;
+  /** The Want the Job is for; none for an upgrade. */
+  want_id: string | null;
 } | {
   name: "part_available";
   part: Part;
@@ -504,6 +534,8 @@ export type RefreshedTitle = {
   /** Parts whose release dates changed; their states did not. */
   redated: string[];
   title_id: string;
+  /** The Want a followed show got for its new episodes. */
+  wanted: string | null;
 };
 
 export type Refusal = {
@@ -686,13 +718,24 @@ export type Title = {
    * titles. A Release under any of them is the Title's.
    */
   aliases?: string[];
+  /** A show's newly announced episodes are wanted by themselves. */
+  follow: boolean;
   id: string;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
+  /** Where a Want's files go, kept like the Profile. */
+  library_id: string | null;
   name: string;
   /** An image URL from the metadata source. */
   poster?: string | null;
+  /**
+   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
+   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   */
+  profile_id: string | null;
+  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
+  removed: boolean;
   year: number | null;
 };
 
@@ -725,7 +768,7 @@ export type TitleSummary = {
   /** Parts out and not `skipped`. */
   parts_wanted: number;
   title: Title;
-  /** Wants for it that are not cancelled; 0 for a Title only adopted from disk. */
+  /** 1 while a Want for it is open, else 0. */
   want_count: number;
 };
 
@@ -775,14 +818,55 @@ export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /** The Title's, like the Profile. */
   library_id: string;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * The Title's: a Want and its Title share one Profile, which stays with the Title
+   * once the Want is gone.
+   */
   profile_id: string;
+  progress: WantProgress;
   scope: Scope;
-  state: WantState;
   title: Title;
 };
 
-export type WantState = "pending" | "active" | "waiting" | "fulfilled" | "stuck" | "paused" | "cancelled";
+/** Where a Want stands: its Parts in scope, by what each waits on. */
+export type WantProgress = {
+  available: number;
+  /** Searching, downloading or processing. */
+  in_progress: number;
+  /** Out, and nothing running for it. */
+  missing: number;
+  needs_help: number;
+  /** Parts in scope. */
+  parts: number;
+  unreleased: number;
+};
+
+/**
+ * Something a person should look at and decide on. Not a state of a Want: it stays open
+ * until answered, while everything else carries on.
+ */
+export type Warning = {
+  /** What `warning_answer` takes for this kind. */
+  answers: WarningAnswer[];
+  id: string;
+  kind: WarningKind;
+  message: string;
+  /** The Parts it is about; empty for the whole Title. */
+  parts: Part[];
+  /** RFC 3339, UTC. */
+  raised_at: string;
+  title: Title;
+  /** The Want it asks about, if any; answering may change it. */
+  want_id: string | null;
+};
+
+export type WarningAnswer = "keep" | "cancel";
+
+export type WarningKind = "still_wanted";
 
 export type ApiTokenAddOutput = {
   api_token: ApiToken;
@@ -986,8 +1070,8 @@ export type TitleGetOutput = {
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
   title: Title;
-  /** Oldest first; empty for a Title only adopted from disk. */
-  wants: Want[];
+  /** Its open Want: what is still missing or on its way. */
+  want: Want | null;
 };
 
 export type TitleListOutput = {
@@ -1009,12 +1093,45 @@ export type TitleRefreshOutput = {
   refreshed: RefreshedTitle[];
 };
 
+export type TitleRemoveOutput = {
+  /** Files deleted from disk; 0 unless `engine.delete_removed_files` is on. */
+  files_deleted: number;
+  title: Title;
+};
+
 export type TitleSearchOutput = {
   /**
    * Best match first. Parts are not filled in: a film has only its cinema date, a
    * show none; want_match fetches the rest.
    */
   titles: TitleMetadata[];
+};
+
+export type TitleSetOutput = {
+  /**
+   * Other names the metadata source knows it by: the original title and alternative
+   * titles. A Release under any of them is the Title's.
+   */
+  aliases?: string[];
+  /** A show's newly announced episodes are wanted by themselves. */
+  follow: boolean;
+  id: string;
+  /** Empty until a metadata source matches the Title. */
+  ids: ExternalIds;
+  kind: Kind;
+  /** Where a Want's files go, kept like the Profile. */
+  library_id: string | null;
+  name: string;
+  /** An image URL from the metadata source. */
+  poster?: string | null;
+  /**
+   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
+   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   */
+  profile_id: string | null;
+  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
+  removed: boolean;
+  year: number | null;
 };
 
 export type UserAddOutput = {
@@ -1047,10 +1164,17 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /** The Title's, like the Profile. */
   library_id: string;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * The Title's: a Want and its Title share one Profile, which stays with the Title
+   * once the Want is gone.
+   */
   profile_id: string;
+  progress: WantProgress;
   scope: Scope;
-  state: WantState;
   title: Title;
 };
 
@@ -1058,10 +1182,17 @@ export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /** The Title's, like the Profile. */
   library_id: string;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * The Title's: a Want and its Title share one Profile, which stays with the Title
+   * once the Want is gone.
+   */
   profile_id: string;
+  progress: WantProgress;
   scope: Scope;
-  state: WantState;
   title: Title;
 };
 
@@ -1083,20 +1214,11 @@ export type WantMatchOutput = {
   want: Want;
 };
 
-export type WantPauseOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: string;
-  library_id: string;
-  profile_id: string;
-  scope: Scope;
-  state: WantState;
-  title: Title;
-};
-
 export type WantRescopeOutput = {
   /** False for a plan. */
   applied: boolean;
+  /** Nothing in the new Scope is missing, so the Want is gone. */
+  fulfilled: boolean;
   /** Parts becoming `skipped`, with the state each had. */
   skipped: PartChange[];
   /** Parts leaving `skipped`, with the state each takes. */
@@ -1104,20 +1226,46 @@ export type WantRescopeOutput = {
   want: Want;
 };
 
-export type WantResumeOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: string;
-  library_id: string;
-  profile_id: string;
-  scope: Scope;
-  state: WantState;
-  title: Title;
-};
-
 export type WantSearchOutput = {
   /** One per Part started; Parts already being worked on are left out. */
   jobs: Job[];
+};
+
+export type WantSetOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: string;
+  /** The Title's, like the Profile. */
+  library_id: string;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * The Title's: a Want and its Title share one Profile, which stays with the Title
+   * once the Want is gone.
+   */
+  profile_id: string;
+  progress: WantProgress;
+  scope: Scope;
+  title: Title;
+};
+
+export type WarningAnswerOutput = {
+  /** What `warning_answer` takes for this kind. */
+  answers: WarningAnswer[];
+  id: string;
+  kind: WarningKind;
+  message: string;
+  /** The Parts it is about; empty for the whole Title. */
+  parts: Part[];
+  /** RFC 3339, UTC. */
+  raised_at: string;
+  title: Title;
+  /** The Want it asks about, if any; answering may change it. */
+  want_id: string | null;
+};
+
+export type WarningListOutput = {
+  warnings: Warning[];
 };
 
 export type ApiTokenAddInput = {
@@ -1192,6 +1340,7 @@ export type JobListInput = {
   /** At most this many, up to 500. Default 50. */
   limit?: number;
   state?: JobState | null;
+  title_id?: string | null;
   want_id?: string | null;
 };
 
@@ -1296,10 +1445,14 @@ export type TitleLookupInput = {
 
 export type TitleRefreshInput = {
   /**
-   * Refresh this Want's Title. Without it, every matched show whose Want is not
-   * cancelled.
+   * Refresh this matched Title. Without it, every matched show that is followed or has
+   * a Want.
    */
-  want_id?: string | null;
+  title_id?: string | null;
+};
+
+export type TitleRemoveInput = {
+  title_id: string;
 };
 
 export type TitleSearchInput = {
@@ -1307,6 +1460,14 @@ export type TitleSearchInput = {
   kind: Kind;
   name: string;
   year?: number | null;
+};
+
+export type TitleSetInput = {
+  /** A show only: want newly announced episodes by themselves. */
+  follow?: boolean | null;
+  /** The Profile upgrades and new episodes are looked for with. */
+  profile_id?: string | null;
+  title_id: string;
 };
 
 export type UserAddInput = {
@@ -1354,10 +1515,7 @@ export type WantGetInput = {
   want_id: string;
 };
 
-export type WantListInput = {
-  /** Only Wants in this state. */
-  state?: WantState | null;
-};
+export type WantListInput = Record<string, never>;
 
 export type WantMatchInput = {
   /**
@@ -1369,10 +1527,6 @@ export type WantMatchInput = {
   want_id: string;
 };
 
-export type WantPauseInput = {
-  want_id: string;
-};
-
 export type WantRescopeInput = {
   /** Report what would change, change nothing. */
   plan?: boolean;
@@ -1380,10 +1534,20 @@ export type WantRescopeInput = {
   want_id: string;
 };
 
-export type WantResumeInput = {
-  want_id: string;
-};
-
 export type WantSearchInput = {
   want_id: string;
 };
+
+export type WantSetInput = {
+  /** The Profile to look for; its Title keeps it after the Want is gone. */
+  profile_id: string;
+  want_id: string;
+};
+
+export type WarningAnswerInput = {
+  /** One of the Warning's `answers`. */
+  answer: WarningAnswer;
+  warning_id: string;
+};
+
+export type WarningListInput = Record<string, never>;

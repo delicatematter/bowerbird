@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
-use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, WantId};
+use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
 use bowerbird_library::media_file;
@@ -45,8 +45,7 @@ text_enum! {
         Failed = "failed",
         /// Stopped after Decide in shadow mode, nothing grabbed.
         Shadowed = "shadowed",
-        /// Stopped at a Step boundary: its Want was cancelled or every Part it holds left
-        /// the Scope.
+        /// Stopped at a Step boundary: every Part it holds is no longer wanted.
         Cancelled = "cancelled",
     }
 }
@@ -63,7 +62,9 @@ text_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Job {
     pub id: JobId,
-    pub want_id: WantId,
+    pub title_id: TitleId,
+    /// The Want it was started for; none for an upgrade. The Want may be gone since.
+    pub want_id: Option<WantId>,
     /// The Parts it searches for until Decide, then the Parts its Release holds.
     pub part_ids: Vec<PartId>,
     /// The Stage it is in, or ended in.
@@ -168,16 +169,18 @@ pub(crate) struct Applied {
     pub retired: Vec<MediaFile>,
 }
 
-/// One Job per group of Parts given, each `running` at Search. A `missing` Part goes
-/// `searching`; an `available` one is an upgrade and stays `available`. Parts that
-/// already have a running Job, or are in any other state, are left out of their group.
+/// One Job per group of the Title's Parts given, each `running` at Search, for the
+/// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
+/// an upgrade and stays `available`. Parts that already have a running Job, or are in any
+/// other state, are left out of their group.
 pub(crate) fn start(
     connection: &mut Connection,
-    want_id: &WantId,
+    title_id: &TitleId,
     groups: &[Vec<PartId>],
     shadow: bool,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
+    let want_id = want::of_title(&transaction, title_id)?.map(|want| want.id);
     let mut ids = Vec::new();
     for group in groups {
         let mut parts = Vec::new();
@@ -194,10 +197,12 @@ pub(crate) fn start(
         }
         let id = JobId::generate();
         transaction.execute(
-            "INSERT INTO job (id, want_id, stage, state, shadow) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO job (id, title_id, want_id, stage, state, shadow)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             (
                 &id,
-                want_id,
+                title_id,
+                want_id.as_ref().map(WantId::as_str),
                 Stage::Search.as_str(),
                 JobState::Running.as_str(),
                 shadow,
@@ -341,6 +346,7 @@ pub(crate) fn apply(
     for event in &transition.events {
         events.push(event_log::append(&transaction, event)?);
     }
+    events.extend(want::fulfil(&transaction, &job.title_id)?);
     transaction.commit()?;
     Ok(Applied { events, retired })
 }
@@ -456,7 +462,7 @@ pub(crate) fn download_shared(
 
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
-        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id)
+        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -518,6 +524,7 @@ pub(crate) fn history(
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Filter {
     pub want_id: Option<WantId>,
+    pub title_id: Option<TitleId>,
     pub state: Option<JobState>,
     pub before: Option<JobId>,
     pub limit: u32,
@@ -530,6 +537,10 @@ pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>,
     if let Some(want_id) = &filter.want_id {
         sql.push_str(" AND want_id = ?");
         params.push(want_id.as_str().to_owned().into());
+    }
+    if let Some(title_id) = &filter.title_id {
+        sql.push_str(" AND title_id = ?");
+        params.push(title_id.as_str().to_owned().into());
     }
     if let Some(state) = filter.state {
         sql.push_str(" AND state = ?");
@@ -587,6 +598,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
     Ok(JobRow {
         job: Job {
             id: row.get(0)?,
+            title_id: row.get(10)?,
             want_id: row.get(1)?,
             part_ids,
             stage: parsed(row, 2)?,

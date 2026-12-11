@@ -100,7 +100,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
         },
-        &[],
+        &[bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
@@ -125,14 +125,14 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(pilot["release_dates"]["air"], "2022-02-18");
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
-    // The same show again, in another Library: one Want not cancelled per Title.
-    let again = json!({"kind": "series", "name": "severance", "scope": {"future": false},
+    // The same show again, in another Library: one Want per Title, so it changes.
+    let moved = json!({"kind": "series", "name": "severance",
                        "profile_id": "1080p", "library_id": "tv2"});
-    let context = CallContext {
-        caller: Caller::Local,
-    };
-    let refused = registry.call(context, "want_add", again.clone()).await;
-    assert!(refused.is_err_and(|e| e.message.contains("want_rescope")));
+    let changed = call(&registry, "want_add", moved).await;
+    assert_eq!(
+        (&changed["id"], &changed["library_id"]),
+        (&want["id"], &json!("tv2"))
+    );
 
     // Episode 10 was found and placed before TMDB moved its date.
     let finale_id = part(parts, 2, 10)["id"].as_str().unwrap().to_owned();
@@ -167,14 +167,16 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(finale["release_dates"]["air"], "2025-03-28");
 
     // Nothing new the second time.
-    let unchanged = call(&registry, "title_refresh", json!({"want_id": want["id"]})).await;
+    let unchanged = call(&registry, "title_refresh", json!({"title_id": title["id"]})).await;
     assert_eq!(
         unchanged["refreshed"][0],
-        json!({"title_id": title["id"], "added": [], "redated": []})
+        json!({"title_id": title["id"], "added": [], "redated": [], "wanted": null})
     );
 
     // Wanted again after a cancel: the same Title, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
+    let again = json!({"kind": "series", "name": "severance", "scope": {"future": false},
+                       "profile_id": "1080p", "library_id": "tv2"});
     let readded = call(&registry, "want_add", again).await;
     let matched = call(&registry, "want_match", json!({"want_id": readded["id"]})).await;
     assert_eq!(matched["want"]["title"]["id"], title["id"]);

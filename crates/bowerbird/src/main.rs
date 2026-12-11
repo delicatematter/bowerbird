@@ -89,6 +89,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let engine = Engine::new(
         engine_settings,
         download_settings,
+        settings.section()?,
         store.clone(),
         bus.clone(),
         plugins(Arc::new(tmdb), indexers, profiles, download_client),

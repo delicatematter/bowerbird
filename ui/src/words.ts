@@ -13,7 +13,7 @@ import type {
   PartNumber,
   Stage,
   Unmatchable,
-  WantState,
+  Want,
 } from "./types";
 
 export const KIND_LABEL: Record<Kind, string> = {
@@ -39,20 +39,26 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** "1 needs help", "3 need help": Parts in `needs_help`. */
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 
+/** How a Want reads at a glance, from its Parts. A fulfilled Want is gone, so none is complete. */
+export type WantState = "pending" | "active" | "waiting" | "stuck";
+
+export function wantState(want: Want): WantState {
+  if (!want.matched) return "pending";
+  if (want.progress.needs_help > 0) return "stuck";
+  if (want.progress.missing + want.progress.in_progress > 0) return "active";
+  return "waiting";
+}
+
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   pending: "Not matched yet",
   active: "Getting",
   waiting: "Waiting for release",
-  fulfilled: "Complete",
   stuck: "Stuck",
-  paused: "Paused",
-  cancelled: "Cancelled",
 };
 
 export function tone(state: PartState | WantState): string {
   switch (state) {
     case "available":
-    case "fulfilled":
       return "done";
     case "searching":
     case "downloading":
@@ -63,8 +69,6 @@ export function tone(state: PartState | WantState): string {
     case "stuck":
       return "trouble";
     case "skipped":
-    case "cancelled":
-    case "paused":
       return "off";
     default:
       return "wait";

@@ -332,6 +332,10 @@ mod tests {
             ids,
             poster: None,
             aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
+            profile_id: None,
+            library_id: None,
+            follow: false,
+            removed: false,
         }
     }
 

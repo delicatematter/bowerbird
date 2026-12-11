@@ -1,16 +1,17 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{LibraryId, ProfileId, WantId};
+use bowerbird_core::id::{LibraryId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Operation,
-    OperationError, Part, PartChange, Registry, RegistryError, Scope, Want, WantState, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, NoInput, Operation,
+    OperationError, Part, PartChange, Registry, RegistryError, Scope, Title, Want, Warning,
+    WarningAnswer, date,
 };
 use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::store::{Store, StoreError};
-use crate::want;
+use crate::store::Store;
+use crate::{want, warning};
 
 pub fn register(
     registry: &mut Registry,
@@ -36,9 +37,27 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
         })?
-        .register(WantPause(SetStored::new(store, bus)))?
-        .register(WantResume(SetStored::new(store, bus)))?
-        .register(WantCancel(SetStored::new(store, bus)))?;
+        .register(WantSet {
+            store: store.clone(),
+            bus: bus.clone(),
+            profiles: profiles.clone(),
+        })?
+        .register(WantCancel {
+            store: store.clone(),
+            bus: bus.clone(),
+        })?
+        .register(TitleSet {
+            store: store.clone(),
+            bus: bus.clone(),
+            profiles: profiles.clone(),
+        })?
+        .register(WarningList {
+            store: store.clone(),
+        })?
+        .register(WarningAnswerOp {
+            store: store.clone(),
+            bus: bus.clone(),
+        })?;
     Ok(())
 }
 
@@ -73,16 +92,7 @@ pub struct WantAdd {
 impl WantAdd {
     /// A typo would otherwise surface only later, as a failed Job.
     fn check_ids(&self, input: &WantAddInput) -> Result<(), OperationError> {
-        if let Err(error) = self.profiles.get(&input.profile_id) {
-            if error.kind != ErrorKind::NotFound {
-                return Err(error);
-            }
-            return Err(OperationError {
-                kind: ErrorKind::InvalidInput,
-                message: format!("profile_id: {}", error.message),
-                ..error
-            });
-        }
+        check_profile(&self.profiles, &input.profile_id)?;
         let libraries = self.libraries.borrow();
         let Some(library) = libraries.get(&input.library_id) else {
             let known: Vec<&str> = libraries.keys().map(LibraryId::as_str).collect();
@@ -134,9 +144,10 @@ fn holds_kind(
 
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
-    const DESCRIPTION: &'static str = "Add a Want for a Title. It stays pending until a \
-        metadata source matches the Title. A film already known, such as one a Library scan \
-        adopted, is reused.";
+    const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
+        asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
+        future on is followed. A Title already known (adopted by a scan, removed, or wanted \
+        before) is reused; one with an open Want has that Want changed instead.";
     type Input = WantAddInput;
     type Output = Want;
 
@@ -165,14 +176,6 @@ impl Operation for WantAdd {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WantListInput {
-    /// Only Wants in this state.
-    #[serde(default)]
-    pub state: Option<WantState>,
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
     pub wants: Vec<Want>,
@@ -184,21 +187,15 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List Wants, oldest first.";
+    const DESCRIPTION: &'static str = "List the open Wants, oldest first: what is still \
+        missing or on its way. A fulfilled or cancelled Want is gone; its Title stays in \
+        the Library.";
     const READ_ONLY: bool = true;
-    type Input = WantListInput;
+    type Input = NoInput;
     type Output = WantListOutput;
 
-    async fn call(
-        &self,
-        _: CallContext,
-        input: WantListInput,
-    ) -> Result<WantListOutput, OperationError> {
-        let mut wants = self.store.call(|connection| want::list(connection)).await?;
-        // Not a WHERE clause: a NULL stored state is derived from the Parts, in Rust.
-        if let Some(state) = input.state {
-            wants.retain(|want| want.state == state);
-        }
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<WantListOutput, OperationError> {
+        let wants = self.store.call(|connection| want::list(connection)).await?;
         Ok(WantListOutput { wants })
     }
 }
@@ -244,7 +241,8 @@ pub struct WantGet {
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
-    const DESCRIPTION: &'static str = "Get one Want with the Parts of its Title.";
+    const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
+        progress, with the Title's Parts.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -286,6 +284,8 @@ pub struct WantRescopeOutput {
     pub unskipped: Vec<PartChange>,
     /// Parts becoming `skipped`, with the state each had.
     pub skipped: Vec<PartChange>,
+    /// Nothing in the new Scope is missing, so the Want is gone.
+    pub fulfilled: bool,
     /// False for a plan.
     pub applied: bool,
 }
@@ -299,7 +299,8 @@ impl Operation for WantRescope {
     const NAME: &'static str = "want_rescope";
     const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
         skipped, Parts back inside take their real state; media files, Jobs and history stay. \
-        Use plan to see which Parts would move.";
+        future also sets whether the show is followed. A Scope with nothing missing fulfils \
+        the Want. Use plan to see which Parts would move.";
     type Input = WantRescopeInput;
     type Output = WantRescopeOutput;
 
@@ -332,6 +333,7 @@ impl Operation for WantRescope {
             want: rescoped.want,
             unskipped: rescoped.unskipped,
             skipped: rescoped.skipped,
+            fulfilled: rescoped.fulfilled,
             applied: commit == want::Commit::Apply,
         })
     }
@@ -339,79 +341,178 @@ impl Operation for WantRescope {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantStateInput {
+pub struct WantSetInput {
     pub want_id: WantId,
+    /// The Profile to look for; its Title keeps it after the Want is gone.
+    pub profile_id: ProfileId,
 }
 
-/// What want_pause, want_resume and want_cancel share.
-struct SetStored {
+pub struct WantSet {
     store: Store,
     bus: EventBus,
+    profiles: Profiles,
 }
 
-impl SetStored {
-    fn new(store: &Store, bus: &EventBus) -> Self {
-        Self {
-            store: store.clone(),
-            bus: bus.clone(),
-        }
-    }
+impl Operation for WantSet {
+    const NAME: &'static str = "want_set";
+    const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's. Jobs \
+        already running keep theirs.";
+    type Input = WantSetInput;
+    type Output = Want;
 
-    async fn call(
-        &self,
-        id: WantId,
-        set: fn(&mut rusqlite::Connection, &EventBus, &WantId) -> Result<Want, StoreError>,
-    ) -> Result<Want, OperationError> {
+    async fn call(&self, _: CallContext, input: WantSetInput) -> Result<Want, OperationError> {
+        check_profile(&self.profiles, &input.profile_id)?;
         let bus = self.bus.clone();
         Ok(self
             .store
-            .call(move |connection| set(connection, &bus, &id))
+            .call(move |connection| {
+                want::set_profile(connection, &bus, &input.want_id, &input.profile_id)
+            })
             .await?)
     }
 }
 
-pub struct WantPause(SetStored);
-
-impl Operation for WantPause {
-    const NAME: &'static str = "want_pause";
-    const DESCRIPTION: &'static str = "Pause a matched Want: no Job starts for it, and a \
-        running Job waits where it is (its download keeps going in the client). want_resume \
-        lets it go on. Another Want for the same Title can't start a Job for a Part this \
-        Want's waiting Job holds.";
-    type Input = WantStateInput;
-    type Output = Want;
-
-    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
-        self.0.call(input.want_id, want::pause).await
-    }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantCancelInput {
+    pub want_id: WantId,
 }
 
-pub struct WantResume(SetStored);
-
-impl Operation for WantResume {
-    const NAME: &'static str = "want_resume";
-    const DESCRIPTION: &'static str =
-        "Let a paused Want go on; its Jobs carry on where they stopped.";
-    type Input = WantStateInput;
-    type Output = Want;
-
-    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
-        self.0.call(input.want_id, want::resume).await
-    }
+pub struct WantCancel {
+    store: Store,
+    bus: EventBus,
 }
-
-pub struct WantCancel(SetStored);
 
 impl Operation for WantCancel {
     const NAME: &'static str = "want_cancel";
-    const DESCRIPTION: &'static str = "Withdraw a Want for good. No Job starts for it, a \
-        running Job stops at its next step, and files already in the Library stay. To want \
-        the Title again, add a new Want.";
-    type Input = WantStateInput;
+    const DESCRIPTION: &'static str = "Withdraw a Want: it is gone, a running Job stops at \
+        its next step, and a show stops being followed. Files already in the Library stay. \
+        Returns the Want as it was.";
+    type Input = WantCancelInput;
     type Output = Want;
 
-    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
-        self.0.call(input.want_id, want::cancel).await
+    async fn call(&self, _: CallContext, input: WantCancelInput) -> Result<Want, OperationError> {
+        let bus = self.bus.clone();
+        Ok(self
+            .store
+            .call(move |connection| want::cancel(connection, &bus, &input.want_id))
+            .await?)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleSetInput {
+    pub title_id: TitleId,
+    /// The Profile upgrades and new episodes are looked for with.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+    /// A show only: want newly announced episodes by themselves.
+    #[serde(default)]
+    pub follow: Option<bool>,
+}
+
+pub struct TitleSet {
+    store: Store,
+    bus: EventBus,
+    profiles: Profiles,
+}
+
+impl Operation for TitleSet {
+    const NAME: &'static str = "title_set";
+    const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
+        the Library. A better Profile starts upgrades; a followed show gets a Want for each \
+        newly announced episode. Leave out what stays.";
+    type Input = TitleSetInput;
+    type Output = Title;
+
+    async fn call(&self, _: CallContext, input: TitleSetInput) -> Result<Title, OperationError> {
+        if let Some(profile_id) = &input.profile_id {
+            check_profile(&self.profiles, profile_id)?;
+        }
+        let bus = self.bus.clone();
+        let change = want::TitleChange {
+            profile_id: input.profile_id,
+            follow: input.follow,
+        };
+        Ok(self
+            .store
+            .call(move |connection| want::set_title(connection, &bus, &input.title_id, &change))
+            .await?)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WarningListOutput {
+    pub warnings: Vec<Warning>,
+}
+
+pub struct WarningList {
+    store: Store,
+}
+
+impl Operation for WarningList {
+    const NAME: &'static str = "warning_list";
+    const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
+        look at and decide on, with the answers each takes.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = WarningListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<WarningListOutput, OperationError> {
+        let warnings = self
+            .store
+            .call(|connection| warning::list(connection))
+            .await?;
+        Ok(WarningListOutput { warnings })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WarningAnswerInput {
+    pub warning_id: WarningId,
+    /// One of the Warning's `answers`.
+    pub answer: WarningAnswer,
+}
+
+pub struct WarningAnswerOp {
+    store: Store,
+    bus: EventBus,
+}
+
+impl Operation for WarningAnswerOp {
+    const NAME: &'static str = "warning_answer";
+    const DESCRIPTION: &'static str = "Answer a Warning, which closes it. still_wanted takes \
+        keep (asked again after wants.ask_after_days) or cancel (cancels the Want).";
+    type Input = WarningAnswerInput;
+    type Output = Warning;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WarningAnswerInput,
+    ) -> Result<Warning, OperationError> {
+        let bus = self.bus.clone();
+        Ok(self
+            .store
+            .call(move |connection| {
+                warning::answer(connection, &bus, &input.warning_id, input.answer)
+            })
+            .await?)
+    }
+}
+
+/// A typo would otherwise surface only later, as a failed Job.
+fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), OperationError> {
+    match profiles.get(profile_id) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind == ErrorKind::NotFound => Err(OperationError {
+            kind: ErrorKind::InvalidInput,
+            message: format!("profile_id: {}", error.message),
+            ..error
+        }),
+        Err(error) => Err(error),
     }
 }
 

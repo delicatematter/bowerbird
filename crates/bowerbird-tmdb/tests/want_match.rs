@@ -77,7 +77,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
         },
-        &[],
+        &[bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
@@ -111,15 +111,15 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
                "air": null})
     );
     assert_eq!(parts[0]["state"], "missing", "out since 2021");
-    assert_eq!(matched["want"]["state"], "active", "no longer pending");
+    assert_eq!(matched["want"]["matched"], true);
 
     let again = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     assert_eq!(again, Err(ErrorKind::Conflict));
 
-    // A second Want for the same film waits for the first to be cancelled, then shares
-    // its Title and is matched by its id.
-    let refused = call(&registry, "want_add", add.clone()).await;
-    assert_eq!(refused, Err(ErrorKind::Conflict));
+    // Asking again changes the open Want: one per Title. Once it is cancelled, a new one
+    // shares its Title and is matched by its id.
+    let same = call(&registry, "want_add", add.clone()).await.unwrap();
+    assert_eq!(same["id"], want["id"]);
     call(&registry, "want_cancel", json!({"want_id": want["id"]}))
         .await
         .unwrap();
