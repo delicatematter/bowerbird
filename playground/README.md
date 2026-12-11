@@ -3,7 +3,7 @@
 Bowerbird against the Stubs: TMDB, a Torznab Indexer and qBittorrent stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
 
 ```sh
-docker compose up --build    # from playground/; builds both images from this checkout
+BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
 open http://localhost:7979   # add a Want, or: bowerbird want-add --server http://localhost:7979 ...
 docker compose down -v       # stop and forget everything
 ```

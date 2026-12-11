@@ -3,6 +3,8 @@ name: bowerbird-playground
 x-build: &build
   context: ..
   dockerfile: playground/Dockerfile
+  args:
+    BOWERBIRD_COMMIT: ${BOWERBIRD_COMMIT:-unknown}
 
 services:
   stubs:

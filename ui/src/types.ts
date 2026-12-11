@@ -709,6 +709,8 @@ export type TitleSummary = {
   downloads: DownloadProgress[];
   /** Of those, the ones in the Library. */
   parts_available: number;
+  /** Of `parts_wanted`, the ones in `needs_help`. */
+  parts_needs_help: number;
   /** Parts not out yet and not `skipped`; not in `parts_wanted`. */
   parts_unreleased: number;
   /** Parts out and not `skipped`. */

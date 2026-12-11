@@ -18,6 +18,9 @@ RUN rustup toolchain install
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
 ENV BOWERBIRD_UI_REQUIRED=1
+# The context has no .git; compose passes the commit in (playground/README.md).
+ARG BOWERBIRD_COMMIT=unknown
+ENV BOWERBIRD_COMMIT=$BOWERBIRD_COMMIT
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --locked --release -p bowerbird -p bowerbird-stubs \

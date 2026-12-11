@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { call, type OperationError } from "./api";
-import { ErrorBox, toOperationError } from "./common";
+import { ErrorBox, announceChange, toOperationError } from "./common";
 import type { Want } from "./types";
 
 /** Pause, resume and cancel. Cancel is final, so it asks once, in the page. */
@@ -18,6 +18,7 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
       .then((changed) => {
         setConfirming(false);
         onChanged(changed);
+        announceChange();
       })
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setBusy(false));

@@ -10,6 +10,7 @@ import {
   PartPill,
   Poster,
   StatePill,
+  announceChange,
   toOperationError,
   useLoad,
 } from "../common";
@@ -21,10 +22,13 @@ import type {
   Part,
   PartGroup,
   PartState,
+  RefusalClearOutput,
+  RefusalListOutput,
   Scope,
   TitleGetOutput,
   Want,
   WantRescopeOutput,
+  WantSearchOutput,
 } from "../types";
 import {
   UNMATCHABLE_LABEL,
@@ -33,16 +37,20 @@ import {
   episodeCode,
   episodesLabel,
   fileLabel,
+  helpLabel,
   isShow,
   partNumbers,
   percent,
   scopeLabel,
   seasonLabel,
+  timeLabel,
 } from "../words";
 
 export function TitlePage({ titleId }: { titleId: number }) {
   // Bumped after a Want changes, to read the Title again.
   const [version, setVersion] = useState(0);
+  // What the last search or clear did; the Part's new state alone is easy to miss.
+  const [notice, setNotice] = useState<string>();
   const loaded = useLoad(
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
     [titleId, version],
@@ -65,6 +73,14 @@ export function TitlePage({ titleId }: { titleId: number }) {
   const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
   // A Download for several episodes gets one bar above the seasons; its episodes point to it.
   const shared = downloads.filter((download) => download.part_ids.length > 1);
+  const parts = seasons.flatMap((group) => group.parts);
+  // At most one Want per Title is not cancelled.
+  const want = wants.find((w) => w.state !== "cancelled");
+  const changed = (said?: string) => {
+    if (said !== undefined) setNotice(said);
+    setVersion((v) => v + 1);
+    announceChange();
+  };
 
   return (
     <article>
@@ -95,9 +111,17 @@ export function TitlePage({ titleId }: { titleId: number }) {
               </>
             )}
           </p>
-          <Wants wants={wants} seasons={seasons} onChanged={() => setVersion((v) => v + 1)} />
+          <Wants wants={wants} seasons={seasons} onChanged={changed} />
+          {notice && <p className="notice">{notice}</p>}
         </div>
       </header>
+
+      <NeedsHelp
+        titleId={titleId}
+        parts={parts.filter((part) => part.state === "needs_help")}
+        want={want}
+        onChanged={changed}
+      />
 
       {show ? (
         seasons.length === 0 ? (
@@ -130,13 +154,13 @@ export function TitlePage({ titleId }: { titleId: number }) {
           </>
         )
       ) : (
-        <Film parts={seasons.flatMap((group) => group.parts)} files={files} downloads={downloads} />
+        <Film parts={parts} files={files} downloads={downloads} />
       )}
     </article>
   );
 }
 
-function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: () => void }) {
+function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: (notice?: string) => void }) {
   const { wants, seasons, onChanged } = props;
   const [editing, setEditing] = useState<number>();
   if (wants.length === 0) {
@@ -162,7 +186,11 @@ function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: () => vo
                 Change episodes
               </button>
             )}
-            <WantActions want={want} onChanged={onChanged} />
+            {(want.state === "active" || want.state === "stuck") &&
+              seasons.some((group) => group.parts.some((p) => p.state === "missing")) && (
+                <SearchNow want={want} onChanged={onChanged} />
+              )}
+            <WantActions want={want} onChanged={() => onChanged()} />
           </div>
           {editing === want.id && (
             <ScopeEditor
@@ -234,6 +262,138 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: (changed:
   );
 }
 
+/** Starts a search for every missing film or episode of the Want. */
+function SearchNow({ want, onChanged }: { want: Want; onChanged: (notice: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<OperationError>();
+  const search = () => {
+    setBusy(true);
+    setError(undefined);
+    call<WantSearchOutput>("want_search", { want_id: want.id })
+      .then(({ jobs }) => onChanged(searchedWords(jobs.length)))
+      .catch((e: unknown) => setError(toOperationError(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <button type="button" disabled={busy} onClick={search}>
+        Search now
+      </button>
+      {error && <ErrorBox error={error} />}
+    </>
+  );
+}
+
+function searchedWords(jobs: number): string {
+  return jobs === 0
+    ? "Nothing to search: it is already being worked on."
+    : `Searching now${jobs > 1 ? ` (${jobs} searches)` : ""}. Activity follows it.`;
+}
+
+/**
+ * Why each Part that needs help does: the Releases given up on, newest first. Clearing
+ * forgets them, so Decide may pick them again, and searches at once.
+ */
+function NeedsHelp(props: {
+  titleId: number;
+  parts: Part[];
+  want?: Want;
+  onChanged: (notice: string) => void;
+}) {
+  const { titleId, parts, want, onChanged } = props;
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<OperationError>();
+  const ids = parts.map((part) => part.id).join(",");
+  const loaded = useLoad(
+    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [] })),
+    [titleId, ids],
+  );
+  if (parts.length === 0) return null;
+  const refusals = loaded.status === "ready" ? loaded.value.refusals : [];
+  const film = parts.length === 1 && parts[0]?.season == null;
+
+  const clear = async () => {
+    setBusy(true);
+    setError(undefined);
+    let cleared = 0;
+    const forgot = () => `Forgot ${cleared} ${cleared === 1 ? "release" : "releases"}.`;
+    try {
+      for (const part of parts) {
+        cleared += (await call<RefusalClearOutput>("refusal_clear", { part_id: part.id })).cleared;
+      }
+      if (want?.state === "paused") {
+        onChanged(`${forgot()} The Want is paused; it searches again once resumed.`);
+      } else if (want) {
+        const { jobs } = await call<WantSearchOutput>("want_search", { want_id: want.id });
+        onChanged(`${forgot()} ${searchedWords(jobs.length)}`);
+      } else {
+        onChanged(forgot());
+      }
+      setConfirming(false);
+    } catch (e: unknown) {
+      const failed = toOperationError(e);
+      setError(failed);
+      // Some Parts are already cleared: reread, and say so in the notice, since this panel
+      // and its error go away once no Part needs help.
+      if (cleared > 0) onChanged(`${forgot()} Then it failed: ${failed.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="panel needs-help">
+      <h2>{film ? "Why it needs help" : `${parts.length} ${parts.length === 1 ? "episode needs" : "episodes need"} help`}</h2>
+      <p className="muted">Bowerbird gave up on each release below and stopped searching.</p>
+      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
+      {parts.map((part) => {
+        const mine = refusals.filter((refusal) => refusal.part_id === part.id);
+        return (
+          <div key={part.id}>
+            {!film && (
+              <h3>
+                {episodeCode(part.season, part.number)} {part.name}
+              </h3>
+            )}
+            {loaded.status === "ready" && mine.length === 0 ? (
+              <p className="muted">No release was given up on; a later step failed. Activity has the details.</p>
+            ) : (
+              <ul className="refusals">
+                {mine.map((refusal) => (
+                  <li key={refusal.id}>
+                    <code>{refusal.release_name}</code>
+                    <span>{refusal.reason}</span>
+                    <span className="muted">{timeLabel(refusal.refused_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      {error && <ErrorBox error={error} />}
+      <div className="actions">
+        {confirming ? (
+          <span className="confirm" role="alert">
+            Forget these releases and search again? Any of them may be chosen again.{" "}
+            <button type="button" className="primary" disabled={busy} onClick={() => void clear()}>
+              Clear and search again
+            </button>{" "}
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
+              Keep them
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="primary" onClick={() => setConfirming(true)}>
+            Clear and search again…
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadProgress[] }) {
   const { parts, files, downloads } = props;
   const part = parts[0];
@@ -288,16 +448,19 @@ function Season(props: {
   downloadByPart: Map<number, DownloadProgress>;
 }) {
   const { group, filesByPart, downloadByPart } = props;
-  const available = group.parts.filter((part) => part.state === "available").length;
-  const wanted = group.parts.filter((part) => part.state !== "skipped" && part.state !== "unreleased").length;
-  const unreleased = group.parts.filter((part) => part.state === "unreleased").length;
+  const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
+  // Counts episodes not out yet, as #176 asked ("4 of 8 in library, 4 not out yet"). The
+  // Library card's parts_wanted leaves them out, so the two "of" numbers differ.
+  const wanted = group.parts.filter((part) => part.state !== "skipped").length;
+  const [unreleased, help] = [count("unreleased"), count("needs_help")];
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
-          {available} of {wanted} in library
-          {unreleased > 0 && ` · ${unreleased} not out yet`}
+          {count("available")} of {wanted} in library
+          {unreleased > 0 && `, ${unreleased} not out yet`}
+          {help > 0 && `, ${helpLabel(help)}`}
         </span>
       </div>
       <table className="episodes">

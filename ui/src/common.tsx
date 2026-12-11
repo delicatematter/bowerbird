@@ -60,6 +60,24 @@ export function useLoad<T>(
   return state;
 }
 
+const CHANGED = "bowerbird:changed";
+
+/** Tells other parts of the page, such as the header's count, that state changed. */
+export function announceChange() {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+/** Counts up on each `announceChange`; a dependency for what should then reread. */
+export function useChanged(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    const bump = () => setCount((n) => n + 1);
+    window.addEventListener(CHANGED, bump);
+    return () => window.removeEventListener(CHANGED, bump);
+  }, []);
+  return count;
+}
+
 const REFRESH_MS = 4000;
 
 /** Counts up every few seconds while `running` and the tab is visible. */

@@ -865,3 +865,49 @@ h3 {
     padding: 1rem;
   }
 }
+
+.site-header nav a.help-badge {
+  align-self: center;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--trouble);
+  border-radius: 999px;
+  color: var(--trouble);
+  font-size: 0.8rem;
+}
+
+.card-state.trouble {
+  color: var(--trouble);
+}
+
+.needs-help {
+  border-color: var(--trouble);
+}
+
+.needs-help h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.refusals,
+.gave-up {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+}
+
+.refusals li + li {
+  margin-top: 0.4rem;
+}
+
+.refusals li > * {
+  display: block;
+}
+
+.refusals code,
+.gave-up code {
+  overflow-wrap: anywhere;
+}
+
+.gave-up {
+  margin: 0 1rem 0.7rem 1.5rem;
+}

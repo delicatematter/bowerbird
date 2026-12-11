@@ -595,6 +595,8 @@ pub struct TitleSummary {
     pub parts_available: u32,
     /// Parts not out yet and not `skipped`; not in `parts_wanted`.
     pub parts_unreleased: u32,
+    /// Of `parts_wanted`, the ones in `needs_help`.
+    pub parts_needs_help: u32,
     /// Wants for it that are not cancelled; 0 for a Title only adopted from disk.
     pub want_count: u32,
     /// Its running Downloads, one each.
@@ -656,6 +658,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
                  AND part.state NOT IN (?3, ?8)),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?4),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?8),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?9),
              (SELECT count(*) FROM want WHERE want.title_id = title.id
                  AND want.state IS NOT ?7)
          FROM title WHERE {condition}
@@ -672,6 +675,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             filter.offset,
             StoredWantState::Cancelled.as_str(),
             PartState::Unreleased.as_str(),
+            PartState::NeedsHelp.as_str(),
         ),
         |row| {
             Ok(TitleSummary {
@@ -679,7 +683,8 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
                 parts_wanted: row.get(9)?,
                 parts_available: row.get(10)?,
                 parts_unreleased: row.get(11)?,
-                want_count: row.get(12)?,
+                parts_needs_help: row.get(12)?,
+                want_count: row.get(13)?,
                 downloads: Vec::new(),
             })
         },
@@ -1360,7 +1365,12 @@ mod tests {
                 }
                 connection.execute(
                     "INSERT INTO part (title_id, state) VALUES (1, 'available'), (3, 'skipped'),
-                     (3, 'missing')",
+                     (3, 'missing'), (3, 'needs_help'), (3, 'needs_help'), (3, 'unreleased')",
+                    [],
+                )?;
+                connection.execute(
+                    "INSERT INTO want (title_id, scope, profile_id, library_id, state)
+                     VALUES (3, '{}', 'p', 'l', NULL), (3, '{}', 'p', 'l', 'cancelled')",
                     [],
                 )?;
                 let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
@@ -1385,7 +1395,17 @@ mod tests {
             "sorts as Alienist, before Aliens"
         );
         let show = &shows.titles[0];
-        assert_eq!((show.parts_wanted, show.parts_available), (1, 0));
+        assert_eq!(
+            (
+                show.parts_wanted,
+                show.parts_available,
+                show.parts_unreleased,
+                show.parts_needs_help,
+                show.want_count,
+            ),
+            (3, 0, 1, 2, 1),
+            "wanted, available, unreleased, needs help, Wants not cancelled"
+        );
         assert_eq!(
             literal.titles[0].title.name, "100%_Wolf",
             "% and _ match themselves"

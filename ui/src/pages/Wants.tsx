@@ -2,14 +2,15 @@ import { useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { WantActions } from "../actions";
 import { Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
-import { Link } from "../router";
+import { Link, navigate } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput, WantState } from "../types";
 import { WANT_STATE_LABEL, dateLabel, downloadsLabel, profileWords, scopeLabel } from "../words";
 
 const STATES: WantState[] = ["pending", "active", "waiting", "stuck", "fulfilled", "paused", "cancelled"];
 
-export function Wants() {
-  const [state, setState] = useState<WantState | "">("");
+/** `state` comes from the query string, so the header's count can link to the stuck ones. */
+export function Wants({ state: asked }: { state: string | null }) {
+  const state = STATES.find((known) => known === asked) ?? "";
   const [version, setVersion] = useState(0);
   const loaded = useLoad(
     async () => {
@@ -44,7 +45,7 @@ export function Wants() {
         {loaded.status === "ready" && <span className="count">{loaded.value.wants.length}</span>}
       </div>
       <div className="toolbar">
-        <select value={state} onChange={(event) => setState(event.target.value as WantState | "")}>
+        <select value={state} onChange={(event) => navigate(event.target.value ? `/wants?state=${event.target.value}` : "/wants")}>
           <option value="">Every state</option>
           {STATES.map((s) => (
             <option key={s} value={s}>

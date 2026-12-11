@@ -104,6 +104,7 @@ function JobRow({ job }: { job: JobSummary }) {
           <code>engine.shadow</code> off to let it fetch.
         </p>
       )}
+      {job.state === "failed" && !open && <GaveUp job={job} />}
       {open && <Steps job={job} />}
     </li>
   );
@@ -136,6 +137,23 @@ function Steps({ job }: { job: JobSummary }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Every Release a failed Job gave up on, from its `refuse` Steps; the head names only the last. */
+function GaveUp({ job }: { job: JobSummary }) {
+  const loaded = useLoad(() => call<JobGetOutput>("job_get", { job_id: job.id }), [job.id, job.updated_at]);
+  if (loaded.status !== "ready") return null;
+  const refused = loaded.value.steps.filter((step) => step.step === "refuse");
+  if (refused.length === 0) return null;
+  return (
+    <ul className="gave-up">
+      {refused.map((step, index) => (
+        <li key={index}>
+          Gave up on <code>{step.release_name}</code>: {step.reason}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -182,15 +200,25 @@ function describe(event: LoggedEvent) {
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "release_chosen":
-      return <>Chose a release for <TitleName title={event.want.title} />{partsOf(event.parts)}</>;
+      return (
+        <>
+          Chose <code>{event.release_name}</code> for <TitleName title={event.want.title} />
+          {partsOf(event.parts)}
+        </>
+      );
     case "release_grabbed":
-      return <>Sent <TitleName title={event.want.title} />{partsOf(event.parts)} to the download client</>;
+      return (
+        <>
+          Sent <code>{event.release_name}</code> for <TitleName title={event.want.title} />
+          {partsOf(event.parts)} to the download client
+        </>
+      );
     case "release_placed":
       return <>Placed <TitleName title={event.want.title} />{partsOf(event.parts)} in the library</>;
     case "release_refused":
       return (
         <>
-          Gave up on a release for <TitleName title={event.want.title} />
+          Gave up on <code>{event.release_name}</code> for <TitleName title={event.want.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );

@@ -5,7 +5,7 @@ import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError, useLoad, u
 import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, LibraryUnmatchedOutput, TitleListOutput, TitleSummary } from "../types";
-import { UNMATCHABLE_LABEL, downloadsLabel } from "../words";
+import { PART_STATE_LABEL, UNMATCHABLE_LABEL, downloadsLabel, helpLabel } from "../words";
 
 const PAGE = 60;
 
@@ -201,7 +201,9 @@ function Completeness({ summary }: { summary: TitleSummary }) {
     // A Want without Parts is not matched yet; the metadata source adds them.
     return <span className="card-state">{summary.want_count > 0 ? "Not matched yet" : "Not wanted"}</span>;
   }
+  const help = summary.parts_needs_help;
   if (title.kind === "film") {
+    if (help > 0) return <span className="card-state trouble">{PART_STATE_LABEL.needs_help}</span>;
     const state = downloading ?? (wanted === 0 ? "Not out yet" : available >= wanted ? "In library" : "Missing");
     return <span className="card-state">{state}</span>;
   }
@@ -213,6 +215,7 @@ function Completeness({ summary }: { summary: TitleSummary }) {
           {downloading && ` · ${downloading}`}
         </span>
       )}
+      {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}
       {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
     </>
   );

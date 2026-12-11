@@ -36,6 +36,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
   skipped: "Not wanted",
 };
 
+/** "1 needs help", "3 need help": Parts in `needs_help`. */
+export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
+
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   pending: "Not matched yet",
   active: "Getting",

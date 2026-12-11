@@ -9,10 +9,11 @@ export function navigate(to: string) {
   window.scrollTo(0, 0);
 }
 
-export function usePath(): string {
-  const [path, setPath] = useState(location.pathname);
+/** The path and query string, e.g. `/wants?state=stuck`; a new query alone re-renders too. */
+export function useLocation(): { path: string; query: URLSearchParams } {
+  const [href, setHref] = useState(location.pathname + location.search);
   useEffect(() => {
-    const update = () => setPath(location.pathname);
+    const update = () => setHref(location.pathname + location.search);
     window.addEventListener("popstate", update);
     window.addEventListener(CHANGE, update);
     return () => {
@@ -20,7 +21,8 @@ export function usePath(): string {
       window.removeEventListener(CHANGE, update);
     };
   }, []);
-  return path;
+  const url = new URL(href, location.origin);
+  return { path: url.pathname, query: url.searchParams };
 }
 
 export function Link(props: { to: string; className?: string; children: ReactNode }) {
