@@ -405,7 +405,6 @@ dependencies = [
 name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
- "bowerbird-config",
  "bowerbird-core",
  "bowerbird-settings",
  "bowerbird-store",
@@ -463,7 +462,6 @@ dependencies = [
 name = "bowerbird-library"
 version = "0.1.0"
 dependencies = [
- "bowerbird-config",
  "bowerbird-core",
  "bowerbird-parser",
  "bowerbird-store",
@@ -564,7 +562,6 @@ dependencies = [
 name = "bowerbird-rules"
 version = "0.1.0"
 dependencies = [
- "bowerbird-config",
  "bowerbird-core",
  "bowerbird-parser",
  "bowerbird-script",

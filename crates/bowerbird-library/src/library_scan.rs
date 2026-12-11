@@ -2,7 +2,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use bowerbird_config::KindReceiver;
+use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::{
     CallContext, ErrorKind, Library, Operation, OperationError, Registry, RegistryError,

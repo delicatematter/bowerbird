@@ -40,7 +40,11 @@ struct Fake {
 type Shared = Arc<Mutex<Fake>>;
 
 fn fixture(name: &str) -> String {
-    std::fs::read_to_string(format!("{}/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    std::fs::read_to_string(format!(
+        "{}/tests/fixtures/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
 }
 
 fn signed_in(fake: &Shared, headers: &HeaderMap) -> bool {

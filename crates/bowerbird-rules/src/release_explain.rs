@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_config::KindReceiver;
+use bowerbird_core::KindReceiver;
 use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{

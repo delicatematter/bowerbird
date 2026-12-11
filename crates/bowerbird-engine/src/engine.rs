@@ -2,14 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_config::KindReceiver;
 use bowerbird_core::id::{LibraryId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, SearchQuery,
     SourcePath, Workspace,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, ExternalIds, Library, OperationError, Part, PartState, Release,
+    ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
     Title, Want, WantState,
 };
 use bowerbird_store::{Store, StoreError, want};
@@ -207,8 +206,7 @@ impl Engine {
             kind: title.kind,
             name: title.name.clone(),
             year: title.year,
-            // Titles do not store their External ids yet.
-            ids: ExternalIds::default(),
+            ids: title.ids.clone(),
         };
         let mut steps = Vec::new();
         let mut releases = Vec::new();

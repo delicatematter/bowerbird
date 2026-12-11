@@ -95,7 +95,7 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Vec<TorrentInfo> {
-        let path = format!("{}/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
