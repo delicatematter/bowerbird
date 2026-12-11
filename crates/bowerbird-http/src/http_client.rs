@@ -40,10 +40,80 @@ impl Default for HttpSettings {
 pub enum HttpError {
     #[error("building the HTTP client: {0}")]
     Build(reqwest::Error),
-    #[error("{0}")]
-    Request(reqwest::Error),
+    /// The request did not complete. `error` has no URL; the message is its whole
+    /// source chain, since reqwest's own Display stops at "error sending request".
+    #[error("{}", request_message(.host, .error))]
+    Request { host: String, error: reqwest::Error },
     #[error("{host} answered {status}")]
     Status { host: String, status: StatusCode },
+}
+
+impl HttpError {
+    /// What to check, guessed from the cause.
+    pub fn hint(&self) -> Option<String> {
+        match self {
+            HttpError::Build(_) => None,
+            HttpError::Request { host, error } => request_hint(host, error),
+            HttpError::Status { host, status } => match *status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(format!(
+                    "{host} refused: check the key or login in its settings"
+                )),
+                StatusCode::NOT_FOUND => Some("check the path in the url".to_owned()),
+                _ => None,
+            },
+        }
+    }
+}
+
+fn request_message(host: &str, error: &reqwest::Error) -> String {
+    let chain = cause_chain(error);
+    if host.is_empty() {
+        chain
+    } else {
+        format!("{host}: {chain}")
+    }
+}
+
+/// `error` and each of its sources, joined by ": " and with secrets redacted. A
+/// layer whose message already holds the next one's is not repeated.
+fn cause_chain(error: &reqwest::Error) -> String {
+    let mut parts: Vec<String> = vec![error.to_string()];
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !parts.iter().any(|part| part.contains(&text)) {
+            parts.push(text);
+        }
+        source = cause.source();
+    }
+    crate::redact(&parts.join(": "))
+}
+
+fn request_hint(host: &str, error: &reqwest::Error) -> Option<String> {
+    let chain = cause_chain(error).to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| chain.contains(needle));
+    let hint = if error.is_timeout() || has(&["timed out", "deadline"]) {
+        format!("{host} did not answer in time: is it up and reachable from Bowerbird?")
+    } else if has(&["dns error", "failed to lookup", "name or service not known"]) {
+        format!("{host} does not resolve: check the host name in the url")
+    } else if has(&["certificate", "tls", "ssl", "handshake"]) {
+        format!("TLS with {host} failed: check http or https in the url, and its certificate")
+    } else if has(&["connection refused"]) {
+        format!("nothing listens at {host}: check the host and port in the url")
+    } else if has(&[
+        "connection reset",
+        "connection closed",
+        "incomplete message",
+        "broken pipe",
+    ]) {
+        format!(
+            "{host} dropped the connection: a proxy or mesh sidecar that expects TLS or mTLS \
+             does this"
+        )
+    } else {
+        return None;
+    };
+    Some(hint)
 }
 
 impl bowerbird_settings::SettingsSection for HttpSettings {
@@ -55,15 +125,32 @@ impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
         let kind = match error {
             HttpError::Build(_) => ErrorKind::Internal,
-            HttpError::Request(_) | HttpError::Status { .. } => ErrorKind::Unavailable,
+            HttpError::Request { .. } | HttpError::Status { .. } => ErrorKind::Unavailable,
         };
-        OperationError::new(kind, error.to_string())
+        let operation_error = OperationError::new(kind, error.to_string());
+        match error.hint() {
+            Some(hint) => operation_error.with_hint(hint),
+            None => operation_error,
+        }
     }
 }
 
 impl From<reqwest::Error> for HttpError {
     fn from(error: reqwest::Error) -> Self {
-        Self::Request(error.without_url())
+        let host = error.url().map(authority).unwrap_or_default();
+        Self::Request {
+            host,
+            error: error.without_url(),
+        }
+    }
+}
+
+/// `host:port`, never the userinfo, path or query.
+fn authority(url: &reqwest::Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
     }
 }
 
@@ -125,20 +212,26 @@ impl HttpClient {
         Ok(self.client.execute(request).await?)
     }
 
-    /// GET through `cache`, keyed by URL. Only success bodies are kept; a cache write
-    /// failure is logged and the body still returned.
-    pub async fn get_cached(&self, cache: &FileCache, url: &str) -> Result<Vec<u8>, HttpError> {
-        if let Some(body) = cache.get(url).await {
+    /// Sends `request` unless `cache` holds `key`. The key must not hold a credential:
+    /// it names a file on disk. Only success bodies are kept; a cache write failure is
+    /// logged and the body still returned.
+    pub async fn get_cached(
+        &self,
+        cache: &FileCache,
+        key: &str,
+        request: RequestBuilder,
+    ) -> Result<Vec<u8>, HttpError> {
+        if let Some(body) = cache.get(key).await {
             return Ok(body);
         }
-        let response = self.send(self.request(Method::GET, url)).await?;
+        let response = self.send(request).await?;
         let status = response.status();
         if !status.is_success() {
-            let host = response.url().host_str().unwrap_or_default().to_owned();
+            let host = authority(response.url());
             return Err(HttpError::Status { host, status });
         }
         let body = response.bytes().await?.to_vec();
-        if let Err(error) = cache.put(url, body.clone()).await {
+        if let Err(error) = cache.put(key, body.clone()).await {
             tracing::warn!(%error, "file cache write failed");
         }
         Ok(body)
@@ -187,19 +280,47 @@ mod tests {
         };
         let ttl = Duration::from_secs(60);
 
+        let get = |client: HttpClient, cache: FileCache| {
+            let url = url.clone();
+            async move {
+                let request = client.request(Method::GET, &url);
+                client.get_cached(&cache, &url, request).await.unwrap()
+            }
+        };
         let client = HttpClient::new(&http).unwrap();
         let cache = Caches::new(settings.clone())
             .file_cache("test", ttl)
             .unwrap();
-        assert_eq!(client.get_cached(&cache, &url).await.unwrap(), b"body");
-        assert_eq!(client.get_cached(&cache, &url).await.unwrap(), b"body");
+        assert_eq!(get(client.clone(), cache.clone()).await, b"body");
+        assert_eq!(get(client, cache).await, b"body");
 
         // A restart: new client, new caches, same directory.
         let client = HttpClient::new(&http).unwrap();
         let cache = Caches::new(settings).file_cache("test", ttl).unwrap();
-        assert_eq!(client.get_cached(&cache, &url).await.unwrap(), b"body");
+        assert_eq!(get(client, cache).await, b"body");
 
         assert_eq!(hits.load(Ordering::SeqCst), 1, "one network hit in total");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The live `indexer_test` once said only "error sending request" (#92).
+    #[tokio::test]
+    async fn a_refused_connection_names_its_cause_but_not_the_key() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let client = HttpClient::new(&HttpSettings::default()).unwrap();
+        let url = format!("http://{address}/api?t=caps&apikey=s3cr3t");
+        let error = client
+            .send(client.request(Method::GET, &url))
+            .await
+            .unwrap_err();
+        let error = OperationError::from(error);
+        let message = error.message.to_lowercase();
+        assert!(message.starts_with(&address.to_string()), "{message}");
+        assert!(message.contains("connection refused"), "{message}");
+        let hint = error.hint.unwrap_or_default();
+        assert!(hint.contains("nothing listens"), "{hint}");
+        assert!(!format!("{message}{hint}").contains("s3cr3t"));
     }
 }

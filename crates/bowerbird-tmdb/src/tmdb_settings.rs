@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TmdbSettings {
-    /// TMDB API v3 key, e.g. `{env: TMDB_API_KEY}`. Without one, film search and
-    /// matching answer `unavailable`.
+    /// TMDB v3 API key or v4 read access token, e.g. `{env: TMDB_API_KEY}`. Without
+    /// one, film search and matching answer `unavailable`.
     pub api_key: Option<Secret>,
     /// Changed only by tests, which point it at recorded responses.
     pub url: String,

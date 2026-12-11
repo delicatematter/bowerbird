@@ -24,3 +24,9 @@ The worker's automatic match is stricter; see engine.md, "The worker matches onl
 **Over:** a crate that picks the Metadata source by Kind.
 **Because:** TMDB is the only source. The store side already works for any source, so a second one only moves the operation.
 **Revisit if:** a Metadata source for series lands.
+
+### One `tmdb.api_key` takes either TMDB key, told apart by shape
+**Chose:** a JWT-shaped key (three dot-separated base64url parts) is a v4 read access token, sent as `Authorization: Bearer`; anything else goes as the v3 `api_key` query parameter. The File cache is keyed by the URL without the key.
+**Over:** a second `tmdb.read_access_token` setting.
+**Because:** the two shapes never overlap, and an operator pastes whichever the account page shows. Keying the cache without the key keeps a Secret out of file names and lets both forms share entries.
+**Revisit if:** TMDB issues a key of a third shape.

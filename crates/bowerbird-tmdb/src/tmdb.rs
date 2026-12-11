@@ -7,7 +7,7 @@ use bowerbird_http::{HttpClient, HttpError};
 use bowerbird_settings::Secret;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::StatusCode;
+use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use url::Url;
 
@@ -96,7 +96,7 @@ impl Tmdb {
         Ok(movie.into_metadata())
     }
 
-    /// Through the File cache: the key is the URL, so a new API key fetches afresh.
+    /// Through the File cache, keyed by the URL without the credential.
     async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -112,12 +112,20 @@ impl Tmdb {
             OperationError::new(ErrorKind::Internal, format!("TMDB URL: {error}"))
                 .with_hint("check tmdb.url")
         })?;
-        url.query_pairs_mut()
-            .extend_pairs(params)
-            .append_pair("api_key", api_key.expose());
+        url.query_pairs_mut().extend_pairs(params);
+        let cache_key = url.to_string();
+        let key = api_key.expose();
+        let request = if is_read_access_token(key) {
+            self.http
+                .request(Method::GET, url.as_str())
+                .bearer_auth(key)
+        } else {
+            url.query_pairs_mut().append_pair("api_key", key);
+            self.http.request(Method::GET, url.as_str())
+        };
         let body = self
             .http
-            .get_cached(&self.cache, url.as_str())
+            .get_cached(&self.cache, &cache_key, request)
             .await
             .map_err(tmdb_error)?;
         serde_json::from_slice(&body).map_err(|error| {
@@ -127,6 +135,20 @@ impl Tmdb {
             )
         })
     }
+}
+
+/// TMDB's account page offers a v4 read access token, a JWT sent as a Bearer header,
+/// beside the v3 key (32 hex characters) sent as `api_key`. Anything not JWT-shaped
+/// goes as a v3 key.
+fn is_read_access_token(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
 }
 
 fn tmdb_error(error: HttpError) -> OperationError {
@@ -154,5 +176,29 @@ impl MetadataSource for Tmdb {
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.lookup_film(ids).boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_jwt_is_a_read_access_token_and_anything_else_a_v3_key() {
+        let cases = [
+            (
+                "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxMjMifQ.c2lnbmF0dXJl_-x",
+                true,
+            ),
+            ("0123456789abcdef0123456789abcdef", false),
+            ("k3y", false),
+            ("a.b", false),
+            ("a..c", false),
+            ("a.b.c.d", false),
+            ("eyJ.e30=.sig", false),
+        ];
+        for (key, expected) in cases {
+            assert_eq!(is_read_access_token(key), expected, "{key}");
+        }
     }
 }
