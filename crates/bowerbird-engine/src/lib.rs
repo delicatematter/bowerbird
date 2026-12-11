@@ -1,4 +1,4 @@
-//! The engine: Jobs that walk one Part through the Stages over the plugin points,
+//! The engine: Jobs that walk their Parts through the Stages over the plugin points,
 //! recording a step result for every Step. Shadow mode stops after Decide.
 
 mod decide;

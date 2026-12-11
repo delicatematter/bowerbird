@@ -133,7 +133,7 @@ pub(crate) struct JobRow {
     pub release: Option<Release>,
 }
 
-/// Where one advance leaves the Job, its Part and the event log, written together.
+/// Where one advance leaves the Job, its Parts and the event log, written together.
 #[derive(Debug)]
 pub(crate) struct Transition {
     pub stage: Stage,

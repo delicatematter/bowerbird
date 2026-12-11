@@ -37,9 +37,9 @@
 **Revisit if:** the window query over `job` gets slow, or a Part needs a schedule no Job explains.
 
 ### A shadowed Job counts as a search that found nothing
-**Chose:** in shadow mode, one shadowed Job per Part per interval, and the interval grows as if nothing acceptable turned up.
+**Chose:** in shadow mode, one shadowed Job per due Part, or due season, per interval, and the interval grows as if nothing acceptable turned up.
 **Over:** recording a new shadowed Job only when the best Release changes.
-**Because:** the Part stays `missing`, so the next search most likely says the same. Only recording a change would still search every interval and need per-Part state for a mode that is temporary. Each shadowed Job is also the honest record of a search the Indexers answered.
+**Because:** its Parts stay `missing`, so the next search most likely says the same. Only recording a change would still search every interval and need per-Part state for a mode that is temporary. Each shadowed Job is also the honest record of a search the Indexers answered.
 **Revisit if:** shadow runs need to notice a better Release soon after it appears.
 
 ### Paced starts, not per-host limits
