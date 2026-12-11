@@ -523,7 +523,11 @@ impl Engine {
         let shown = destination.as_path().display().to_string();
         match plugins
             .placer
-            .place(SourcePath::new(&file.path), destination)
+            .place(
+                SourcePath::new(&file.path),
+                destination,
+                library.storage.methods(),
+            )
             .await
         {
             Ok(placed) => steps.push(NewStepResult::new(
@@ -595,7 +599,11 @@ impl Engine {
             self.inner
                 .plugins
                 .placer
-                .place(SourcePath::new(&file.path), DestinationPath::new(&target))
+                .place(
+                    SourcePath::new(&file.path),
+                    DestinationPath::new(&target),
+                    self.inner.settings.workspace_storage.methods(),
+                )
                 .await?;
             copies.push(DownloadFile {
                 path: target,
@@ -711,13 +719,14 @@ async fn remove_dir(dir: PathBuf) {
 mod tests {
     use super::*;
     use bowerbird_core::id::TitleId;
-    use bowerbird_core::{ExternalIds, Kind};
+    use bowerbird_core::{ExternalIds, Kind, Storage};
 
     #[test]
     fn films_go_in_a_folder_named_like_the_file() {
         let library = Library {
             path: PathBuf::from("/films"),
             naming: Default::default(),
+            storage: Storage::default(),
         };
         let title = Title {
             id: TitleId::new(1),

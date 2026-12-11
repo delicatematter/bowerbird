@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// The Placer: each file by the first of `PlacementMethod::PREFERRED` that works.
+/// The Placer: each file by the first of the given methods that works.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FilePlacer;
 
@@ -21,8 +21,13 @@ impl Placer for FilePlacer {
         &self,
         source: SourcePath,
         destination: DestinationPath,
+        methods: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placement = Placement::new(source, destination);
+        let placement = Placement {
+            source,
+            destination,
+            methods: methods.to_vec(),
+        };
         async move { Ok(placement.place().await?) }.boxed()
     }
 }
@@ -31,10 +36,11 @@ impl Placer for FilePlacer {
 /// failure the next method would hit too.
 fn falls_back(method: PlacementMethod, error: &io::Error) -> bool {
     use io::ErrorKind as K;
-    let unsupported = error.kind() == K::Unsupported || is_opnotsupp(error);
+    let unsupported = error.kind() == K::Unsupported || is_unsupported_errno(error);
     match method {
-        // EINVAL: a filesystem without copy_file_range support on older kernels.
-        PlacementMethod::BlockShare => {
+        // EINVAL: a filesystem without copy_file_range support on older kernels, or one
+        // that cannot clone these blocks.
+        PlacementMethod::BlockShare | PlacementMethod::Reflink => {
             unsupported || matches!(error.kind(), K::CrossesDevices | K::InvalidInput)
         }
         // EPERM: no hardlinks on this filesystem, or fs.protected_hardlinks. std maps
@@ -50,14 +56,19 @@ fn falls_back(method: PlacementMethod, error: &io::Error) -> bool {
     }
 }
 
-// std maps ENOSYS to `Unsupported` but leaves EOPNOTSUPP uncategorized.
+// std maps ENOSYS to `Unsupported` but leaves EOPNOTSUPP uncategorized, and ENOTTY, which
+// FICLONE returns on a filesystem without the ioctl.
 #[cfg(target_os = "linux")]
-fn is_opnotsupp(error: &io::Error) -> bool {
-    rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::OPNOTSUPP)
+fn is_unsupported_errno(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::OPNOTSUPP | Errno::NOTTY)
+    )
 }
 
 #[cfg(not(target_os = "linux"))]
-fn is_opnotsupp(_: &io::Error) -> bool {
+fn is_unsupported_errno(_: &io::Error) -> bool {
     false
 }
 
@@ -100,14 +111,6 @@ fn describe(fell_back: &[Fallback]) -> String {
 }
 
 impl Placement {
-    pub fn new(source: SourcePath, destination: DestinationPath) -> Self {
-        Self {
-            source,
-            destination,
-            methods: PlacementMethod::PREFERRED.to_vec(),
-        }
-    }
-
     /// Runs on the blocking pool: a copy can take minutes.
     pub async fn place(self) -> Result<Placed, PlacementError> {
         tokio::task::spawn_blocking(move || self.place_blocking())
@@ -212,6 +215,7 @@ fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result
     let fill = match method {
         PlacementMethod::Hardlink => return fs::hard_link(source, temp),
         PlacementMethod::BlockShare => block_share,
+        PlacementMethod::Reflink => reflink,
         PlacementMethod::Copy => plain_copy,
     };
     let input = File::open(source)?;
@@ -260,6 +264,19 @@ fn block_share(_: &File, _: &File, _: u64) -> io::Result<()> {
     ))
 }
 
+#[cfg(target_os = "linux")]
+fn reflink(input: &File, output: &File, _: u64) -> io::Result<()> {
+    Ok(rustix::fs::ioctl_ficlone(output, input)?)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn reflink(_: &File, _: &File, _: u64) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "FICLONE is Linux-only",
+    ))
+}
+
 fn plain_copy(mut input: &File, mut output: &File, _: u64) -> io::Result<()> {
     let mut buffer = vec![0; 1 << 20];
     loop {
@@ -276,6 +293,8 @@ fn plain_copy(mut input: &File, mut output: &File, _: u64) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::MetadataExt;
+
+    use bowerbird_core::FilesystemPreset;
 
     use super::*;
 
@@ -296,11 +315,9 @@ mod tests {
 
         fn placement(&self, methods: &[PlacementMethod]) -> Placement {
             Placement {
+                source: SourcePath::new(self.path("source")),
+                destination: DestinationPath::new(self.path("library/film.mkv")),
                 methods: methods.to_vec(),
-                ..Placement::new(
-                    SourcePath::new(self.path("source")),
-                    DestinationPath::new(self.path("library/film.mkv")),
-                )
             }
         }
 
@@ -323,9 +340,11 @@ mod tests {
     fn falls_back_past_unsupported_methods() {
         let dir = Dir::new();
         let placed = dir
-            .placement(&PlacementMethod::PREFERRED)
+            .placement(FilesystemPreset::Zfs.methods())
             .place_with(|method, source, temp| match method {
-                PlacementMethod::BlockShare => Err(os_error(io::ErrorKind::CrossesDevices)),
+                PlacementMethod::BlockShare | PlacementMethod::Reflink => {
+                    Err(os_error(io::ErrorKind::CrossesDevices))
+                }
                 PlacementMethod::Hardlink => Err(os_error(io::ErrorKind::PermissionDenied)),
                 PlacementMethod::Copy => fs::copy(source, temp).map(drop),
             })
@@ -341,10 +360,24 @@ mod tests {
     }
 
     #[test]
+    fn reflink_across_devices_falls_back_to_hardlink() {
+        let dir = Dir::new();
+        let placed = dir
+            .placement(FilesystemPreset::Btrfs.methods())
+            .place_with(|method, source, temp| match method {
+                PlacementMethod::Reflink => Err(os_error(io::ErrorKind::CrossesDevices)),
+                _ => fs::hard_link(source, temp),
+            })
+            .unwrap();
+        assert_eq!(placed.method, PlacementMethod::Hardlink);
+        assert_eq!(placed.fell_back[0].method, PlacementMethod::Reflink);
+    }
+
+    #[test]
     fn real_failure_stops_and_cleans_up() {
         let dir = Dir::new();
         let result = dir
-            .placement(&PlacementMethod::PREFERRED)
+            .placement(FilesystemPreset::Zfs.methods())
             .place_with(|_, _, temp| {
                 fs::write(temp, b"partial")?;
                 Err(os_error(io::ErrorKind::StorageFull))
@@ -391,10 +424,11 @@ mod tests {
             dir.placement(&[]).place_blocking(),
             Err(PlacementError::NoMethods)
         ));
-        let directory = Placement::new(
-            SourcePath::new(dir.dir.path()),
-            DestinationPath::new(dir.path("x")),
-        );
+        let directory = Placement {
+            source: SourcePath::new(dir.dir.path()),
+            destination: DestinationPath::new(dir.path("x")),
+            methods: vec![PlacementMethod::Copy],
+        };
         assert!(matches!(
             directory.place_blocking(),
             Err(PlacementError::NotAFile(_))
@@ -433,10 +467,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn preferred_methods_place_the_file() {
+    async fn default_methods_place_the_file() {
         let dir = Dir::new();
         let placed = dir
-            .placement(&PlacementMethod::PREFERRED)
+            .placement(FilesystemPreset::default().methods())
             .place()
             .await
             .unwrap();

@@ -310,6 +310,7 @@ impl Placer for FakePlacer {
         &self,
         _: SourcePath,
         destination: DestinationPath,
+        _: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
@@ -398,6 +399,7 @@ mod tests {
             .place(
                 SourcePath::new(&matches[0].path),
                 DestinationPath::new("/films/Dune (2021)/Dune (2021).mkv"),
+                &[PlacementMethod::Copy],
             )
             .await
             .unwrap();

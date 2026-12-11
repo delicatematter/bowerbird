@@ -1,5 +1,6 @@
 //! Putting one file at a destination without doubling disk space where the filesystem allows.
 
+mod filesystem;
 mod place_file;
 mod placement;
 

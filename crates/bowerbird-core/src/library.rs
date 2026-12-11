@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::LibraryId;
+use crate::storage::Storage;
 use crate::text_enum;
 
 /// A destination directory tree for placed files, defined in `config/libraries/<id>.yaml`.
@@ -15,6 +16,8 @@ pub struct Library {
     pub path: PathBuf,
     #[serde(default)]
     pub naming: NamingScheme,
+    #[serde(default)]
+    pub storage: Storage,
 }
 
 impl ConfigKind for Library {
@@ -23,7 +26,7 @@ impl ConfigKind for Library {
     type Id = LibraryId;
 
     fn validate(&self) -> Vec<ValidationError> {
-        let mut errors = Vec::new();
+        let mut errors = self.storage.validate("storage");
         // Relative to what would depend on the working directory of whoever applied it.
         if !self.path.is_absolute() {
             errors.push(ValidationError::new("path", "must be absolute"));
@@ -124,6 +127,7 @@ mod tests {
                 folder: folder.into(),
                 file: file.into(),
             },
+            storage: Storage::default(),
         }
     }
 

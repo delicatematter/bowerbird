@@ -68,8 +68,17 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
     bowerbird_library::register(&mut registry, &store, libraries.clone())?;
     bowerbird_config::register(&mut registry, &config)?;
+    let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    // Settings sections have no validate hook; caught here rather than at the first Workspace.
+    if let Some(error) = engine_settings
+        .workspace_storage
+        .validate("engine.workspace_storage")
+        .first()
+    {
+        anyhow::bail!("{}: {}", error.field, error.message);
+    }
     let engine = Engine::new(
-        settings.section()?,
+        engine_settings,
         store.clone(),
         bus.clone(),
         plugins(download_client),

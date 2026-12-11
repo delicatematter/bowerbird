@@ -17,6 +17,7 @@ pub mod part;
 pub mod plugin;
 pub mod profile;
 pub mod release;
+pub mod storage;
 mod text_enum;
 pub mod title;
 pub mod want;
@@ -36,6 +37,7 @@ pub use parsed_release::{
 pub use part::{Part, PartState};
 pub use profile::{Profile, RuleEntry};
 pub use release::{DownloadLink, Release};
+pub use storage::{FilesystemPreset, Storage};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{Scope, StoredWantState, Want, WantState};

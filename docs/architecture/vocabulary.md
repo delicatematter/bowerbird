@@ -104,7 +104,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. What a Placer does per file. |
-| Placement method | `PlacementMethod` | `placement_method` | How a file got there: `block_share` (`copy_file_range`), `hardlink` or `copy`. JSON field `method`. |
+| Placement method | `PlacementMethod` | `placement_method` | How a file got there: `block_share` (`copy_file_range`), `reflink` (`FICLONE`), `hardlink` or `copy`. JSON field `method`. |
+| Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | How a storage path behaves: the Placement methods tried there, in order. A filesystem preset (`zfs` default, `btrfs`, `xfs`, `plain`) names an order; an explicit `placement_methods` list wins. Set on a Library and for the Workspace (`engine.workspace_storage`). `place_file`'s `source_filesystem`/`destination_filesystem` report the detected filesystem, not a preset. Not the Store. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it. |
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
 | Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Newtypes so they cannot be swapped; not the video Source. |

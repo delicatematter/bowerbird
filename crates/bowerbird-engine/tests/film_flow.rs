@@ -16,7 +16,7 @@ use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Rule};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
-    PartState, Profile, Release, Scope, WantState,
+    PartState, Profile, Release, Scope, Storage, WantState,
 };
 use bowerbird_engine::{
     Engine, EngineSettings, Job, JobState, Named, Plugins, RuleChain, RuleChains, Stage,
@@ -114,6 +114,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         Library {
             path: PathBuf::from("/films"),
             naming: Default::default(),
+            storage: Storage::default(),
         },
     )])));
     let settings = EngineSettings {
@@ -348,6 +349,7 @@ async fn a_restart_resumes_a_download() {
             Library {
                 path: PathBuf::from("/films"),
                 naming: Default::default(),
+                storage: Storage::default(),
             },
         )])))
         .1,

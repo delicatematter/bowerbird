@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::Storage;
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,8 @@ pub struct EngineSettings {
     /// Where Workspaces are made, one directory per Job. Relative to paths.data_dir.
     /// Must be on the Download's filesystem for block sharing to work.
     pub workspace_dir: PathBuf,
+    /// How `workspace_dir` behaves, as a Library's `storage` does.
+    pub workspace_storage: Storage,
 }
 
 impl Default for EngineSettings {
@@ -24,6 +27,7 @@ impl Default for EngineSettings {
             shadow: true,
             poll_interval_seconds: 30,
             workspace_dir: PathBuf::from("workspaces"),
+            workspace_storage: Storage::default(),
         }
     }
 }

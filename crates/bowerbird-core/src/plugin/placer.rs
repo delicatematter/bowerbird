@@ -10,11 +10,13 @@ use crate::text_enum;
 /// Puts files in the Library. The destination is chosen before: naming belongs to the
 /// Library, not the Placer.
 pub trait Placer: Send + Sync {
-    /// An existing destination is replaced atomically.
+    /// Tries `methods` in order, from the `Storage` of the path written. An existing
+    /// destination is replaced atomically.
     fn place(
         &self,
         source: SourcePath,
         destination: DestinationPath,
+        methods: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 }
 
@@ -25,15 +27,13 @@ text_enum! {
         /// the filesystem's call: ext4 copies in the kernel, ZFS shares only with block
         /// cloning enabled. Only the pool's clone counters or the elapsed time tell.
         BlockShare = "block_share",
+        /// `FICLONE`: shares every block or fails. How btrfs and XFS share; fails between
+        /// ZFS datasets with `EXDEV`.
+        Reflink = "reflink",
         Hardlink = "hardlink",
         /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
         Copy = "copy",
     }
-}
-
-impl PlacementMethod {
-    /// Independent files first: a hardlinked Library file is the seeding file.
-    pub const PREFERRED: [Self; 3] = [Self::BlockShare, Self::Hardlink, Self::Copy];
 }
 
 /// The file a Placement reads. Never written.
