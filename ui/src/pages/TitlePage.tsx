@@ -3,9 +3,19 @@ import { call, type OperationError } from "../api";
 import { WantActions } from "../actions";
 import { Empty, ErrorBox, KindTag, Loading, Poster, StatePill, toOperationError, useLoad } from "../common";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
-import type { MediaFile, Part, PartGroup, Scope, TitleGetOutput, Want, WantRescopeOutput } from "../types";
+import type {
+  LibraryUnmatchedOutput,
+  MediaFile,
+  Part,
+  PartGroup,
+  Scope,
+  TitleGetOutput,
+  Want,
+  WantRescopeOutput,
+} from "../types";
 import {
   PART_STATE_LABEL,
+  UNMATCHABLE_LABEL,
   WANT_STATE_LABEL,
   dateLabel,
   episodeCode,
@@ -188,7 +198,36 @@ function Film({ parts, files }: { parts: Part[]; files: MediaFile[] }) {
         </p>
       )}
       {files.length === 0 ? <p className="muted">No file in the library.</p> : <Files files={files} />}
+      {files.length > 0 && <Skipped files={files} />}
     </section>
+  );
+}
+
+/** Other videos the last scan found beside the film's file and left alone. */
+function Skipped({ files }: { files: MediaFile[] }) {
+  const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
+  if (loaded.status !== "ready") return null;
+  const skipped = files.flatMap((file) => {
+    const slash = file.path.lastIndexOf("/");
+    if (slash < 0) return [];
+    const folder = file.path.slice(0, slash + 1);
+    return (loaded.value.libraries[file.library_id] ?? []).filter(
+      (unmatched) => unmatched.reason === "extra_video" && unmatched.path.startsWith(folder),
+    );
+  });
+  if (skipped.length === 0) return null;
+  return (
+    <>
+      <h3>Also in the folder, not used</h3>
+      <ul className="files">
+        {skipped.map((unmatched) => (
+          <li key={unmatched.path}>
+            <code>{unmatched.path}</code>
+            <span className="muted">{UNMATCHABLE_LABEL[unmatched.reason]}</span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -233,7 +272,12 @@ function ReleaseDate({ part }: { part: Part }) {
   const { air, digital, physical, cinema } = part.release_dates;
   const date = air ?? digital ?? physical ?? cinema;
   if (!date || part.state === "available") return null;
-  return <span className="muted"> {part.state === "unreleased" ? "Out" : "Out since"} {date}</span>;
+  return (
+    <span className="muted">
+      {" "}
+      {part.state === "unreleased" ? "Out" : "Out since"} {dateLabel(date)}
+    </span>
+  );
 }
 
 function Files({ files }: { files: MediaFile[] }) {

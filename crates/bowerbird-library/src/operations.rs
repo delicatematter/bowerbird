@@ -11,7 +11,7 @@ use bowerbird_store::{PartGroup, Store, by_season};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::library_scan::LibraryScan;
+use crate::library_scan::{LibraryScan, LibraryUnmatched};
 use crate::media_file::{self, MediaFile};
 
 const MAX_LIMIT: u32 = 500;
@@ -27,6 +27,9 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
             libraries,
+        })?
+        .register(LibraryUnmatched {
+            store: store.clone(),
         })?
         .register(TitleList {
             store: store.clone(),
@@ -60,10 +63,12 @@ fn default_limit() -> u32 {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListOutput {
-    /// By name.
+    /// By name, a leading "The", "A" or "An" aside.
     pub titles: Vec<TitleSummary>,
     /// Titles matching the filter across every page.
     pub total: u32,
+    /// Of `total`, those with at least one `available` Part.
+    pub available: u32,
 }
 
 pub struct TitleList {
@@ -97,11 +102,15 @@ impl Operation for TitleList {
             offset: input.offset,
             limit: input.limit,
         };
-        let (titles, total) = self
+        let page = self
             .store
             .call(move |connection| want::titles(connection, &filter))
             .await?;
-        Ok(TitleListOutput { titles, total })
+        Ok(TitleListOutput {
+            titles: page.titles,
+            total: page.total,
+            available: page.available,
+        })
     }
 }
 

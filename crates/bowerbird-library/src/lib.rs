@@ -11,6 +11,9 @@ mod operations;
 pub use bowerbird_store::want::TitleSummary;
 pub use episode_matcher::{EpisodeMatcher, KindMatcher};
 pub use film_matcher::{FilmMatcher, Identified, Unmatchable};
-pub use library_scan::{LibraryScan, LibraryScanInput, LibraryScanOutput, Unmatched};
+pub use library_scan::{
+    LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched, LibraryUnmatchedOutput,
+    Unmatched,
+};
 pub use media_file::{Adopted, LibraryPath, MIGRATIONS, MediaFile, NewMediaFile};
 pub use operations::{TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register};

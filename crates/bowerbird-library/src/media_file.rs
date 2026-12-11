@@ -19,6 +19,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0001_media_file.sql"),
         include_str!("../migrations/0002_upgrades.sql"),
         include_str!("../migrations/0003_one_file_many_parts.sql"),
+        include_str!("../migrations/0004_library_unmatched.sql"),
     ],
 };
 

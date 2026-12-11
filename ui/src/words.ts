@@ -7,7 +7,9 @@ import type {
   ProfileSummary,
   Quality,
   Scope,
+  PartNumber,
   Stage,
+  Unmatchable,
   WantState,
 } from "./types";
 
@@ -81,7 +83,8 @@ export function qualityLabel(quality: Quality): string {
     quality.resolution,
     quality.modifier,
   ].filter(Boolean);
-  return words.length ? words.join(" ") : "Unknown quality";
+  // A scanned file's Quality comes from its name; Bowerbird never probes the video.
+  return words.length ? words.join(" ") : "Quality unknown: not in the file name";
 }
 
 export function sizeLabel(bytes: number): string {
@@ -124,15 +127,48 @@ export function scopeLabel(scope: Scope, kind: Kind): string {
   return pieces.join(", ") + future;
 }
 
-export function dateLabel(rfc3339: string): string {
-  const date = new Date(rfc3339);
-  return Number.isNaN(date.getTime()) ? rfc3339 : date.toLocaleDateString();
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "11 Dec 2026", which no locale misreads. A bare date stays that day in every timezone. */
+export function dateLabel(value: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (day) return `${Number(day[3])} ${MONTHS[Number(day[2]) - 1]} ${day[1]}`;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+/** "11 Dec 2026, 14:05", local time. */
 export function timeLabel(rfc3339: string): string {
   const date = new Date(rfc3339);
-  return Number.isNaN(date.getTime()) ? rfc3339 : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return rfc3339;
+  return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** "S01E01–E03, S02E05": a run of episodes reads as a range. */
+export function episodesLabel(numbers: PartNumber[]): string {
+  const runs: { season: number; first: number; last: number }[] = [];
+  for (const { season, number } of numbers) {
+    const run = runs[runs.length - 1];
+    if (run && run.season === season && run.last + 1 === number) run.last = number;
+    else runs.push({ season, first: number, last: number });
+  }
+  return runs
+    .map((run) => episodeCode(run.season, run.first) + (run.last > run.first ? `–E${pad(run.last)}` : ""))
+    .join(", ");
+}
+
+export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
+  no_title: "No title in the folder or file name",
+  no_year: "No year in the name, and remakes share names",
+  no_video: "No video file in the folder",
+  disc_folder: "A disc folder (BDMV or VIDEO_TS), not a video file",
+  extra_video: "A second video file; the larger one is the film",
+  no_episode: "No season and episode, air date or absolute number in the name",
+  no_show_folder: "An episode outside a show folder",
+  not_utf8: "The name is not UTF-8",
+  unreadable: "Bowerbird may not read the folder",
+};
 
 /** A Profile bound or cutoff the way people say it: "1080p Blu-ray". */
 function boundLabel(quality: Quality): string {

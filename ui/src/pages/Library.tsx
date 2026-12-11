@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import mascot from "../../../assets/brand/mascot.svg";
 import { call } from "../api";
-import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError } from "../common";
+import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError, useLoad } from "../common";
 import type { OperationError } from "../api";
 import { Link } from "../router";
-import type { Kind, TitleListOutput, TitleSummary } from "../types";
+import type { Kind, LibraryUnmatchedOutput, TitleListOutput, TitleSummary } from "../types";
+import { UNMATCHABLE_LABEL } from "../words";
 
 const PAGE = 60;
 
@@ -20,6 +21,7 @@ export function Library() {
   const [name, setName] = useState("");
   const [titles, setTitles] = useState<TitleSummary[]>([]);
   const [total, setTotal] = useState<number>();
+  const [available, setAvailable] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<OperationError>();
   // Bumped when the filter or name changes, so a "Show more" for the old list is dropped.
@@ -49,6 +51,7 @@ export function Library() {
         if (!current) return;
         setTitles(first.titles);
         setTotal(first.total);
+        setAvailable(first.available);
       })
       .catch((e: unknown) => current && setError(toOperationError(e)))
       .finally(() => current && setLoading(false));
@@ -67,6 +70,7 @@ export function Library() {
         if (!current()) return;
         setTitles((before) => [...before, ...next.titles]);
         setTotal(next.total);
+        setAvailable(next.available);
       })
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));
@@ -78,12 +82,14 @@ export function Library() {
     <section>
       <div className="page-head">
         <h1>Library</h1>
-        {total !== undefined && (
+        {total !== undefined && available !== undefined && (
           <span className="count">
-            {total} {total === 1 ? "title" : "titles"}
+            {available} {filtered ? "matching in the library" : "in the library"}
+            {total > available && ` · ${total - available} wanted, not in it yet`}
           </span>
         )}
       </div>
+      <UnmatchedPanel />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Show">
           {FILTERS.map((option, index) => (
@@ -169,5 +175,34 @@ function Completeness(props: { kind: Kind; wanted: number; available: number; wa
     <span className="card-state">
       {available} of {wanted} episodes
     </span>
+  );
+}
+
+/** What each Library's last scan left alone, so a film missing from the grid has a reason. */
+function UnmatchedPanel() {
+  const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
+  if (loaded.status !== "ready") return null;
+  const { libraries } = loaded.value;
+  const shown = Object.keys(libraries)
+    .filter((id) => libraries[id].length > 0)
+    .sort();
+  if (shown.length === 0) return null;
+  return (
+    <div className="panel unmatched">
+      {shown.map((id) => (
+        <details key={id}>
+          <summary>
+            {libraries[id].length} in library <b>{id}</b> not matched at the last scan
+          </summary>
+          <ul>
+            {libraries[id].map((file) => (
+              <li key={file.path}>
+                <code>{file.path}</code> <span className="muted">{UNMATCHABLE_LABEL[file.reason]}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </div>
   );
 }

@@ -1,12 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, Poster, toOperationError, useLoad } from "../common";
-import { navigate } from "../router";
+import { ErrorBox, Loading, Poster, toOperationError, useChoices, useLoad } from "../common";
+import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "../scope";
 import type {
-  ConfigListOutput,
   Kind,
-  ProfileListOutput,
   Scope,
   TitleLookupOutput,
   TitleMetadata,
@@ -14,6 +12,8 @@ import type {
   Want,
 } from "../types";
 import { KIND_LABEL, isShow, profileWords } from "../words";
+
+const KINDS: Kind[] = ["film", "series", "daily_show", "anime"];
 
 /** What will be wanted: a search result, or a name typed by hand that stays pending until matched. */
 type Pick = { kind: Kind; name: string; year?: number; tmdb_id?: number; poster?: string | null };
@@ -49,7 +49,7 @@ export function AddWant() {
       </div>
       <form className="toolbar" onSubmit={search}>
         <div className="segmented" role="group" aria-label="Kind">
-          {(["film", "series"] as Kind[]).map((k) => (
+          {KINDS.map((k) => (
             <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
               {KIND_LABEL[k]}
             </button>
@@ -57,7 +57,7 @@ export function AddWant() {
         </div>
         <input
           type="search"
-          placeholder={kind === "film" ? "Film name" : "Show name"}
+          placeholder={`${KIND_LABEL[kind]} name`}
           value={name}
           onChange={(event) => setName(event.target.value)}
           autoFocus
@@ -129,14 +129,7 @@ export function AddWant() {
 
 function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   const show = isShow(pick.kind);
-  const choices = useLoad(
-    () =>
-      Promise.all([
-        call<ProfileListOutput>("profile_list"),
-        call<ConfigListOutput>("config_list", { kind: "library" }),
-      ]),
-    [],
-  );
+  const choices = useChoices();
   const lookup = useLoad<Episode[]>(async () => {
     if (!show || pick.tmdb_id == null) return [];
     const found = await call<TitleLookupOutput>("title_lookup", { kind: pick.kind, tmdb_id: pick.tmdb_id });
@@ -150,13 +143,20 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   const [scope, setScope] = useState<Scope>({ selection: "all", future: true });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<OperationError>();
+  const [unmatched, setUnmatched] = useState<{ want: Want; error: OperationError }>();
+
+  // `want_add` refuses a Library that does not hold the Kind.
+  const libraries =
+    choices.status === "ready"
+      ? choices.value.libraries.filter((l) => !l.kinds || l.kinds.includes(pick.kind))
+      : [];
 
   // Pick the first of each once they load, so a person with one Library never has to.
   useEffect(() => {
     if (choices.status !== "ready") return;
-    const [profiles, libraries] = choices.value;
-    setProfile((current) => current ?? profiles.profiles.find((p) => p.id === "1080p")?.id ?? profiles.profiles[0]?.id);
-    setLibrary((current) => current ?? libraries.items[0]?.id);
+    const { profiles } = choices.value;
+    setProfile((current) => current ?? profiles.find((p) => p.id === "1080p")?.id ?? profiles[0]?.id);
+    setLibrary((current) => current ?? libraries[0]?.id);
   }, [choices.status]);
 
   const episodes = lookup.status === "ready" ? lookup.value : [];
@@ -177,8 +177,15 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
         library_id: library,
       });
       if (pick.tmdb_id != null) {
-        // Matching now fills in the episodes; if it fails the worker retries on its own.
-        await call("want_match", { want_id: added.id, tmdb_id: pick.tmdb_id }).catch(() => undefined);
+        // Matching now fills in the episodes. The Want is saved either way: a failure is a notice.
+        const failed = await call("want_match", { want_id: added.id, tmdb_id: pick.tmdb_id }).then(
+          () => undefined,
+          toOperationError,
+        );
+        if (failed) {
+          setUnmatched({ want: added, error: failed });
+          return;
+        }
       }
       navigate(`/titles/${added.title.id}`);
     } catch (e) {
@@ -186,6 +193,20 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
       setSaving(false);
     }
   };
+
+  if (unmatched) {
+    return (
+      <div className="panel want-form">
+        <p className="notice">
+          Added {pick.name}, but matching it to the metadata source failed: {unmatched.error.message}. It waits as{" "}
+          <b>not matched yet</b>, and Bowerbird tries again on its own.
+        </p>
+        <div className="actions">
+          <Link to={`/titles/${unmatched.want.title.id}`}>Open {pick.name}</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="panel want-form">
@@ -211,7 +232,7 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
         <>
           <h3>Quality</h3>
           <div className="choices" role="radiogroup" aria-label="Profile">
-            {choices.value[0].profiles.map((p) => (
+            {choices.value.profiles.map((p) => (
               <label key={p.id} className={p.id === profile ? "choice on" : "choice"}>
                 <input type="radio" name="profile" checked={p.id === profile} onChange={() => setProfile(p.id)} />
                 <span className="choice-name">
@@ -224,19 +245,19 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
           </div>
 
           <h3>Library</h3>
-          {choices.value[1].items.length === 0 ? (
+          {libraries.length === 0 ? (
             <ErrorBox
               error={{
                 kind: "invalid_input",
-                message: "There is no Library to put it in.",
-                hint: "Add one in config/libraries/ first.",
+                message: `No Library takes this kind (${KIND_LABEL[pick.kind]}).`,
+                hint: "Add one in config/libraries/, or add this kind to the kinds of one there.",
               }}
             />
           ) : (
             <select value={library} onChange={(event) => setLibrary(event.target.value)}>
-              {choices.value[1].items.map((item) => (
+              {libraries.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.id}
+                  {item.path ? `${item.id} · ${item.path}` : item.id}
                 </option>
               ))}
             </select>

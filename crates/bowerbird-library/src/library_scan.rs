@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, Library, Operation, OperationError,
+    CallContext, ErrorKind, Event, EventBus, Kind, Library, NoInput, Operation, OperationError,
     ParsedRelease,
 };
 use bowerbird_parser::SeriesParser;
@@ -87,25 +87,26 @@ impl Operation for LibraryScan {
         let walk_ms = started.elapsed().as_millis();
         let library_id = input.library_id.clone();
         let bus = self.bus.clone();
-        let unmatched = u32::try_from(walked.unmatched.len()).unwrap_or(u32::MAX);
-        let adoption = self
+        let unmatched = walked.unmatched;
+        let (adoption, unmatched) = self
             .store
             .call(move |connection| {
-                record_scan(
+                let adoption = record_scan(
                     connection,
                     &bus,
                     &library_id,
                     walked.films,
                     walked.shows,
-                    unmatched,
-                )
+                    &unmatched,
+                )?;
+                Ok((adoption, unmatched))
             })
             .await?;
         tracing::info!(
             library = %input.library_id,
             adopted = adoption.adopted.len(),
             known = adoption.known,
-            unmatched,
+            unmatched = unmatched.len(),
             walk_ms,
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
@@ -113,30 +114,101 @@ impl Operation for LibraryScan {
         Ok(LibraryScanOutput {
             adopted: adoption.adopted,
             known: adoption.known,
-            unmatched: walked.unmatched,
+            unmatched,
         })
     }
 }
 
-/// Adopts what the walk found and appends the one `library_scanned` Event, in one
-/// transaction.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LibraryUnmatchedOutput {
+    /// By Library; one never scanned is absent.
+    pub libraries: BTreeMap<LibraryId, Vec<Unmatched>>,
+}
+
+pub struct LibraryUnmatched {
+    pub(crate) store: Store,
+}
+
+impl Operation for LibraryUnmatched {
+    const NAME: &'static str = "library_unmatched";
+    const DESCRIPTION: &'static str = "List what each Library's last library_scan could not \
+        match and why.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = LibraryUnmatchedOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        _: NoInput,
+    ) -> Result<LibraryUnmatchedOutput, OperationError> {
+        let libraries = self.store.call(unmatched_by_library).await?;
+        Ok(LibraryUnmatchedOutput { libraries })
+    }
+}
+
+fn unmatched_by_library(
+    connection: &mut Connection,
+) -> Result<BTreeMap<LibraryId, Vec<Unmatched>>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT library_id, path, reason FROM library_unmatched ORDER BY library_id, path",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let reason: String = row.get(2)?;
+        let reason = reason.parse::<Unmatchable>().map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
+        })?;
+        Ok((
+            LibraryId::new(row.get::<_, String>(0)?),
+            Unmatched {
+                path: LibraryPath::new(row.get::<_, String>(1)?),
+                reason,
+            },
+        ))
+    })?;
+    let mut libraries: BTreeMap<LibraryId, Vec<Unmatched>> = BTreeMap::new();
+    for row in rows {
+        let (library_id, unmatched) = row?;
+        libraries.entry(library_id).or_default().push(unmatched);
+    }
+    Ok(libraries)
+}
+
+/// Adopts what the walk found, replaces the Library's unmatched list and appends the one
+/// `library_scanned` Event, in one transaction.
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
     library_id: &LibraryId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
-    unmatched: u32,
+    unmatched: &[Unmatched],
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
     let adoption = media_file::adopt(&transaction, library_id, films, shows)?;
+    transaction.execute(
+        "DELETE FROM library_unmatched WHERE library_id = ?1",
+        [library_id.as_str()],
+    )?;
+    {
+        let mut insert = transaction.prepare(
+            "INSERT OR IGNORE INTO library_unmatched (library_id, path, reason) VALUES (?1, ?2, ?3)",
+        )?;
+        for skipped in unmatched {
+            insert.execute((
+                library_id.as_str(),
+                skipped.path.as_str(),
+                skipped.reason.as_str(),
+            ))?;
+        }
+    }
     let titles: BTreeSet<_> = adoption.adopted.iter().map(|a| a.title_id).collect();
     let event = Event::LibraryScanned {
         library_id: library_id.clone(),
         titles: u32::try_from(titles.len()).unwrap_or(u32::MAX),
         adopted: u32::try_from(adoption.adopted.len()).unwrap_or(u32::MAX),
         known: adoption.known,
-        unmatched,
+        unmatched: u32::try_from(unmatched.len()).unwrap_or(u32::MAX),
     };
     let logged = event_log::append(&transaction, &event)?;
     transaction.commit()?;
@@ -479,21 +551,31 @@ mod tests {
         let walked = walk(root, kinds).unwrap();
         let library_id = LibraryId::new("films");
         let bus = bus.clone();
-        let unmatched = u32::try_from(walked.unmatched.len()).unwrap();
-        let adoption = store
+        let unmatched = walked.unmatched;
+        store
             .call(move |connection| {
-                record_scan(
+                let adoption = record_scan(
                     connection,
                     &bus,
                     &library_id,
                     walked.films,
                     walked.shows,
-                    unmatched,
-                )
+                    &unmatched,
+                )?;
+                Ok((adoption, unmatched))
             })
             .await
-            .unwrap();
-        (adoption, walked.unmatched)
+            .unwrap()
+    }
+
+    async fn listed(store: &Store) -> Vec<String> {
+        let libraries = store.call(unmatched_by_library).await.unwrap();
+        libraries
+            .get(&LibraryId::new("films"))
+            .into_iter()
+            .flatten()
+            .map(|u| u.path.as_str().to_owned())
+            .collect()
     }
 
     #[tokio::test]
@@ -618,6 +700,20 @@ mod tests {
             .iter()
             .filter(|e| e.event.name() == "library_scanned");
         assert_eq!(scans.count(), 2, "one Event per scan, in the log too");
+
+        assert_eq!(listed(&store).await.len(), 5);
+        fs::remove_dir_all(root.join("Empty (2020)")).unwrap();
+        scan(&store, &bus, &root).await;
+        assert_eq!(
+            listed(&store).await,
+            vec![
+                "Brazil (1985)",
+                "Fight Club (1999)",
+                "Heat (1995)/Heat (1995) [DVD].avi",
+                "Home Videos/birthday.mp4",
+            ],
+            "a rescan replaces the Library's list"
+        );
     }
 
     fn numbered(season: u32, number: u32) -> FileNumbering {

@@ -1,180 +1,1303 @@
-// The operations' output shapes the pages read. Field names follow the JSON the registry
-// serves (docs/architecture/vocabulary.md); only text a person reads says film, show, episode.
+// Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
+// Do not edit: change the Rust type and rerun the test.
 
-export type Kind = "film" | "series" | "daily_show" | "anime";
-
-export type ExternalIds = { tmdb_id?: number | null; imdb_id?: string | null; tvdb_id?: number | null };
-
-export type Title = {
-  id: number;
-  kind: Kind;
-  name: string;
-  year?: number | null;
-  ids: ExternalIds;
-  poster?: string | null;
-};
-
-export type PartState =
-  | "unreleased"
-  | "missing"
-  | "searching"
-  | "downloading"
-  | "processing"
-  | "available"
-  | "needs_help"
-  | "skipped";
-
-export type ReleaseDates = {
-  cinema?: string | null;
-  digital?: string | null;
-  physical?: string | null;
-  air?: string | null;
-};
-
-export type Part = {
-  id: number;
-  title_id: number;
-  state: PartState;
-  season?: number | null;
-  number?: number | null;
-  release_dates: ReleaseDates;
-};
-
-export type PartGroup = { season?: number | null; parts: Part[] };
-
-export type PartNumber = { season: number; number: number };
-
-export type Selection = "all" | { seasons: number[]; parts: PartNumber[] };
-
-export type Scope = { selection: Selection; future: boolean };
-
-export type WantState =
-  | "pending"
-  | "active"
-  | "waiting"
-  | "fulfilled"
-  | "stuck"
-  | "paused"
-  | "cancelled";
-
-export type Want = {
-  id: number;
-  title: Title;
-  scope: Scope;
-  profile_id: string;
-  library_id: string;
-  state: WantState;
-  added_at: string;
-};
-
-export type Quality = {
-  source?: string | null;
-  resolution?: string | null;
-  modifier?: string | null;
-};
-
-export type MediaFile = {
-  id: number;
+/** A file the scan recorded as a media file. */
+export type Adopted = {
+  media_file_id: number;
   part_id: number;
-  library_id: string;
-  path: string;
-  bytes: number;
-  quality: Quality;
-  revision: { version: number; repack: boolean };
+  path: LibraryPath;
+  /** No Title matched the name and year, so the scan created one. */
+  title_created: boolean;
+  title_id: number;
 };
 
-export type TitleSummary = {
-  title: Title;
-  parts_wanted: number;
-  parts_available: number;
-  want_count: number;
-};
+export type AllWord = "all";
 
-export type TitleListOutput = { titles: TitleSummary[]; total: number };
-
-export type TitleGetOutput = {
-  title: Title;
-  seasons: PartGroup[];
-  media_files: MediaFile[];
-  wants: Want[];
-};
-
-export type WantListOutput = { wants: Want[] };
-
-export type ProfileSummary = {
-  id: string;
-  origin: "builtin" | "config";
-  minimum?: Quality | null;
-  maximum?: Quality | null;
-  upgrade: { allowed: boolean; cutoff?: Quality | null };
-};
-
-export type ProfileListOutput = { profiles: ProfileSummary[] };
-
-export type ConfigListOutput = { items: { id: string; errors: unknown[] }[] };
-
-export type PartMetadata = {
-  season?: number | null;
-  number?: number | null;
-  name?: string | null;
-  release_dates: ReleaseDates;
-};
-
-export type TitleMetadata = {
-  kind: Kind;
+/** An API token without its secret, which only `api_token_add` ever shows. */
+export type ApiToken = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
   name: string;
-  year?: number | null;
-  ids: ExternalIds;
-  parts: PartMetadata[];
-  poster?: string | null;
+  /** The user it signs in as. */
+  user: string;
 };
 
-export type TitleSearchOutput = { titles: TitleMetadata[] };
+export type CacheKind = "memory" | "file";
 
-export type TitleLookupOutput = { title: TitleMetadata };
+export type CacheUsage = {
+  /** File caches only. */
+  bytes?: number | null;
+  /** Expired entries count until a read or the sweep removes them. */
+  entries: number;
+  /** Since the process started. */
+  hits: number;
+  kind: CacheKind;
+  misses: number;
+  name: string;
+  ttl_seconds: number;
+};
 
-export type PartChange = { part: Part; to: PartState };
+/**
+ * What an Indexer's `t=caps` says it can do. Each search mode is `None` when the Indexer
+ * does not offer it, else the parameters it takes (`q`, `imdbid`, `tmdbid`, …).
+ */
+export type Capabilities = {
+  /** Categories and subcategories in one list. */
+  categories: Category[];
+  /** Most results one page may hold. */
+  limit_max: number | null;
+  movie_search: string[] | null;
+  search: string[] | null;
+  tv_search: string[] | null;
+};
 
-export type WantRescopeOutput = {
-  want: Want;
-  unskipped: PartChange[];
-  skipped: PartChange[];
-  applied: boolean;
+export type Category = {
+  id: number;
+  name: string;
+};
+
+/** One item to create, replace or delete. */
+export type Change = {
+  id: ConfigItemId;
+  /** The whole item, as config_schema describes it. Null deletes the item. */
+  item?: unknown;
+  kind: string;
+};
+
+export type Chosen = {
+  parts: PartNumber[];
+  seasons: number[];
+};
+
+export type ChosenInput = {
+  parts?: PartNumber[];
+  seasons?: number[];
+};
+
+/** The client's own id for a Download, e.g. a torrent's info hash. */
+export type ClientDownloadId = string;
+
+export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
+
+export type ConfigAction = "create" | "update" | "delete";
+
+/** One item changed by a Config apply, with its new content (`None` once deleted). */
+export type ConfigChange = {
+  action: ConfigAction;
+  id: ConfigItemId;
+  item: unknown;
+  kind: string;
+};
+
+/**
+ * A Config item's id, whatever its kind: the file name without `.yaml`. Lowercase letters,
+ * digits, `.`, `_`, `-`, starting with a letter or digit.
+ */
+export type ConfigItemId = string;
+
+/** Where a Placement puts the file, replacing what is there. */
+export type DestinationPath = string;
+
+/**
+ * Where a download client fetches the Release: a magnet or a URL to a torrent file.
+ * Prowlarr puts its API key in these URLs, so `Debug` hides it; never log one.
+ */
+export type DownloadLink = string;
+
+/**
+ * A running Download's latest Download status, without its files: what a page shows
+ * without asking the client.
+ */
+export type DownloadProgress = {
+  bytes: number | null;
+  bytes_done: number | null;
+  bytes_per_second: number | null;
+  client_download_id: ClientDownloadId;
+  message: string | null;
+  /** Every Part the Download is for. */
+  part_ids: number[];
+  /** 0.0 to 1.0. */
+  progress: number;
+  seconds_left: number | null;
+  /** `queued` waits in the client's queue; the Parts are `downloading` either way. */
+  state: DownloadState;
+};
+
+export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
+
+/** What the whole chain says about one Release. */
+export type ExplainedRelease = {
+  name: string;
+  parsed: ParsedRelease;
+  /** 1-based. */
+  rank: number;
+  /** One per Rule, in chain order. */
+  rules: RuleDecision[];
+  /** The sum of every Rule's score, rejecting ones included. */
+  score: number;
+  /**
+   * Only with `on_disk_name`. A Release that is not an upgrade ranks with the rejected, as
+   * Decide would refuse it.
+   */
+  upgrade?: Upgrade | null;
+  verdict: Verdict;
+  /** Why it won, or why it lost. */
+  why: string;
+};
+
+/**
+ * A Title's ids in outside databases. Indexers search by them, so a match does not
+ * hang on how a name is spelled.
+ */
+export type ExternalIds = {
+  /** With the `tt` prefix. */
+  imdb_id: string | null;
+  tmdb_id: number | null;
+  /** TheTVDB's, for shows: the id television Indexers search by. */
+  tvdb_id: number | null;
+};
+
+/**
+ * A Title's ids in outside databases. Indexers search by them, so a match does not
+ * hang on how a name is spelled.
+ */
+export type ExternalIdsInput = {
+  /** With the `tt` prefix. */
+  imdb_id?: string | null;
+  tmdb_id?: number | null;
+  /** TheTVDB's, for shows: the id television Indexers search by. */
+  tvdb_id?: number | null;
+};
+
+/** A method skipped because the filesystem could not do it. */
+export type Fallback = {
+  error: string;
+  method: PlacementMethod;
+};
+
+/** One field that differs. Objects are compared key by key; arrays and scalars whole. */
+export type FieldDiff = {
+  /** Null when the field is removed. */
+  after: unknown;
+  /** Null when the field is new. */
+  before: unknown;
+  /** Dotted path inside the item; empty for a created or deleted item. */
+  field: string;
+};
+
+/** The filesystem under a storage path, standing for its order of Placement methods. */
+export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
+
+/**
+ * A recorded search response compiled into the binary. Where each came from:
+ * `fixtures/README.md`.
+ */
+export type Fixture = "prowlarr_search" | "jackett_search";
+
+/** Subtitles burned into the picture. */
+export type HardcodedSubs = "generic" | {
+  tagged: string;
+};
+
+/** One file as it is on disk. */
+export type Item = {
+  /** Non-empty when the running process ignores this file. */
+  errors: ValidationError[];
+  id: ConfigItemId;
+  /** Absent when the file is not valid YAML. */
+  item: unknown;
+};
+
+/** A validation error with the item it belongs to. */
+export type ItemError = {
+  /** Dotted path inside the item; empty for the item as a whole. */
+  field: string;
+  id: ConfigItemId;
+  kind: string;
+  message: string;
+};
+
+export type Job = {
+  client_download_id: ClientDownloadId | null;
+  /** The Download's latest progress while the Job is running and the client has it. */
+  download: DownloadProgress | null;
+  id: number;
+  /** The Parts it searches for until Decide, then the Parts its Release holds. */
+  part_ids: number[];
+  /** The chosen Release's name. Not the Release: its link can hold an API key. */
+  release_name: string | null;
+  shadow: boolean;
+  /** The Stage it is in, or ended in. */
+  stage: Stage;
+  /** RFC 3339, UTC. */
+  started_at: string;
+  state: JobState;
+  updated_at: string;
+  want_id: number;
 };
 
 export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancelled";
 
+/** A Job with what it is for, so a list can name it without reading each Want. */
+export type JobSummary = {
+  client_download_id: ClientDownloadId | null;
+  /** The Download's latest progress while the Job is running and the client has it. */
+  download: DownloadProgress | null;
+  id: number;
+  /** The Parts it searches for until Decide, then the Parts its Release holds. */
+  part_ids: number[];
+  /** Where its Parts sit in a show, in order; empty for a film. */
+  part_numbers: PartNumber[];
+  /** The chosen Release's name. Not the Release: its link can hold an API key. */
+  release_name: string | null;
+  shadow: boolean;
+  /** The Stage it is in, or ended in. */
+  stage: Stage;
+  /** RFC 3339, UTC. */
+  started_at: string;
+  state: JobState;
+  title: Title;
+  updated_at: string;
+  want_id: number;
+};
+
+export type Kind = "film" | "series" | "daily_show" | "anime";
+
+/** An audio language a release names. */
+export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
+
+/** A path inside a Library, relative to its root, with `/` between components. */
+export type LibraryPath = string;
+
+/** An Event as the event log holds it. What the bus carries and Sinks send. */
+export type LoggedEvent = {
+  /** RFC 3339, UTC. */
+  happened_at: string;
+  id: number;
+} & ({
+  name: "want_added";
+  want: Want;
+} | {
+  name: "want_matched";
+  want: Want;
+} | {
+  name: "want_rescoped";
+  skipped: PartChange[];
+  unskipped: PartChange[];
+  want: Want;
+} | {
+  name: "want_paused";
+  want: Want;
+} | {
+  name: "want_resumed";
+  want: Want;
+} | {
+  name: "want_cancelled";
+  want: Want;
+} | {
+  changes: ConfigChange[];
+  name: "config_applied";
+} | {
+  job_id: number;
+  name: "release_chosen";
+  /** Every Part the Release holds that the Job takes. */
+  parts: Part[];
+  release_name: string;
+  want: Want;
+} | {
+  client_download_id: ClientDownloadId;
+  job_id: number;
+  name: "release_grabbed";
+  parts: Part[];
+  release_name: string;
+  want: Want;
+} | {
+  job_id: number;
+  name: "release_placed";
+  parts: Part[];
+  release_name: string | null;
+  want: Want;
+} | {
+  name: "part_available";
+  part: Part;
+  title: Title;
+} | {
+  adopted: number;
+  /** Files already recorded by an earlier scan or placement. */
+  known: number;
+  library_id: string;
+  name: "library_scanned";
+  /** Titles that got a newly adopted media file. */
+  titles: number;
+  unmatched: number;
+});
+
+export type MatchAttempt = {
+  /** RFC 3339, UTC. */
+  attempted_at: string;
+  /** Tries in a row; the wait before the next grows with it. */
+  attempts: number;
+  /** Best first. Pass one's `tmdb_id` to want_match. */
+  candidates: TitleMetadata[];
+  /** The Want's Title as named. */
+  name: string;
+  reason: string;
+  want_id: number;
+  year: number | null;
+};
+
+/** A media file row. */
+export type MediaFile = {
+  bytes: number;
+  id: number;
+  library_id: string;
+  part_id: number;
+  path: LibraryPath;
+  quality: Quality;
+  revision: Revision;
+};
+
+export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
+
+/** What the Parser reads from a Release name. */
+export type ParsedRelease = {
+  /** A Part's place counting across all seasons, as anime names it. */
+  absolute_numbers: number[];
+  /** A daily show's Part, `YYYY-MM-DD`. */
+  air_date: string | null;
+  codec: Codec | null;
+  /** As written, e.g. `Director's Cut`. */
+  edition: string | null;
+  group: string | null;
+  hardcoded_subs: HardcodedSubs | null;
+  /** Audio languages named in the release, in order of appearance. */
+  languages: Language[];
+  /** Numbers within the season, as `Part::number`. Empty for a season pack. */
+  numbers: number[];
+  quality: Quality;
+  revision: Revision;
+  /** The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's Parts, not which. */
+  season_part: number | null;
+  /** Empty for a film. Several for a multi-season pack; `0` holds specials. */
+  seasons: number[];
+  /** The primary title first, then alternatives split on `AKA` or ` / `. */
+  titles: string[];
+  year: number | null;
+};
+
+export type Part = {
+  id: number;
+  /** An episode's name from the metadata source. */
+  name: string | null;
+  number: number | null;
+  release_dates: ReleaseDates;
+  /**
+   * Shows numbered by season; `None` for a film, and for a show Part a scan adopted by
+   * air date or Absolute number before any match.
+   */
+  season: number | null;
+  state: PartState;
+  title_id: number;
+};
+
+/**
+ * A Part a Scope change moves into or out of `skipped`: the Part as it was, and its new
+ * state.
+ */
+export type PartChange = {
+  part: Part;
+  to: PartState;
+};
+
+export type PartGroup = {
+  parts: Part[];
+  season: number | null;
+};
+
+export type PartMetadata = {
+  name: string | null;
+  number: number | null;
+  release_dates: ReleaseDates;
+  /** `None` for a film, as on `Part`. */
+  season: number | null;
+};
+
+/** Where a Part of a show sits, e.g. S01E04. */
+export type PartNumber = {
+  number: number;
+  season: number;
+};
+
+export type PartState = "unreleased" | "missing" | "searching" | "downloading" | "processing" | "available" | "needs_help" | "skipped";
+
+/** How a file reaches its destination. */
+export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
+
+export type PlannedChange = {
+  action: ConfigAction;
+  fields: FieldDiff[];
+  id: ConfigItemId;
+  kind: string;
+};
+
+export type ProfileOrigin = "builtin" | "config";
+
+/** What a person choosing a Profile needs; `config_get` has the rule chain. */
+export type ProfileSummary = {
+  id: string;
+  maximum: Quality | null;
+  minimum: Quality | null;
+  origin: ProfileOrigin;
+  upgrade: UpgradePolicy;
+};
+
+export type QbittorrentDownload = {
+  bytes: number;
+  client_download_id: ClientDownloadId;
+  /** The torrent's folder, or its file when it has one; as Bowerbird sees it. */
+  content_path: string;
+  message: string | null;
+  name: string;
+  progress: number;
+  state: DownloadState;
+};
+
+/**
+ * Source, resolution and modifier; each is `None` when the name does not say. As a
+ * pattern (a ladder rung, a Profile bound), `None` means any.
+ */
+export type Quality = {
+  modifier: Modifier | null;
+  resolution: Resolution | null;
+  source: Source | null;
+};
+
+export type RefreshFailure = {
+  error: string;
+  title_id: number;
+};
+
+export type RefreshedTitle = {
+  added: number[];
+  /** Parts whose release dates changed; their states did not. */
+  redated: number[];
+  title_id: number;
+};
+
+/** One offering as an Indexer found it. It gets a `ReleaseId` once the store records it. */
+export type Release = {
+  bytes: number | null;
+  /** Newznab category numbers, after the Indexer's remapping. */
+  categories: number[];
+  /** What the Indexer says the Release is; often empty. */
+  ids: ExternalIds;
+  indexer_id: string;
+  /** The Indexer's page for it, for a person to look at. */
+  info_url: string | null;
+  link: DownloadLink;
+  name: string;
+  /** Seeders plus leechers, as Torznab and Newznab count `peers`. */
+  peers: number | null;
+  /** RFC 3339, UTC. */
+  published_at: string | null;
+  seeders: number | null;
+};
+
+/**
+ * `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
+ * exist; see [`ReleaseDates::is_out`].
+ */
+export type ReleaseDates = {
+  /** An episode's first broadcast or stream: rips appear that day. */
+  air: string | null;
+  cinema: string | null;
+  digital: string | null;
+  physical: string | null;
+};
+
+/** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
+export type ReleaseInput = {
+  bytes?: number | null;
+  name: string;
+  seeders?: number | null;
+};
+
+/** Standard-definition heights below 576 (360, 480, 540) all count as 480p. */
+export type Resolution = "480p" | "576p" | "720p" | "1080p" | "2160p";
+
+/** Version 1 is the first release; each PROPER, REPACK or `v2` tag raises it. */
+export type Revision = {
+  /** The group re-released its own release (REPACK, RERIP), rather than another group fixing it. */
+  repack: boolean;
+  version: number;
+};
+
+/** One Rule's verdict on one Release, with a reason a person can read later. */
+export type RuleDecision = {
+  reason: string;
+  rule: string;
+  /** Added up across the chain; the highest accepted Release wins. */
+  score: number;
+  verdict: Verdict;
+};
+
+/**
+ * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
+ * Parts announced later join. Parts outside are `skipped`.
+ */
+export type Scope = {
+  /** Whether Parts announced later join, unless a chosen season already names them. */
+  future: boolean;
+  selection: Selection;
+};
+
+/**
+ * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
+ * Parts announced later join. Parts outside are `skipped`.
+ */
+export type ScopeInput = {
+  /** Whether Parts announced later join, unless a chosen season already names them. */
+  future?: boolean;
+  selection?: Selection;
+};
+
+export type ScriptCheckCall = {
+  /** A function defined in the script with one parameter. */
+  function: string;
+  input: unknown;
+};
+
+/** A script failure, located in the source where Rhai knows the spot. */
+export type ScriptError = {
+  /** 1-based. */
+  column?: number | null;
+  /** The likely fix, for an agent. */
+  hint?: string | null;
+  kind: ScriptErrorKind;
+  /** 1-based. */
+  line?: number | null;
+  message: string;
+};
+
+export type ScriptErrorKind = "syntax" | "runtime" | "limit" | "missing_function" | "input" | "output";
+
+export type ScriptFunction = {
+  name: string;
+  params: string[];
+};
+
+/**
+ * What the Search stage asks every Indexer. A protocol uses the ids when its Indexer
+ * supports them and falls back to the name.
+ */
+export type SearchQuery = {
+  /** An anime Part's number counting across seasons, as its releases are named. */
+  absolute?: number | null;
+  /** A daily show's Part, `YYYY-MM-DD`, searched instead of its season and number. */
+  air_date?: string | null;
+  ids: ExternalIdsInput;
+  kind: Kind;
+  name: string;
+  number?: number | null;
+  /** The Part of a show searched for; all `None` for a film. */
+  season?: number | null;
+  year?: number | null;
+};
+
+/**
+ * `"all"`, or `{"seasons": [2, 3], "parts": [{"season": 1, "number": 4}]}`. Seasons and
+ * Parts combine; an empty choice with `future` on is "future only".
+ */
+export type Selection = AllWord | Chosen;
+
+/** Whether a show may still announce episodes. */
+export type ShowStatus = "continuing" | "ended";
+
+export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
+
+/** The file a Placement reads. Never written. */
+export type SourcePath = string;
+
 export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "announce";
 
-export type Job = {
-  id: number;
-  want_id: number;
-  part_ids: number[];
-  stage: Stage;
-  state: JobState;
-  shadow: boolean;
-  release_name?: string | null;
-  started_at: string;
-  updated_at: string;
-};
+export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";
 
-export type RuleDecision = { rule: string; verdict: "accept" | "reject"; score: number; reason: string };
-
+/** The recorded outcome and reason of one Step. */
 export type StepResult = {
-  stage: Stage;
-  step: string;
-  outcome: "ok" | "accepted" | "rejected" | "failed";
-  reason: string;
-  release_name?: string;
+  /** Step-specific facts, e.g. every Rule's Decision. */
   detail?: unknown;
+  /** RFC 3339, UTC. */
   happened_at: string;
+  outcome: StepOutcome;
+  reason: string;
+  /** The Release the Step was about, when it was about one. */
+  release_name?: string | null;
+  stage: Stage;
+  /** Which plugin ran, e.g. `indexer prowlarr`, `rule chain`, `placer`. */
+  step: string;
 };
 
-export type JobListOutput = { jobs: Job[] };
+export type Title = {
+  id: number;
+  /** Empty until a metadata source matches the Title. */
+  ids: ExternalIds;
+  kind: Kind;
+  name: string;
+  /** An image URL from the metadata source. */
+  poster?: string | null;
+  year: number | null;
+};
 
-export type JobGetOutput = { job: Job; steps: StepResult[] };
+/** What a metadata source knows about a Title. */
+export type TitleMetadata = {
+  ids: ExternalIds;
+  kind: Kind;
+  name: string;
+  /** A film has exactly one; a show one per episode. */
+  parts: PartMetadata[];
+  /** An image URL. */
+  poster?: string | null;
+  /** A show's; `None` for a film or when the source does not say. */
+  status: ShowStatus | null;
+  year: number | null;
+};
 
-/** An Event as the log stores it: `name` is the tag, the rest its snapshot. */
-export type LoggedEvent = { id: number; happened_at: string; name: string } & Record<string, unknown>;
+/** A Title with counts of its Parts and Wants, as `title_list` shows it. */
+export type TitleSummary = {
+  /** Its running Downloads, one each. */
+  downloads: DownloadProgress[];
+  /** Of those, the ones in the Library. */
+  parts_available: number;
+  /** Parts not out yet and not `skipped`; not in `parts_wanted`. */
+  parts_unreleased: number;
+  /** Parts out and not `skipped`. */
+  parts_wanted: number;
+  title: Title;
+  /** Wants for it that are not cancelled; 0 for a Title only adopted from disk. */
+  want_count: number;
+};
 
-export type EventListOutput = { events: LoggedEvent[] };
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable";
+
+export type Unmatched = {
+  path: LibraryPath;
+  reason: Unmatchable;
+};
+
+export type Upgrade = {
+  is_upgrade: boolean;
+  reason: string;
+};
+
+/** Whether a better Release replaces the media file in the Library, and where that stops. */
+export type UpgradePolicy = {
+  allowed: boolean;
+  /**
+   * A file at or above the lowest rung this names is never upgraded again. Absent:
+   * upgrade to the top of the ladder or the maximum.
+   */
+  cutoff?: Quality | null;
+};
+
+export type User = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  name: string;
+  /** The OIDC `sub` claim that signs in as this user. */
+  oidc_subject: string | null;
+  /** Whether the user can sign in with a password. */
+  password: boolean;
+};
+
+export type ValidationError = {
+  /** Dotted path inside the item; empty for the item as a whole. */
+  field: string;
+  message: string;
+};
+
+/** One `reject` drops the Release; a Rule that only ranks accepts with a score. */
+export type Verdict = "accept" | "reject";
+
+export type Want = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  library_id: string;
+  profile_id: string;
+  scope: Scope;
+  state: WantState;
+  title: Title;
+};
+
+export type WantState = "pending" | "active" | "waiting" | "fulfilled" | "stuck" | "paused" | "cancelled";
+
+export type ApiTokenAddOutput = {
+  api_token: ApiToken;
+  /**
+   * Send as `Authorization: Bearer <token>`. Shown only this once; it cannot be
+   * recovered, only removed and replaced.
+   */
+  token: string;
+};
+
+export type ApiTokenListOutput = {
+  api_tokens: ApiToken[];
+};
+
+export type ApiTokenRemoveOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  name: string;
+  /** The user it signs in as. */
+  user: string;
+};
+
+export type CacheClearOutput = {
+  cleared: string[];
+};
+
+export type CacheStatsOutput = {
+  caches: CacheUsage[];
+};
+
+export type ConfigApplyOutput = {
+  changes: PlannedChange[];
+  /** The `config_applied` Event in the event log; absent when nothing changed. */
+  event_id: number | null;
+};
+
+export type ConfigGetOutput = {
+  /** Non-empty when the running process ignores this file. */
+  errors: ValidationError[];
+  id: ConfigItemId;
+  /** Absent when the file is not valid YAML. */
+  item: unknown;
+};
+
+export type ConfigListOutput = {
+  items: Item[];
+};
+
+export type ConfigPlanOutput = {
+  changes: PlannedChange[];
+  /** Apply refuses the plan while any are left. */
+  errors: ItemError[];
+};
+
+export type ConfigSchemaOutput = {
+  /** JSON Schema (draft 2020-12) of one item, by kind. */
+  kinds: Record<string, unknown>;
+};
+
+export type EventListOutput = {
+  events: LoggedEvent[];
+};
+
+export type IndexerTestOutput = {
+  /** Only from a live Indexer. */
+  capabilities?: Capabilities | null;
+  releases: Release[];
+};
+
+export type JobGetOutput = {
+  job: Job;
+  /** Every Step, in order: what each plugin did and why. */
+  steps: StepResult[];
+};
+
+export type JobListOutput = {
+  jobs: JobSummary[];
+};
+
+export type LibraryScanOutput = {
+  /** One per Part: a multi-episode file is listed once for each episode it holds. */
+  adopted: Adopted[];
+  /** Files already recorded by an earlier scan or placement. */
+  known: number;
+  unmatched: Unmatched[];
+};
+
+export type LibraryUnmatchedOutput = {
+  /** By Library; one never scanned is absent. */
+  libraries: Record<string, Unmatched[]>;
+};
+
+export type MatchAttemptListOutput = {
+  match_attempts: MatchAttempt[];
+};
+
+export type PlaceFileOutput = {
+  bytes: number;
+  destination_filesystem: string;
+  /** On ZFS, milliseconds for gigabytes means the blocks were shared, seconds means a copy. */
+  elapsed_ms: number;
+  fell_back: Fallback[];
+  method: PlacementMethod;
+  /** The order tried; those after `method` did not run. */
+  placement_methods: PlacementMethod[];
+  /** Found under each path, e.g. `zfs` or `ext4`; `unknown` off Linux. */
+  source_filesystem: string;
+};
+
+export type ProfileListOutput = {
+  /** By id. */
+  profiles: ProfileSummary[];
+};
+
+export type QbittorrentListOutput = {
+  downloads: QbittorrentDownload[];
+};
+
+export type ReleaseExplainOutput = {
+  profile: string;
+  /** Best first: accepted by score, then rejected by score. */
+  releases: ExplainedRelease[];
+};
+
+export type ReleaseParseOutput = {
+  /** A Part's place counting across all seasons, as anime names it. */
+  absolute_numbers: number[];
+  /** A daily show's Part, `YYYY-MM-DD`. */
+  air_date: string | null;
+  codec: Codec | null;
+  /** As written, e.g. `Director's Cut`. */
+  edition: string | null;
+  group: string | null;
+  hardcoded_subs: HardcodedSubs | null;
+  /** Audio languages named in the release, in order of appearance. */
+  languages: Language[];
+  /** Numbers within the season, as `Part::number`. Empty for a season pack. */
+  numbers: number[];
+  quality: Quality;
+  revision: Revision;
+  /** The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's Parts, not which. */
+  season_part: number | null;
+  /** Empty for a film. Several for a multi-season pack; `0` holds specials. */
+  seasons: number[];
+  /** The primary title first, then alternatives split on `AKA` or ` / `. */
+  titles: string[];
+  year: number | null;
+};
+
+export type ScriptCheckOutput = {
+  error?: ScriptError | null;
+  functions: ScriptFunction[];
+  /** What `call.function` returned. */
+  output?: unknown;
+  valid: boolean;
+};
+
+export type SettingsEffectiveOutput = {
+  /** Where each non-default value came from, by dotted key. */
+  origins: Record<string, string>;
+  /** Every section with defaults filled in. Secrets show as their reference. */
+  settings: Record<string, unknown>;
+};
+
+export type SettingsSchemaOutput = Record<string, unknown>;
+
+export type SystemInfoOutput = {
+  /**
+   * Git commit this binary was built from, or `unknown` when the build was not given
+   * `BOWERBIRD_COMMIT`.
+   */
+  commit: string;
+  name: string;
+  version: string;
+};
+
+export type TitleGetOutput = {
+  /** Its running Downloads, one each, with the Parts they are for. */
+  downloads: DownloadProgress[];
+  /** Live media files only, by Part. */
+  media_files: MediaFile[];
+  /** Every Part by season, `skipped` ones too. A film's one group has no season. */
+  seasons: PartGroup[];
+  title: Title;
+  /** Oldest first; empty for a Title only adopted from disk. */
+  wants: Want[];
+};
+
+export type TitleListOutput = {
+  /** Of `total`, those with at least one `available` Part. */
+  available: number;
+  /** By name, a leading "The", "A" or "An" aside. */
+  titles: TitleSummary[];
+  /** Titles matching the filter across every page. */
+  total: number;
+};
+
+export type TitleLookupOutput = {
+  title: TitleMetadata;
+};
+
+export type TitleRefreshOutput = {
+  /** One show the source cannot answer for does not stop the rest. */
+  failed: RefreshFailure[];
+  refreshed: RefreshedTitle[];
+};
+
+export type TitleSearchOutput = {
+  /**
+   * Best match first. Parts are not filled in: a film has only its cinema date, a
+   * show none; want_match fetches the rest.
+   */
+  titles: TitleMetadata[];
+};
+
+export type UserAddOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  name: string;
+  /** The OIDC `sub` claim that signs in as this user. */
+  oidc_subject: string | null;
+  /** Whether the user can sign in with a password. */
+  password: boolean;
+};
+
+export type UserListOutput = {
+  users: User[];
+};
+
+export type UserRemoveOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  name: string;
+  /** The OIDC `sub` claim that signs in as this user. */
+  oidc_subject: string | null;
+  /** Whether the user can sign in with a password. */
+  password: boolean;
+};
+
+export type WantAddOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  library_id: string;
+  profile_id: string;
+  scope: Scope;
+  state: WantState;
+  title: Title;
+};
+
+export type WantCancelOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  library_id: string;
+  profile_id: string;
+  scope: Scope;
+  state: WantState;
+  title: Title;
+};
+
+export type WantGetOutput = {
+  /**
+   * Every Part of the Title by season, `skipped` ones too. A film's one group has no
+   * season.
+   */
+  seasons: PartGroup[];
+  want: Want;
+};
+
+export type WantListOutput = {
+  wants: Want[];
+};
+
+export type WantMatchOutput = {
+  parts: Part[];
+  want: Want;
+};
+
+export type WantPauseOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  library_id: string;
+  profile_id: string;
+  scope: Scope;
+  state: WantState;
+  title: Title;
+};
+
+export type WantRescopeOutput = {
+  /** False for a plan. */
+  applied: boolean;
+  /** Parts becoming `skipped`, with the state each had. */
+  skipped: PartChange[];
+  /** Parts leaving `skipped`, with the state each takes. */
+  unskipped: PartChange[];
+  want: Want;
+};
+
+export type WantResumeOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: number;
+  library_id: string;
+  profile_id: string;
+  scope: Scope;
+  state: WantState;
+  title: Title;
+};
+
+export type WantSearchOutput = {
+  /** One per Part started; Parts already being worked on are left out. */
+  jobs: Job[];
+};
+
+export type ApiTokenAddInput = {
+  /** What the token is for, e.g. the agent's name. Unique per user. */
+  name: string;
+  /** The user the token signs in as. Defaults to the caller; required from the CLI. */
+  user?: string | null;
+};
+
+export type ApiTokenListInput = {
+  /** Only this user's tokens. */
+  user?: string | null;
+};
+
+export type ApiTokenRemoveInput = {
+  api_token_id: number;
+};
+
+export type CacheClearInput = {
+  /** The cache to empty, as `cache_stats` names it. Omit to empty every cache. */
+  name?: string | null;
+};
+
+export type CacheStatsInput = Record<string, never>;
+
+export type ConfigApplyInput = {
+  changes: Change[];
+};
+
+export type ConfigGetInput = {
+  id: string;
+  kind: string;
+};
+
+export type ConfigListInput = {
+  kind: string;
+};
+
+export type ConfigPlanInput = {
+  changes: Change[];
+};
+
+export type ConfigSchemaInput = {
+  /** Leave out for every kind. */
+  kind?: string | null;
+};
+
+export type EventListInput = {
+  /** Only Events older than this id; pass the last id of a page to get the next. */
+  before?: number | null;
+  /** At most this many, up to 500. Default 50. */
+  limit?: number;
+  /** Only Events with this name, e.g. `want_added`. */
+  name?: string | null;
+};
+
+export type IndexerTestInput = {
+  /** A recorded response, parsed as it would be from an Indexer; `query` is ignored. */
+  fixture?: Fixture | null;
+  /** An Indexer from Config, searched live with `query`. Give this or `fixture`. */
+  indexer_id?: string | null;
+  query?: SearchQuery | null;
+};
+
+export type JobGetInput = {
+  job_id: number;
+};
+
+export type JobListInput = {
+  /** Only Jobs older than this id; pass the last id of a page to get the next. */
+  before?: number | null;
+  /** At most this many, up to 500. Default 50. */
+  limit?: number;
+  state?: JobState | null;
+  want_id?: number | null;
+};
+
+export type LibraryScanInput = {
+  library_id: string;
+};
+
+export type LibraryUnmatchedInput = Record<string, never>;
+
+export type MatchAttemptListInput = Record<string, never>;
+
+export type PlaceFileInput = {
+  /** Replaced atomically if it exists. */
+  destination: DestinationPath;
+  /** The preset to try, as a Library would. Default: zfs. */
+  filesystem?: FilesystemPreset;
+  /** Wins over `filesystem`. */
+  placement_methods?: PlacementMethod[] | null;
+  source: SourcePath;
+};
+
+export type ProfileListInput = Record<string, never>;
+
+export type QbittorrentListInput = Record<string, never>;
+
+export type ReleaseExplainInput = {
+  /** How to read the names; `film` when absent. */
+  kind?: Kind | null;
+  /**
+   * The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
+   * Given, each Release says whether it is an upgrade over it.
+   */
+  on_disk_name?: string | null;
+  /** A Profile in Config, or a built-in one: `4k-preferred`, `1080p`, `any`. */
+  profile: string;
+  releases: ReleaseInput[];
+  /** The film or show the releases are wanted for. */
+  title: string;
+  year?: number | null;
+};
+
+export type ReleaseParseInput = {
+  /**
+   * How to read the name; `film` when absent. Any show Kind reads seasons, numbers,
+   * absolute numbers and air dates.
+   */
+  kind?: Kind | null;
+  /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
+  name: string;
+};
+
+export type ScriptCheckInput = {
+  /** Run one function on sample input under the same limits as production. */
+  call?: ScriptCheckCall | null;
+  /** Rhai source. */
+  source: string;
+};
+
+export type SettingsEffectiveInput = Record<string, never>;
+
+export type SettingsSchemaInput = Record<string, never>;
+
+export type SystemInfoInput = Record<string, never>;
+
+export type TitleGetInput = {
+  title_id: number;
+};
+
+export type TitleListInput = {
+  /** Only Titles of these Kinds. Default: every Kind. */
+  kinds?: Kind[];
+  /** At most this many, up to 500. Default 100. */
+  limit?: number;
+  /** Only Titles whose name contains this, case aside. */
+  name?: string | null;
+  /** Skip this many; with `limit`, pages through the list. */
+  offset?: number;
+};
+
+export type TitleLookupInput = {
+  kind: Kind;
+  /** From title_search. */
+  tmdb_id: number;
+};
+
+export type TitleRefreshInput = {
+  /**
+   * Refresh this Want's Title. Without it, every matched show whose Want is not
+   * cancelled.
+   */
+  want_id?: number | null;
+};
+
+export type TitleSearchInput = {
+  /** `film`, or a show: `series`, `daily_show`, `anime`. */
+  kind: Kind;
+  name: string;
+  year?: number | null;
+};
+
+export type UserAddInput = {
+  name: string;
+  /**
+   * The `sub` claim your OIDC provider issues for this person; the sign-in page shows
+   * it to anyone not linked yet.
+   */
+  oidc_subject?: string | null;
+  /** At least 8 characters. A user needs a password, an OIDC subject, or both. */
+  password?: string | null;
+};
+
+export type UserListInput = Record<string, never>;
+
+export type UserRemoveInput = {
+  name: string;
+};
+
+export type WantAddInput = {
+  /**
+   * TMDB or IMDb ids when known. A film already stored with the same id is reused
+   * whatever its name.
+   */
+  ids?: ExternalIdsInput;
+  kind: Kind;
+  library_id: string;
+  /** The Title's name as you would search for it, e.g. "Dune". */
+  name: string;
+  profile_id: string;
+  /**
+   * Which Parts to get. Default: all, and Parts announced later too. A film takes
+   * only "all".
+   */
+  scope?: ScopeInput;
+  /** Release year; tells remakes apart. */
+  year?: number | null;
+};
+
+export type WantCancelInput = {
+  want_id: number;
+};
+
+export type WantGetInput = {
+  want_id: number;
+};
+
+export type WantListInput = {
+  /** Only Wants in this state. */
+  state?: WantState | null;
+};
+
+export type WantMatchInput = {
+  /**
+   * The Title to match, from title_search. Without it the Title's own ids are looked
+   * up, as the worker does; failing those its name and year are searched, and only a
+   * result with the same name (case and punctuation aside) is taken.
+   */
+  tmdb_id?: number | null;
+  want_id: number;
+};
+
+export type WantPauseInput = {
+  want_id: number;
+};
+
+export type WantRescopeInput = {
+  /** Report what would change, change nothing. */
+  plan?: boolean;
+  scope: ScopeInput;
+  want_id: number;
+};
+
+export type WantResumeInput = {
+  want_id: number;
+};
+
+export type WantSearchInput = {
+  want_id: number;
+};

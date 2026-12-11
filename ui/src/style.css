@@ -247,8 +247,18 @@ main {
   color: var(--muted);
 }
 
+/* It sits beside real links, so nothing about it may look like one. */
 .kind {
-  color: var(--blue-soft);
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  vertical-align: 0.1em;
 }
 
 .bar {
@@ -699,6 +709,26 @@ h3 {
 .job-when {
   font-size: 0.85rem;
   white-space: nowrap;
+}
+
+.cell-note {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.unmatched summary {
+  cursor: pointer;
+}
+
+.unmatched ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.9rem;
+}
+
+.unmatched details + details {
+  margin-top: 0.4rem;
 }
 
 .notice {

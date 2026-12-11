@@ -1,6 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ApiError, type OperationError } from "./api";
-import type { Kind, PartState, WantState } from "./types";
+import { ApiError, call, type OperationError } from "./api";
+import type {
+  ConfigListOutput,
+  Kind,
+  PartState,
+  ProfileListOutput,
+  ProfileSummary,
+  WantState,
+} from "./types";
 import { KIND_LABEL, tone } from "./words";
 
 export type Loaded<T> =
@@ -28,6 +35,27 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Loaded<T> {
     };
   }, deps);
   return state;
+}
+
+/** `kinds` absent means every Kind, as for a Library without the field. */
+export type LibraryChoice = { id: string; path?: string; kinds?: Kind[] };
+
+/** The Profiles and Libraries a Want can name. */
+export function useChoices(): Loaded<{ profiles: ProfileSummary[]; libraries: LibraryChoice[] }> {
+  return useLoad(async () => {
+    const [profiles, libraries] = await Promise.all([
+      call<ProfileListOutput>("profile_list"),
+      call<ConfigListOutput>("config_list", { kind: "library" }),
+    ]);
+    return {
+      profiles: profiles.profiles,
+      libraries: libraries.items.map((item) => {
+        // Config items are untyped JSON; the Library kind's schema is in `config_schema`.
+        const library = item.item as { path?: string; kinds?: Kind[] } | undefined;
+        return { id: item.id, path: library?.path, kinds: library?.kinds };
+      }),
+    };
+  }, []);
 }
 
 export function ErrorBox({ error }: { error: OperationError }) {
@@ -72,6 +100,7 @@ export function Poster({ name, url, small }: { name: string; url?: string | null
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   const hue = 200 + (Math.abs(hash) % 50);
+  // The article rule `title_list` sorts by, so The Godfather shows G and sits under G.
   const initials = name
     .replace(/^(the|a|an)\s+/i, "")
     .split(/\s+/)

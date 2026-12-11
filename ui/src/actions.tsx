@@ -42,9 +42,12 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
               Resume
             </button>
           ) : (
-            <button type="button" disabled={busy} onClick={() => run("want_pause")}>
-              Pause
-            </button>
+            // A fulfilled Want has nothing left to pause.
+            want.state !== "fulfilled" && (
+              <button type="button" disabled={busy} onClick={() => run("want_pause")}>
+                Pause
+              </button>
+            )
           )}
           <button type="button" disabled={busy} onClick={() => setConfirming(true)}>
             Cancel…

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { call } from "../api";
 import { WantActions } from "../actions";
-import { Empty, ErrorBox, KindTag, Loading, StatePill, useLoad } from "../common";
+import { Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
 import { Link } from "../router";
 import type { WantListOutput, WantState } from "../types";
-import { WANT_STATE_LABEL, dateLabel, scopeLabel } from "../words";
+import { WANT_STATE_LABEL, dateLabel, profileWords, scopeLabel } from "../words";
 
 const STATES: WantState[] = ["pending", "active", "waiting", "stuck", "fulfilled", "paused", "cancelled"];
 
@@ -12,6 +12,16 @@ export function Wants() {
   const [state, setState] = useState<WantState | "">("");
   const [version, setVersion] = useState(0);
   const loaded = useLoad(() => call<WantListOutput>("want_list", state ? { state } : {}), [state, version]);
+  // Ids alone ("1080p", "films") say little; their bounds and path say what they are.
+  const choices = useChoices();
+  const profileWordsById = new Map<string, string>();
+  const libraryPathById = new Map<string, string>();
+  if (choices.status === "ready") {
+    for (const profile of choices.value.profiles) profileWordsById.set(profile.id, profileWords(profile));
+    for (const library of choices.value.libraries) {
+      if (library.path) libraryPathById.set(library.id, library.path);
+    }
+  }
 
   return (
     <section>
@@ -68,8 +78,18 @@ export function Wants() {
                     <StatePill state={want.state} label={WANT_STATE_LABEL[want.state]} />
                   </td>
                   <td>{scopeLabel(want.scope, want.title.kind)}</td>
-                  <td>{want.profile_id}</td>
-                  <td>{want.library_id}</td>
+                  <td>
+                    {want.profile_id}
+                    {profileWordsById.get(want.profile_id) && (
+                      <span className="cell-note">{profileWordsById.get(want.profile_id)}</span>
+                    )}
+                  </td>
+                  <td>
+                    {want.library_id}
+                    {libraryPathById.get(want.library_id) && (
+                      <span className="cell-note">{libraryPathById.get(want.library_id)}</span>
+                    )}
+                  </td>
                   <td className="muted">{dateLabel(want.added_at)}</td>
                   <td className="row-actions">
                     <WantActions want={want} onChanged={() => setVersion((v) => v + 1)} />

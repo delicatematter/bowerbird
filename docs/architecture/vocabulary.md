@@ -9,7 +9,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
-| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). |
+| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
@@ -27,7 +27,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
 | Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. `Release` is as found; it gets a `ReleaseId` once stored. |
 | Download | `Download`, `DownloadId` | `download`, `download_id` | A Release grabbed and handed to a download client. |
-| Job | `Job`, `JobId` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). |
+| Job | `Job`, `JobId`, `JobSummary` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). `JobSummary` is a Job in `job_list`, with its Title and its Parts' `part_numbers`. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult` | `step_result` | The recorded outcome and reason of one Step in a Job. |
 
@@ -139,7 +139,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films and episodes found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season: `Season 01`, `Season 1`, `S01`, `Specials` (season 0). The Naming scheme's `season_folder` template writes one. |
 | File numbering | `FileNumbering` | | Which Part of a show a file in a Library names: a Part number, an Air date or an Absolute number. A Part known only by the last two is seasonless until a match gives it the metadata's season and number. |
-| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `no_episode`, `no_show_folder`, `not_utf8`, `unreadable`. |
+| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason`, `library_unmatched` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `no_episode`, `no_show_folder`, `not_utf8`, `unreadable`. `library_unmatched` lists each Library's last scan's. |
 
 ## Plugin points
 

@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+
 use bowerbird_core::id::{JobId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, PartNumber, Registry,
+    RegistryError, Title,
 };
-use bowerbird_store::Store;
+use bowerbird_store::{Store, StoreError, want};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -115,7 +119,46 @@ fn default_limit() -> u32 {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobListOutput {
-    pub jobs: Vec<Job>,
+    pub jobs: Vec<JobSummary>,
+}
+
+/// A Job with what it is for, so a list can name it without reading each Want.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JobSummary {
+    #[serde(flatten)]
+    pub job: Job,
+    pub title: Title,
+    /// Where its Parts sit in a show, in order; empty for a film.
+    pub part_numbers: Vec<PartNumber>,
+}
+
+fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
+    let mut titles: BTreeMap<WantId, Title> = BTreeMap::new();
+    let mut summaries = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let title = match titles.get(&job.want_id) {
+            Some(title) => title.clone(),
+            None => {
+                let title = want::get(connection, job.want_id)?.title;
+                titles.insert(job.want_id, title.clone());
+                title
+            }
+        };
+        let mut part_numbers = Vec::new();
+        for id in &job.part_ids {
+            let part = want::part(connection, *id)?;
+            if let (Some(season), Some(number)) = (part.season, part.number) {
+                part_numbers.push(PartNumber { season, number });
+            }
+        }
+        part_numbers.sort();
+        summaries.push(JobSummary {
+            job,
+            title,
+            part_numbers,
+        });
+    }
+    Ok(summaries)
 }
 
 pub struct JobList {
@@ -124,7 +167,8 @@ pub struct JobList {
 
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
-    const DESCRIPTION: &'static str = "List Jobs, newest first.";
+    const DESCRIPTION: &'static str =
+        "List Jobs, newest first, each with its Title and its Parts' season and number.";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
     type Output = JobListOutput;
@@ -148,7 +192,7 @@ impl Operation for JobList {
         };
         let jobs = self
             .store
-            .call(move |connection| job::list(connection, &filter))
+            .call(move |connection| summarize(connection, job::list(connection, &filter)?))
             .await?;
         Ok(JobListOutput { jobs })
     }

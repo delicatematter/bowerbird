@@ -1,0 +1,232 @@
+//! Renders `ui/src/types.ts` from the registry's JSON Schemas, so a renamed or added field
+//! fails the UI's typecheck instead of the browser. The test rewrites a stale file and
+//! fails, so CI catches a forgotten commit.
+//!
+//! Handles the subset schemars emits: `$ref`, `const`, `enum`, `oneOf`/`anyOf`,
+//! `properties`, `items`, `additionalProperties` and `type` (one or a list).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use bowerbird_core::Registry;
+use bowerbird_settings::Settings;
+use serde_json::{Map, Value};
+
+const HEADER: &str =
+    "// Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
+// Do not edit: change the Rust type and rerun the test.
+";
+
+type Renames = BTreeMap<String, String>;
+
+/// Every operation's input and output, plus each `$defs` entry once. An input definition
+/// that differs from the output one of the same name (defaults make fields optional) gets an
+/// `Input` suffix.
+fn render(registry: &Registry) -> String {
+    let mut defs: BTreeMap<String, (Value, Renames)> = BTreeMap::new();
+    let mut roots: Vec<(String, Value, Renames)> = Vec::new();
+    for (suffix, input) in [("Output", false), ("Input", true)] {
+        for spec in registry.iter() {
+            let schema = if input {
+                &spec.input_schema
+            } else {
+                &spec.output_schema
+            };
+            let schema = Value::Object((**schema).clone());
+            let renames = collect(&schema, input, &mut defs);
+            roots.push((format!("{}{suffix}", pascal(spec.name)), schema, renames));
+        }
+    }
+    let mut out = String::from(HEADER);
+    for (name, (schema, renames)) in &defs {
+        declare(&mut out, name, schema, renames);
+    }
+    for (name, schema, renames) in &roots {
+        assert!(
+            !defs.contains_key(name),
+            "{name} is both an operation's root and a $defs entry"
+        );
+        declare(&mut out, name, schema, renames);
+    }
+    out
+}
+
+/// Adds `schema`'s `$defs` to `defs`; returns the renames its `$ref`s follow.
+fn collect(schema: &Value, input: bool, defs: &mut BTreeMap<String, (Value, Renames)>) -> Renames {
+    let Some(Value::Object(local)) = schema.get("$defs") else {
+        return Renames::new();
+    };
+    let mut renames = Renames::new();
+    for (name, def) in local {
+        if defs.get(name).is_some_and(|(known, _)| known != def) {
+            assert!(
+                input,
+                "output type {name} differs between operations; rename one in Rust"
+            );
+            renames.insert(name.clone(), format!("{name}Input"));
+        }
+    }
+    for (name, def) in local {
+        let name = renames.get(name).unwrap_or(name);
+        match defs.get(name) {
+            Some((known, _)) => assert!(known == def, "{name} differs between operations"),
+            None => {
+                defs.insert(name.clone(), (def.clone(), renames.clone()));
+            }
+        }
+    }
+    renames
+}
+
+fn declare(out: &mut String, name: &str, schema: &Value, renames: &Renames) {
+    out.push('\n');
+    doc(out, schema, 0);
+    let _ = writeln!(out, "export type {name} = {};", ts(schema, renames, 0));
+}
+
+fn doc(out: &mut String, schema: &Value, depth: usize) {
+    let Some(text) = schema.get("description").and_then(Value::as_str) else {
+        return;
+    };
+    let indent = "  ".repeat(depth);
+    let text = text.replace("*/", "*\\/");
+    let lines: Vec<&str> = text.lines().collect();
+    if let [line] = lines.as_slice() {
+        let _ = writeln!(out, "{indent}/** {line} */");
+        return;
+    }
+    let _ = writeln!(out, "{indent}/**");
+    for line in lines {
+        let _ = writeln!(out, "{indent} * {line}");
+    }
+    let _ = writeln!(out, "{indent} */");
+}
+
+fn ts(schema: &Value, renames: &Renames, depth: usize) -> String {
+    let object = match schema {
+        Value::Bool(false) => return "never".to_owned(),
+        Value::Object(object) => object,
+        _ => return "unknown".to_owned(),
+    };
+    if let Some(Value::String(reference)) = object.get("$ref") {
+        let name = reference.trim_start_matches("#/$defs/");
+        return renames
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.to_owned());
+    }
+    if let Some(value) = object.get("const") {
+        return value.to_string();
+    }
+    if let Some(Value::Array(values)) = object.get("enum") {
+        let values: Vec<String> = values.iter().map(Value::to_string).collect();
+        return values.join(" | ");
+    }
+    if let Some(Value::Array(variants)) = object.get("oneOf").or_else(|| object.get("anyOf")) {
+        let variants: Vec<String> = variants
+            .iter()
+            .map(|variant| ts(variant, renames, depth))
+            .collect();
+        let union = variants.join(" | ");
+        // A flattened enum: the struct's own fields beside the variants.
+        return match object.get("properties") {
+            Some(_) => format!("{} & ({union})", shape(object, renames, depth)),
+            None => union,
+        };
+    }
+    match object.get("type") {
+        Some(Value::Array(types)) => {
+            let types: Vec<String> = types
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|kind| primitive(kind, object, renames, depth))
+                .collect();
+            types.join(" | ")
+        }
+        Some(Value::String(kind)) => primitive(kind, object, renames, depth),
+        _ if object.contains_key("properties") => shape(object, renames, depth),
+        _ => "unknown".to_owned(),
+    }
+}
+
+fn primitive(kind: &str, object: &Map<String, Value>, renames: &Renames, depth: usize) -> String {
+    match kind {
+        "string" => "string".to_owned(),
+        "integer" | "number" => "number".to_owned(),
+        "boolean" => "boolean".to_owned(),
+        "null" => "null".to_owned(),
+        "array" => {
+            let items = object
+                .get("items")
+                .map_or_else(|| "unknown".to_owned(), |items| ts(items, renames, depth));
+            if items.contains(' ') {
+                format!("Array<{items}>")
+            } else {
+                format!("{items}[]")
+            }
+        }
+        "object" => shape(object, renames, depth),
+        _ => "unknown".to_owned(),
+    }
+}
+
+fn shape(object: &Map<String, Value>, renames: &Renames, depth: usize) -> String {
+    let properties = match object.get("properties") {
+        Some(Value::Object(properties)) if !properties.is_empty() => properties,
+        _ => {
+            return match object.get("additionalProperties") {
+                Some(Value::Bool(false)) => "Record<string, never>".to_owned(),
+                Some(value @ Value::Object(_)) => {
+                    format!("Record<string, {}>", ts(value, renames, depth))
+                }
+                _ => "Record<string, unknown>".to_owned(),
+            };
+        }
+    };
+    let required: Vec<&str> = match object.get("required") {
+        Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let indent = "  ".repeat(depth + 1);
+    let mut out = String::from("{\n");
+    for (name, schema) in properties {
+        doc(&mut out, schema, depth + 1);
+        let optional = if required.contains(&name.as_str()) {
+            ""
+        } else {
+            "?"
+        };
+        let _ = writeln!(
+            out,
+            "{indent}{name}{optional}: {};",
+            ts(schema, renames, depth + 1)
+        );
+    }
+    let _ = write!(out, "{}}}", "  ".repeat(depth));
+    out
+}
+
+fn pascal(snake: &str) -> String {
+    snake
+        .split('_')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                format!("{}{}", first.to_ascii_uppercase(), chars.as_str())
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn ui_types_are_current() {
+    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let rendered = render(&app.registry);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/types.ts");
+    if fs::read_to_string(&path).ok().as_deref() != Some(rendered.as_str()) {
+        fs::write(&path, &rendered).expect("types.ts is writable");
+        panic!("ui/src/types.ts was stale and is now rewritten; commit it");
+    }
+}

@@ -4,35 +4,31 @@ import { Empty, ErrorBox, Loading, useLoad } from "../common";
 import { Link } from "../router";
 import type {
   EventListOutput,
-  Job,
   JobGetOutput,
   JobListOutput,
+  JobSummary,
   LoggedEvent,
+  Part,
   RuleDecision,
   StepResult,
   Title,
-  Want,
-  WantListOutput,
 } from "../types";
-import { JOB_STATE_LABEL, STAGE_LABEL, episodeCode, jobTone, timeLabel } from "../words";
+import { JOB_STATE_LABEL, STAGE_LABEL, episodeCode, episodesLabel, jobTone, timeLabel } from "../words";
 
 const RECENT = 40;
 
 export function Activity() {
-  // Jobs carry only their Want's id; the Want names the film or show.
   const loaded = useLoad(
     () =>
       Promise.all([
         call<JobListOutput>("job_list", { limit: RECENT }),
-        call<WantListOutput>("want_list"),
         call<EventListOutput>("event_list", { limit: RECENT }),
       ]),
     [],
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const [{ jobs }, { wants }, { events }] = loaded.value;
-  const wantsById = new Map(wants.map((want) => [want.id, want]));
+  const [{ jobs }, { events }] = loaded.value;
 
   return (
     <section>
@@ -45,7 +41,7 @@ export function Activity() {
       ) : (
         <ul className="jobs">
           {jobs.map((job) => (
-            <JobRow key={job.id} job={job} want={wantsById.get(job.want_id)} />
+            <JobRow key={job.id} job={job} />
           ))}
         </ul>
       )}
@@ -68,14 +64,15 @@ export function Activity() {
   );
 }
 
-function JobRow({ job, want }: { job: Job; want?: Want }) {
+function JobRow({ job }: { job: JobSummary }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`pill pill-${jobTone(job.state)}`}>{JOB_STATE_LABEL[job.state]}</span>
         <span className="job-name">
-          {want ? <TitleName title={want.title} /> : `Want ${job.want_id}`}
+          <TitleName title={job.title} />
+          {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           <span className="muted"> · {job.release_name ?? "no release chosen"}</span>
         </span>
         <span className="muted job-when">
@@ -102,7 +99,7 @@ function TitleName({ title }: { title: Title }) {
   );
 }
 
-function Steps({ job }: { job: Job }) {
+function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(() => call<JobGetOutput>("job_get", { job_id: job.id }), [job.id, job.updated_at]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -125,6 +122,7 @@ function Steps({ job }: { job: Job }) {
 
 /** Which Rules refused a Release and why, from the Decide step's per-Rule decisions. */
 function refusals(step: StepResult) {
+  // `detail` is per-Step JSON with no schema; Decide's is the list of RuleDecisions.
   if (step.outcome !== "rejected" || !Array.isArray(step.detail)) return null;
   const refused = (step.detail as RuleDecision[]).filter((rule) => rule.verdict === "reject");
   if (refused.length === 0) return null;
@@ -139,48 +137,58 @@ function refusals(step: StepResult) {
   );
 }
 
-type Snapshot = { want?: Want; title?: Title; part?: { season?: number | null; number?: number | null } };
+/** " S01E01–E03", or nothing for a film. */
+function partsOf(parts: Part[]): string {
+  const numbers = parts.flatMap((part) =>
+    part.season == null || part.number == null ? [] : [{ season: part.season, number: part.number }],
+  );
+  return numbers.length > 0 ? ` ${episodesLabel(numbers)}` : "";
+}
 
 function describe(event: LoggedEvent) {
-  const { want, title, part } = event as unknown as Snapshot;
-  const name = want ? <TitleName title={want.title} /> : title ? <TitleName title={title} /> : null;
   switch (event.name) {
     case "want_added":
-      return <>Wanted {name}</>;
+      return <>Wanted <TitleName title={event.want.title} /></>;
     case "want_matched":
-      return <>Matched {name} to the metadata source</>;
-    case "want_rescoped": {
-      const moved = event as unknown as { unskipped: unknown[]; skipped: unknown[] };
+      return <>Matched <TitleName title={event.want.title} /> to the metadata source</>;
+    case "want_rescoped":
       return (
         <>
-          Changed the episodes of {name}: {moved.unskipped.length} in, {moved.skipped.length} out
+          Changed the episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
+          {event.skipped.length} out
         </>
       );
-    }
     case "want_paused":
-      return <>Paused {name}</>;
+      return <>Paused <TitleName title={event.want.title} /></>;
     case "want_resumed":
-      return <>Resumed {name}</>;
+      return <>Resumed <TitleName title={event.want.title} /></>;
     case "want_cancelled":
-      return <>Cancelled {name}</>;
+      return <>Cancelled <TitleName title={event.want.title} /></>;
+    case "release_chosen":
+      return <>Chose a release for <TitleName title={event.want.title} />{partsOf(event.parts)}</>;
+    case "release_grabbed":
+      return <>Sent <TitleName title={event.want.title} />{partsOf(event.parts)} to the download client</>;
+    case "release_placed":
+      return <>Placed <TitleName title={event.want.title} />{partsOf(event.parts)} in the library</>;
     case "part_available":
       return (
         <>
-          {name} {episodeCode(part?.season, part?.number)} is in the library
+          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} is in the library
         </>
       );
-    case "library_scanned": {
-      const scan = event as unknown as { library_id: string; adopted: number; known: number; unmatched: number };
+    case "library_scanned":
       return (
         <>
-          Scanned library <b>{scan.library_id}</b>: {scan.adopted} new, {scan.known} known, {scan.unmatched} not
-          matched
+          Scanned library <b>{event.library_id}</b>: {event.adopted} new, {event.known} known,{" "}
+          {event.unmatched} not matched
         </>
       );
-    }
     case "config_applied":
       return <>Config changed</>;
-    default:
-      return <code>{event.name}</code>;
+    default: {
+      // A new Event fails the typecheck here until it gets words.
+      const unknown: never = event;
+      return <code>{(unknown as { name: string }).name}</code>;
+    }
   }
 }

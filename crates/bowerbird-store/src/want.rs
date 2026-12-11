@@ -545,11 +545,27 @@ pub struct TitleSummary {
     pub downloads: Vec<DownloadProgress>,
 }
 
+/// One page of `title_list`.
+#[derive(Debug)]
+pub struct TitlePage {
+    pub titles: Vec<TitleSummary>,
+    /// Titles matching the filter in all.
+    pub total: u32,
+    /// Of those, the ones with an `available` Part.
+    pub available: u32,
+}
+
+/// A leading article does not count in the order, so The Godfather sorts under G, beside
+/// the initials the UI draws for it.
+const SORT_NAME: &str = "CASE
+        WHEN title.name LIKE 'the %' THEN substr(title.name, 5)
+        WHEN title.name LIKE 'an %' THEN substr(title.name, 4)
+        WHEN title.name LIKE 'a %' THEN substr(title.name, 3)
+        ELSE title.name
+    END COLLATE NOCASE";
+
 /// One page of Titles by name, and how many match the filter in all.
-pub fn titles(
-    connection: &Connection,
-    filter: &TitleFilter,
-) -> Result<(Vec<TitleSummary>, u32), StoreError> {
+pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitlePage, StoreError> {
     let kinds = if filter.kinds.is_empty() {
         None
     } else {
@@ -565,10 +581,18 @@ pub fn titles(
     });
     let condition = "(?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
         AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')";
-    let total: u32 = connection.query_row(
-        &format!("SELECT count(*) FROM title WHERE {condition}"),
-        (kinds.as_deref(), name.as_deref()),
-        |row| row.get(0),
+    let (total, available): (u32, u32) = connection.query_row(
+        &format!(
+            "SELECT count(*), coalesce(sum(EXISTS (SELECT 1 FROM part
+                 WHERE part.title_id = title.id AND part.state = ?3)), 0)
+             FROM title WHERE {condition}"
+        ),
+        (
+            kinds.as_deref(),
+            name.as_deref(),
+            PartState::Available.as_str(),
+        ),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS},
@@ -579,7 +603,7 @@ pub fn titles(
              (SELECT count(*) FROM want WHERE want.title_id = title.id
                  AND want.state IS NOT ?7)
          FROM title WHERE {condition}
-         ORDER BY title.name COLLATE NOCASE, title.year, title.id
+         ORDER BY {SORT_NAME}, title.year, title.id
          LIMIT ?5 OFFSET ?6"
     ))?;
     let rows = statement.query_map(
@@ -610,7 +634,11 @@ pub fn titles(
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
     }
-    Ok((titles, total))
+    Ok(TitlePage {
+        titles,
+        total,
+        available,
+    })
 }
 
 /// Wants no metadata source has matched yet, oldest first.
@@ -1265,13 +1293,14 @@ mod tests {
     async fn titles_filter_page_and_count() {
         let path = temp_path("titles");
         let store = Store::new(StoreSettings { path: path.clone() }, &[]);
-        let (page, total, shows, literal) = store
+        let (page, article, shows, literal) = store
             .call(|connection| {
                 for (kind, name) in [
                     (Kind::Film, "Alien"),
                     (Kind::Film, "Aliens"),
                     (Kind::Series, "Alien: Earth"),
                     (Kind::Film, "100%_Wolf"),
+                    (Kind::Series, "The Alienist"),
                 ] {
                     connection.execute(
                         "INSERT INTO title (kind, name) VALUES (?1, ?2)",
@@ -1289,21 +1318,28 @@ mod tests {
                     offset,
                     limit: 1,
                 };
-                let (page, total) = titles(connection, &filter(vec![], "ALIEN", 1))?;
-                let (shows, _) = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
-                let (literal, _) = titles(connection, &filter(vec![], "%_", 0))?;
-                Ok((page, total, shows, literal))
+                let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
+                let article = titles(connection, &filter(vec![], "alien", 2))?;
+                let shows = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
+                let literal = titles(connection, &filter(vec![], "%_", 0))?;
+                Ok((page, article, shows, literal))
             })
             .await
             .unwrap();
-        assert_eq!(total, 3, "case aside, every Kind");
-        assert_eq!(page[0].title.name, "Alien: Earth", "second by name");
-        assert_eq!((shows[0].parts_wanted, shows[0].parts_available), (1, 0));
+        assert_eq!(page.total, 4, "case aside, every Kind");
+        assert_eq!(page.available, 1, "only Alien has an available Part");
+        assert_eq!(page.titles[0].title.name, "Alien: Earth", "second by name");
         assert_eq!(
-            literal[0].title.name, "100%_Wolf",
+            article.titles[0].title.name, "The Alienist",
+            "sorts as Alienist, before Aliens"
+        );
+        let show = &shows.titles[0];
+        assert_eq!((show.parts_wanted, show.parts_available), (1, 0));
+        assert_eq!(
+            literal.titles[0].title.name, "100%_Wolf",
             "% and _ match themselves"
         );
-        assert_eq!(literal.len(), 1);
+        assert_eq!(literal.titles.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

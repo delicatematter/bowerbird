@@ -1,6 +1,8 @@
 mod cli;
 mod serve;
 mod system;
+#[cfg(test)]
+mod ui_types;
 
 use std::sync::Arc;
 
