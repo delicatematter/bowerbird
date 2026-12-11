@@ -103,7 +103,7 @@ impl Torznab {
             .send(self.http.request(Method::GET, url.as_str()))
             .await?;
         let status = response.status();
-        let host = response.url().host_str().unwrap_or_default().to_owned();
+        let not_ok = HttpError::status(response.url(), status);
         let body = response.text().await.map_err(HttpError::from)?;
         if status.is_success() {
             return Ok(body);
@@ -112,7 +112,7 @@ impl Torznab {
         let refused = crate::document::parse(&body)
             .ok()
             .and_then(|document| crate::document::refusal(&document));
-        Err(refused.unwrap_or_else(|| HttpError::Status { host, status }.into()))
+        Err(refused.unwrap_or_else(|| not_ok.into()))
     }
 }
 

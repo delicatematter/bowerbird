@@ -49,6 +49,14 @@ pub enum HttpError {
 }
 
 impl HttpError {
+    /// `url` answered `status`, named by its `host:port` alone.
+    pub fn status(url: &reqwest::Url, status: StatusCode) -> Self {
+        Self::Status {
+            host: authority(url),
+            status,
+        }
+    }
+
     /// What to check, guessed from the cause.
     pub fn hint(&self) -> Option<String> {
         match self {
@@ -227,8 +235,7 @@ impl HttpClient {
         let response = self.send(request).await?;
         let status = response.status();
         if !status.is_success() {
-            let host = authority(response.url());
-            return Err(HttpError::Status { host, status });
+            return Err(HttpError::status(response.url(), status));
         }
         let body = response.bytes().await?.to_vec();
         if let Err(error) = cache.put(key, body.clone()).await {

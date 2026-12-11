@@ -40,7 +40,6 @@ pub struct Qbittorrent {
     http: HttpClient,
     /// No trailing slash; may carry a reverse proxy's path prefix.
     base: String,
-    host: String,
     settings: QbittorrentSettings,
     /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
     /// Held across a login, so parallel calls log in once.
@@ -56,11 +55,10 @@ impl Qbittorrent {
         let Some(url) = &settings.url else {
             return Ok(None);
         };
-        let parsed = url::Url::parse(url).map_err(QbittorrentError::Url)?;
+        url::Url::parse(url).map_err(QbittorrentError::Url)?;
         Ok(Some(Self {
             http,
             base: url.trim_end_matches('/').to_owned(),
-            host: parsed.host_str().unwrap_or_default().to_owned(),
             settings,
             cookie: Mutex::new(None),
         }))
@@ -166,10 +164,7 @@ impl Qbittorrent {
         if status.is_success() {
             return Ok(response);
         }
-        let error = OperationError::from(HttpError::Status {
-            host: self.host.clone(),
-            status,
-        });
+        let error = OperationError::from(HttpError::status(response.url(), status));
         Err(match status {
             StatusCode::FORBIDDEN => error.with_hint(
                 "check qbittorrent.login, or whether qBittorrent banned Bowerbird's address",
@@ -265,8 +260,7 @@ impl Qbittorrent {
             return Ok(Upload::Magnet(magnet.to_owned()));
         }
         if !status.is_success() {
-            let host = response.url().host_str().unwrap_or_default().to_owned();
-            return Err(HttpError::Status { host, status }.into());
+            return Err(HttpError::status(response.url(), status).into());
         }
         Ok(Upload::Torrent(
             response.bytes().await.map_err(HttpError::from)?.to_vec(),
