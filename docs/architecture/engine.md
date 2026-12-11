@@ -85,16 +85,16 @@
 **Revisit if:** upgrades never get a turn because missing Parts always fill the pacer.
 
 ### Cancel at a Step boundary, and remove what only the Job used
-**Chose:** before each advance, a Job whose Want is cancelled or whose Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count in the search back-off.
+**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count in the search back-off.
 **Over:** stopping Jobs inside `want_rescope` or `want_cancel`; keeping the Download for seeding.
-**Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. Parts of one season pack share a Download, so removing it for one would fail the others. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
+**Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
 
-### A Job takes one episode
-**Chose:** Decide accepts a show Release only when it holds the Job's Part, and refuses a season pack. A multi-episode Release is taken when every other Part it holds is still wanted (not `skipped`, not `available`), but the file is recorded against the Job's Part only.
-**Over:** a Job covering several Parts now.
-**Because:** a Job, its step results and `job::apply` are built around one `part_id`; widening them is its own change (#118). Single episodes cover a running show week by week.
-**Revisit if:** #118 lands, or back catalogues sit unfound because only packs are seeded.
+### A Job takes every Part its Release holds
+**Chose:** a Job holds a set of Parts (`job_part`). A whole season missing and due is one Job that searches for the season. Decide ranks accepted Releases by Parts held, then score; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
+**Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
+**Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
+**Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Library, path, Part) gets in a rescan's way.
 
 ### Show refresh times live in memory
 **Chose:** the worker remembers when it last refreshed each matched show in memory, refreshing each once per `engine.refresh_interval_hours` (24), paced with matches through the same spacing. After a restart every show is due once more.

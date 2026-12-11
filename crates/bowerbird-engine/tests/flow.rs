@@ -760,8 +760,9 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     let h = harness(false, false);
     let indexer = Arc::new(FakeIndexerProtocol::new(vec![
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
-        release("Severance.S01.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
+        // Holds no more than the single for a one-episode season, so it loses the tie.
+        release("Severance.S01.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.CAM-X"),
     ]));
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
@@ -863,4 +864,118 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             (Some(2), PartState::Searching)
         ]
     );
+}
+
+/// Issue #118: a whole season missing is one Job that asks for the season, takes the pack
+/// over the singles, and places one file per episode.
+#[tokio::test]
+async fn a_season_pack_goes_from_want_to_three_placed_files() {
+    let h = harness(false, false);
+    let indexer = Arc::new(FakeIndexerProtocol::new(vec![
+        release("Severance.S01E01.1080p.WEB-DL-GROUP"),
+        release("Severance.S01.720p.WEB-DL-GROUP"),
+        release("Severance.S01E02.1080p.WEB-DL-GROUP"),
+    ]));
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let engine = Engine::new(
+        EngineSettings {
+            shadow: false,
+            workspace_dir: h._dir.path().join("workspaces"),
+            start_spacing_seconds: 1,
+            ..EngineSettings::default()
+        },
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            metadata_source: severance(3),
+            indexers: Arc::new(move || all.clone()),
+            profiles: profiles(),
+            download_client: Some(h.client.clone()),
+            processors: Vec::new(),
+            matcher: Arc::new(bowerbird_library::KindMatcher),
+            placer: h.placer.clone(),
+        },
+        watch::channel(Arc::new(BTreeMap::from([(
+            LibraryId::new("shows"),
+            Library {
+                path: PathBuf::from("/shows"),
+                naming: Default::default(),
+                storage: Storage::default(),
+            },
+        )])))
+        .1,
+    );
+    let bus = h.bus.clone();
+    let want = h
+        .store
+        .call(move |connection| {
+            let input = NewWant {
+                kind: Kind::Series,
+                name: "Severance".into(),
+                year: Some(2022),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+                library_id: LibraryId::new("shows"),
+            };
+            want::add(connection, &bus, input)
+        })
+        .await
+        .unwrap();
+
+    engine.schedule().await;
+    engine.tick().await.unwrap();
+    let queries = indexer.queries();
+    assert_eq!(queries.len(), 1, "one search for the season: {queries:?}");
+    assert_eq!((queries[0].season, queries[0].number), (Some(1), None));
+    let added = h.client.added();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "Severance.S01.720p.WEB-DL-GROUP");
+
+    let file = |path: &str| DownloadFile {
+        path: PathBuf::from(format!("/downloads/Severance.S01/{path}")),
+        bytes: 1000,
+    };
+    h.client.complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![
+            file("Severance.S01E01.mkv"),
+            file("Severance.S01E02.mkv"),
+            file("Severance.S01E03.mkv"),
+            file("Sample/Severance.S01E01.sample.mkv"),
+        ],
+    );
+    engine.tick().await.unwrap();
+    let placed: Vec<PathBuf> = h
+        .placer
+        .destinations()
+        .iter()
+        .map(|d| d.as_path().to_path_buf())
+        .collect();
+    let episode = |n| {
+        PathBuf::from(format!(
+            "/shows/Severance (2022)/Season 01/Severance - S01E0{n} [WEBDL-720p].mkv"
+        ))
+    };
+    assert_eq!(placed, [episode(1), episode(2), episode(3)]);
+    let title_id = want.title.id;
+    let states: Vec<PartState> = h
+        .store
+        .call(move |c| want::parts(c, title_id))
+        .await
+        .unwrap()
+        .iter()
+        .map(|p| p.state)
+        .collect();
+    assert_eq!(states, [PartState::Available; 3]);
+    let media_files: i64 = h
+        .store
+        .call(|c| Ok(c.query_row("SELECT count(*) FROM media_file", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(media_files, 3);
+    assert_eq!(h.want_state(want.id).await, WantState::Fulfilled);
+    let jobs = engine.search(want.id).await.unwrap();
+    assert!(jobs.is_empty(), "{jobs:?}");
 }

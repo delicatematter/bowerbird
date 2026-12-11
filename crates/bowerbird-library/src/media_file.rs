@@ -16,6 +16,7 @@ pub const MIGRATIONS: Migrations = Migrations {
     steps: &[
         include_str!("../migrations/0001_media_file.sql"),
         include_str!("../migrations/0002_upgrades.sql"),
+        include_str!("../migrations/0003_one_file_many_parts.sql"),
     ],
 };
 
@@ -137,15 +138,15 @@ pub struct MediaFile {
     pub revision: Revision,
 }
 
-/// A row already at the path is taken over: the Placement replaced its file.
+/// The Part's row already at the path is taken over: the Placement replaced its file. A
+/// multi-episode file is recorded once for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
     let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
     let id = connection.query_row(
         "INSERT INTO media_file (part_id, library_id, path, bytes, quality, revision)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (library_id, path) DO UPDATE SET part_id = excluded.part_id,
-             bytes = excluded.bytes, quality = excluded.quality,
-             revision = excluded.revision, replaced_by = NULL,
+         ON CONFLICT (library_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
+             quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
@@ -220,6 +221,24 @@ fn read(connection: &Connection, sql: &str, id: i64) -> Result<Vec<MediaFile>, S
         });
     }
     Ok(files)
+}
+
+/// The other Parts whose live file is this one: the episodes a multi-episode file also holds.
+pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT part_id FROM media_file
+         WHERE library_id = ?1 AND path = ?2 AND part_id != ?3 AND replaced_by IS NULL
+         ORDER BY part_id",
+    )?;
+    let rows = statement.query_map(
+        (
+            file.library_id.as_str(),
+            file.path.as_str(),
+            file.part_id.get(),
+        ),
+        |row| row.get(0).map(PartId::new),
+    )?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Marks the Part's other live rows replaced by `by` and returns them, so the caller

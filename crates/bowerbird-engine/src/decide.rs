@@ -1,6 +1,8 @@
-//! The Decide stage: parse each Release, check it holds the Job's Part, run the Profile's
-//! rule chain, pick the best. With a media file on disk, only an upgrade over it is
-//! accepted.
+//! The Decide stage: parse each Release, find the Parts it holds, run the Profile's rule
+//! chain, pick the best. A Release that holds a Part with a media file on disk is
+//! accepted only as an upgrade over that file.
+
+use std::collections::HashMap;
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
@@ -16,8 +18,10 @@ pub(crate) struct Judged {
     /// `accepted`, `rejected`, or `failed` when a Rule errored.
     pub outcome: StepOutcome,
     pub reason: String,
-    /// `None` when a Rule failed or the Release does not hold the Part.
+    /// `None` when a Rule failed or the Release holds none of the Job's Parts.
     pub decision: Option<ChainDecision>,
+    /// The Parts it holds; empty when refused before the rule chain.
+    pub held: Vec<PartId>,
 }
 
 impl Judged {
@@ -26,34 +30,39 @@ impl Judged {
     }
 }
 
-/// What a Job decides for: its Title and Part, and the Title's other Parts, which a
+/// What a Job decides for: its Title and Parts, and every Part of the Title, which a
 /// Release may hold too.
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
-    pub part: &'a Part,
+    pub job_parts: &'a [PartId],
     pub parts: &'a [Part],
+    /// The newest live media file of each `available` Part.
+    pub on_disk: &'a HashMap<PartId, OnDisk>,
+    /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
+    pub sharing: &'a HashMap<PartId, Vec<PartId>>,
 }
 
-/// Judges every Release and returns the index of the winner: the highest score among the
-/// accepted, the first found on a tie.
+/// Judges every Release and returns the index of the winner among the accepted: the one
+/// holding the most Parts, so a pack beats the singles it covers, then the highest
+/// score, then the first found.
 pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &Profile,
     chain: &RuleChain,
     wanted: &Wanted<'_>,
-    on_disk: Option<&OnDisk>,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
-        judged.push(judge(parser, profile, chain, wanted, on_disk, release));
+        judged.push(judge(parser, profile, chain, wanted, release));
     }
+    let rank = |judged: &Judged| (judged.held.len(), judged.score());
     let mut best: Option<usize> = None;
     for (index, candidate) in judged.iter().enumerate() {
         if candidate.outcome != StepOutcome::Accepted {
             continue;
         }
-        if best.is_none_or(|best| candidate.score() > judged[best].score()) {
+        if best.is_none_or(|best| rank(candidate) > rank(&judged[best])) {
             best = Some(index);
         }
     }
@@ -65,41 +74,43 @@ fn judge(
     profile: &Profile,
     chain: &RuleChain,
     wanted: &Wanted<'_>,
-    on_disk: Option<&OnDisk>,
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
-    if let Err(reason) = held(&parsed, wanted.part, wanted.parts) {
-        return Judged {
-            release,
-            outcome: StepOutcome::Rejected,
-            reason,
-            decision: None,
-        };
-    }
+    let held = match held(&parsed, wanted.job_parts, wanted.parts) {
+        Ok(held) => held,
+        Err(reason) => {
+            return Judged {
+                release,
+                outcome: StepOutcome::Rejected,
+                reason,
+                decision: None,
+                held: Vec::new(),
+            };
+        }
+    };
     let candidate = Candidate {
         release: &release,
         parsed: &parsed,
         title: wanted.title,
         profile,
     };
-    let upgrade = on_disk.map(|on_disk| bowerbird_rules::upgrade(profile, on_disk, &parsed));
     let (outcome, reason, decision) = match chain.decide(&candidate) {
-        Ok(decision) if decision.verdict == Verdict::Accept => match upgrade {
-            Some(upgrade) if let Some(refusal) = upgrade.refusal() => {
-                (StepOutcome::Rejected, refusal, Some(decision))
+        Ok(decision) if decision.verdict == Verdict::Accept => {
+            match upgrades(profile, wanted, &held, &parsed) {
+                Err(refusal) => (StepOutcome::Rejected, refusal, Some(decision)),
+                Ok(None) => (
+                    StepOutcome::Accepted,
+                    format!("score {}", decision.score),
+                    Some(decision),
+                ),
+                Ok(Some(upgrade)) => (
+                    StepOutcome::Accepted,
+                    format!("score {}, upgrade: {upgrade}", decision.score),
+                    Some(decision),
+                ),
             }
-            Some(upgrade) => (
-                StepOutcome::Accepted,
-                format!("score {}, upgrade: {}", decision.score, upgrade.reason),
-                Some(decision),
-            ),
-            None => (
-                StepOutcome::Accepted,
-                format!("score {}", decision.score),
-                Some(decision),
-            ),
-        },
+        }
         Ok(decision) => {
             let reasons: Vec<String> = decision
                 .rejections()
@@ -114,29 +125,73 @@ fn judge(
         outcome,
         reason,
         decision,
+        held,
     }
 }
 
-/// The Parts a Release holds, the Job's `part` among them, or why it is refused. A film
-/// Release holds the film. Every other Part it holds must still be wanted: a file that
-/// also holds a skipped or available episode would bring back what was refused or had.
+/// Why each held Part with a file is upgraded, `None` when none has one, or the refusal
+/// for the first that would not be: a pack must better every file it replaces, and must
+/// hold every Part a multi-episode file it replaces holds, or the others lose their file.
+fn upgrades(
+    profile: &Profile,
+    wanted: &Wanted<'_>,
+    held: &[PartId],
+    parsed: &ParsedRelease,
+) -> Result<Option<String>, String> {
+    let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
+    let mut reasons = Vec::new();
+    for part_id in held {
+        let Some(on_disk) = wanted.on_disk.get(part_id) else {
+            continue;
+        };
+        let named = |reason: String| match find(part_id) {
+            Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
+            _ => reason,
+        };
+        let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
+        if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
+            let other = find(other).map_or_else(|| format!("part {other}"), label);
+            return Err(named(format!("its file also holds {other}")));
+        }
+        let upgrade = bowerbird_rules::upgrade(profile, on_disk, parsed);
+        if let Some(refusal) = upgrade.refusal() {
+            return Err(named(refusal));
+        }
+        reasons.push(named(upgrade.reason));
+    }
+    Ok((!reasons.is_empty()).then(|| reasons.join("; ")))
+}
+
+/// The Parts a Release holds, at least one of the Job's among them, or why it is
+/// refused. A film Release holds the film. Every Part it holds must be wanted or
+/// available, and one outside the Job must not be another Job's: a file that also holds
+/// a skipped episode brings back what the operator left out, so a pack over a season with
+/// skipped episodes loses to the singles.
 pub(crate) fn held(
     parsed: &ParsedRelease,
-    part: &Part,
+    job_parts: &[PartId],
     parts: &[Part],
 ) -> Result<Vec<PartId>, String> {
-    if part.season.is_none() {
-        return Ok(vec![part.id]);
-    }
-    if parsed.is_season_pack() {
-        // A Job holds one Part until #118.
-        return Err("a season pack; only single episodes are taken for now".into());
+    let own: Vec<&Part> = parts.iter().filter(|p| job_parts.contains(&p.id)).collect();
+    if own.iter().all(|part| part.season.is_none()) {
+        return Ok(job_parts.to_vec());
     }
     if parsed.season_part.is_some() {
         return Err("part of a season, without naming which episodes".into());
     }
+    let pack = parsed.is_season_pack();
+    let named = pack
+        || parsed.air_date.is_some()
+        || !parsed.numbers.is_empty()
+        || !parsed.absolute_numbers.is_empty();
+    if !named {
+        return Err("names no episode".into());
+    }
     let places = season_places(parts);
-    let holds = |other: &Part| -> bool {
+    let holds = |other: &&Part| -> bool {
+        if pack {
+            return other.season.is_some_and(|s| parsed.seasons.contains(&s));
+        }
         if let Some(date) = &parsed.air_date {
             return other.release_dates.air.as_ref() == Some(date);
         }
@@ -146,30 +201,31 @@ pub(crate) fn held(
         }
         absolute(other, &places).is_some_and(|n| parsed.absolute_numbers.contains(&n))
     };
-    let named = parsed.air_date.is_some()
-        || !parsed.numbers.is_empty()
-        || !parsed.absolute_numbers.is_empty();
-    if !named {
-        return Err("names no episode".into());
+    let held: Vec<&Part> = parts.iter().filter(holds).collect();
+    if !held.iter().any(|part| job_parts.contains(&part.id)) {
+        return Err(match own.as_slice() {
+            [part] => format!("does not hold {}", label(part)),
+            own => format!("holds none of the Job's {} Parts", own.len()),
+        });
     }
-    if !holds(part) {
-        return Err(format!("does not hold {}", label(part)));
-    }
-    let mut held = vec![part.id];
-    for other in parts.iter().filter(|other| other.id != part.id) {
-        if !holds(other) {
-            continue;
-        }
-        if matches!(other.state, PartState::Skipped | PartState::Available) {
+    for part in &held {
+        let in_job = job_parts.contains(&part.id);
+        let refused = match part.state {
+            PartState::Skipped => true,
+            PartState::Missing | PartState::Available => false,
+            // The Job's own Parts are `searching`; anyone else's belong to another Job.
+            _ => !in_job,
+        };
+        if refused {
+            let also = if in_job { "" } else { "also " };
             return Err(format!(
-                "also holds {}, which is {}",
-                label(other),
-                other.state
+                "{also}holds {}, which is {}",
+                label(part),
+                part.state
             ));
         }
-        held.push(other.id);
     }
-    Ok(held)
+    Ok(held.iter().map(|part| part.id).collect())
 }
 
 fn place(part: &Part) -> (u32, u32) {
@@ -197,7 +253,7 @@ fn absolute(part: &Part, places: &[(u32, u32)]) -> Option<u32> {
     u32::try_from(before + 1).ok()
 }
 
-fn label(part: &Part) -> String {
+pub(crate) fn label(part: &Part) -> String {
     match (part.season, part.number) {
         (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
         _ => format!("part {}", part.id),
@@ -251,10 +307,50 @@ mod tests {
         let film = part(1, None, None, PartState::Missing);
         let wanted = Wanted {
             title: &title(),
-            part: &film,
+            job_parts: &[film.id],
             parts: std::slice::from_ref(&film),
+            on_disk: &HashMap::new(),
+            sharing: &HashMap::new(),
         };
-        decide(&FilmParser, &profile, &chain, &wanted, None, releases)
+        decide(&FilmParser, &profile, &chain, &wanted, releases)
+    }
+
+    /// Season 4 of a show, both episodes the Job's; the best Release by `rules` among `names`.
+    fn run_show(
+        rules: serde_json::Value,
+        on_disk: &HashMap<PartId, OnDisk>,
+        sharing: &HashMap<PartId, Vec<PartId>>,
+        names: &[&str],
+    ) -> (Vec<Judged>, Option<usize>) {
+        let profile: Profile = serde_json::from_value(rules).unwrap();
+        let scripts = Arc::new(ScriptHost::new(Default::default()));
+        let chain = RuleChain::new(&profile, &scripts).unwrap();
+        let releases = names.iter().map(|name| release(name)).collect();
+        let state = |id| {
+            if on_disk.contains_key(&PartId::new(id)) {
+                PartState::Available
+            } else {
+                PartState::Searching
+            }
+        };
+        let parts = [
+            part(9, Some(4), Some(1), state(9)),
+            part(10, Some(4), Some(2), state(10)),
+        ];
+        let show = Title {
+            kind: Kind::Series,
+            name: "Show".into(),
+            year: None,
+            ..title()
+        };
+        let wanted = Wanted {
+            title: &show,
+            job_parts: &[PartId::new(9), PartId::new(10)],
+            parts: &parts,
+            on_disk,
+            sharing,
+        };
+        decide(&SeriesParser, &profile, &chain, &wanted, releases)
     }
 
     fn part(id: i64, season: Option<u32>, number: Option<u32>, state: PartState) -> Part {
@@ -270,45 +366,161 @@ mod tests {
 
     #[test]
     fn a_release_holds_the_parts_it_names() {
-        use PartState::{Available, Missing, Searching, Skipped};
+        use PartState::{Available, Downloading, Missing, Searching, Skipped};
         let episode = |id, season, number, state| part(id, Some(season), Some(number), state);
-        // Season 1 has three episodes, season 2 one; E03 is outside the Scope.
+        // S01E03 is outside the Scope, S02E01 has a file, S03E03 is another Job's.
         let parts = [
             episode(1, 1, 1, Searching),
             episode(2, 1, 2, Missing),
             episode(3, 1, 3, Skipped),
             episode(4, 2, 1, Available),
+            episode(5, 2, 2, Missing),
+            episode(6, 3, 1, Searching),
+            episode(7, 3, 2, Searching),
+            episode(8, 3, 3, Downloading),
+            episode(9, 4, 1, Searching),
+            episode(10, 4, 2, Searching),
         ];
-        // Release name, index of the Job's Part, the Parts it holds or why not.
-        type Case<'a> = (&'a str, usize, Result<&'a [i64], &'a str>);
+        // Release name, the Job's Parts, the Parts it holds or why not.
+        type Case<'a> = (&'a str, &'a [i64], Result<&'a [i64], &'a str>);
         let cases: &[Case<'_>] = &[
-            ("Show.S01E01.1080p.WEB-DL-G", 0, Ok(&[1])),
-            ("Show.S01E01E02.1080p.WEB-DL-G", 0, Ok(&[1, 2])),
-            ("Show.S01E02.1080p.WEB-DL-G", 0, Err("does not hold S01E01")),
-            ("Show.S02E01.1080p.WEB-DL-G", 0, Err("does not hold S01E01")),
+            ("Show.S01E01.1080p.WEB-DL-G", &[1], Ok(&[1])),
+            ("Show.S01E01E02.1080p.WEB-DL-G", &[1], Ok(&[1, 2])),
+            (
+                "Show.S01E02.1080p.WEB-DL-G",
+                &[1],
+                Err("does not hold S01E01"),
+            ),
+            (
+                "Show.S02E01.1080p.WEB-DL-G",
+                &[1],
+                Err("does not hold S01E01"),
+            ),
             (
                 "Show.S01E02E03.1080p.WEB-DL-G",
-                1,
+                &[2],
                 Err("also holds S01E03, which is skipped"),
             ),
+            ("Show.S04.1080p.WEB-DL-G", &[9, 10], Ok(&[9, 10])),
             (
                 "Show.S01.1080p.WEB-DL-G",
-                0,
-                Err("a season pack; only single episodes are taken for now"),
+                &[1],
+                Err("also holds S01E03, which is skipped"),
             ),
-            ("Show.1080p.WEB-DL-G", 0, Err("names no episode")),
+            ("Show.S02.1080p.WEB-DL-G", &[5], Ok(&[4, 5])),
+            (
+                "Show.S03.1080p.WEB-DL-G",
+                &[6, 7],
+                Err("also holds S03E03, which is downloading"),
+            ),
+            ("Show.S03E01E02.1080p.WEB-DL-G", &[6, 7], Ok(&[6, 7])),
+            ("Show.S03E02.1080p.WEB-DL-G", &[6, 7], Ok(&[7])),
+            (
+                "Show.S02E02.1080p.WEB-DL-G",
+                &[6, 7],
+                Err("holds none of the Job's 2 Parts"),
+            ),
+            ("Show.1080p.WEB-DL-G", &[1], Err("names no episode")),
         ];
-        for (name, job_part, expected) in cases {
+        for (name, job_parts, expected) in cases {
             let parsed = SeriesParser.parse(name);
-            let held = held(&parsed, &parts[*job_part], &parts);
+            let job_parts: Vec<PartId> = job_parts.iter().map(|id| PartId::new(*id)).collect();
+            let held = held(&parsed, &job_parts, &parts);
             let expected = expected
                 .map(|ids| ids.iter().map(|id| PartId::new(*id)).collect::<Vec<_>>())
                 .map_err(str::to_owned);
             assert_eq!(held, expected, "{name}");
         }
-        let film = part(9, None, None, Missing);
         let parsed = FilmParser.parse("Dune.2021.1080p.WEB-DL-G");
-        assert_eq!(held(&parsed, &film, &[]), Ok(vec![PartId::new(9)]));
+        let film = [part(11, None, None, Missing)];
+        assert_eq!(
+            held(&parsed, &[film[0].id], &film),
+            Ok(vec![PartId::new(11)])
+        );
+    }
+
+    #[test]
+    fn a_pack_beats_singles_only_when_the_profile_takes_it() {
+        let rules = json!({ "rules": [
+            { "rule": "resolution", "arguments": { "scores": { "1080p": 100, "720p": 50 } } },
+            { "rule": "source", "arguments": { "scores": { "web_dl": 10 } } },
+        ] });
+        let names = [
+            "Show.S04E01.1080p.WEB-DL-A",
+            "Show.S04.720p.WEB-DL-B",
+            "Show.S04E02.1080p.WEB-DL-C",
+        ];
+        let (judged, best) = run_show(rules.clone(), &HashMap::new(), &HashMap::new(), &names);
+        assert_eq!(
+            best,
+            Some(1),
+            "a lower score, but both episodes: {judged:?}"
+        );
+        assert_eq!(judged[1].held, [PartId::new(9), PartId::new(10)]);
+
+        let names = ["Show.S04.720p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
+        let (judged, best) = run_show(rules, &HashMap::new(), &HashMap::new(), &names);
+        assert_eq!(best, Some(1), "the pack fails the Profile: {judged:?}");
+        assert_eq!(judged[1].held, [PartId::new(10)]);
+    }
+
+    #[test]
+    fn a_pack_upgrades_only_if_it_betters_every_file() {
+        let rules = json!({
+            "rules": [{ "rule": "resolution", "arguments": { "scores": { "720p": 1, "1080p": 100 } } }],
+            "upgrade": { "allowed": true, "cutoff": { "resolution": "1080p" } },
+        });
+        let file = |name: &str| {
+            let parsed = SeriesParser.parse(name);
+            OnDisk {
+                quality: parsed.quality,
+                revision: parsed.revision,
+            }
+        };
+        let one_720p = HashMap::from([(PartId::new(9), file("Show.S04E01.720p.WEB-DL-A"))]);
+        let (judged, best) = run_show(
+            rules.clone(),
+            &one_720p,
+            &HashMap::new(),
+            &["Show.S04.1080p.WEB-DL-B"],
+        );
+        assert_eq!(best, Some(0), "{judged:?}");
+        assert!(
+            judged[0].reason.contains("upgrade: S04E01: "),
+            "{}",
+            judged[0].reason
+        );
+
+        let one_1080p = HashMap::from([(PartId::new(9), file("Show.S04E01.1080p.WEB-DL-A"))]);
+        let (judged, best) = run_show(
+            rules.clone(),
+            &one_1080p,
+            &HashMap::new(),
+            &["Show.S04.1080p.WEB-DL-B"],
+        );
+        assert_eq!(best, None, "{judged:?}");
+        assert!(
+            judged[0].reason.starts_with("S04E01: not an upgrade: "),
+            "{}",
+            judged[0].reason
+        );
+
+        // One S04E01E02 file holds both: a single would delete S04E02's file with it.
+        let both_720p = HashMap::from([
+            (PartId::new(9), file("Show.S04E01E02.720p.WEB-DL-A")),
+            (PartId::new(10), file("Show.S04E01E02.720p.WEB-DL-A")),
+        ]);
+        let sharing = HashMap::from([
+            (PartId::new(9), vec![PartId::new(10)]),
+            (PartId::new(10), vec![PartId::new(9)]),
+        ]);
+        let names = [
+            "Show.S04E01.1080p.WEB-DL-B",
+            "Show.S04E01E02.1080p.WEB-DL-C",
+        ];
+        let (judged, best) = run_show(rules, &both_720p, &sharing, &names);
+        assert_eq!(best, Some(1), "{judged:?}");
+        assert_eq!(judged[0].reason, "its file also holds S04E02");
     }
 
     #[test]
@@ -322,7 +534,10 @@ mod tests {
         ];
         let parsed = SeriesParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
-        assert_eq!(held(&parsed, &parts[3], &parts), Ok(vec![PartId::new(4)]));
+        assert_eq!(
+            held(&parsed, &[parts[3].id], &parts),
+            Ok(vec![PartId::new(4)])
+        );
     }
 
     #[test]

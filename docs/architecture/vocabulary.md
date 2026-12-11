@@ -27,7 +27,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
 | Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. `Release` is as found; it gets a `ReleaseId` once stored. |
 | Download | `Download`, `DownloadId` | `download`, `download_id` | A Release grabbed and handed to a download client. |
-| Job | `Job`, `JobId` | `job`, `job_id` | One attempt to get one Part through the stages. |
+| Job | `Job`, `JobId` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult` | `step_result` | The recorded outcome and reason of one Step in a Job. |
 
@@ -79,7 +79,7 @@ Rust `PartState`, column `state`.
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
 | `needs_help` | A Processor or the Matcher gave up. |
-| `skipped` | Outside the Want's Scope. A Job already running is cancelled at its next Step boundary. |
+| `skipped` | Outside the Want's Scope. A running Job is cancelled at its next Step boundary once every Part it holds is skipped; otherwise the skipped Part is not placed. |
 
 **Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital, physical or air date, or 90 days after cinema when none is known. Out decides `missing` over `unreleased`.
 
@@ -90,10 +90,10 @@ Rust `JobState`, column `state`.
 | State | Meaning |
 |---|---|
 | `running` | Not done; the worker picks it up, also after a restart. |
-| `succeeded` | The Part is in the Library. |
-| `failed` | Ended without the Part; the last step result says why. |
+| `succeeded` | Every Part it holds that is still wanted is in the Library. |
+| `failed` | Ended without some of its Parts; the last step result says which and why. |
 | `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
-| `cancelled` | Stopped at a Step boundary: its Want was cancelled or its Part left the Scope. |
+| `cancelled` | Stopped at a Step boundary: its Want was cancelled or every Part it holds left the Scope. |
 
 ## Stages
 

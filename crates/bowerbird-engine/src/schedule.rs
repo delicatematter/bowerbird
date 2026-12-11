@@ -1,8 +1,9 @@
 //! When the worker matches a Want or searches a Part on its own. Pure: every function
 //! takes the clock as Unix seconds.
 
+use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::TitleMetadata;
-use bowerbird_core::{ExternalIds, Title};
+use bowerbird_core::{ExternalIds, Kind, Part, PartState, Title};
 use bowerbird_store::want;
 
 use crate::job::JobState;
@@ -85,6 +86,34 @@ pub(crate) fn search_queue<T>(
     let mut queue = due(now, missing);
     queue.extend(due(now, upgrades));
     queue
+}
+
+/// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
+/// season whose every Part is missing and due is one Job, so Search asks for the season
+/// and a pack can win; any other Part is a Job of its own. Never specials or a one-episode
+/// season, and never a daily show, whose releases name air dates.
+pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<Vec<PartId>> {
+    let packs = matches!(kind, Kind::Series | Kind::Anime);
+    let mut groups: Vec<Vec<PartId>> = Vec::new();
+    for id in due {
+        if groups.iter().any(|group| group.contains(id)) {
+            continue;
+        }
+        let season = parts
+            .iter()
+            .find(|part| part.id == *id)
+            .and_then(|part| part.season)
+            .filter(|season| packs && *season > 0);
+        let whole: Option<Vec<PartId>> = season.and_then(|season| {
+            let of_season: Vec<&Part> = parts.iter().filter(|p| p.season == Some(season)).collect();
+            let missing = of_season
+                .iter()
+                .all(|p| p.state == PartState::Missing && due.contains(&p.id));
+            (missing && of_season.len() > 1).then(|| of_season.iter().map(|p| p.id).collect())
+        });
+        groups.push(whole.unwrap_or_else(|| vec![*id]));
+    }
+    groups
 }
 
 /// Spreads starts out: never more than `per_tick` at once, and then nothing until
@@ -257,6 +286,40 @@ mod tests {
             search_queue(100, missing, upgrades),
             ["missing", "missing late", "upgrade"]
         );
+    }
+
+    #[test]
+    fn a_whole_missing_season_is_one_search() {
+        use PartState::{Available, Missing};
+        let episode = |id, season, number, state| Part {
+            id: PartId::new(id),
+            title_id: TitleId::new(1),
+            state,
+            season: Some(season),
+            number: Some(number),
+            release_dates: Default::default(),
+        };
+        let parts = [
+            episode(1, 0, 1, Missing),
+            episode(2, 0, 2, Missing),
+            episode(3, 1, 1, Available),
+            episode(4, 1, 2, Missing),
+            episode(5, 2, 1, Missing),
+            episode(6, 2, 2, Missing),
+            episode(7, 3, 1, Missing),
+            episode(8, 3, 2, Missing),
+            episode(9, 4, 1, Missing),
+        ];
+        let ids = |ids: &[i64]| ids.iter().map(|id| PartId::new(*id)).collect::<Vec<_>>();
+        // S03E02 is not due yet.
+        let due = ids(&[6, 1, 2, 4, 5, 7, 9]);
+        let groups: Vec<Vec<PartId>> = [&[5, 6][..], &[1], &[2], &[4], &[7], &[9]]
+            .into_iter()
+            .map(ids)
+            .collect();
+        assert_eq!(search_groups(Kind::Series, &parts, &due), groups);
+        let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![*id]).collect();
+        assert_eq!(search_groups(Kind::DailyShow, &parts, &due), alone);
     }
 
     #[test]

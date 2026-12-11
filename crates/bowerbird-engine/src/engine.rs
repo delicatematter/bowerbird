@@ -1,9 +1,10 @@
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{LibraryId, PartId, ProfileId, WantId};
+use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, RemoveFiles,
     SearchQuery, SourcePath, TitleQuery, Workspace,
@@ -311,7 +312,7 @@ impl Engine {
             return Ok(());
         }
         let backoff = self.inner.settings.search_backoff();
-        let (missing, available, history) = self
+        let (missing, available, history, titles) = self
             .inner
             .store
             .call(|c| {
@@ -325,7 +326,15 @@ impl Engine {
                     .chain(available.iter().map(|(_, wanted)| wanted))
                     .map(|w| w.part.id)
                     .collect();
-                Ok((missing, available, job::history(c, &parts)?))
+                let mut titles = HashMap::new();
+                for wanted in &missing {
+                    let title_id = wanted.part.title_id;
+                    if let Entry::Vacant(entry) = titles.entry(title_id) {
+                        let kind = want::title(c, title_id)?.kind;
+                        entry.insert((kind, want::parts(c, title_id)?));
+                    }
+                }
+                Ok((missing, available, job::history(c, &parts)?, titles))
             })
             .await?;
         let jobs = |id: PartId| history.get(&id).map_or(&[][..], Vec::as_slice);
@@ -341,20 +350,21 @@ impl Engine {
                 (wanted, at)
             }),
         );
-        let taken = pacer.take(now, due.len());
+        let starts = job_starts(&due, &titles);
+        let taken = pacer.take(now, starts.len());
         drop(pacer);
         if taken == 0 {
             return Ok(());
         }
-        let starts: Vec<WantedPart> = due.into_iter().take(taken).collect();
+        let starts: Vec<(WantId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
         let shadow = self.inner.settings.shadow;
         let started = self
             .inner
             .store
             .call(move |c| {
                 let mut started = 0;
-                for wanted in &starts {
-                    started += job::start(c, wanted.want_id, &[wanted.part.id], shadow)?.len();
+                for (want_id, parts) in starts {
+                    started += job::start(c, want_id, &[parts], shadow)?.len();
                 }
                 Ok(started)
             })
@@ -382,8 +392,8 @@ impl Engine {
             .flatten()
     }
 
-    /// Starts a Job for each `missing` Part, and for each `available` one below its
-    /// Profile's cutoff. Parts outside the Scope are `skipped`.
+    /// Starts a Job for each `missing` Part, or each whole missing season, and for each
+    /// `available` Part below its Profile's cutoff. Parts outside the Scope are `skipped`.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
         let (want, parts) = self
@@ -430,18 +440,19 @@ impl Engine {
                 Ok(on_disk_by_part)
             })
             .await?;
+        let mut groups = schedule::search_groups(want.title.kind, &parts, &missing);
         // Asked for, so the upgrade interval doesn't apply.
         if let Ok(profile) = self.inner.plugins.profiles.get(&want.profile_id) {
             for (part_id, file) in on_disk {
                 if file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file)) {
-                    missing.push(part_id);
+                    groups.push(vec![part_id]);
                 }
             }
         }
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, want_id, &missing, shadow))
+            .call(move |connection| job::start(connection, want_id, &groups, shadow))
             .await?;
         if !jobs.is_empty() {
             self.inner.wake.notify_one();
@@ -451,24 +462,33 @@ impl Engine {
 
     async fn advance(&self, running: &JobRow) -> Result<Advanced, StoreError> {
         let job = &running.job;
-        let (want_id, part_id) = (job.want_id, job.part_id);
-        let (want, part) = self
+        let want_id = job.want_id;
+        let (want, parts) = self
             .inner
             .store
-            .call(move |c| Ok((want::get(c, want_id)?, want::part(c, part_id)?)))
+            .call(move |c| {
+                let want = want::get(c, want_id)?;
+                let parts = want::parts(c, want.title.id)?;
+                Ok((want, parts))
+            })
             .await?;
-        let stop = stop_reason(want.state, part.state);
+        let held: Vec<Part> = parts
+            .iter()
+            .filter(|part| job.part_ids.contains(&part.id))
+            .cloned()
+            .collect();
+        let stop = stop_reason(want.state, &held);
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
             _ if want.state == WantState::Paused => return Ok(Advanced::Waiting),
             (_, Stage::Search | Stage::Decide, _, _) => {
-                Some(self.search_and_decide(job, &want, &part).await)
+                Some(self.search_and_decide(job, &want, &held, parts).await)
             }
             (_, Stage::Fetch, Some(release), None) => self.fetch(release).await,
             (_, Stage::Fetch, _, Some(id)) => self.watch(id).await,
             (_, Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
                 let release_name = release.as_ref().map(|r| r.name.as_str());
-                self.process_and_place(job, &want, part, release_name, id)
+                self.process_and_place(job, &want, held, release_name, id)
                     .await
             }
             (_, stage, _, _) => Some(stopped(Stop {
@@ -490,7 +510,7 @@ impl Engine {
             .store
             .call(move |c| job::apply(c, &job, transition))
             .await?;
-        if let Some(event) = applied.event {
+        for event in applied.events {
             self.inner.bus.publish(event);
         }
         for file in applied.retired {
@@ -501,10 +521,16 @@ impl Engine {
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
     /// results of a half-done run were never written.
-    async fn search_and_decide(&self, job: &Job, want: &Want, part: &Part) -> Transition {
+    async fn search_and_decide(
+        &self,
+        job: &Job,
+        want: &Want,
+        held: &[Part],
+        parts: Vec<Part>,
+    ) -> Transition {
         let plugins = &self.inner.plugins;
         let title = &want.title;
-        let query = search_query(title, part);
+        let query = search_query(title, held);
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let indexers = plugins.indexers.indexers();
@@ -549,13 +575,37 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        let (part_id, title_id) = (job.part_id, title.id);
+        let available: Vec<PartId> = parts
+            .iter()
+            .filter(|part| part.state == PartState::Available)
+            .map(|part| part.id)
+            .collect();
         let read = self
             .inner
             .store
-            .call(move |c| Ok((on_disk(c, part_id)?, want::parts(c, title_id)?)))
+            .call(move |c| {
+                let mut files = HashMap::new();
+                let mut sharing = HashMap::new();
+                for part_id in available {
+                    let Some(file) = media_file::live(c, part_id)?.into_iter().next() else {
+                        continue;
+                    };
+                    let others = media_file::sharing(c, &file)?;
+                    if !others.is_empty() {
+                        sharing.insert(part_id, others);
+                    }
+                    files.insert(
+                        part_id,
+                        OnDisk {
+                            quality: file.quality,
+                            revision: file.revision,
+                        },
+                    );
+                }
+                Ok((files, sharing))
+            })
             .await;
-        let (on_disk, parts) = match read {
+        let (on_disk, sharing) = match read {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -569,22 +619,17 @@ impl Engine {
         };
         let found = releases.len();
         let parser = bowerbird_parser::for_kind(title.kind);
-        let (decide_title, decide_part) = (title.clone(), part.clone());
+        let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         // Script Rules are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &decide_title,
-                part: &decide_part,
+                job_parts: &job_parts,
                 parts: &parts,
+                on_disk: &on_disk,
+                sharing: &sharing,
             };
-            decide::decide(
-                parser,
-                &profile,
-                &chain,
-                &wanted,
-                on_disk.as_ref(),
-                releases,
-            )
+            decide::decide(parser, &profile, &chain, &wanted, releases)
         })
         .await;
         let (judged, best) = match decided {
@@ -623,6 +668,7 @@ impl Engine {
             // Kept so `job_list` shows what a shadow run would have grabbed.
             return Transition {
                 release: Some(chosen.release.clone()),
+                parts: Some(chosen.held.clone()),
                 ..ended(Stage::Decide, JobState::Shadowed, PartState::Missing, steps)
             };
         }
@@ -634,8 +680,9 @@ impl Engine {
             release: Some(chosen.release.clone()),
             client_download_id: None,
             steps,
-            event: None,
-            media_file: None,
+            events: Vec::new(),
+            parts: Some(chosen.held.clone()),
+            media_files: Vec::new(),
             retire: false,
         }
     }
@@ -670,8 +717,9 @@ impl Engine {
                     release: None,
                     client_download_id: Some(id),
                     steps: vec![step],
-                    event: None,
-                    media_file: None,
+                    events: Vec::new(),
+                    parts: None,
+                    media_files: Vec::new(),
                     retire: false,
                 })
             }
@@ -709,8 +757,9 @@ impl Engine {
                     StepOutcome::Ok,
                     format!("completed, {} files", status.files.len()),
                 )],
-                event: None,
-                media_file: None,
+                events: Vec::new(),
+                parts: None,
+                media_files: Vec::new(),
                 retire: false,
             }),
             DownloadState::Failed => Some(stopped(Stop {
@@ -729,7 +778,7 @@ impl Engine {
     }
 
     /// Ends the Job `cancelled` and deletes its Download, unless another running Job holds
-    /// it (a season pack). Safe: placing ends a Job, so a running one has placed nothing,
+    /// it. Safe: placing ends a Job, so a running one has placed nothing,
     /// and Fetch refuses a Download outside Bowerbird's category. `None` while the client
     /// is unreachable.
     async fn cancel(&self, job: &Job, reason: &str) -> Option<Transition> {
@@ -819,7 +868,7 @@ impl Engine {
         &self,
         job: &Job,
         want: &Want,
-        part: Part,
+        held: Vec<Part>,
         release_name: Option<&str>,
         id: &ClientDownloadId,
     ) -> Option<Transition> {
@@ -842,7 +891,7 @@ impl Engine {
                 &workspace_dir,
                 &want.title,
                 &want.library_id,
-                part,
+                held,
                 release_name,
                 status.files,
             )
@@ -860,13 +909,15 @@ impl Engine {
         })
     }
 
-    /// `Err` holds the step results up to the one that gave up.
+    /// Places each matched video once and records it for every Part it holds. Ends well
+    /// only when every held Part still wanted has a file. `Err` holds the step results up
+    /// to a Step that gave up on all of them.
     async fn place(
         &self,
         workspace_dir: &Path,
         title: &Title,
         library_id: &LibraryId,
-        part: Part,
+        held: Vec<Part>,
         release_name: Option<&str>,
         files: Vec<DownloadFile>,
     ) -> Result<Transition, Vec<NewStepResult>> {
@@ -899,24 +950,6 @@ impl Engine {
             }
             workspace.files
         };
-        let matches = plugins
-            .matcher
-            .match_files(title, std::slice::from_ref(&part), &files);
-        let Some(file) = matches.into_iter().find(|m| m.part_id == part.id) else {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                "matcher",
-                StepOutcome::Failed,
-                format!("no file of {} matched the Part", files.len()),
-            ));
-            return Err(steps);
-        };
-        steps.push(NewStepResult::new(
-            Stage::Place,
-            "matcher",
-            StepOutcome::Ok,
-            file.path.display().to_string(),
-        ));
         let library = self.inner.libraries.borrow().get(library_id).cloned();
         let Some(library) = library else {
             steps.push(NewStepResult::new(
@@ -927,66 +960,129 @@ impl Engine {
             ));
             return Err(steps);
         };
+        // A Part skipped since the grab is not placed.
+        let wanted: Vec<Part> = held
+            .into_iter()
+            .filter(|part| part.state != PartState::Skipped)
+            .collect();
+        let matches = plugins.matcher.match_files(title, &wanted, &files);
+        // One video per path, with every Part it holds, in the Parts' order.
+        let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
+        for part in &wanted {
+            let Some(found) = matches.iter().find(|m| m.part_id == part.id) else {
+                continue;
+            };
+            match videos.iter_mut().find(|(path, _)| *path == found.path) {
+                Some((_, parts)) => parts.push(part),
+                None => videos.push((found.path.clone(), vec![part])),
+            }
+        }
         // The Release names quality and edition better than a file inside it.
         let parser = bowerbird_parser::for_kind(title.kind);
-        let parsed = match release_name {
-            Some(name) => parser.parse(name),
-            None => parser.parse(&file.path.file_name().unwrap_or_default().to_string_lossy()),
-        };
-        let extension = file.path.extension().and_then(|e| e.to_str());
-        let placed_path = match extension {
-            Some(extension) => {
-                naming::placed_path(&library.naming, title, &part, &parsed, extension)
-                    .map_err(|error| error.to_string())
+        let mut media_files = Vec::new();
+        let mut events = Vec::new();
+        for (path, parts) in videos {
+            let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
+            let mut matched = NewStepResult::new(
+                Stage::Place,
+                "matcher",
+                StepOutcome::Ok,
+                path.display().to_string(),
+            );
+            if wanted.len() > 1 {
+                matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
-            None => Err(format!("{} has no extension", file.path.display())),
-        };
-        let placed_path = match placed_path {
-            Ok(path) => path,
-            Err(reason) => {
-                steps.push(NewStepResult::new(
-                    Stage::Place,
-                    "naming",
-                    StepOutcome::Failed,
-                    reason,
-                ));
+            steps.push(matched);
+            let parsed = match release_name {
+                Some(name) => parser.parse(name),
+                None => parser.parse(&path.file_name().unwrap_or_default().to_string_lossy()),
+            };
+            let placed_path = match path.extension().and_then(|e| e.to_str()) {
+                // A multi-episode file is named for its first episode.
+                Some(extension) => {
+                    naming::placed_path(&library.naming, title, parts[0], &parsed, extension)
+                        .map_err(|error| error.to_string())
+                }
+                None => Err(format!("{} has no extension", path.display())),
+            };
+            let placed_path = match placed_path {
+                Ok(placed_path) => placed_path,
+                Err(reason) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "naming",
+                        StepOutcome::Failed,
+                        reason,
+                    ));
+                    continue;
+                }
+            };
+            let destination = DestinationPath::new(library.path.join(placed_path.as_str()));
+            let placed = match plugins
+                .placer
+                .place(
+                    SourcePath::new(&path),
+                    destination,
+                    library.storage.methods(),
+                )
+                .await
+            {
+                Ok(placed) => placed,
+                Err(error) => {
+                    steps.push(failed(Stage::Place, "placer", error));
+                    continue;
+                }
+            };
+            steps.push(NewStepResult::new(
+                Stage::Place,
+                "placer",
+                StepOutcome::Ok,
+                format!("{placed_path} by {}, {} bytes", placed.method, placed.bytes),
+            ));
+            for part in parts {
+                media_files.push(NewMediaFile {
+                    part_id: part.id,
+                    library_id: library_id.clone(),
+                    path: placed_path.clone(),
+                    bytes: placed.bytes,
+                    quality: parsed.quality,
+                    revision: parsed.revision,
+                });
+                events.push(Event::PartAvailable {
+                    title: title.clone(),
+                    part: Part {
+                        state: PartState::Available,
+                        ..part.clone()
+                    },
+                });
+            }
+        }
+        let without: Vec<String> = wanted
+            .iter()
+            .filter(|part| !media_files.iter().any(|file| file.part_id == part.id))
+            .map(decide::label)
+            .collect();
+        if !without.is_empty() {
+            let reason = match wanted.as_slice() {
+                [_] => format!("no file of {} matched the Part", files.len()),
+                _ => format!("no file placed for {}", without.join(", ")),
+            };
+            steps.push(NewStepResult::new(
+                Stage::Place,
+                "matcher",
+                StepOutcome::Failed,
+                reason,
+            ));
+            if media_files.is_empty() {
                 return Err(steps);
             }
-        };
-        let destination = DestinationPath::new(library.path.join(placed_path.as_str()));
-        let placed = match plugins
-            .placer
-            .place(
-                SourcePath::new(&file.path),
-                destination,
-                library.storage.methods(),
-            )
-            .await
-        {
-            Ok(placed) => placed,
-            Err(error) => {
-                steps.push(failed(Stage::Place, "placer", error));
-                return Err(steps);
-            }
-        };
-        steps.push(NewStepResult::new(
-            Stage::Place,
-            "placer",
-            StepOutcome::Ok,
-            format!("{placed_path} by {}, {} bytes", placed.method, placed.bytes),
-        ));
-        let media_file = NewMediaFile {
-            part_id: part.id,
-            library_id: library_id.clone(),
-            path: placed_path,
-            bytes: placed.bytes,
-            quality: parsed.quality,
-            revision: parsed.revision,
-        };
-        let part = Part {
-            state: PartState::Available,
-            ..part
-        };
+            // The placed Parts are recorded and go `available`; the rest need help.
+            return Ok(Transition {
+                media_files,
+                events,
+                ..ended(Stage::Place, JobState::Failed, PartState::NeedsHelp, steps)
+            });
+        }
         steps.push(NewStepResult::new(
             Stage::Announce,
             "event log",
@@ -1000,11 +1096,9 @@ impl Engine {
             release: None,
             client_download_id: None,
             steps,
-            event: Some(Event::PartAvailable {
-                title: title.clone(),
-                part,
-            }),
-            media_file: Some(media_file),
+            events,
+            parts: None,
+            media_files,
             retire: false,
         })
     }
@@ -1082,18 +1176,65 @@ impl Engine {
 }
 
 /// A show's Part by its season and number, or a daily show's by its air date: what
-/// release names give for it.
-fn search_query(title: &Title, part: &Part) -> SearchQuery {
-    let daily = title.kind == Kind::DailyShow && part.release_dates.air.is_some();
+/// release names give for it. Several Parts are one season (`schedule::search_groups`),
+/// asked for whole.
+fn search_query(title: &Title, parts: &[Part]) -> SearchQuery {
+    let part = parts.first();
+    let air = part.and_then(|part| part.release_dates.air.clone());
+    let daily = title.kind == Kind::DailyShow && air.is_some();
     SearchQuery {
         kind: title.kind,
         name: title.name.clone(),
         year: title.year,
         ids: title.ids.clone(),
-        season: part.season.filter(|_| !daily),
-        number: part.number.filter(|_| !daily),
-        air_date: part.release_dates.air.clone().filter(|_| daily),
+        season: part.and_then(|part| part.season).filter(|_| !daily),
+        number: part
+            .and_then(|part| part.number)
+            .filter(|_| !daily && parts.len() == 1),
+        air_date: air.filter(|_| daily),
     }
+}
+
+/// Due Parts as Jobs to start, in queue order: a Want's missing Parts grouped by
+/// `schedule::search_groups`, the rest alone.
+fn job_starts(
+    due: &[WantedPart],
+    titles: &HashMap<TitleId, (Kind, Vec<Part>)>,
+) -> Vec<(WantId, Vec<PartId>)> {
+    type Key = (WantId, TitleId, PartState);
+    let key = |wanted: &WantedPart| (wanted.want_id, wanted.part.title_id, wanted.part.state);
+    let mut buckets: Vec<(Key, Vec<PartId>)> = Vec::new();
+    for wanted in due {
+        match buckets.iter_mut().find(|(k, _)| *k == key(wanted)) {
+            Some((_, ids)) => ids.push(wanted.part.id),
+            None => buckets.push((key(wanted), vec![wanted.part.id])),
+        }
+    }
+    let grouped: Vec<(Key, Vec<Vec<PartId>>)> = buckets
+        .into_iter()
+        .map(|((want_id, title_id, state), ids)| {
+            let groups = match titles.get(&title_id) {
+                Some((kind, parts)) if state == PartState::Missing => {
+                    schedule::search_groups(*kind, parts, &ids)
+                }
+                _ => ids.iter().map(|id| vec![*id]).collect(),
+            };
+            ((want_id, title_id, state), groups)
+        })
+        .collect();
+    let mut starts: Vec<(WantId, Vec<PartId>)> = Vec::new();
+    for wanted in due {
+        let Some((_, groups)) = grouped.iter().find(|(k, _)| *k == key(wanted)) else {
+            continue;
+        };
+        let group = groups.iter().find(|group| group.contains(&wanted.part.id));
+        if let Some(group) = group
+            && !starts.iter().any(|(_, started)| started == group)
+        {
+            starts.push((wanted.want_id, group.clone()));
+        }
+    }
+    starts
 }
 
 /// The Part's newest live media file, as an upgrade is measured against it.
@@ -1108,12 +1249,13 @@ fn on_disk(
     }))
 }
 
-/// Why a running Job stops at this Step boundary, if it does. A paused Want only waits.
-fn stop_reason(want: WantState, part: PartState) -> Option<&'static str> {
+/// Why a running Job stops at this Step boundary, if it does. A paused Want only waits,
+/// and a Job goes on while any Part it holds is still in the Scope.
+fn stop_reason(want: WantState, held: &[Part]) -> Option<&'static str> {
     if want == WantState::Cancelled {
         Some("want cancelled")
-    } else if part == PartState::Skipped {
-        Some("the Part left the Want's Scope")
+    } else if held.iter().all(|part| part.state == PartState::Skipped) {
+        Some("every Part it holds left the Want's Scope")
     } else {
         None
     }
@@ -1151,8 +1293,9 @@ fn ended(
         release: None,
         client_download_id: None,
         steps,
-        event: None,
-        media_file: None,
+        events: Vec::new(),
+        parts: None,
+        media_files: Vec::new(),
         retire: false,
     }
 }

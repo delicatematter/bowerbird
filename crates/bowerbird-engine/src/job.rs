@@ -22,6 +22,7 @@ pub const MIGRATIONS: Migrations = Migrations {
     steps: &[
         include_str!("../migrations/0001_job.sql"),
         include_str!("../migrations/0002_match_attempt.sql"),
+        include_str!("../migrations/0003_job_part.sql"),
     ],
 };
 
@@ -40,13 +41,14 @@ text_enum! {
     pub enum JobState ("job state") {
         /// Not done; the worker picks it up, also after a restart.
         Running = "running",
-        /// The Part is in the Library.
+        /// Every Part it holds that is still wanted is in the Library.
         Succeeded = "succeeded",
-        /// Ended without the Part; the last step result says why.
+        /// Ended without some of its Parts; the last step result says which and why.
         Failed = "failed",
         /// Stopped after Decide in shadow mode, nothing grabbed.
         Shadowed = "shadowed",
-        /// Stopped at a Step boundary: its Want was cancelled or its Part left the Scope.
+        /// Stopped at a Step boundary: its Want was cancelled or every Part it holds left
+        /// the Scope.
         Cancelled = "cancelled",
     }
 }
@@ -64,7 +66,8 @@ text_enum! {
 pub struct Job {
     pub id: JobId,
     pub want_id: WantId,
-    pub part_id: PartId,
+    /// The Parts it searches for until Decide, then the Parts its Release holds.
+    pub part_ids: Vec<PartId>,
     /// The Stage it is in, or ended in.
     pub stage: Stage,
     pub state: JobState,
@@ -140,10 +143,13 @@ pub(crate) struct Transition {
     pub release: Option<Release>,
     pub client_download_id: Option<ClientDownloadId>,
     pub steps: Vec<NewStepResult>,
-    pub event: Option<Event>,
-    /// Recorded with the rest, so a later `library_scan` knows the file.
-    pub media_file: Option<NewMediaFile>,
-    /// Mark the Part's other media files replaced by `media_file`. Only when the Profile
+    pub events: Vec<Event>,
+    /// The Job's Parts from here on; `None` keeps them. A Part let go goes back to
+    /// `missing`, and the Job never counts in its search history.
+    pub parts: Option<Vec<PartId>>,
+    /// Recorded with the rest, so a later `library_scan` knows the files.
+    pub media_files: Vec<NewMediaFile>,
+    /// Mark each Part's other media files replaced by its new one. Only when the Profile
     /// upgrades: otherwise a second file is kept beside the first.
     pub retire: bool,
 }
@@ -151,45 +157,51 @@ pub(crate) struct Transition {
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
-    pub event: Option<LoggedEvent>,
+    pub events: Vec<LoggedEvent>,
     /// Media files the new one replaced; their files are still in the Library.
     pub retired: Vec<MediaFile>,
 }
 
-/// One Job per Part given, each `running` at Search. A `missing` Part goes `searching`;
-/// an `available` one is an upgrade and stays `available`. Parts that already have a
-/// running Job, or are in any other state, are left out.
+/// One Job per group of Parts given, each `running` at Search. A `missing` Part goes
+/// `searching`; an `available` one is an upgrade and stays `available`. Parts that
+/// already have a running Job, or are in any other state, are left out of their group.
 pub(crate) fn start(
     connection: &mut Connection,
     want_id: WantId,
-    parts: &[PartId],
+    groups: &[Vec<PartId>],
     shadow: bool,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
     let mut ids = Vec::new();
-    for part_id in parts {
-        let state = want::part(&transaction, *part_id)?.state;
-        if !matches!(state, PartState::Missing | PartState::Available) {
+    for group in groups {
+        let mut parts = Vec::new();
+        for part_id in group {
+            let state = want::part(&transaction, *part_id)?.state;
+            if matches!(state, PartState::Missing | PartState::Available)
+                && held_elsewhere(&transaction, None, *part_id)?.is_none()
+            {
+                parts.push((*part_id, state));
+            }
+        }
+        if parts.is_empty() {
             continue;
         }
-        let inserted: Option<i64> = transaction
-            .query_row(
-                "INSERT INTO job (want_id, part_id, stage, state, shadow)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT DO NOTHING RETURNING id",
-                (
-                    want_id.get(),
-                    part_id.get(),
-                    Stage::Search.as_str(),
-                    JobState::Running.as_str(),
-                    shadow,
-                ),
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(id) = inserted else { continue };
-        if state == PartState::Missing {
-            want::set_part_state(&transaction, *part_id, PartState::Searching)?;
+        let id: i64 = transaction.query_row(
+            "INSERT INTO job (want_id, stage, state, shadow) VALUES (?1, ?2, ?3, ?4)
+             RETURNING id",
+            (
+                want_id.get(),
+                Stage::Search.as_str(),
+                JobState::Running.as_str(),
+                shadow,
+            ),
+            |row| row.get(0),
+        )?;
+        for (part_id, state) in parts {
+            hold(&transaction, JobId::new(id), part_id)?;
+            if state == PartState::Missing {
+                want::set_part_state(&transaction, part_id, PartState::Searching)?;
+            }
         }
         ids.push(JobId::new(id));
     }
@@ -199,6 +211,35 @@ pub(crate) fn start(
     }
     transaction.commit()?;
     Ok(jobs)
+}
+
+fn hold(connection: &Connection, job_id: JobId, part_id: PartId) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO job_part (job_id, part_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+        (job_id.get(), part_id.get()),
+    )?;
+    Ok(())
+}
+
+/// The running Job other than `job_id` that holds the Part: one Part, one running Job.
+fn held_elsewhere(
+    connection: &Connection,
+    job_id: Option<JobId>,
+    part_id: PartId,
+) -> Result<Option<JobId>, StoreError> {
+    let found = connection
+        .query_row(
+            "SELECT job.id FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job_part.part_id = ?1 AND job.state = ?2 AND job.id IS NOT ?3",
+            (
+                part_id.get(),
+                JobState::Running.as_str(),
+                job_id.map(JobId::get),
+            ),
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(found.map(JobId::new))
 }
 
 /// A Part with a media file stays `available` whatever its Job does: a failed upgrade
@@ -230,20 +271,45 @@ pub(crate) fn apply(
                 .map(ClientDownloadId::as_str),
         ),
     )?;
-    // A Part skipped mid-Job stays skipped; a placed file is still recorded below.
-    if want::part(&transaction, job.part_id)?.state != PartState::Skipped {
-        let mut part_state = transition.part_state;
-        if !media_file::live(&transaction, job.part_id)?.is_empty() {
-            part_state = PartState::Available;
+    let mut parts = job.part_ids.clone();
+    if let Some(now) = &transition.parts {
+        for part_id in now {
+            if let Some(other) = held_elsewhere(&transaction, Some(job.id), *part_id)? {
+                return Err(StoreError::Conflict(format!(
+                    "part {part_id} is held by job {other}"
+                )));
+            }
+            hold(&transaction, job.id, *part_id)?;
         }
-        want::set_part_state(&transaction, job.part_id, part_state)?;
+        for part_id in &parts {
+            if now.contains(part_id) {
+                continue;
+            }
+            transaction.execute(
+                "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
+                (job.id.get(), part_id.get()),
+            )?;
+            settle(&transaction, *part_id, PartState::Missing)?;
+        }
+        parts.clone_from(now);
     }
     let mut retired = Vec::new();
-    if let Some(file) = &transition.media_file {
+    for file in &transition.media_files {
         let id = media_file::record(&transaction, file)?;
         if transition.retire {
-            retired = media_file::retire(&transaction, job.part_id, id)?;
+            retired.extend(media_file::retire(&transaction, file.part_id, id)?);
         }
+    }
+    // A multi-episode file stays while any Part still lives in it.
+    let mut kept = Vec::new();
+    for file in retired {
+        if media_file::sharing(&transaction, &file)?.is_empty() {
+            kept.push(file);
+        }
+    }
+    let retired = kept;
+    for part_id in parts {
+        settle(&transaction, part_id, transition.part_state)?;
     }
     for step in &transition.steps {
         transaction.execute(
@@ -260,16 +326,28 @@ pub(crate) fn apply(
             ),
         )?;
     }
-    let event = transition
-        .event
-        .as_ref()
-        .map(|event| event_log::append(&transaction, event))
-        .transpose()?;
+    let mut events = Vec::new();
+    for event in &transition.events {
+        events.push(event_log::append(&transaction, event)?);
+    }
     transaction.commit()?;
-    Ok(Applied { event, retired })
+    Ok(Applied { events, retired })
 }
 
-/// Whether another running Job holds the same Download, as Parts of one season pack do.
+/// A Part skipped mid-Job stays skipped, and one with a live media file stays available.
+fn settle(connection: &Connection, part_id: PartId, state: PartState) -> Result<(), StoreError> {
+    if want::part(connection, part_id)?.state == PartState::Skipped {
+        return Ok(());
+    }
+    let state = if media_file::live(connection, part_id)?.is_empty() {
+        state
+    } else {
+        PartState::Available
+    };
+    want::set_part_state(connection, part_id, state)
+}
+
+/// Whether another running Job holds the same Download.
 pub(crate) fn download_shared(
     connection: &Connection,
     job_id: JobId,
@@ -289,8 +367,9 @@ pub(crate) fn download_shared(
     Ok(found.is_some())
 }
 
-const SELECT: &str = "SELECT id, want_id, part_id, stage, state, shadow, release,
-        client_download_id, started_at, updated_at FROM job";
+const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
+        started_at, updated_at,
+        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id) FROM job";
 
 pub(crate) fn get(connection: &Connection, id: JobId) -> Result<JobRow, StoreError> {
     connection
@@ -317,9 +396,10 @@ pub(crate) fn history(
     let ids: Vec<i64> = parts.iter().map(|id| id.get()).collect();
     let mut statement = connection.prepare(
         "SELECT part_id, state, unixepoch(updated_at) FROM (
-             SELECT part_id, state, updated_at, id,
-                 row_number() OVER (PARTITION BY part_id ORDER BY id DESC) AS n
-             FROM job WHERE part_id IN (SELECT value FROM json_each(?1)))
+             SELECT job_part.part_id, job.state, job.updated_at, job.id,
+                 row_number() OVER (PARTITION BY job_part.part_id ORDER BY job.id DESC) AS n
+             FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job_part.part_id IN (SELECT value FROM json_each(?1)))
          WHERE n <= ?2 ORDER BY part_id, id DESC",
     )?;
     let rows = statement.query_map((serde_json::to_string(&ids)?, HISTORY), |row| {
@@ -393,24 +473,27 @@ pub(crate) fn steps(connection: &Connection, id: JobId) -> Result<Vec<StepResult
 }
 
 fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
-    let release: Option<String> = row.get(6)?;
+    let release: Option<String> = row.get(5)?;
     let release = release
         .map(|text| serde_json::from_str::<Release>(&text))
         .transpose()
-        .map_err(|e| invalid(6, e))?;
-    let client_download_id: Option<String> = row.get(7)?;
+        .map_err(|e| invalid(5, e))?;
+    let client_download_id: Option<String> = row.get(6)?;
+    let parts: String = row.get(9)?;
+    let mut part_ids: Vec<PartId> = serde_json::from_str(&parts).map_err(|e| invalid(9, e))?;
+    part_ids.sort_unstable();
     Ok(JobRow {
         job: Job {
             id: JobId::new(row.get(0)?),
             want_id: WantId::new(row.get(1)?),
-            part_id: PartId::new(row.get(2)?),
-            stage: parsed(row, 3)?,
-            state: parsed(row, 4)?,
-            shadow: row.get(5)?,
+            part_ids,
+            stage: parsed(row, 2)?,
+            state: parsed(row, 3)?,
+            shadow: row.get(4)?,
             release_name: release.as_ref().map(|release| release.name.clone()),
             client_download_id: client_download_id.map(ClientDownloadId::new),
-            started_at: row.get(8)?,
-            updated_at: row.get(9)?,
+            started_at: row.get(7)?,
+            updated_at: row.get(8)?,
         },
         release,
     })
@@ -427,4 +510,54 @@ where
 
 fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::{Connection, TransactionBehavior};
+
+    use super::MIGRATIONS;
+
+    #[test]
+    fn job_part_migration_keeps_step_results() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", "ON")
+            .unwrap();
+        let earlier = bowerbird_store::MIGRATIONS
+            .steps
+            .iter()
+            .chain(bowerbird_library::MIGRATIONS.steps)
+            .chain(&MIGRATIONS.steps[..2]);
+        for step in earlier {
+            connection.execute_batch(step).unwrap();
+        }
+        connection
+            .execute_batch(
+                r#"INSERT INTO title (id, kind, name) VALUES (1, 'film', 'Dune');
+                INSERT INTO part (id, title_id, state) VALUES (1, 1, 'available');
+                INSERT INTO want (id, title_id, scope, profile_id, library_id)
+                    VALUES (1, 1, '"all"', 'hd', 'films');
+                INSERT INTO job (id, want_id, part_id, stage, state, shadow)
+                    VALUES (1, 1, 1, 'place', 'done', 0);
+                INSERT INTO step_result (job_id, stage, step, outcome, reason)
+                    VALUES (1, 'place', 'placed', 'ok', 'placed');"#,
+            )
+            .unwrap();
+        // As the store runs it: one IMMEDIATE transaction, foreign keys on.
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        transaction.execute_batch(MIGRATIONS.steps[2]).unwrap();
+        transaction.commit().unwrap();
+        let row: (i64, i64, i64) = connection
+            .query_row(
+                "SELECT job_part.part_id, step_result.job_id, count(*)
+                 FROM job_part JOIN step_result USING (job_id)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (1, 1, 1));
+    }
 }

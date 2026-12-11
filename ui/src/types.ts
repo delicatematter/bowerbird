@@ -149,7 +149,7 @@ export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "annou
 export type Job = {
   id: number;
   want_id: number;
-  part_id: number;
+  part_ids: number[];
   stage: Stage;
   state: JobState;
   shadow: boolean;
