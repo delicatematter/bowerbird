@@ -48,6 +48,8 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 | `paused` | Held by a person or agent. |
 | `cancelled` | Withdrawn; files stay. |
 
+**Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in a pending Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
+
 ## Part states
 
 Rust `PartState`, column `state`.
@@ -62,6 +64,8 @@ Rust `PartState`, column `state`.
 | `available` | In the Library. |
 | `needs_help` | A Processor or the Matcher gave up. |
 | `skipped` | Outside the Want's scope. |
+
+**Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital or physical date, or 90 days after cinema when neither is known. Out decides `missing` over `unreleased`.
 
 ## Job states
 
@@ -119,7 +123,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
-| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. |
+| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. |
 | Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |

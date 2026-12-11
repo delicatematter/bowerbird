@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{PartId, TitleId};
+use crate::plugin::ReleaseDates;
 use crate::text_enum;
 
 text_enum! {
@@ -25,4 +26,6 @@ pub struct Part {
     /// Shows numbered by season; `None` for a film.
     pub season: Option<u32>,
     pub number: Option<u32>,
+    #[serde(default)]
+    pub release_dates: ReleaseDates,
 }

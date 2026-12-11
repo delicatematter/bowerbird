@@ -712,8 +712,8 @@ async fn remove_dir(dir: PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bowerbird_core::Kind;
     use bowerbird_core::id::TitleId;
+    use bowerbird_core::{ExternalIds, Kind};
 
     #[test]
     fn films_go_in_a_folder_named_like_the_file() {
@@ -726,6 +726,7 @@ mod tests {
             kind: Kind::Film,
             name: "Face/Off".into(),
             year: Some(1997),
+            ids: ExternalIds::default(),
         };
         let destination = destination(&library, &title, Path::new("/dl/x/face.off.mkv"));
         assert_eq!(

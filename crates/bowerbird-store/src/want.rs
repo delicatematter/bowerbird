@@ -3,8 +3,10 @@
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::plugin::{ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    Event, EventBus, Kind, Part, PartState, Scope, StoredWantState, Title, Want, WantState,
+    Event, EventBus, ExternalIds, Kind, Part, PartState, Scope, StoredWantState, Title, Want,
+    WantState,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -49,6 +51,74 @@ pub fn add(
     )?;
     let want = get(&transaction, WantId::new(transaction.last_insert_rowid()))?;
     let event = event_log::append(&transaction, &Event::WantAdded { want: want.clone() })?;
+    transaction.commit()?;
+    bus.publish(event);
+    Ok(want)
+}
+
+/// Fills a pending Want's Title from a metadata source and adds its Parts, each
+/// `missing` or `unreleased` by its release dates on `today`. The Want leaves `pending`,
+/// so its state derives from the Parts from now on. Publishes `want_matched`.
+pub fn match_title(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: WantId,
+    metadata: &TitleMetadata,
+    today: &str,
+) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    let want = get(&transaction, id)?;
+    if want.state != WantState::Pending {
+        return Err(StoreError::Conflict(format!(
+            "want {id} is {}, not pending",
+            want.state
+        )));
+    }
+    if metadata.kind != want.title.kind {
+        return Err(StoreError::Conflict(format!(
+            "want {id} is a {}, the match a {}",
+            want.title.kind, metadata.kind
+        )));
+    }
+    transaction.execute(
+        "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = ?4, imdb_id = ?5 WHERE id = ?1",
+        (
+            want.title.id.get(),
+            &metadata.name,
+            metadata.year,
+            metadata
+                .ids
+                .tmdb_id
+                .map(i64::try_from)
+                .transpose()
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
+            &metadata.ids.imdb_id,
+        ),
+    )?;
+    for part in &metadata.parts {
+        let state = if part.release_dates.is_out(today) {
+            PartState::Missing
+        } else {
+            PartState::Unreleased
+        };
+        let dates = &part.release_dates;
+        transaction.execute(
+            "INSERT INTO part (title_id, state, season, number, cinema, digital, physical)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            (
+                want.title.id.get(),
+                state.as_str(),
+                part.season,
+                part.number,
+                &dates.cinema,
+                &dates.digital,
+                &dates.physical,
+            ),
+        )?;
+    }
+    transaction.execute("UPDATE want SET state = NULL WHERE id = ?1", [id.get()])?;
+    let want = get(&transaction, id)?;
+    let event = event_log::append(&transaction, &Event::WantMatched { want: want.clone() })?;
     transaction.commit()?;
     bus.publish(event);
     Ok(want)
@@ -164,7 +234,8 @@ pub fn comparable(name: &str) -> String {
     kept.flat_map(char::to_lowercase).collect()
 }
 
-const PART_SELECT: &str = "SELECT id, title_id, state, season, number FROM part";
+const PART_SELECT: &str =
+    "SELECT id, title_id, state, season, number, cinema, digital, physical FROM part";
 
 fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     Ok(Part {
@@ -173,11 +244,17 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
         state: parsed(row, 2)?,
         season: row.get(3)?,
         number: row.get(4)?,
+        release_dates: ReleaseDates {
+            cinema: row.get(5)?,
+            digital: row.get(6)?,
+            physical: row.get(7)?,
+        },
     })
 }
 
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
-        want.added_at, title.id, title.kind, title.name, title.year
+        want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
+        title.imdb_id
     FROM want JOIN title ON title.id = want.title_id";
 
 /// A `want` row before its state is derived from the Parts.
@@ -210,6 +287,14 @@ impl WantRow {
                 kind: parsed(row, 7)?,
                 name: row.get(8)?,
                 year: row.get(9)?,
+                ids: ExternalIds {
+                    tmdb_id: row
+                        .get::<_, Option<i64>>(10)?
+                        .map(u64::try_from)
+                        .transpose()
+                        .map_err(|e| invalid(10, e))?,
+                    imdb_id: row.get(11)?,
+                },
             },
         })
     }

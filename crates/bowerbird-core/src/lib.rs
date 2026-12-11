@@ -3,6 +3,7 @@
 //! them. Tables and engine stages live in their own crates.
 
 pub mod config;
+pub mod date;
 pub mod event;
 mod event_bus;
 #[cfg(feature = "fake")]

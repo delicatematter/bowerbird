@@ -22,7 +22,10 @@ pub struct Migrations {
 /// Want, Title, Part and the event log. Applied before every other area's.
 pub const MIGRATIONS: Migrations = Migrations {
     area: "store",
-    steps: &[include_str!("../migrations/0001_model.sql")],
+    steps: &[
+        include_str!("../migrations/0001_model.sql"),
+        include_str!("../migrations/0002_ids_and_release_dates.sql"),
+    ],
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +46,9 @@ pub enum StoreError {
     },
     #[error("{0} not found")]
     NotFound(String),
+    /// The row is not in a state that allows the change.
+    #[error("{0}")]
+    Conflict(String),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -66,6 +72,7 @@ impl From<StoreError> for OperationError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
+            StoreError::Conflict(_) => Self::new(ErrorKind::Conflict, error.to_string()),
             StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
                 .with_hint("check the store path in settings and that it is writable"),
             StoreError::NewerMigrations { .. } => {

@@ -1,0 +1,94 @@
+//! Calendar dates as `YYYY-MM-DD` text, the form metadata sources give and the store
+//! keeps. Day arithmetic only, so no date crate.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Today in UTC.
+pub fn today() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    let (year, month, day) = civil(i64::try_from(seconds / 86_400).unwrap_or(0));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Days since 1970-01-01; `None` unless `date` starts with `YYYY-MM-DD`, so a timestamp
+/// such as TMDB's `2021-10-22T00:00:00.000Z` reads as its date.
+pub fn days(date: &str) -> Option<i64> {
+    let year: i64 = date.get(0..4)?.parse().ok()?;
+    let month: i64 = date.get(5..7)?.parse().ok()?;
+    let day: i64 = date.get(8..10)?.parse().ok()?;
+    let separators = date.get(4..5) == Some("-") && date.get(7..8) == Some("-");
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !separators || !(1..=12).contains(&month) || !(1..=month_days).contains(&day) {
+        return None;
+    }
+    // Howard Hinnant's days_from_civil: years start in March, so the leap day is last.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let day_of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    Some(era * 146_097 + day_of_era - 719_468)
+}
+
+/// The inverse of [`days`].
+fn civil(days: i64) -> (i64, i64, i64) {
+    let days = days + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_and_civil_agree() {
+        assert_eq!(days("1970-01-01"), Some(0));
+        assert_eq!(days("2000-03-01"), Some(11_017));
+        assert_eq!(days("2024-02-29T00:00:00.000Z"), Some(19_782));
+        for day in [-1, 0, 59, 11_016, 19_782, 20_000, 60_000] {
+            let (y, m, d) = civil(day);
+            assert_eq!(days(&format!("{y:04}-{m:02}-{d:02}")), Some(day), "{day}");
+        }
+    }
+
+    #[test]
+    fn rejects_what_is_not_a_date() {
+        for text in [
+            "",
+            "2021",
+            "2021-13-01",
+            "2021-02-29",
+            "2021-04-31",
+            "2021/01/01",
+            "abcd-01-01",
+        ] {
+            assert_eq!(days(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn today_is_a_date() {
+        assert!(days(&today()).is_some_and(|d| d > 20_000), "{}", today());
+    }
+}

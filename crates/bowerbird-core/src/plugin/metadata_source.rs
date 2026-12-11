@@ -2,6 +2,7 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::date;
 use crate::operation::OperationError;
 use crate::title::{ExternalIds, Kind};
 
@@ -47,11 +48,78 @@ pub struct PartMetadata {
     pub release_dates: ReleaseDates,
 }
 
-/// `YYYY-MM-DD`, `None` when not announced. A film is out for us at its digital or
-/// physical date; the cinema date alone means only cams exist.
+/// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams
+/// exist; see [`ReleaseDates::is_out`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReleaseDates {
     pub cinema: Option<String>,
     pub digital: Option<String>,
     pub physical: Option<String>,
+}
+
+/// With neither a digital nor a physical date on record, a film counts as out this long
+/// after its cinema date: older films often have only that one.
+const CINEMA_ONLY_OUT_AFTER_DAYS: i64 = 90;
+
+impl ReleaseDates {
+    /// Whether a Part is out on `today` (`YYYY-MM-DD`), so Releases can exist.
+    pub fn is_out(&self, today: &str) -> bool {
+        let Some(today) = date::days(today) else {
+            return false;
+        };
+        let day = |date: &Option<String>| date.as_deref().and_then(date::days);
+        let announced = [day(&self.digital), day(&self.physical)];
+        if announced.iter().any(Option::is_some) {
+            return announced.into_iter().flatten().any(|day| day <= today);
+        }
+        day(&self.cinema).is_some_and(|day| day + CINEMA_ONLY_OUT_AFTER_DAYS <= today)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dates(cinema: Option<&str>, digital: Option<&str>, physical: Option<&str>) -> ReleaseDates {
+        ReleaseDates {
+            cinema: cinema.map(str::to_owned),
+            digital: digital.map(str::to_owned),
+            physical: physical.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn out_at_the_digital_or_physical_date() {
+        let film = dates(Some("2021-09-15"), Some("2021-11-23"), Some("2022-01-11"));
+        assert!(!film.is_out("2021-11-22"), "cinema only: cams");
+        assert!(film.is_out("2021-11-23"), "digital day");
+        let physical_only = dates(Some("2021-09-15"), None, Some("2022-01-11"));
+        assert!(!physical_only.is_out("2022-01-10"), "before physical");
+        assert!(physical_only.is_out("2022-01-11"), "physical day");
+    }
+
+    #[test]
+    fn an_announced_date_beats_the_cinema_rule() {
+        let film = dates(Some("2020-01-01"), Some("2030-01-01"), None);
+        assert!(!film.is_out("2026-01-01"), "digital is announced for later");
+    }
+
+    #[test]
+    fn cinema_only_is_out_after_ninety_days() {
+        let film = dates(Some("2021-01-01"), None, None);
+        assert!(!film.is_out("2021-03-31"), "day 89");
+        assert!(film.is_out("2021-04-01"), "day 90");
+    }
+
+    #[test]
+    fn no_dates_is_not_out() {
+        assert!(
+            !ReleaseDates::default().is_out("2026-01-01"),
+            "nothing known"
+        );
+        assert!(
+            !dates(None, Some("2021"), None).is_out("2026-01-01"),
+            "bad date"
+        );
+    }
 }

@@ -123,6 +123,7 @@ fn urgency(state: WantState) -> u8 {
 mod tests {
     use super::*;
     use crate::id::TitleId;
+    use crate::plugin::ReleaseDates;
     use PartState::{
         Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
     };
@@ -204,6 +205,7 @@ mod tests {
             state: Missing,
             season,
             number: Some(1),
+            release_dates: ReleaseDates::default(),
         };
         assert!(scope.covers(&part(Some(3))), "season 3 is chosen");
         assert!(!scope.covers(&part(Some(2))), "season 2 is not");

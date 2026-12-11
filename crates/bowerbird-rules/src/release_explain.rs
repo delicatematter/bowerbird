@@ -153,6 +153,7 @@ fn explain(
         kind: Kind::Film,
         name: input.title.clone(),
         year: input.year,
+        ids: ExternalIds::default(),
     };
     let mut explained = Vec::with_capacity(input.releases.len());
     for given in &input.releases {

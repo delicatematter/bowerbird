@@ -14,6 +14,10 @@ pub enum Event {
     WantAdded {
         want: Want,
     },
+    /// A metadata source filled in the Title and its Parts; the Want left `pending`.
+    WantMatched {
+        want: Want,
+    },
     ConfigApplied {
         changes: Vec<ConfigChange>,
     },
@@ -30,6 +34,7 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match self {
             Self::WantAdded { .. } => "want_added",
+            Self::WantMatched { .. } => "want_matched",
             Self::ConfigApplied { .. } => "config_applied",
             Self::PartAvailable { .. } => "part_available",
         }
@@ -53,6 +58,7 @@ mod tests {
                     kind: Kind::Film,
                     name: "Dune".into(),
                     year: None,
+                    ids: Default::default(),
                 },
                 scope: Scope::All,
                 profile_id: ProfileId::new("hd"),

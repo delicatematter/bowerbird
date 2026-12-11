@@ -19,6 +19,9 @@ pub struct Title {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
+    /// Empty until a metadata source matches the Title.
+    #[serde(default)]
+    pub ids: ExternalIds,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

@@ -315,6 +315,7 @@ dependencies = [
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-tmdb",
  "bowerbird-torznab",
  "bowerbird-ui",
  "clap",
@@ -615,6 +616,26 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-tmdb"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bowerbird-cache",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "futures",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]

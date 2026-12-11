@@ -108,9 +108,9 @@ fn tidy(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Kind;
     use bowerbird_core::id::TitleId;
     use bowerbird_core::plugin::Parser;
+    use bowerbird_core::{ExternalIds, Kind};
     use bowerbird_parser::FilmParser;
 
     use super::*;
@@ -121,6 +121,7 @@ mod tests {
             kind: Kind::Film,
             name: name.into(),
             year,
+            ids: ExternalIds::default(),
         }
     }
 

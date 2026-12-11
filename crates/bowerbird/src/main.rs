@@ -56,6 +56,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     bowerbird_store::register(&mut registry, &store, &bus)?;
     bowerbird_events::register(&mut registry, &store)?;
+    let tmdb = bowerbird_tmdb::Tmdb::new(settings.section()?, http.clone(), &caches)?;
+    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus)?;
     let auth = Auth::new(settings.section()?, store.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.

@@ -138,6 +138,7 @@ mod tests {
             kind: Kind::Film,
             name: "Alien".to_owned(),
             year: Some(1979),
+            ids: ExternalIds::default(),
         };
         let parsed = FilmParser.parse(name);
         chain.decide(&Candidate {

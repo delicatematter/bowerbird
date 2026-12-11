@@ -142,6 +142,7 @@ mod tests {
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
+            ids: ExternalIds::default(),
         }
     }
 

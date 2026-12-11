@@ -329,6 +329,7 @@ mod tests {
     use super::*;
     use crate::id::{IndexerId, PartId, TitleId};
     use crate::part::PartState;
+    use crate::plugin::ReleaseDates;
     use crate::release::DownloadLink;
     use crate::title::Kind;
 
@@ -380,6 +381,7 @@ mod tests {
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
+            ids: ExternalIds::default(),
         };
         let part = Part {
             id: PartId::new(1),
@@ -387,6 +389,7 @@ mod tests {
             state: PartState::Processing,
             season: None,
             number: None,
+            release_dates: ReleaseDates::default(),
         };
         let matches = matcher.match_files(&title, &[part], &status.files);
         assert_eq!(matches.len(), 1, "{matches:?}");

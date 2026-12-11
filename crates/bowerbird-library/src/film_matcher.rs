@@ -140,7 +140,8 @@ mod tests {
     use std::path::PathBuf;
 
     use bowerbird_core::id::{PartId, TitleId};
-    use bowerbird_core::{Kind, PartState, Resolution, Source};
+    use bowerbird_core::plugin::ReleaseDates;
+    use bowerbird_core::{ExternalIds, Kind, PartState, Resolution, Source};
 
     use super::*;
 
@@ -310,6 +311,7 @@ mod tests {
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
+            ids: ExternalIds::default(),
         };
         let part = Part {
             id: PartId::new(7),
@@ -317,6 +319,7 @@ mod tests {
             state: PartState::Downloading,
             season: None,
             number: None,
+            release_dates: ReleaseDates::default(),
         };
         let file = |path: &str, bytes: u64| DownloadFile {
             path: PathBuf::from(path),
