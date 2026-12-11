@@ -16,7 +16,7 @@ use crate::plugin::{
     Processor, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
-use crate::title::{ExternalIds, Title};
+use crate::title::{ExternalIds, Kind, Title};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
@@ -53,12 +53,15 @@ impl MetadataSource for FakeMetadataSource {
 
     fn lookup<'a>(
         &'a self,
+        kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         // Any one id in common is a match.
         let found = self.titles.iter().find(|t| {
-            (ids.tmdb_id.is_some() && t.ids.tmdb_id == ids.tmdb_id)
-                || (ids.imdb_id.is_some() && t.ids.imdb_id == ids.imdb_id)
+            t.kind == kind
+                && ((ids.tmdb_id.is_some() && t.ids.tmdb_id == ids.tmdb_id)
+                    || (ids.imdb_id.is_some() && t.ids.imdb_id == ids.imdb_id)
+                    || (ids.tvdb_id.is_some() && t.ids.tvdb_id == ids.tvdb_id))
         });
         let result = found
             .cloned()

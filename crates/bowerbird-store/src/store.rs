@@ -26,6 +26,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0001_model.sql"),
         include_str!("../migrations/0002_ids_and_release_dates.sql"),
         include_str!("../migrations/0003_scope.sql"),
+        include_str!("../migrations/0004_series.sql"),
     ],
 };
 

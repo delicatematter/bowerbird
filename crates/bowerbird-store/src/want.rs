@@ -83,18 +83,15 @@ pub fn match_title(
         )));
     }
     transaction.execute(
-        "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = ?4, imdb_id = ?5 WHERE id = ?1",
+        "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = ?4, imdb_id = ?5,
+         tvdb_id = ?6 WHERE id = ?1",
         (
             want.title.id.get(),
             &metadata.name,
             metadata.year,
-            metadata
-                .ids
-                .tmdb_id
-                .map(i64::try_from)
-                .transpose()
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
+            sql_id(metadata.ids.tmdb_id)?,
             &metadata.ids.imdb_id,
+            sql_id(metadata.ids.tvdb_id)?,
         ),
     )?;
     for part in &metadata.parts {
@@ -106,6 +103,100 @@ pub fn match_title(
     transaction.commit()?;
     bus.publish(event);
     Ok(want)
+}
+
+/// What [`refresh_title`] changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refreshed {
+    pub added: Vec<PartId>,
+    /// Parts whose release dates changed.
+    pub redated: Vec<PartId>,
+}
+
+/// Brings a matched Want's Parts up to date with its Title's metadata. A Part the
+/// metadata has and the Title lacks (by season and number) is added as
+/// [`Announced::Later`], so the Scope's `future` decides; an existing Part only gets its
+/// new release dates, never a new state, since it may be mid-Job or in the Library.
+/// Parts the metadata dropped stay: a file may hold one.
+pub fn refresh_title(
+    connection: &mut Connection,
+    id: WantId,
+    metadata: &TitleMetadata,
+    today: &str,
+) -> Result<Refreshed, StoreError> {
+    let transaction = connection.transaction()?;
+    let want = get(&transaction, id)?;
+    if want.state == WantState::Pending {
+        return Err(StoreError::Conflict(format!("want {id} is pending")));
+    }
+    let title_id = want.title.id;
+    // Ids a source learns later, such as a new show's TVDB id, fill in; none is lost.
+    transaction.execute(
+        "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
+         tvdb_id = COALESCE(?4, tvdb_id) WHERE id = ?1",
+        (
+            title_id.get(),
+            sql_id(metadata.ids.tmdb_id)?,
+            &metadata.ids.imdb_id,
+            sql_id(metadata.ids.tvdb_id)?,
+        ),
+    )?;
+    let existing = parts(&transaction, title_id)?;
+    let mut refreshed = Refreshed::default();
+    for part in &metadata.parts {
+        let same = existing
+            .iter()
+            .find(|p| (p.season, p.number) == (part.season, part.number));
+        match same {
+            None => refreshed.added.push(add_part(
+                &transaction,
+                &want,
+                part,
+                Announced::Later,
+                today,
+            )?),
+            Some(known) if known.release_dates != part.release_dates => {
+                let dates = &part.release_dates;
+                transaction.execute(
+                    "UPDATE part SET cinema = ?2, digital = ?3, physical = ?4, air = ?5
+                     WHERE id = ?1",
+                    (
+                        known.id.get(),
+                        &dates.cinema,
+                        &dates.digital,
+                        &dates.physical,
+                        &dates.air,
+                    ),
+                )?;
+                refreshed.redated.push(known.id);
+            }
+            Some(_) => {}
+        }
+    }
+    transaction.commit()?;
+    Ok(refreshed)
+}
+
+/// Matched Wants of a show that are not cancelled, oldest first: the ones a refresh
+/// looks at.
+pub fn matched_shows(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{SELECT} WHERE title.kind != ?1 AND title.tmdb_id IS NOT NULL
+         AND want.state IS NOT ?2 AND want.state IS NOT ?3 ORDER BY want.id"
+    ))?;
+    let rows = statement.query_map(
+        (
+            Kind::Film.as_str(),
+            StoredWantState::Pending.as_str(),
+            StoredWantState::Cancelled.as_str(),
+        ),
+        WantRow::read,
+    )?;
+    let mut wants = Vec::new();
+    for row in rows {
+        wants.push(row?.into_want(connection)?);
+    }
+    Ok(wants)
 }
 
 /// Adds one Part to the Want's Title, `skipped` outside its Scope. Under
@@ -128,8 +219,8 @@ pub fn add_part(
     let state = want.scope.resolve(&part, announced, false, today);
     let dates = &part.release_dates;
     connection.execute(
-        "INSERT INTO part (title_id, state, season, number, cinema, digital, physical)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO part (title_id, state, season, number, cinema, digital, physical, air)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         (
             want.title.id.get(),
             state.as_str(),
@@ -138,6 +229,7 @@ pub fn add_part(
             &dates.cinema,
             &dates.digital,
             &dates.physical,
+            &dates.air,
         ),
     )?;
     Ok(PartId::new(connection.last_insert_rowid()))
@@ -233,6 +325,13 @@ fn has_file(connection: &Connection, id: PartId) -> Result<bool, StoreError> {
     )?)
 }
 
+/// SQLite's INTEGER is signed.
+fn sql_id(id: Option<u64>) -> Result<Option<i64>, rusqlite::Error> {
+    id.map(i64::try_from)
+        .transpose()
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
 pub fn get(connection: &Connection, id: WantId) -> Result<Want, StoreError> {
     let row = connection
         .query_row(
@@ -280,7 +379,7 @@ pub struct WantedPart {
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT want.id, part.id, part.title_id, part.state, part.season, part.number,
-             part.cinema, part.digital, part.physical
+             part.cinema, part.digital, part.physical, part.air
          FROM want JOIN part ON part.title_id = want.title_id
          WHERE want.state IS NULL AND part.state = ?1
          ORDER BY want.id, part.season, part.number, part.id",
@@ -296,6 +395,7 @@ pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
                 cinema: row.get(6)?,
                 digital: row.get(7)?,
                 physical: row.get(8)?,
+                air: row.get(9)?,
             },
         };
         Ok((WantId::new(row.get(0)?), part))
@@ -418,7 +518,7 @@ pub fn comparable(name: &str) -> String {
 }
 
 const PART_SELECT: &str =
-    "SELECT id, title_id, state, season, number, cinema, digital, physical FROM part";
+    "SELECT id, title_id, state, season, number, cinema, digital, physical, air FROM part";
 
 fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     Ok(Part {
@@ -431,13 +531,14 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
             cinema: row.get(5)?,
             digital: row.get(6)?,
             physical: row.get(7)?,
+            air: row.get(8)?,
         },
     })
 }
 
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
         want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
-        title.imdb_id
+        title.imdb_id, title.tvdb_id
     FROM want JOIN title ON title.id = want.title_id";
 
 /// A `want` row before its state is derived from the Parts.
@@ -477,6 +578,11 @@ impl WantRow {
                         .transpose()
                         .map_err(|e| invalid(10, e))?,
                     imdb_id: row.get(11)?,
+                    tvdb_id: row
+                        .get::<_, Option<i64>>(12)?
+                        .map(u64::try_from)
+                        .transpose()
+                        .map_err(|e| invalid(12, e))?,
                 },
             },
         })
@@ -768,8 +874,8 @@ mod tests {
     #[test]
     fn migration_rewrites_old_scopes_and_skips_parts_outside() {
         let mut connection = Connection::open_in_memory().unwrap();
-        let [first, second, third] = crate::MIGRATIONS.steps else {
-            panic!("expected three store migrations")
+        let [first, second, third, later @ ..] = crate::MIGRATIONS.steps else {
+            panic!("expected at least three store migrations")
         };
         connection.execute_batch(first).unwrap();
         connection.execute_batch(second).unwrap();
@@ -790,6 +896,9 @@ mod tests {
             )
             .unwrap();
         connection.execute_batch(third).unwrap();
+        for step in later {
+            connection.execute_batch(step).unwrap();
+        }
         let transaction = connection.transaction().unwrap();
         let scopes: Vec<Scope> = list(&transaction)
             .unwrap()

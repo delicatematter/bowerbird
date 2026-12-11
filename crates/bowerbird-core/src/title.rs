@@ -13,6 +13,13 @@ text_enum! {
     }
 }
 
+impl Kind {
+    /// A show: a Title whose Parts are episodes, announced over time.
+    pub fn is_show(self) -> bool {
+        self != Self::Film
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Title {
     pub id: TitleId,
@@ -31,4 +38,6 @@ pub struct ExternalIds {
     pub tmdb_id: Option<u64>,
     /// With the `tt` prefix.
     pub imdb_id: Option<String>,
+    /// TheTVDB's, for shows: the id television Indexers search by.
+    pub tvdb_id: Option<u64>,
 }

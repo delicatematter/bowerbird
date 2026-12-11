@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use bowerbird_cache::{CacheError, Caches, FileCache};
@@ -11,10 +12,15 @@ use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use url::Url;
 
-use crate::response::{FindResponse, Movie, SearchResponse, SearchResult};
+use crate::response::{
+    FindResponse, Movie, SearchResponse, SearchResult, Season, Show, ShowResult,
+};
 use crate::tmdb_settings::TmdbSettings;
 
-/// The Metadata source for films. Cloning shares the client and the cache.
+/// TMDB answers at most this many `append_to_response` items in one request.
+const APPEND_LIMIT: usize = 20;
+
+/// The Metadata source for films and shows. Cloning shares the client and the cache.
 #[derive(Clone)]
 pub struct Tmdb {
     http: HttpClient,
@@ -38,30 +44,83 @@ impl Tmdb {
         })
     }
 
-    async fn search_films(&self, query: &TitleQuery) -> Result<Vec<TitleMetadata>, OperationError> {
-        if query.kind != Kind::Film {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("TMDB here knows films, not a {}", query.kind),
-            ));
-        }
+    async fn search_titles(
+        &self,
+        query: &TitleQuery,
+    ) -> Result<Vec<TitleMetadata>, OperationError> {
         let mut params = vec![("query", query.name.clone())];
-        if let Some(year) = query.year {
-            params.push(("year", year.to_string()));
+        if !query.kind.is_show() {
+            if let Some(year) = query.year {
+                params.push(("year", year.to_string()));
+            }
+            let response: SearchResponse<SearchResult> = self.get("/search/movie", &params).await?;
+            return Ok(response
+                .results
+                .into_iter()
+                .map(SearchResult::into_metadata)
+                .collect());
         }
-        let response: SearchResponse = self.get("/search/movie", &params).await?;
+        if let Some(year) = query.year {
+            params.push(("first_air_date_year", year.to_string()));
+        }
+        let response: SearchResponse<ShowResult> = self.get("/search/tv", &params).await?;
         Ok(response
             .results
             .into_iter()
-            .map(SearchResult::into_metadata)
+            .map(|show| show.into_metadata(query.kind))
             .collect())
     }
 
-    async fn lookup_film(&self, ids: &ExternalIds) -> Result<TitleMetadata, OperationError> {
-        let tmdb_id = match (ids.tmdb_id, &ids.imdb_id) {
-            (Some(id), _) => id,
-            (None, Some(imdb_id)) => {
-                // It goes into the URL path.
+    async fn lookup_title(
+        &self,
+        kind: Kind,
+        ids: &ExternalIds,
+    ) -> Result<TitleMetadata, OperationError> {
+        let tmdb_id = match ids.tmdb_id {
+            Some(id) => id,
+            None => self.find(kind, ids).await?,
+        };
+        if kind.is_show() {
+            return self.show(kind, tmdb_id).await;
+        }
+        let params = [(
+            "append_to_response",
+            "release_dates,external_ids".to_owned(),
+        )];
+        let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
+        Ok(movie.into_metadata())
+    }
+
+    /// The show with every season's episodes: one request for the season list, then one
+    /// per [`APPEND_LIMIT`] seasons rather than one per season.
+    async fn show(&self, kind: Kind, tmdb_id: u64) -> Result<TitleMetadata, OperationError> {
+        let path = format!("/tv/{tmdb_id}");
+        let show: Show = self
+            .get(&path, &[("append_to_response", "external_ids".to_owned())])
+            .await?;
+        let numbers: Vec<u32> = show.seasons.iter().map(|s| s.season_number).collect();
+        let mut seasons = Vec::with_capacity(numbers.len());
+        for chunk in numbers.chunks(APPEND_LIMIT) {
+            let keys: Vec<String> = chunk.iter().map(|n| format!("season/{n}")).collect();
+            let mut appended: HashMap<String, serde_json::Value> = self
+                .get(&path, &[("append_to_response", keys.join(","))])
+                .await?;
+            for key in keys {
+                // A season TMDB lists but cannot serve is left out, not the whole show.
+                let Some(season) = appended.remove(&key) else {
+                    continue;
+                };
+                seasons.push(serde_json::from_value::<Season>(season).map_err(unreadable)?);
+            }
+        }
+        Ok(show.into_metadata(kind, seasons))
+    }
+
+    /// The TMDB id for an IMDb or TVDB id.
+    async fn find(&self, kind: Kind, ids: &ExternalIds) -> Result<u64, OperationError> {
+        // Either goes into the URL path, so only digits pass.
+        let (id, source) = match (&ids.imdb_id, ids.tvdb_id) {
+            (Some(imdb_id), _) => {
                 let digits = imdb_id.strip_prefix("tt").unwrap_or_default();
                 if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(OperationError::new(
@@ -69,31 +128,33 @@ impl Tmdb {
                         format!("{imdb_id} is not an IMDb id such as tt1160419"),
                     ));
                 }
-                let path = format!("/find/{imdb_id}");
-                let found: FindResponse = self
-                    .get(&path, &[("external_source", "imdb_id".to_owned())])
-                    .await?;
-                let Some(movie) = found.movie_results.first() else {
-                    return Err(OperationError::new(
-                        ErrorKind::NotFound,
-                        format!("TMDB has no film with IMDb id {imdb_id}"),
-                    ));
-                };
-                movie.id
+                (imdb_id.clone(), "imdb_id")
             }
+            (None, Some(tvdb_id)) => (tvdb_id.to_string(), "tvdb_id"),
             (None, None) => {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    "no tmdb_id or imdb_id to look up",
+                    "no tmdb_id, imdb_id or tvdb_id to look up",
                 ));
             }
         };
-        let params = [(
-            "append_to_response",
-            "release_dates,external_ids".to_owned(),
-        )];
-        let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
-        Ok(movie.into_metadata())
+        let found: FindResponse = self
+            .get(
+                &format!("/find/{id}"),
+                &[("external_source", source.to_owned())],
+            )
+            .await?;
+        let first = if kind.is_show() {
+            found.tv_results.first().map(|show| show.id)
+        } else {
+            found.movie_results.first().map(|movie| movie.id)
+        };
+        first.ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::NotFound,
+                format!("TMDB has no {kind} with {source} {id}"),
+            )
+        })
     }
 
     /// Through the File cache, keyed by the URL without the credential.
@@ -128,12 +189,7 @@ impl Tmdb {
             .get_cached(&self.cache, &cache_key, request)
             .await
             .map_err(tmdb_error)?;
-        serde_json::from_slice(&body).map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("TMDB sent an answer we cannot read: {error}"),
-            )
-        })
+        serde_json::from_slice(&body).map_err(unreadable)
     }
 }
 
@@ -151,10 +207,17 @@ fn is_read_access_token(key: &str) -> bool {
         })
 }
 
+fn unreadable(error: serde_json::Error) -> OperationError {
+    OperationError::new(
+        ErrorKind::Unavailable,
+        format!("TMDB sent an answer we cannot read: {error}"),
+    )
+}
+
 fn tmdb_error(error: HttpError) -> OperationError {
     match &error {
         HttpError::Status { status, .. } if *status == StatusCode::NOT_FOUND => {
-            OperationError::new(ErrorKind::NotFound, "TMDB has no such film")
+            OperationError::new(ErrorKind::NotFound, "TMDB has no such Title")
         }
         HttpError::Status { status, .. } if *status == StatusCode::UNAUTHORIZED => {
             OperationError::from(error).with_hint("check tmdb.api_key")
@@ -168,14 +231,15 @@ impl MetadataSource for Tmdb {
         &'a self,
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        self.search_films(query).boxed()
+        self.search_titles(query).boxed()
     }
 
     fn lookup<'a>(
         &'a self,
+        kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.lookup_film(ids).boxed()
+        self.lookup_title(kind, ids).boxed()
     }
 }
 

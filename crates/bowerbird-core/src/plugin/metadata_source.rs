@@ -14,9 +14,11 @@ pub trait MetadataSource: Send + Sync {
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>>;
 
-    /// `not_found` when no Title has these ids.
+    /// `not_found` when no Title of this Kind has these ids. The Kind picks the
+    /// catalogue: a source may number films and shows separately.
     fn lookup<'a>(
         &'a self,
+        kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>>;
 }
@@ -35,7 +37,7 @@ pub struct TitleMetadata {
     pub name: String,
     pub year: Option<u16>,
     pub ids: ExternalIds,
-    /// A film has exactly one.
+    /// A film has exactly one; a show one per episode.
     pub parts: Vec<PartMetadata>,
 }
 
@@ -55,6 +57,8 @@ pub struct ReleaseDates {
     pub cinema: Option<String>,
     pub digital: Option<String>,
     pub physical: Option<String>,
+    /// An episode's first broadcast or stream: rips appear that day.
+    pub air: Option<String>,
 }
 
 /// With neither a digital nor a physical date on record, a film counts as out this long
@@ -68,7 +72,7 @@ impl ReleaseDates {
             return false;
         };
         let day = |date: &Option<String>| date.as_deref().and_then(date::days);
-        let announced = [day(&self.digital), day(&self.physical)];
+        let announced = [day(&self.digital), day(&self.physical), day(&self.air)];
         if announced.iter().any(Option::is_some) {
             return announced.into_iter().flatten().any(|day| day <= today);
         }
@@ -85,6 +89,7 @@ mod tests {
             cinema: cinema.map(str::to_owned),
             digital: digital.map(str::to_owned),
             physical: physical.map(str::to_owned),
+            air: None,
         }
     }
 
@@ -109,6 +114,16 @@ mod tests {
         let film = dates(Some("2021-01-01"), None, None);
         assert!(!film.is_out("2021-03-31"), "day 89");
         assert!(film.is_out("2021-04-01"), "day 90");
+    }
+
+    #[test]
+    fn an_episode_is_out_the_day_it_airs() {
+        let episode = ReleaseDates {
+            air: Some("2025-01-17".to_owned()),
+            ..ReleaseDates::default()
+        };
+        assert!(!episode.is_out("2025-01-16"));
+        assert!(episode.is_out("2025-01-17"));
     }
 
     #[test]

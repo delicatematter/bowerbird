@@ -96,13 +96,14 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     assert_eq!(title["name"], "Dune", "TMDB's spelling wins");
     assert_eq!(
         title["ids"],
-        json!({"tmdb_id": 438631, "imdb_id": "tt1160419"})
+        json!({"tmdb_id": 438631, "imdb_id": "tt1160419", "tvdb_id": null})
     );
     let parts = matched["parts"].as_array().unwrap();
     assert_eq!(parts.len(), 1, "{parts:?}");
     assert_eq!(
         parts[0]["release_dates"],
-        json!({"cinema": "2021-09-15", "digital": "2021-11-23", "physical": "2022-01-11"})
+        json!({"cinema": "2021-09-15", "digital": "2021-11-23", "physical": "2022-01-11",
+               "air": null})
     );
     assert_eq!(parts[0]["state"], "missing", "out since 2021");
     assert_eq!(matched["want"]["state"], "active", "no longer pending");

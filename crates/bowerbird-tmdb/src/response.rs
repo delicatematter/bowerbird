@@ -4,10 +4,10 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
-/// `GET /search/movie`.
+/// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
 #[derive(Debug, Deserialize)]
-pub struct SearchResponse {
-    pub results: Vec<SearchResult>,
+pub struct SearchResponse<T> {
+    pub results: Vec<T>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -18,10 +18,65 @@ pub struct SearchResult {
     pub release_date: Option<String>,
 }
 
-/// `GET /find/{imdb_id}?external_source=imdb_id`.
+#[derive(Debug, Deserialize)]
+pub struct ShowResult {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub first_air_date: Option<String>,
+}
+
+/// `GET /find/{id}?external_source=imdb_id` (or `tvdb_id`).
 #[derive(Debug, Deserialize)]
 pub struct FindResponse {
+    #[serde(default)]
     pub movie_results: Vec<SearchResult>,
+    #[serde(default)]
+    pub tv_results: Vec<ShowResult>,
+}
+
+/// `GET /tv/{id}?append_to_response=external_ids`. Its seasons list no episodes; those
+/// come from [`Season`].
+#[derive(Debug, Deserialize)]
+pub struct Show {
+    pub id: u64,
+    pub name: String,
+    #[serde(default)]
+    pub first_air_date: Option<String>,
+    #[serde(default)]
+    pub seasons: Vec<SeasonSummary>,
+    #[serde(default)]
+    pub external_ids: Option<ShowExternalIds>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SeasonSummary {
+    pub season_number: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShowExternalIds {
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    #[serde(default)]
+    pub tvdb_id: Option<u64>,
+}
+
+/// `GET /tv/{id}/season/{n}`, or `season/{n}` appended to the show.
+#[derive(Debug, Deserialize)]
+pub struct Season {
+    #[serde(default)]
+    pub episodes: Vec<Episode>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Episode {
+    pub season_number: u32,
+    pub episode_number: u32,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub air_date: Option<String>,
 }
 
 /// `GET /movie/{id}?append_to_response=release_dates,external_ids`.
@@ -79,7 +134,7 @@ impl SearchResult {
             self.title,
             ExternalIds {
                 tmdb_id: Some(self.id),
-                imdb_id: None,
+                ..ExternalIds::default()
             },
             ReleaseDates {
                 cinema: release_date.as_deref().and_then(date),
@@ -108,6 +163,7 @@ impl Movie {
                 .or_else(|| primary.as_deref().and_then(date)),
             digital: earliest(&[DIGITAL]),
             physical: earliest(&[PHYSICAL]),
+            air: None,
         };
         let imdb_id = self
             .external_ids
@@ -118,27 +174,78 @@ impl Movie {
             ExternalIds {
                 tmdb_id: Some(self.id),
                 imdb_id,
+                tvdb_id: None,
             },
             dates,
         )
     }
 }
 
+impl ShowResult {
+    /// No Parts: [`Show::into_metadata`] has the episodes.
+    pub fn into_metadata(self, kind: Kind) -> TitleMetadata {
+        TitleMetadata {
+            kind,
+            name: self.name,
+            year: year(non_empty(self.first_air_date).as_deref()),
+            ids: ExternalIds {
+                tmdb_id: Some(self.id),
+                ..ExternalIds::default()
+            },
+            parts: Vec::new(),
+        }
+    }
+}
+
+impl Show {
+    /// One Part per episode in `seasons`, in season and episode order, with the air
+    /// date as its release date. Specials are season 0, as TMDB numbers them.
+    pub fn into_metadata(self, kind: Kind, seasons: Vec<Season>) -> TitleMetadata {
+        let mut parts: Vec<PartMetadata> = seasons
+            .into_iter()
+            .flat_map(|season| season.episodes)
+            .map(|episode| PartMetadata {
+                season: Some(episode.season_number),
+                number: Some(episode.episode_number),
+                name: non_empty(episode.name),
+                release_dates: ReleaseDates {
+                    air: non_empty(episode.air_date).as_deref().and_then(date),
+                    ..ReleaseDates::default()
+                },
+            })
+            .collect();
+        parts.sort_by_key(|part| (part.season, part.number));
+        parts.dedup_by_key(|part| (part.season, part.number));
+        let external = self.external_ids;
+        TitleMetadata {
+            kind,
+            name: self.name,
+            year: year(non_empty(self.first_air_date).as_deref()),
+            ids: ExternalIds {
+                tmdb_id: Some(self.id),
+                tvdb_id: external.as_ref().and_then(|ids| ids.tvdb_id),
+                imdb_id: external.and_then(|ids| non_empty(ids.imdb_id)),
+            },
+            parts,
+        }
+    }
+}
+
 fn film(name: String, ids: ExternalIds, release_dates: ReleaseDates) -> TitleMetadata {
-    let year = release_dates
-        .cinema
-        .as_deref()
-        .and_then(|date| date.get(0..4)?.parse().ok());
     TitleMetadata {
         kind: Kind::Film,
         name,
-        year,
+        year: year(release_dates.cinema.as_deref()),
         ids,
         parts: vec![PartMetadata {
             release_dates,
             ..PartMetadata::default()
         }],
     }
+}
+
+fn year(date: Option<&str>) -> Option<u16> {
+    date?.get(0..4)?.parse().ok()
 }
 
 /// TMDB sends `""` for an unknown date or id.
@@ -211,7 +318,7 @@ mod tests {
 
     #[test]
     fn search_results_in_order() {
-        let search: SearchResponse = fixture("search_movie_dune_2021.json");
+        let search: SearchResponse<SearchResult> = fixture("search_movie_dune_2021.json");
         let titles: Vec<TitleMetadata> = search
             .results
             .into_iter()
@@ -228,5 +335,78 @@ mod tests {
             "{titles:?}"
         );
         assert_eq!(titles[0].ids.tmdb_id, Some(438631));
+    }
+
+    fn severance() -> TitleMetadata {
+        let show: Show = fixture("tv_95396.json");
+        let appended: serde_json::Map<String, serde_json::Value> = fixture("tv_95396_seasons.json");
+        let seasons = ["season/2", "season/1"]
+            .map(|key| serde_json::from_value(appended[key].clone()).unwrap());
+        show.into_metadata(Kind::Series, seasons.into())
+    }
+
+    #[test]
+    fn a_show_has_a_part_per_episode_dated_by_air_date() {
+        let show = severance();
+        assert_eq!((show.kind, show.name.as_str()), (Kind::Series, "Severance"));
+        assert_eq!(show.year, Some(2022));
+        assert_eq!(
+            show.ids,
+            ExternalIds {
+                tmdb_id: Some(95396),
+                imdb_id: Some("tt99112807".to_owned()),
+                tvdb_id: Some(371980),
+            }
+        );
+        assert_eq!(show.parts.len(), 19);
+        let first = &show.parts[0];
+        assert_eq!((first.season, first.number), (Some(1), Some(1)), "sorted");
+        assert_eq!(first.name.as_deref(), Some("Good News About Hell"));
+        assert_eq!(
+            first.release_dates,
+            ReleaseDates {
+                air: Some("2022-02-18".to_owned()),
+                ..ReleaseDates::default()
+            }
+        );
+        let last = &show.parts[18];
+        assert_eq!((last.season, last.number), (Some(2), Some(10)));
+        assert_eq!(last.release_dates.air.as_deref(), Some("2025-03-21"));
+    }
+
+    #[test]
+    fn an_undated_episode_has_no_air_date_and_is_not_out() {
+        let show: Show = serde_json::from_value(serde_json::json!({
+            "id": 3, "name": "New", "first_air_date": "", "seasons": [{"season_number": 1}]
+        }))
+        .unwrap();
+        let season: Season = serde_json::from_value(serde_json::json!({"episodes": [
+            {"season_number": 1, "episode_number": 2, "name": "", "air_date": null},
+            {"season_number": 1, "episode_number": 1, "name": "Pilot", "air_date": "2099-01-01"}
+        ]}))
+        .unwrap();
+        let new = show.into_metadata(Kind::Series, vec![season]);
+        assert_eq!(new.year, None);
+        assert_eq!(new.ids.tvdb_id, None, "no external_ids appended");
+        let pilot = &new.parts[0];
+        assert_eq!(pilot.number, Some(1));
+        assert!(!pilot.release_dates.is_out("2026-12-11"), "airs in 2099");
+        let second = &new.parts[1];
+        assert_eq!(second.name, None, "empty name is no name");
+        assert_eq!(second.release_dates, ReleaseDates::default());
+    }
+
+    #[test]
+    fn show_search_results_carry_no_parts() {
+        let search: SearchResponse<ShowResult> = fixture("search_tv_severance.json");
+        let found: Vec<TitleMetadata> = search
+            .results
+            .into_iter()
+            .map(|show| show.into_metadata(Kind::Series))
+            .collect();
+        assert_eq!(found[0].name, "Severance");
+        assert_eq!(found[0].year, Some(2022));
+        assert_eq!(found[0].ids.tmdb_id, Some(95396));
+        assert!(found[0].parts.is_empty());
     }
 }

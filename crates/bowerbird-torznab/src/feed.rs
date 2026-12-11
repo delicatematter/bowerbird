@@ -93,6 +93,9 @@ fn parse_item(
                 .and_then(|value| value.parse().ok())
                 .filter(|&id| id > 0),
             imdb_id: attr("imdbid").or_else(|| attr("imdb")).and_then(imdb_id),
+            tvdb_id: attr("tvdbid")
+                .and_then(|value| value.parse().ok())
+                .filter(|&id| id > 0),
         },
         info_url: child_text(item, "comments")
             .or_else(|| guid.filter(|guid| guid.starts_with("http")))

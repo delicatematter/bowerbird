@@ -38,7 +38,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Series | `Kind::Series` | `series` | A show with episodes numbered by season and number. |
 | Daily show | `Kind::DailyShow` | `daily_show` | A show with episodes numbered by air date. |
 | Anime | `Kind::Anime` | `anime` | A show with episodes numbered absolutely. |
-| Show | | `show` | Prose for a Title of a series kind; in code it is a `Title`. |
+| Show | `Kind::is_show` | `show` | A Title of a series kind; in code it is a `Title`, and `Kind::is_show` tells which. |
 | Episode | | `episode` | Prose for a Part of a show; in code it is a `Part`. |
 
 ## Want states
@@ -59,6 +59,8 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 
 **Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
 
+**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`.
+
 ## Part states
 
 Rust `PartState`, column `state`.
@@ -74,7 +76,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A Processor or the Matcher gave up. |
 | `skipped` | Outside the Want's Scope. A Job already running finishes, but the Part stays `skipped`. |
 
-**Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital or physical date, or 90 days after cinema when neither is known. Out decides `missing` over `unreleased`.
+**Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital, physical or air date, or 90 days after cinema when none is known. Out decides `missing` over `unreleased`.
 
 ## Job states
 
@@ -135,7 +137,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
-| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films. |
+| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `SeriesParser` for every show Kind. |
 | Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
@@ -153,10 +155,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| External ids | `ExternalIds` | `ids` | A Title's ids in outside databases: `tmdb_id`, `imdb_id`. |
+| External ids | `ExternalIds` | `ids` | A Title's ids in outside databases: `tmdb_id`, `imdb_id`, `tvdb_id`. |
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
-| Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`. Not a Release. |
+| Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title and the Profile. |

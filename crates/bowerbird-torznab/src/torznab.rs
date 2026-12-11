@@ -211,6 +211,7 @@ mod tests {
         ExternalIds {
             tmdb_id: Some(603),
             imdb_id: Some("tt0133093".to_owned()),
+            tvdb_id: None,
         }
     }
 

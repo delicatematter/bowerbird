@@ -1,4 +1,4 @@
-use bowerbird_core::id::WantId;
+use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
@@ -22,6 +22,10 @@ pub fn register(
             tmdb: tmdb.clone(),
             store: store.clone(),
             bus: bus.clone(),
+        })?
+        .register(TitleRefresh {
+            tmdb: tmdb.clone(),
+            store: store.clone(),
         })?;
     Ok(())
 }
@@ -29,7 +33,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// Only "film" so far.
+    /// `film`, or a show: `series`, `daily_show`, `anime`.
     pub kind: Kind,
     pub name: String,
     #[serde(default)]
@@ -38,7 +42,8 @@ pub struct TitleSearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSearchOutput {
-    /// Best match first. Only the cinema date is filled in; want_match fetches the rest.
+    /// Best match first. Parts are not filled in: a film has only its cinema date, a
+    /// show none; want_match fetches the rest.
     pub titles: Vec<TitleMetadata>,
 }
 
@@ -72,7 +77,7 @@ impl Operation for TitleSearch {
 #[serde(deny_unknown_fields)]
 pub struct WantMatchInput {
     pub want_id: WantId,
-    /// The film to match, from title_search. Without it the Want's own name and year
+    /// The Title to match, from title_search. Without it the Want's own name and year
     /// are searched, and only a result with the same name (case and punctuation aside) is taken.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
@@ -119,9 +124,9 @@ impl Operation for WantMatch {
         };
         let ids = ExternalIds {
             tmdb_id: Some(tmdb_id),
-            imdb_id: None,
+            ..ExternalIds::default()
         };
-        let metadata = self.tmdb.lookup(&ids).await?;
+        let metadata = self.tmdb.lookup(current.title.kind, &ids).await?;
         let today = bowerbird_core::date::today();
         let bus = self.bus.clone();
         Ok(self
@@ -161,7 +166,7 @@ impl WantMatch {
         }
         let error = OperationError::new(
             ErrorKind::NotFound,
-            format!("no film named {:?}", want.title.name),
+            format!("no {} named {:?}", want.title.kind, want.title.name),
         );
         Err(if seen.is_empty() {
             error.with_hint("check the name and year, or pass tmdb_id")
@@ -169,4 +174,108 @@ impl WantMatch {
             error.with_hint(format!("pass tmdb_id; TMDB suggests {}", seen.join(", ")))
         })
     }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleRefreshInput {
+    /// Refresh this Want's Title. Without it, every matched show whose Want is not
+    /// cancelled.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+}
+
+#[derive(Debug, Default, Serialize, JsonSchema)]
+pub struct TitleRefreshOutput {
+    pub refreshed: Vec<RefreshedTitle>,
+    /// One show the source cannot answer for does not stop the rest.
+    pub failed: Vec<RefreshFailure>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RefreshedTitle {
+    pub title_id: TitleId,
+    pub added: Vec<PartId>,
+    /// Parts whose release dates changed; their states did not.
+    pub redated: Vec<PartId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RefreshFailure {
+    pub title_id: TitleId,
+    pub error: String,
+}
+
+pub struct TitleRefresh {
+    tmdb: Tmdb,
+    store: Store,
+}
+
+impl Operation for TitleRefresh {
+    const NAME: &'static str = "title_refresh";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones) and updates changed release dates, leaving existing Parts' states alone.";
+    type Input = TitleRefreshInput;
+    type Output = TitleRefreshOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TitleRefreshInput,
+    ) -> Result<TitleRefreshOutput, OperationError> {
+        refresh(&self.tmdb, &self.store, input.want_id).await
+    }
+}
+
+/// What `title_refresh` runs; the engine calls it on a timer with no Want.
+pub async fn refresh(
+    source: &dyn MetadataSource,
+    store: &Store,
+    want_id: Option<WantId>,
+) -> Result<TitleRefreshOutput, OperationError> {
+    let wants = match want_id {
+        Some(id) => {
+            let want = store
+                .call(move |connection| want::get(connection, id))
+                .await?;
+            if want.state == WantState::Pending {
+                return Err(OperationError::new(
+                    ErrorKind::Conflict,
+                    format!("want {id} is pending"),
+                )
+                .with_hint("want_match it first"));
+            }
+            vec![want]
+        }
+        None => {
+            store
+                .call(|connection| want::matched_shows(connection))
+                .await?
+        }
+    };
+    let today = bowerbird_core::date::today();
+    let mut output = TitleRefreshOutput::default();
+    for want in wants {
+        let (id, title_id) = (want.id, want.title.id);
+        let metadata = match source.lookup(want.title.kind, &want.title.ids).await {
+            Ok(metadata) => metadata,
+            Err(error) if want_id.is_some() => return Err(error),
+            Err(error) => {
+                output.failed.push(RefreshFailure {
+                    title_id,
+                    error: error.to_string(),
+                });
+                continue;
+            }
+        };
+        let today = today.clone();
+        let refreshed = store
+            .call(move |connection| want::refresh_title(connection, id, &metadata, &today))
+            .await?;
+        output.refreshed.push(RefreshedTitle {
+            title_id,
+            added: refreshed.added,
+            redated: refreshed.redated,
+        });
+    }
+    Ok(output)
 }

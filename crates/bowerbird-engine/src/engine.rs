@@ -176,9 +176,9 @@ impl Engine {
     async fn match_want(&self, want: Want) -> Result<(), StoreError> {
         let source = &self.inner.plugins.metadata_source;
         let ids = &want.title.ids;
-        let looked_up = if ids.tmdb_id.is_some() || ids.imdb_id.is_some() {
+        let looked_up = if ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some() {
             source
-                .lookup(ids)
+                .lookup(want.title.kind, ids)
                 .await
                 .map_err(|e| (e.to_string(), Vec::new()))
         } else {
@@ -190,7 +190,7 @@ impl Engine {
             match source.search(&query).await {
                 Ok(found) => match schedule::pick(&want.title, &found) {
                     Pick::One(ids) => source
-                        .lookup(&ids)
+                        .lookup(want.title.kind, &ids)
                         .await
                         .map_err(|e| (e.to_string(), found)),
                     Pick::Ask(reason) => Err((reason, found)),

@@ -245,7 +245,7 @@ mod tests {
             year: Some(year),
             ids: ExternalIds {
                 tmdb_id: Some(tmdb_id),
-                imdb_id: None,
+                ..ExternalIds::default()
             },
             parts: Vec::new(),
         }

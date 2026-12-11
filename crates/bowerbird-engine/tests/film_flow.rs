@@ -71,7 +71,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
         year: Some(year),
         ids: ExternalIds {
             tmdb_id: Some(tmdb_id),
-            imdb_id: None,
+            ..ExternalIds::default()
         },
         parts: vec![PartMetadata {
             release_dates: ReleaseDates {
