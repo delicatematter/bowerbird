@@ -1,10 +1,11 @@
-use bowerbird_core::{CallContext, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::plugin::Parser;
+use bowerbird_core::{
+    CallContext, Operation, OperationError, ParsedRelease, Registry, RegistryError,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::film::FilmParser;
-use crate::parsed_release::ParsedRelease;
-use crate::parser::Parser;
 
 pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
     registry.register(ReleaseParse)?;

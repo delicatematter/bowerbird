@@ -20,3 +20,12 @@ pub struct Title {
     pub name: String,
     pub year: Option<u16>,
 }
+
+/// A Title's ids in outside databases. Indexers search by them, so a match does not
+/// hang on how a name is spelled.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ExternalIds {
+    pub tmdb_id: Option<u64>,
+    /// With the `tt` prefix.
+    pub imdb_id: Option<String>,
+}

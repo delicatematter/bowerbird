@@ -1,15 +1,14 @@
 use std::io;
 use std::time::Instant;
 
+use bowerbird_core::plugin::{DestinationPath, Fallback, PlacementMethod, SourcePath};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Operation, OperationError, Registry, RegistryError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::placement::{
-    DestinationPath, Fallback, Placement, PlacementError, PlacementMethod, SourcePath,
-};
+use crate::placement::{Placement, PlacementError};
 
 pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
     registry.register(PlaceFile)?;

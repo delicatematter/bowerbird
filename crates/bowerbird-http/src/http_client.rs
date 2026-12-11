@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_cache::FileCache;
+use bowerbird_core::{ErrorKind, OperationError};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,21 @@ pub enum HttpError {
     Request(reqwest::Error),
     #[error("{host} answered {status}")]
     Status { host: String, status: StatusCode },
+}
+
+impl bowerbird_settings::SettingsSection for HttpSettings {
+    const KEY: &'static str = "http";
+}
+
+/// A far side that is down or refuses is `unavailable`, whatever the status.
+impl From<HttpError> for OperationError {
+    fn from(error: HttpError) -> Self {
+        let kind = match error {
+            HttpError::Build(_) => ErrorKind::Internal,
+            HttpError::Request(_) | HttpError::Status { .. } => ErrorKind::Unavailable,
+        };
+        OperationError::new(kind, error.to_string())
+    }
 }
 
 impl From<reqwest::Error> for HttpError {

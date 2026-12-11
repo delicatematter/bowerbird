@@ -1,0 +1,23 @@
+//! The plugin points: one trait per pluggable Step, and the types that cross them. Every
+//! trait is object-safe, so Config and Scripts can hand the engine `Arc<dyn Trait>` at
+//! runtime. Failures are `OperationError`s, so a Step's error reaches every surface as is.
+
+mod download_client;
+mod indexer_protocol;
+mod matcher;
+mod metadata_source;
+mod parser;
+mod placer;
+mod processor;
+mod rule;
+
+pub use download_client::{
+    ClientDownloadId, DownloadClient, DownloadFile, DownloadState, DownloadStatus, RemoveFiles,
+};
+pub use indexer_protocol::{IndexerProtocol, SearchQuery};
+pub use matcher::{FileMatch, Matcher};
+pub use metadata_source::{MetadataSource, PartMetadata, ReleaseDates, TitleMetadata, TitleQuery};
+pub use parser::Parser;
+pub use placer::{DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath};
+pub use processor::{Processor, Workspace};
+pub use rule::{Candidate, Decision, Rule, Verdict};

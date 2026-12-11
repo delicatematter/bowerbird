@@ -425,6 +425,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bowerbird-cache",
+ "bowerbird-core",
+ "bowerbird-settings",
  "reqwest",
  "schemars",
  "serde",
@@ -479,6 +481,7 @@ name = "bowerbird-placer"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "futures",
  "rustix",
  "schemars",
  "serde",

@@ -15,6 +15,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - A new area is a new crate `crates/bowerbird-<area>`. Add it to `[workspace.dependencies]` and to the binary's dependencies; `members = ["crates/*"]` picks it up.
 - Its operations: one `impl Operation` per capability (see `crates/bowerbird/src/system.rs`), a `pub fn register(registry: &mut Registry, <handles>) -> Result<(), RegistryError>` in the crate, and one line calling it in `crates/bowerbird/src/main.rs`. Handles the operation needs (store, clients) are fields of the operation value, passed in at registration.
 - Operations with no arguments take `bowerbird_core::NoInput`.
+- A plugin crate implements a trait from `bowerbird_core::plugin`, takes the shared `bowerbird_http::HttpClient` (built once in `main.rs`) as a parameter, and tests against `bowerbird_core::fake`.
 - Every third-party dependency is declared once in `[workspace.dependencies]`; members use `dep.workspace = true`.
 
 ## Toolchain and gate

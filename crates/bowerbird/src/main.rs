@@ -5,7 +5,7 @@ mod system;
 use bowerbird_auth::Auth;
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_events::Events;
-use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_http::HttpClient;
 use bowerbird_settings::Settings;
 use bowerbird_store::Store;
 
@@ -25,8 +25,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_script::register(&mut registry, settings.section()?)?;
     let caches = bowerbird_cache::Caches::new(settings.section()?);
     bowerbird_cache::register(&mut registry, &caches)?;
-    // TODO(#30): the shared HttpClient, built from the claimed `http` section.
-    let http = HttpClient::new(&HttpSettings::default())?;
+    // Built once: clones share the connection pool and the per-host rate limit. Plugin
+    // crates take a clone at registration.
+    let http = HttpClient::new(&settings.section()?)?;
     let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
     let store = Store::new(

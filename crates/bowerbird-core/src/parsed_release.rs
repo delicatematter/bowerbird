@@ -1,13 +1,13 @@
 use std::fmt;
 
-use bowerbird_core::text_enum;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::language::Language;
+use crate::text_enum;
 
 /// What the Parser reads from a Release name.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ParsedRelease {
     /// The primary title first, then alternatives split on `AKA` or ` / `.
     pub titles: Vec<String>,
@@ -30,7 +30,7 @@ impl ParsedRelease {
 }
 
 /// Source, resolution and modifier; each is `None` when the name does not say.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Quality {
     pub source: Option<Source>,
     pub resolution: Option<Resolution>,
@@ -77,7 +77,7 @@ text_enum! {
 }
 
 /// Version 1 is the first release; each PROPER, REPACK or `v2` tag raises it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Revision {
     pub version: u8,
     /// The group re-released its own release (REPACK, RERIP), rather than another group fixing it.
@@ -107,7 +107,7 @@ text_enum! {
 }
 
 /// Subtitles burned into the picture.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum HardcodedSubs {
     /// `HC` or `SUBBED`: no language given.
@@ -122,5 +122,40 @@ impl fmt::Display for HardcodedSubs {
             Self::Generic => f.write_str("generic"),
             Self::Tagged(tag) => f.write_str(tag),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_through_json_with_wire_names() {
+        let parsed = ParsedRelease {
+            titles: vec!["Alien".into()],
+            year: Some(1979),
+            edition: Some("Director's Cut".into()),
+            quality: Quality {
+                source: Some(Source::WebDl),
+                resolution: Some(Resolution::P480),
+                modifier: Some(Modifier::Remux),
+            },
+            revision: Revision {
+                version: 2,
+                repack: true,
+            },
+            codec: Some(Codec::H265),
+            group: Some("GRP".into()),
+            languages: vec![Language::English],
+            hardcoded_subs: Some(HardcodedSubs::Tagged("KORSUB".into())),
+        };
+        let json = serde_json::to_value(&parsed).unwrap();
+        assert_eq!(json["quality"]["source"], "web_dl");
+        assert_eq!(json["quality"]["resolution"], "480p");
+        assert_eq!(json["languages"][0], "english");
+        assert_eq!(
+            serde_json::from_value::<ParsedRelease>(json).unwrap(),
+            parsed
+        );
     }
 }

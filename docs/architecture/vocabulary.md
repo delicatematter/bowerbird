@@ -17,7 +17,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
-| Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. |
+| Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. `Release` is as found; it gets a `ReleaseId` once stored. |
 | Download | `Download`, `DownloadId` | `download`, `download_id` | A Release grabbed and handed to a download client. |
 | Job | `Job`, `JobId` | `job`, `job_id` | One attempt to get one Part through the stages. |
 | Step | | `step` | One plugin invocation within a Stage. |
@@ -83,6 +83,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. What a Placer does per file. |
 | Placement method | `PlacementMethod` | `placement_method` | How a file got there: `block_share` (`copy_file_range`), `hardlink` or `copy`. JSON field `method`. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it. |
+| Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
+| Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Newtypes so they cannot be swapped; not the video Source. |
 
 ## Plugin points
 
@@ -96,8 +98,31 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
 | Matcher | `Matcher` | `matcher` | Files to Parts. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
-| Sink | `Sink` | `sink` | Send Events out. |
+| Sink | `Sink` | `sink` | Send Events out. The trait is `bowerbird_events::Sink`, not in `bowerbird_core::plugin`. |
 | Workspace | `Workspace` | `workspace` | A block-shared copy of a Download that Processors change, so the original keeps seeding. Not the Cargo workspace. |
+| Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
+
+## Crossing the plugin points
+
+The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `Profile` and `ExternalIds` are at the `bowerbird_core` root; the rest sit beside their trait in `bowerbird_core::plugin`.
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| External ids | `ExternalIds` | `ids` | A Title's ids in outside databases: `tmdb_id`, `imdb_id`. |
+| Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
+| Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
+| Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical`. Not a Release. |
+| Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids. |
+| Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
+| Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title and the Profile. |
+| Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
+| Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
+| Rule entry | `RuleEntry` | `rules[]` | One Rule in a Profile's chain: its name and `arguments`. |
+| Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
+| Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |
+| Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
+| Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
+| File match | `FileMatch` | | A file the Matcher assigned to a Part. |
 
 ## Parsing
 

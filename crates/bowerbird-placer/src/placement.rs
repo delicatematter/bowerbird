@@ -5,47 +5,48 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use bowerbird_core::OperationError;
+use bowerbird_core::plugin::{
+    DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath,
+};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
 
-bowerbird_core::text_enum! {
-    /// How a file reaches its destination.
-    pub enum PlacementMethod ("placement method") {
-        /// `copy_file_range` in record-aligned rounds. Whether blocks were actually shared is
-        /// the filesystem's call: ext4 copies in the kernel, ZFS shares only with block
-        /// cloning enabled. Only the pool's clone counters or the elapsed time tell.
-        BlockShare = "block_share",
-        Hardlink = "hardlink",
-        /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
-        Copy = "copy",
+/// The Placer: each file by the first of `PlacementMethod::PREFERRED` that works.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FilePlacer;
+
+impl Placer for FilePlacer {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let placement = Placement::new(source, destination);
+        async move { Ok(placement.place().await?) }.boxed()
     }
 }
 
-impl PlacementMethod {
-    /// Independent files first: a hardlinked Library file is the seeding file.
-    pub const PREFERRED: [Self; 3] = [Self::BlockShare, Self::Hardlink, Self::Copy];
-
-    /// Whether `error` means "not possible here, try the next method" rather than a real
-    /// failure the next method would hit too.
-    fn falls_back(self, error: &io::Error) -> bool {
-        use io::ErrorKind as K;
-        let unsupported = error.kind() == K::Unsupported || is_opnotsupp(error);
-        match self {
-            // EINVAL: a filesystem without copy_file_range support on older kernels.
-            Self::BlockShare => {
-                unsupported || matches!(error.kind(), K::CrossesDevices | K::InvalidInput)
-            }
-            // EPERM: no hardlinks on this filesystem, or fs.protected_hardlinks. std maps
-            // EACCES to PermissionDenied too; copy then hits it again and stops.
-            Self::Hardlink => {
-                unsupported
-                    || matches!(
-                        error.kind(),
-                        K::CrossesDevices | K::PermissionDenied | K::TooManyLinks
-                    )
-            }
-            Self::Copy => false,
+/// Whether `error` means "not possible here, try the next method" rather than a real
+/// failure the next method would hit too.
+fn falls_back(method: PlacementMethod, error: &io::Error) -> bool {
+    use io::ErrorKind as K;
+    let unsupported = error.kind() == K::Unsupported || is_opnotsupp(error);
+    match method {
+        // EINVAL: a filesystem without copy_file_range support on older kernels.
+        PlacementMethod::BlockShare => {
+            unsupported || matches!(error.kind(), K::CrossesDevices | K::InvalidInput)
         }
+        // EPERM: no hardlinks on this filesystem, or fs.protected_hardlinks. std maps
+        // EACCES to PermissionDenied too; copy then hits it again and stops.
+        PlacementMethod::Hardlink => {
+            unsupported
+                || matches!(
+                    error.kind(),
+                    K::CrossesDevices | K::PermissionDenied | K::TooManyLinks
+                )
+        }
+        PlacementMethod::Copy => false,
     }
 }
 
@@ -60,36 +61,6 @@ fn is_opnotsupp(_: &io::Error) -> bool {
     false
 }
 
-/// The file a Placement reads. Never written.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(transparent)]
-pub struct SourcePath(PathBuf);
-
-impl SourcePath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-}
-
-/// Where a Placement puts the file, replacing what is there.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(transparent)]
-pub struct DestinationPath(PathBuf);
-
-impl DestinationPath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-}
-
 /// One file to put at a destination, by the first of `methods` that works. An existing
 /// destination is replaced atomically: readers see the old file or the whole new one.
 #[derive(Debug, Clone)]
@@ -97,20 +68,6 @@ pub struct Placement {
     pub source: SourcePath,
     pub destination: DestinationPath,
     pub methods: Vec<PlacementMethod>,
-}
-
-/// A method skipped because the filesystem could not do it.
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct Fallback {
-    pub method: PlacementMethod,
-    pub error: String,
-}
-
-#[derive(Debug, Clone, Serialize, JsonSchema)]
-pub struct Placed {
-    pub method: PlacementMethod,
-    pub bytes: u64,
-    pub fell_back: Vec<Fallback>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -217,7 +174,7 @@ impl Placement {
                 }
                 Err(error) => {
                     let _ = fs::remove_file(&temp);
-                    if !method.falls_back(&error) {
+                    if !falls_back(method, &error) {
                         return Err(PlacementError::Method {
                             method,
                             source: error,
@@ -409,10 +366,10 @@ mod tests {
     fn copy_failure_never_falls_back() {
         let unsupported = os_error(io::ErrorKind::Unsupported);
         assert!(
-            PlacementMethod::BlockShare.falls_back(&unsupported),
+            falls_back(PlacementMethod::BlockShare, &unsupported),
             "share"
         );
-        assert!(!PlacementMethod::Copy.falls_back(&unsupported), "copy");
+        assert!(!falls_back(PlacementMethod::Copy, &unsupported), "copy");
     }
 
     #[test]

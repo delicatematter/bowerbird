@@ -17,3 +17,7 @@ tracing.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# In-memory plugins for other crates' tests.
+fake = []

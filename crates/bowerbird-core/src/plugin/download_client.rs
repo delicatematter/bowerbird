@@ -1,0 +1,88 @@
+use std::fmt;
+use std::path::PathBuf;
+
+use futures::future::BoxFuture;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::operation::OperationError;
+use crate::release::Release;
+use crate::text_enum;
+
+/// Add, status, remove a Download. One value per configured client; category and save
+/// path are its own settings.
+pub trait DownloadClient: Send + Sync {
+    fn add<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
+
+    /// `not_found` when the client no longer has it.
+    fn status<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+    ) -> BoxFuture<'a, Result<DownloadStatus, OperationError>>;
+
+    fn remove<'a>(
+        &'a self,
+        id: &'a ClientDownloadId,
+        files: RemoveFiles,
+    ) -> BoxFuture<'a, Result<(), OperationError>>;
+}
+
+/// The client's own id for a Download, e.g. a torrent's info hash.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct ClientDownloadId(String);
+
+impl ClientDownloadId {
+    pub fn new(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ClientDownloadId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DownloadStatus {
+    pub state: DownloadState,
+    /// 0.0 to 1.0 by contract, unchecked: clients can send NaN or more than 1, so the engine clamps.
+    pub progress: f32,
+    /// The client's own words, mostly when `failed`.
+    pub message: Option<String>,
+    /// Empty until the client knows them, e.g. a magnet before its metadata arrives.
+    pub files: Vec<DownloadFile>,
+}
+
+text_enum! {
+    pub enum DownloadState ("download state") {
+        Queued = "queued",
+        Downloading = "downloading",
+        Paused = "paused",
+        /// Every byte is on disk; it may still be seeding.
+        Completed = "completed",
+        Failed = "failed",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct DownloadFile {
+    /// Absolute, as Bowerbird sees it: the client maps its own paths if they differ.
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+/// Whether removing a Download also deletes its files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoveFiles {
+    Keep,
+    Delete,
+}
