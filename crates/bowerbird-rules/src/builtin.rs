@@ -2,6 +2,7 @@
 //! chain is built, and refuses fields it does not know.
 
 use bowerbird_core::plugin::{Candidate, Decision, Rule};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Language, OperationError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -60,14 +61,6 @@ struct TitleMatch {
     year_tolerance: u16,
 }
 
-/// Lowercase letters and digits only, so `Alien: Covenant` and `Alien.Covenant` match.
-fn normalize(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
-}
-
 impl Rule for TitleMatch {
     fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
         let title = candidate.title;
@@ -79,13 +72,13 @@ impl Rule for TitleMatch {
         let wanted = &title.name;
         let names: Vec<String> = std::iter::once(wanted)
             .chain(&title.aliases)
-            .map(|name| normalize(name))
+            .map(|name| comparable(name))
             .collect();
         let Some(found) = candidate
             .parsed
             .titles
             .iter()
-            .find(|title| names.contains(&normalize(title)))
+            .find(|title| names.contains(&comparable(title)))
         else {
             let named = candidate.parsed.title().unwrap_or("nothing");
             return Ok(Decision::reject(format!("names {named:?}, not {wanted:?}")));

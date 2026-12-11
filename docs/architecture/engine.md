@@ -25,7 +25,7 @@
 **Revisit if:** agents keep calling `want_search` on pending Wants.
 
 ### The worker matches only an unambiguous result
-**Chose:** the worker takes a search result only when it is the one result whose name (as `want::comparable` sees it) and year agree with the Want's, or when the Want's Title already has ids. Otherwise it records a Match attempt with the candidates and retries later.
+**Chose:** the worker takes a search result only when it is the one result whose name (as `title::comparable` sees it) and year agree with the Want's, or when the Want's Title already has ids. Otherwise it records a Match attempt with the candidates and retries later.
 **Over:** `want_match`'s rule, where TMDB's popularity order breaks a tie between films of the same name.
 **Because:** nobody checks an automatic match before Jobs grab for it, so a wrong film costs a download. An agent asked to pick is cheap.
 **Revisit if:** many Wants sit in `match_attempt_list` with one obvious candidate.

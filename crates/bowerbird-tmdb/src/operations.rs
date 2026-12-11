@@ -1,5 +1,6 @@
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
     RegistryError, Want, WantState,
@@ -190,7 +191,7 @@ impl Operation for WantMatch {
 
 impl WantMatch {
     /// A wrong film is worse than asking, so a search hit counts only with the same name
-    /// as `want::comparable` sees it; TMDB's order (by popularity) breaks ties.
+    /// as `comparable` sees it; TMDB's order (by popularity) breaks ties.
     async fn best_match(&self, want: &Want) -> Result<u64, OperationError> {
         let query = TitleQuery {
             kind: want.title.kind,
@@ -198,10 +199,10 @@ impl WantMatch {
             year: want.title.year,
         };
         let found = self.tmdb.search(&query).await?;
-        let name = want::comparable(&want.title.name);
+        let name = comparable(&want.title.name);
         let exact = found
             .iter()
-            .find(|title| want::comparable(&title.name) == name)
+            .find(|title| comparable(&title.name) == name)
             .and_then(|title| title.ids.tmdb_id);
         if let Some(id) = exact {
             return Ok(id);

@@ -19,7 +19,7 @@
 **Revisit if:** duplicate Titles appear that merging cannot clean up.
 
 ### One test for "the same Title"
-**Chose:** `bowerbird_store::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `want::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever cancelled Wants held it, and sets its Kind.
+**Chose:** `bowerbird_store::want::is_same` (private) for `want_add`, match and `library_scan`: a TMDB, IMDb or TVDB id both sides carry decides alone; otherwise the same year and names equal under `bowerbird_core::title::comparable`. Show Kinds count as one, and a show's year counts only when both sides have one. A Want reuses the Title, film or show, whatever cancelled Wants held it, and sets its Kind.
 **Over:** name alone, refusing a Want whose Title is already on disk, or a fresh show Title per Want.
 **Because:** an id survives translated and retitled names; without one, the year is all that tells remakes apart, so a film Want without a year reuses nothing until match supplies it. Reusing keeps the adopted files and Parts, so the Want is fulfilled instead of searching for what the Library holds; a fresh show Title would download every episode again into the same folders. A scan can only guess a show's Kind, and Sonarr's default folder name has no year.
 **Revisit if:** remade shows whose folders carry no year get merged.

@@ -1,8 +1,8 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Kind};
-use bowerbird_store::want;
 use serde::Deserialize;
 
 /// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
@@ -314,11 +314,11 @@ fn film(
 /// are, and one per spelling the title match tells apart. TMDB lists dozens per film,
 /// mostly other scripts and spellings that differ only in punctuation.
 fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen = vec![want::comparable(name)];
+    let mut seen = vec![comparable(name)];
     let mut aliases = Vec::new();
     for other in others {
         let other = other.trim().to_owned();
-        let key = want::comparable(&other);
+        let key = comparable(&other);
         if key.is_empty() || seen.contains(&key) || !other.chars().all(latin) {
             continue;
         }

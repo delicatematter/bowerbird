@@ -3,8 +3,8 @@
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Title};
-use bowerbird_store::want;
 
 use crate::job::JobState;
 
@@ -208,12 +208,12 @@ pub(crate) enum Pick {
 }
 
 /// A wrong film is worse than asking, so only an unambiguous result is taken: name equal
-/// as `want::comparable` sees it, year equal when the Want has one.
+/// as `comparable` sees it, year equal when the Want has one.
 pub(crate) fn pick(title: &Title, found: &[TitleMetadata]) -> Pick {
-    let name = want::comparable(&title.name);
+    let name = comparable(&title.name);
     let agree: Vec<&TitleMetadata> = found
         .iter()
-        .filter(|t| want::comparable(&t.name) == name)
+        .filter(|t| comparable(&t.name) == name)
         .filter(|t| title.year.is_none_or(|year| t.year == Some(year)))
         .collect();
     match agree.as_slice() {

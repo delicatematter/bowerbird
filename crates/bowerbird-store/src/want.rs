@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, Part,
     PartChange, PartState, Scope, Selection, StoredWantState, Title, Want, WantState,
@@ -1148,13 +1149,6 @@ pub fn mark_out(connection: &mut Connection, today: &str) -> Result<Vec<PartId>,
     Ok(out)
 }
 
-/// Lowercase letters and digits only, so `Spider-Man` matches `Spider Man` and a colon
-/// the filesystem turned into ` - ` still matches the Title.
-pub fn comparable(name: &str) -> String {
-    let kept = name.chars().filter(|c| c.is_alphanumeric());
-    kept.flat_map(char::to_lowercase).collect()
-}
-
 const PART_SELECT: &str =
     "SELECT id, title_id, state, season, number, cinema, digital, physical, air, name FROM part";
 
@@ -1398,15 +1392,6 @@ mod tests {
         );
         assert_eq!(literal.titles.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn comparable_names() {
-        assert_eq!(comparable("Spider-Man: No Way Home"), "spidermannowayhome");
-        assert_eq!(
-            comparable("Spider-Man - No Way Home"),
-            comparable("Spider Man: No Way Home")
-        );
     }
 
     #[test]

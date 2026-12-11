@@ -13,7 +13,7 @@
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
 ### A match without a tmdb_id takes only the same name
-**Chose:** `want_match` with no `tmdb_id` takes the first search result whose name equals the Want's as `want::comparable` sees it (case and punctuation ignored), and otherwise fails with the candidates in the hint.
+**Chose:** `want_match` with no `tmdb_id` takes the first search result whose name equals the Want's as `title::comparable` sees it (case and punctuation ignored), and otherwise fails with the candidates in the hint.
 **Over:** taking TMDB's top result.
 **Because:** fetching the wrong film is worse than one more call. An agent can pick from `title_search` and pass the id.
 **Revisit if:** most Wants come in with names that differ from TMDB's spelling.

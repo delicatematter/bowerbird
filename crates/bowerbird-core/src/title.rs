@@ -48,3 +48,28 @@ pub struct ExternalIds {
     /// TheTVDB's, for shows: the id television Indexers search by.
     pub tvdb_id: Option<u64>,
 }
+
+/// Letters and digits, lowercased. The one form every name comparison uses, so the
+/// store, match and `title_match` cannot disagree about `Spider-Man: No Way Home`.
+pub fn comparable(name: &str) -> String {
+    let kept = name.chars().filter(|c| c.is_alphanumeric());
+    kept.flat_map(char::to_lowercase).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::comparable;
+
+    #[test]
+    fn comparable_names() {
+        assert_eq!(comparable("Spider-Man: No Way Home"), "spidermannowayhome");
+        assert_eq!(
+            comparable("Spider-Man - No Way Home"),
+            comparable("Spider Man: No Way Home")
+        );
+        assert_eq!(
+            comparable("Spider.Man.No.Way.Home"),
+            comparable("Spider Man: No Way Home")
+        );
+    }
+}
