@@ -2,7 +2,7 @@ use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
 use bowerbird_core::plugin::{Candidate, Verdict};
 use bowerbird_core::{
     CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Operation, OperationError,
-    ParsedRelease, Profile, Registry, RegistryError, Release, Title,
+    ParsedRelease, Profile, Release, Title,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,13 +10,6 @@ use serde::{Deserialize, Serialize};
 use crate::profiles::Profiles;
 use crate::rule_chain::{ChainDecision, RuleChain};
 use crate::upgrade::{self, OnDisk, Upgrade};
-
-pub fn register(registry: &mut Registry, profiles: &Profiles) -> Result<(), RegistryError> {
-    registry.register(ReleaseExplain {
-        profiles: profiles.clone(),
-    })?;
-    Ok(())
-}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -75,6 +68,12 @@ pub struct ReleaseExplain {
     profiles: Profiles,
 }
 
+impl ReleaseExplain {
+    pub(crate) fn new(profiles: Profiles) -> Self {
+        Self { profiles }
+    }
+}
+
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
     const DESCRIPTION: &'static str = "Rank release names for a film or show against a Profile, with \
@@ -117,6 +116,7 @@ fn explain(
         name: input.title.clone(),
         year: input.year,
         ids: ExternalIds::default(),
+        poster: None,
     };
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let parsed = parser.parse(name);

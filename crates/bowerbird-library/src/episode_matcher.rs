@@ -97,6 +97,7 @@ mod tests {
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds::default(),
+            poster: None,
         }
     }
 

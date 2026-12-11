@@ -156,6 +156,7 @@ mod tests {
             name: "Alien".to_owned(),
             year: Some(1979),
             ids: ExternalIds::default(),
+            poster: None,
         };
         let parsed = FilmParser.parse(name);
         chain.decide(&Candidate {

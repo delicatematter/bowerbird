@@ -29,6 +29,9 @@ pub struct Title {
     /// Empty until a metadata source matches the Title.
     #[serde(default)]
     pub ids: ExternalIds,
+    /// An image URL from the metadata source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

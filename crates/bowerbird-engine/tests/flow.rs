@@ -79,6 +79,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
             },
             ..PartMetadata::default()
         }],
+        poster: None,
     };
     Arc::new(FakeMetadataSource {
         titles: vec![film(2021, 438_631), film(1984, 841)],
@@ -746,6 +747,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
                 ..ExternalIds::default()
             },
             parts: (1..=episodes).map(episode).collect(),
+            poster: None,
         }],
     })
 }

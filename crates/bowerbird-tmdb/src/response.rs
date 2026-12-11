@@ -16,6 +16,8 @@ pub struct SearchResult {
     pub title: String,
     #[serde(default)]
     pub release_date: Option<String>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -24,6 +26,8 @@ pub struct ShowResult {
     pub name: String,
     #[serde(default)]
     pub first_air_date: Option<String>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
 }
 
 /// `GET /find/{id}?external_source=imdb_id` (or `tvdb_id`).
@@ -45,6 +49,8 @@ pub struct Show {
     pub first_air_date: Option<String>,
     #[serde(default)]
     pub seasons: Vec<SeasonSummary>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
     #[serde(default)]
     pub external_ids: Option<ShowExternalIds>,
 }
@@ -88,6 +94,8 @@ pub struct Movie {
     pub release_date: Option<String>,
     #[serde(default)]
     pub imdb_id: Option<String>,
+    #[serde(default)]
+    pub poster_path: Option<String>,
     #[serde(default)]
     pub release_dates: Option<Countries>,
     #[serde(default)]
@@ -140,6 +148,7 @@ impl SearchResult {
                 cinema: release_date.as_deref().and_then(date),
                 ..ReleaseDates::default()
             },
+            poster(self.poster_path),
         )
     }
 }
@@ -177,6 +186,7 @@ impl Movie {
                 tvdb_id: None,
             },
             dates,
+            poster(self.poster_path),
         )
     }
 }
@@ -193,6 +203,7 @@ impl ShowResult {
                 ..ExternalIds::default()
             },
             parts: Vec::new(),
+            poster: poster(self.poster_path),
         }
     }
 }
@@ -227,11 +238,17 @@ impl Show {
                 imdb_id: external.and_then(|ids| non_empty(ids.imdb_id)),
             },
             parts,
+            poster: poster(self.poster_path),
         }
     }
 }
 
-fn film(name: String, ids: ExternalIds, release_dates: ReleaseDates) -> TitleMetadata {
+fn film(
+    name: String,
+    ids: ExternalIds,
+    release_dates: ReleaseDates,
+    poster: Option<String>,
+) -> TitleMetadata {
     TitleMetadata {
         kind: Kind::Film,
         name,
@@ -241,7 +258,16 @@ fn film(name: String, ids: ExternalIds, release_dates: ReleaseDates) -> TitleMet
             release_dates,
             ..PartMetadata::default()
         }],
+        poster,
     }
+}
+
+/// 342 px wide: sharp on a library card at 2x, small enough for a page of them.
+const POSTER_BASE: &str = "https://image.tmdb.org/t/p/w342";
+
+/// TMDB gives a path such as `/abc.jpg` on its image host.
+fn poster(path: Option<String>) -> Option<String> {
+    non_empty(path).map(|path| format!("{POSTER_BASE}{path}"))
 }
 
 fn year(date: Option<&str>) -> Option<u16> {

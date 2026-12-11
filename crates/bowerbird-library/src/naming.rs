@@ -147,6 +147,7 @@ mod tests {
             name: name.into(),
             year,
             ids: ExternalIds::default(),
+            poster: None,
         }
     }
 

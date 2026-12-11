@@ -1,5 +1,15 @@
 // What a person reads: film, show, season, episode, never Title or Part.
-import type { Kind, MediaFile, PartState, Quality, Scope, WantState } from "./types";
+import type {
+  JobState,
+  Kind,
+  MediaFile,
+  PartState,
+  ProfileSummary,
+  Quality,
+  Scope,
+  Stage,
+  WantState,
+} from "./types";
 
 export const KIND_LABEL: Record<Kind, string> = {
   film: "Film",
@@ -118,3 +128,61 @@ export function dateLabel(rfc3339: string): string {
   const date = new Date(rfc3339);
   return Number.isNaN(date.getTime()) ? rfc3339 : date.toLocaleDateString();
 }
+
+export function timeLabel(rfc3339: string): string {
+  const date = new Date(rfc3339);
+  return Number.isNaN(date.getTime()) ? rfc3339 : date.toLocaleString();
+}
+
+/** A Profile bound or cutoff the way people say it: "1080p Blu-ray". */
+function boundLabel(quality: Quality): string {
+  const source = quality.source && (SOURCE_LABEL[quality.source] ?? quality.source);
+  return [quality.resolution, source, quality.modifier].filter(Boolean).join(" ");
+}
+
+/** "720p to 1080p, upgrades until 1080p Blu-ray". */
+export function profileWords(profile: ProfileSummary): string {
+  const { minimum, maximum, upgrade } = profile;
+  const low = minimum ? boundLabel(minimum) : "";
+  const high = maximum ? boundLabel(maximum) : "";
+  const bounds =
+    low && high ? `${low} to ${high}` : low ? `${low} or better` : high ? `Up to ${high}` : "Any quality";
+  const upgrades = !upgrade.allowed
+    ? "keeps the first file it gets"
+    : upgrade.cutoff
+      ? `upgrades until ${boundLabel(upgrade.cutoff)}`
+      : "upgrades to the best it allows";
+  return `${bounds}, ${upgrades}`;
+}
+
+export const JOB_STATE_LABEL: Record<JobState, string> = {
+  running: "Working",
+  succeeded: "Done",
+  failed: "Failed",
+  shadowed: "Shadow run",
+  cancelled: "Cancelled",
+};
+
+export function jobTone(state: JobState): string {
+  switch (state) {
+    case "succeeded":
+      return "done";
+    case "running":
+      return "busy";
+    case "failed":
+      return "trouble";
+    case "shadowed":
+      return "wait";
+    default:
+      return "off";
+  }
+}
+
+export const STAGE_LABEL: Record<Stage, string> = {
+  search: "Searching",
+  decide: "Choosing a release",
+  fetch: "Downloading",
+  process: "Processing",
+  place: "Putting it in the library",
+  announce: "Announcing",
+};

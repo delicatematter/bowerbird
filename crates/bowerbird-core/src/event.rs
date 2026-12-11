@@ -92,6 +92,7 @@ mod tests {
                     name: "Dune".into(),
                     year: None,
                     ids: Default::default(),
+                    poster: None,
                 },
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),

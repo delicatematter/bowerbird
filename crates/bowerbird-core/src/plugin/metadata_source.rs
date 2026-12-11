@@ -39,6 +39,9 @@ pub struct TitleMetadata {
     pub ids: ExternalIds,
     /// A film has exactly one; a show one per episode.
     pub parts: Vec<PartMetadata>,
+    /// An image URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

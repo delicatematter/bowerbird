@@ -18,6 +18,7 @@ pub fn register(
 ) -> Result<(), RegistryError> {
     registry
         .register(TitleSearch { tmdb: tmdb.clone() })?
+        .register(TitleLookup { tmdb: tmdb.clone() })?
         .register(WantMatch {
             tmdb: tmdb.clone(),
             store: store.clone(),
@@ -70,6 +71,45 @@ impl Operation for TitleSearch {
         };
         let titles = self.tmdb.search(&query).await?;
         Ok(TitleSearchOutput { titles })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleLookupInput {
+    pub kind: Kind,
+    /// From title_search.
+    pub tmdb_id: u64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TitleLookupOutput {
+    pub title: TitleMetadata,
+}
+
+pub struct TitleLookup {
+    tmdb: Tmdb,
+}
+
+impl Operation for TitleLookup {
+    const NAME: &'static str = "title_lookup";
+    const DESCRIPTION: &'static str = "Fetch one Title from the metadata source with its Parts \
+        and their release dates, storing nothing.";
+    const READ_ONLY: bool = true;
+    type Input = TitleLookupInput;
+    type Output = TitleLookupOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TitleLookupInput,
+    ) -> Result<TitleLookupOutput, OperationError> {
+        let ids = ExternalIds {
+            tmdb_id: Some(input.tmdb_id),
+            ..ExternalIds::default()
+        };
+        let title = self.tmdb.lookup(input.kind, &ids).await?;
+        Ok(TitleLookupOutput { title })
     }
 }
 

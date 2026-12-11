@@ -140,7 +140,7 @@ function TitleCard({ summary }: { summary: TitleSummary }) {
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
-        <Poster name={title.name} />
+        <Poster name={title.name} url={title.poster} />
         <div className="card-body">
           <span className="card-name">{title.name}</span>
           <span className="card-meta">

@@ -461,6 +461,292 @@ tr:last-child td {
   color: var(--muted);
 }
 
+img.poster {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  background: var(--surface-2);
+}
+
+img.poster-small {
+  width: 3rem;
+  border-radius: 4px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.danger {
+  border-color: var(--trouble);
+  color: var(--trouble);
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: var(--blue-soft);
+  padding: 0;
+}
+
+.add-want {
+  margin-left: auto;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.add-want:hover {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.toolbar input.year {
+  flex: 0 0 5.5rem;
+  min-width: 0;
+}
+
+h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.result {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+
+.want-form-head {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.want-form-title {
+  flex: 1;
+}
+
+.want-form-title p {
+  margin: 0;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.choice.on {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, var(--surface));
+}
+
+.choice-name {
+  font-weight: 600;
+}
+
+.choice-words {
+  grid-column: 2;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.scope {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+
+.scope-seasons,
+.scope-episodes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.scope-episodes {
+  margin: 0.35rem 0 0.5rem 1.6rem;
+}
+
+.scope details {
+  margin-left: 1.6rem;
+  font-size: 0.9rem;
+}
+
+.scope summary {
+  cursor: pointer;
+  color: var(--blue-soft);
+}
+
+.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.preview {
+  margin: 0.75rem 0 0;
+  font-weight: 500;
+}
+
+.actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.want-line {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.want-actions {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.want-actions button,
+.want-line > button {
+  padding: 0.15rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.confirm {
+  font-size: 0.9rem;
+}
+
+.row-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.scope-editor {
+  margin: 0.75rem 0 0;
+}
+
+.section-title {
+  margin: 1.5rem 0 0.75rem;
+}
+
+.jobs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.job {
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+
+.job-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 0.7rem 1rem;
+}
+
+.job-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-when {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.notice {
+  margin: 0 1rem 0.7rem;
+  padding: 0.4rem 0.7rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  font-size: 0.9rem;
+}
+
+.steps {
+  margin: 0;
+  padding: 0 1rem 0.8rem 2.5rem;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.step > span,
+.step > code {
+  display: block;
+}
+
+.step-what {
+  font-weight: 600;
+}
+
+.step-rejected .step-what,
+.step-failed .step-what {
+  color: var(--trouble);
+}
+
+.step-release {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.refusals {
+  margin: 0.2rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.events .when {
+  width: 13rem;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
 @media (max-width: 40rem) {
   .title-head {
     grid-template-columns: 6rem 1fr;

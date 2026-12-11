@@ -328,6 +328,7 @@ mod tests {
             name: "Dune".into(),
             year: Some(2021),
             ids: ExternalIds::default(),
+            poster: None,
         };
         let part = Part {
             id: PartId::new(7),

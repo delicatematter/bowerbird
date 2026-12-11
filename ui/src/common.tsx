@@ -60,8 +60,15 @@ export function KindTag({ kind }: { kind: Kind }) {
   return <span className="kind">{KIND_LABEL[kind]}</span>;
 }
 
-/** Stands in for a poster until the metadata source gives one: initials on a tint from the name. */
-export function Poster({ name, small }: { name: string; small?: boolean }) {
+/** The metadata source's poster; initials on a tint from the name when there is none or it fails. */
+export function Poster({ name, url, small }: { name: string; url?: string | null; small?: boolean }) {
+  const [broken, setBroken] = useState(false);
+  const className = small ? "poster poster-small" : "poster";
+  if (url && !broken) {
+    return (
+      <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+    );
+  }
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   const hue = 200 + (Math.abs(hash) % 50);
@@ -74,7 +81,7 @@ export function Poster({ name, small }: { name: string; small?: boolean }) {
     .join("");
   return (
     <div
-      className={small ? "poster poster-small" : "poster"}
+      className={className}
       style={{ background: `linear-gradient(160deg, hsl(${hue} 55% 30%), hsl(${hue} 60% 12%))` }}
       aria-hidden="true"
     >

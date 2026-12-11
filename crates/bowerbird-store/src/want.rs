@@ -118,7 +118,8 @@ pub fn match_title(
     }
     transaction.execute(
         "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = COALESCE(?4, tmdb_id),
-         imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id) WHERE id = ?1",
+         imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id),
+         poster = COALESCE(?7, poster) WHERE id = ?1",
         (
             want.title.id.get(),
             &metadata.name,
@@ -126,6 +127,7 @@ pub fn match_title(
             sql_id(metadata.ids.tmdb_id)?,
             &metadata.ids.imdb_id,
             sql_id(metadata.ids.tvdb_id)?,
+            &metadata.poster,
         ),
     )?;
     // A reused Title may hold Parts already, e.g. the film a scan adopted.
@@ -174,12 +176,13 @@ pub fn refresh_title(
     // Ids a source learns later, such as a new show's TVDB id, fill in; none is lost.
     transaction.execute(
         "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
-         tvdb_id = COALESCE(?4, tvdb_id) WHERE id = ?1",
+         tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster) WHERE id = ?1",
         (
             title_id.get(),
             sql_id(metadata.ids.tmdb_id)?,
             &metadata.ids.imdb_id,
             sql_id(metadata.ids.tvdb_id)?,
+            &metadata.poster,
         ),
     )?;
     let existing = parts(&transaction, title_id)?;
@@ -554,9 +557,9 @@ pub fn titles(
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_wanted: row.get(7)?,
-                parts_available: row.get(8)?,
-                want_count: row.get(9)?,
+                parts_wanted: row.get(8)?,
+                parts_available: row.get(9)?,
+                want_count: row.get(10)?,
             })
         },
     )?;
@@ -718,7 +721,7 @@ fn find_title(
     let by_id = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
     // Without an id only a Title of the same year can match: skip reading the others.
     let mut statement = connection.prepare(
-        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id FROM title
+        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id, poster FROM title
          WHERE kind = ?1 AND (?2 OR year IS ?3) AND id IS NOT ?4 ORDER BY id",
     )?;
     let rows = statement.query_map(
@@ -850,7 +853,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The seven `TITLE_COLUMNS` from `first` on.
+/// The eight `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: TitleId::new(row.get(first)?),
@@ -870,15 +873,17 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
                 .transpose()
                 .map_err(|e| invalid(first + 6, e))?,
         },
+        poster: row.get(first + 7)?,
     })
 }
 
 const TITLE_COLUMNS: &str =
-    "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id";
+    "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
+     title.poster";
 
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
         want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
-        title.imdb_id, title.tvdb_id
+        title.imdb_id, title.tvdb_id, title.poster
     FROM want JOIN title ON title.id = want.title_id";
 
 /// A `want` row before its state is derived from the Parts.
@@ -1073,6 +1078,7 @@ mod tests {
             name: name.into(),
             year,
             ids,
+            poster: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,
@@ -1152,6 +1158,7 @@ mod tests {
                         name: None,
                         release_dates: ReleaseDates::default(),
                     }],
+                    poster: None,
                 };
                 let matched = match_title(connection, &bus, undated.id, &metadata, "2026-12-11")?;
                 assert_eq!(matched.title.id, adopted);
@@ -1259,6 +1266,7 @@ mod tests {
                 episode(2, 1, "2025-01-17"),
                 episode(3, 1, "2099-01-01"),
             ],
+            poster: None,
         }
     }
 

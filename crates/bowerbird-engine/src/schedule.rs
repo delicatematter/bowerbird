@@ -308,6 +308,7 @@ mod tests {
             name: name.into(),
             year,
             ids: ExternalIds::default(),
+            poster: None,
         }
     }
 
@@ -321,6 +322,7 @@ mod tests {
                 ..ExternalIds::default()
             },
             parts: Vec::new(),
+            poster: None,
         }
     }
 

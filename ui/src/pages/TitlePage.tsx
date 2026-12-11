@@ -1,6 +1,9 @@
-import { call } from "../api";
-import { Empty, ErrorBox, KindTag, Loading, Poster, StatePill, useLoad } from "../common";
-import type { MediaFile, Part, PartGroup, TitleGetOutput, Want } from "../types";
+import { useEffect, useState } from "react";
+import { call, type OperationError } from "../api";
+import { WantActions } from "../actions";
+import { Empty, ErrorBox, KindTag, Loading, Poster, StatePill, toOperationError, useLoad } from "../common";
+import { ScopePicker, ScopePreview, type Episode } from "../scope";
+import type { MediaFile, Part, PartGroup, Scope, TitleGetOutput, Want, WantRescopeOutput } from "../types";
 import {
   PART_STATE_LABEL,
   WANT_STATE_LABEL,
@@ -13,7 +16,9 @@ import {
 } from "../words";
 
 export function TitlePage({ titleId }: { titleId: number }) {
-  const loaded = useLoad(() => call<TitleGetOutput>("title_get", { title_id: titleId }), [titleId]);
+  // Bumped after a Want changes, to read the Title again.
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(() => call<TitleGetOutput>("title_get", { title_id: titleId }), [titleId, version]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { title, seasons, media_files: files, wants } = loaded.value;
@@ -26,7 +31,7 @@ export function TitlePage({ titleId }: { titleId: number }) {
   return (
     <article>
       <header className="title-head">
-        <Poster name={title.name} />
+        <Poster name={title.name} url={title.poster} />
         <div>
           <h1>{title.name}</h1>
           <p className="card-meta">
@@ -52,7 +57,7 @@ export function TitlePage({ titleId }: { titleId: number }) {
               </>
             )}
           </p>
-          <Wants wants={wants} />
+          <Wants wants={wants} seasons={seasons} onChanged={() => setVersion((v) => v + 1)} />
         </div>
       </header>
 
@@ -73,22 +78,101 @@ export function TitlePage({ titleId }: { titleId: number }) {
   );
 }
 
-function Wants({ wants }: { wants: Want[] }) {
+function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: () => void }) {
+  const { wants, seasons, onChanged } = props;
+  const [editing, setEditing] = useState<number>();
   if (wants.length === 0) {
     return <p className="muted">Not wanted: in the library from a scan, nothing is being fetched for it.</p>;
   }
+  const episodes: Episode[] = seasons.flatMap((group) =>
+    group.parts.flatMap((part) =>
+      part.season != null && part.number != null ? [{ season: part.season, number: part.number }] : [],
+    ),
+  );
   return (
     <ul className="wants-inline">
       {wants.map((want) => (
         <li key={want.id}>
-          <StatePill state={want.state} label={WANT_STATE_LABEL[want.state]} />
-          <span>
-            {scopeLabel(want.scope, want.title.kind)} · Profile <b>{want.profile_id}</b> · Library{" "}
-            <b>{want.library_id}</b> · added {dateLabel(want.added_at)}
-          </span>
+          <div className="want-line">
+            <StatePill state={want.state} label={WANT_STATE_LABEL[want.state]} />
+            <span>
+              {scopeLabel(want.scope, want.title.kind)} · Profile <b>{want.profile_id}</b> · Library{" "}
+              <b>{want.library_id}</b> · added {dateLabel(want.added_at)}
+            </span>
+            {isShow(want.title.kind) && want.state !== "cancelled" && episodes.length > 0 && editing !== want.id && (
+              <button type="button" onClick={() => setEditing(want.id)}>
+                Change episodes
+              </button>
+            )}
+            <WantActions want={want} onChanged={onChanged} />
+          </div>
+          {editing === want.id && (
+            <ScopeEditor
+              want={want}
+              episodes={episodes}
+              onDone={(changed) => {
+                setEditing(undefined);
+                if (changed) onChanged();
+              }}
+            />
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The Scope picker on an existing Want, previewed by `want_rescope`'s plan before saving. */
+function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: (changed: boolean) => void }) {
+  const { want, episodes, onDone } = props;
+  const [scope, setScope] = useState<Scope>(want.scope);
+  const [plan, setPlan] = useState<WantRescopeOutput>();
+  const [error, setError] = useState<OperationError>();
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setPlan(undefined);
+    const timer = setTimeout(() => {
+      call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope, plan: true }).then(
+        (planned) => {
+          if (!current) return;
+          setPlan(planned);
+          setError(undefined);
+        },
+        (e: unknown) => current && setError(toOperationError(e)),
+      );
+    }, 150);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [want.id, scope]);
+
+  const save = () => {
+    setSaving(true);
+    call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope })
+      .then(() => onDone(true))
+      .catch((e: unknown) => {
+        setError(toOperationError(e));
+        setSaving(false);
+      });
+  };
+
+  return (
+    <div className="panel scope-editor">
+      <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
+      {plan && <ScopePreview wanted={plan.unskipped.length} skipped={plan.skipped.length} existing />}
+      {error && <ErrorBox error={error} />}
+      <div className="actions">
+        <button type="button" className="primary" disabled={saving || !plan} onClick={save}>
+          Save
+        </button>
+        <button type="button" onClick={() => onDone(false)}>
+          Close
+        </button>
+      </div>
+    </div>
   );
 }
 

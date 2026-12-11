@@ -99,6 +99,10 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         title["ids"],
         json!({"tmdb_id": 438631, "imdb_id": "tt1160419", "tvdb_id": null})
     );
+    assert_eq!(
+        title["poster"],
+        "https://image.tmdb.org/t/p/w342/madeUpPosterPath00000000000.jpg"
+    );
     let parts = matched["parts"].as_array().unwrap();
     assert_eq!(parts.len(), 1, "{parts:?}");
     assert_eq!(

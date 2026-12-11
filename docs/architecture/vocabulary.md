@@ -10,6 +10,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 |---|---|---|---|
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
 | Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), and its Wants not cancelled (`want_count`). |
+| Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
 | Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` and `title_get` (`seasons[]`); a film's one group has no season. |
@@ -58,6 +59,8 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 Pausing, resuming or cancelling twice changes nothing.
 
 **Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in a pending Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
+
+**Lookup** (operation `title_lookup`, `MetadataSource::lookup`): fetching one Title with its Parts from the Metadata source, storing nothing. Search finds candidates by name; lookup reads one by id.
 
 **Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
 
@@ -171,6 +174,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Rule chain | `RuleChain` | | A Profile's Rules, built from its Rule entries, run in order. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. `rules[]` here holds Decisions, not Rule entries. |
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
+| Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`; not a setting's Origin. `profile_list` returns each Profile with its origin, bounds and upgrade policy. |
 | Profiles | `Profiles` | | Every Profile by id, Config's over the built-in ones, and the Rule chain each builds. What Decide and `release_explain` look a Profile up in. |
 | Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
 | Quality ladder, rung | `QualityLadder`, `BUILTIN_LADDER` | `ladder` | Qualities worst to best: what "better" means. Each rung is a Quality used as a pattern; a Quality sits on the highest rung it matches. A Profile may give its own. |

@@ -2,11 +2,18 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile};
+use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile, text_enum};
 use bowerbird_script::ScriptHost;
 
 use crate::builtin_profiles::builtin_profiles;
 use crate::rule_chain::RuleChain;
+
+text_enum! {
+    pub enum ProfileOrigin ("profile origin") {
+        Builtin = "builtin",
+        Config = "config",
+    }
+}
 
 /// Every Profile by id: Config's, then the built-in ones. Read at every lookup, so an
 /// applied Profile change reaches the next one. Cheap to clone.
@@ -49,6 +56,22 @@ impl Profiles {
         )
     }
 
+    /// Every Profile by id; a Config one replaces the built-in one of the same id.
+    pub fn list(&self) -> Vec<(ProfileId, Profile, ProfileOrigin)> {
+        let config = self.config.borrow();
+        let mut all: BTreeMap<ProfileId, (Profile, ProfileOrigin)> = self
+            .builtin
+            .iter()
+            .map(|(id, profile)| (id.clone(), (profile.clone(), ProfileOrigin::Builtin)))
+            .collect();
+        for (id, profile) in config.iter() {
+            all.insert(id.clone(), (profile.clone(), ProfileOrigin::Config));
+        }
+        all.into_iter()
+            .map(|(id, (profile, origin))| (id, profile, origin))
+            .collect()
+    }
+
     /// The Profile and its built chain; `invalid_input` when an entry cannot be built.
     pub fn rule_chain(&self, id: &ProfileId) -> Result<(Profile, RuleChain), OperationError> {
         let profile = self.get(id)?;
@@ -63,5 +86,28 @@ impl Profiles {
             )
         })?;
         Ok((profile, chain))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_config_profile_replaces_the_builtin_one_of_its_id() {
+        let id = ProfileId::new("1080p");
+        let mut profile = builtin_profiles()[&id].clone();
+        profile.maximum = None;
+        let (_, config) =
+            tokio::sync::watch::channel(Arc::new(BTreeMap::from([(id.clone(), profile)])));
+        let profiles = Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())));
+
+        let listed = profiles.list();
+        let matching: Vec<_> = listed.iter().filter(|(each, ..)| *each == id).collect();
+        assert_eq!(matching.len(), 1);
+        let (_, profile, origin) = matching[0];
+        assert_eq!(*origin, ProfileOrigin::Config);
+        assert_eq!(profile.maximum, None);
+        assert!(listed.len() > 1, "the other built-in Profiles stay");
     }
 }

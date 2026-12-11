@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { call } from "../api";
+import { WantActions } from "../actions";
 import { Empty, ErrorBox, KindTag, Loading, StatePill, useLoad } from "../common";
 import { Link } from "../router";
 import type { WantListOutput, WantState } from "../types";
@@ -9,7 +10,8 @@ const STATES: WantState[] = ["pending", "active", "waiting", "stuck", "fulfilled
 
 export function Wants() {
   const [state, setState] = useState<WantState | "">("");
-  const loaded = useLoad(() => call<WantListOutput>("want_list", state ? { state } : {}), [state]);
+  const [version, setVersion] = useState(0);
+  const loaded = useLoad(() => call<WantListOutput>("want_list", state ? { state } : {}), [state, version]);
 
   return (
     <section>
@@ -36,8 +38,8 @@ export function Wants() {
           ) : (
             <Empty title="Nothing is wanted yet">
               <p>
-                A Want asks Bowerbird to get a film or a show and keep it. Add one with{" "}
-                <code>bowerbird want-add</code> for now.
+                A Want asks Bowerbird to get a film or a show and keep it.{" "}
+                <Link to="/add">Add a Want</Link>.
               </p>
             </Empty>
           )
@@ -51,6 +53,7 @@ export function Wants() {
                 <th>Profile</th>
                 <th>Library</th>
                 <th>Added</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -68,6 +71,9 @@ export function Wants() {
                   <td>{want.profile_id}</td>
                   <td>{want.library_id}</td>
                   <td className="muted">{dateLabel(want.added_at)}</td>
+                  <td className="row-actions">
+                    <WantActions want={want} onChanged={() => setVersion((v) => v + 1)} />
+                  </td>
                 </tr>
               ))}
             </tbody>
