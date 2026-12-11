@@ -1,0 +1,32 @@
+[package]
+name = "bowerbird-stubs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = { workspace = true, features = ["multipart"] }
+clap = { workspace = true, features = ["derive"] }
+getrandom.workspace = true
+jiff.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+bowerbird-core.workspace = true
+bowerbird-http.workspace = true
+bowerbird-qbittorrent.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

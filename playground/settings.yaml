@@ -1,0 +1,22 @@
+# Bowerbird against the Stubs. The same file serves Docker and a local run: in Docker,
+# Bowerbird shares the stubs container's network, so 127.0.0.1 reaches them in both.
+paths:
+  data_dir: /tmp/bowerbird-playground/data
+auth:
+  # The container listens on 0.0.0.0 and there are no users.
+  allow_anonymous: true
+http:
+  per_host_interval_ms: 0
+tmdb:
+  url: http://127.0.0.1:7980/3
+  # The stub takes any key.
+  api_key: {env: TMDB_API_KEY}
+qbittorrent:
+  url: http://127.0.0.1:7982
+  save_path: /tmp/bowerbird-playground/downloads
+engine:
+  shadow: false
+  poll_interval_seconds: 5
+  start_spacing_seconds: 0
+  workspace_storage:
+    filesystem: plain

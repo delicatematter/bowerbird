@@ -8,7 +8,7 @@ pub struct TmdbSettings {
     /// TMDB v3 API key or v4 read access token, e.g. `{env: TMDB_API_KEY}`. Without
     /// one, film search and matching answer `unavailable`.
     pub api_key: Option<Secret>,
-    /// Changed only by tests, which point it at recorded responses.
+    /// TMDB's v3 API root. Tests and the playground point it at a stub.
     pub url: String,
     /// How long a TMDB response is reused before it is fetched again.
     pub cache_hours: u64,

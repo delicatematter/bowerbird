@@ -1,6 +1,7 @@
 name: image
 
-# Every merge to main publishes ghcr.io/delicatematter/bowerbird:<commit sha> and :main.
+# Every merge to main publishes ghcr.io/delicatematter/bowerbird and bowerbird-stubs as
+# :<commit sha> and :main.
 on:
   push:
     branches: [main]
@@ -20,6 +21,8 @@ env:
   CC_x86_64_unknown_linux_musl: musl-gcc
   BOWERBIRD_UI_REQUIRED: "1"
   IMAGE: ghcr.io/delicatematter/bowerbird
+  # Development stand-ins for TMDB, an Indexer and qBittorrent (playground/).
+  STUBS_IMAGE: bowerbird-stubs
   CRANE_VERSION: v0.22.1
   CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 
@@ -30,6 +33,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      stubs_digest: ${{ steps.push.outputs.stubs_digest }}
     # Same job container as ci.yml: no Docker daemon, so crane assembles and pushes the image.
     container:
       image: ghcr.io/actions/actions-runner:latest
@@ -70,16 +74,18 @@ jobs:
           BOWERBIRD_COMMIT: ${{ github.sha }}
         run: cargo build --locked --release --all-features
 
-      - name: binary is statically linked and runs
+      - name: binaries are statically linked and run
         run: |
-          bin="target/$CARGO_BUILD_TARGET/release/bowerbird"
-          file -b "$bin"
-          # Same check as ci.yml, against the binary that ships.
-          file -b "$bin" | grep -Eq 'static(-pie)? linked'
-          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
-            echo "::error::$bin links a shared library"; exit 1
-          fi
-          "$bin" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
+          for bin in target/$CARGO_BUILD_TARGET/release/{bowerbird,bowerbird-stubs}; do
+            file -b "$bin"
+            # Same check as ci.yml, against the binaries that ship.
+            file -b "$bin" | grep -Eq 'static(-pie)? linked'
+            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+              echo "::error::$bin links a shared library"; exit 1
+            fi
+          done
+          "target/$CARGO_BUILD_TARGET/release/bowerbird" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
+          "target/$CARGO_BUILD_TARGET/release/bowerbird-stubs" --version
 
       - name: crane
         run: |
@@ -90,36 +96,54 @@ jobs:
           tar -xzf crane.tgz -C "$RUNNER_TEMP/bin" crane
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
-      - name: push image
+      - name: push images
         id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # push() runs in $(...), which drops -e without this.
+          shopt -s inherit_errexit
           printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          root="$RUNNER_TEMP/rootfs"
-          mkdir -p "$root"
-          install -m 0755 "target/$CARGO_BUILD_TARGET/release/bowerbird" "$root/bowerbird"
-          tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/layer.tar" -C "$root" bowerbird
-          # Assemble untagged and tag once at the end: consumers pin <sha>@<digest>, so the
-          # commit tag must only ever name the final image.
-          # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
-          crane append --oci-empty-base -f "$RUNNER_TEMP/layer.tar" -t "$IMAGE" -o "$RUNNER_TEMP/base.tar"
-          base="$IMAGE@$(crane digest --tarball "$RUNNER_TEMP/base.tar")"
-          crane push "$RUNNER_TEMP/base.tar" "$base"
-          # Without -t, mutate pushes by digest and prints the new reference.
-          final=$(crane mutate "$base" \
-            --set-platform linux/amd64 \
-            --entrypoint /bowerbird --cmd serve \
-            --user 65534:65534 \
+          # push <binary> <image> <crane mutate flags>: prints the digest.
+          push() {
+            local bin="$1" image="$2"
+            shift 2
+            local root="$RUNNER_TEMP/rootfs-$bin" tar="$RUNNER_TEMP/$bin.tar"
+            mkdir -p "$root"
+            install -m 0755 "target/$CARGO_BUILD_TARGET/release/$bin" "$root/$bin"
+            tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/$bin-layer.tar" -C "$root" "$bin"
+            # Assemble untagged and tag once at the end: consumers pin <sha>@<digest>, so the
+            # commit tag must only ever name the final image.
+            # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
+            crane append --oci-empty-base -f "$RUNNER_TEMP/$bin-layer.tar" -t "$image" -o "$tar" >&2
+            local base
+            base="$image@$(crane digest --tarball "$tar")"
+            crane push "$tar" "$base" >&2
+            # Without -t, mutate pushes by digest and prints the new reference.
+            local final
+            final=$(crane mutate "$base" \
+              --set-platform linux/amd64 \
+              --entrypoint "/$bin" \
+              --user 65534:65534 \
+              -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+              -l org.opencontainers.image.revision="$GITHUB_SHA" \
+              "$@")
+            crane tag "$final" "$GITHUB_SHA" >&2
+            # A re-run or dispatch from an older or other ref must not move :main backwards.
+            if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
+              crane tag "$final" main >&2
+            fi
+            echo "Image: $image:$GITHUB_SHA@${final#*@}" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            echo "${final#*@}"
+          }
+          digest=$(push bowerbird "$IMAGE" \
+            --cmd serve \
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 \
-            --env BOWERBIRD_PATHS__DATA_DIR=/data \
-            -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
-            -l org.opencontainers.image.revision="$GITHUB_SHA")
-          crane tag "$final" "$GITHUB_SHA"
-          # A re-run or dispatch from an older or other ref must not move :main backwards.
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
-            crane tag "$final" main
-          fi
-          digest="${final#*@}"
+            --env BOWERBIRD_PATHS__DATA_DIR=/data)
+          [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Image: $IMAGE:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          stubs_digest=$(push bowerbird-stubs "$STUBS_IMAGE" \
+            --env BOWERBIRD_STUBS_HOST=0.0.0.0 \
+            --env BOWERBIRD_STUBS_DOWNLOADS=/downloads)
+          [ -n "$stubs_digest" ] || exit 1
+          echo "stubs_digest=$stubs_digest" >> "$GITHUB_OUTPUT"

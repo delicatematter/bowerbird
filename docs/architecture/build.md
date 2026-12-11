@@ -21,7 +21,7 @@
 ### Images assembled by crane, not Docker
 **Chose:** `crane` in `image.yml`, onto an empty base.
 **Over:** `docker build`/buildx, or Nix `streamLayeredImage` plus skopeo.
-**Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static download.
+**Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static download. `playground/Dockerfile` exists only for local Compose builds, because a laptop has Docker and no crane; it is never published, and CI images stay crane-built.
 **Revisit if:** the image needs more than the binary.
 
 ### The UI is embedded if built, a placeholder if not

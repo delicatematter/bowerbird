@@ -90,16 +90,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --locked --all-features
 
-      # The debug binary is nearly free after the tests; release builds belong to the image.
-      - name: binary is statically linked
+      # The debug binaries are nearly free after the tests; release builds belong to the image.
+      - name: binaries are statically linked
         if: ${{ !cancelled() }}
         run: |
           cargo build --locked --all-features
-          bin="target/$CARGO_BUILD_TARGET/debug/bowerbird"
-          file -b "$bin"
-          # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
-          # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
-          file -b "$bin" | grep -Eq 'static(-pie)? linked'
-          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
-            echo "::error::$bin links a shared library"; exit 1
-          fi
+          for bin in target/$CARGO_BUILD_TARGET/debug/{bowerbird,bowerbird-stubs}; do
+            file -b "$bin"
+            # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
+            # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
+            file -b "$bin" | grep -Eq 'static(-pie)? linked'
+            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+              echo "::error::$bin links a shared library"; exit 1
+            fi
+          done

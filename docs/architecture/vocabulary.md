@@ -154,6 +154,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Sink | `Sink` | `sink` | Send Events out. The trait is `bowerbird_events::Sink`, not in `bowerbird_core::plugin`. |
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Not the Cargo workspace. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
+| Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
+| Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
 
 ## Crossing the plugin points
 

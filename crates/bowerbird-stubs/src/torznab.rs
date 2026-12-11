@@ -1,0 +1,443 @@
+//! A Torznab Indexer at `/api`: caps, search, movie and tvsearch. Every catalogue Title
+//! has the same handful of made-up Releases, so Profiles and Rules have choices to make.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::sync::LazyLock;
+
+use axum::Router;
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use jiff::civil::Date;
+
+use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, fold};
+use crate::magnet::Magnet;
+use crate::not_found::not_found;
+
+const PAGE: usize = 100;
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+const FILM_CATEGORY: u32 = 2000;
+const TV_CATEGORY: u32 = 5000;
+
+/// Name tag, size of a film in GiB, seeders. An episode is a tenth of the size.
+const QUALITIES: &[(&str, f64, u32)] = &[
+    ("720p.WEB-DL.DDP5.1.x264-NESTLE", 2.4, 310),
+    ("1080p.WEB-DL.DDP5.1.H.264-TWIG", 5.6, 540),
+    ("1080p.BluRay.x264-PLUME", 11.8, 220),
+    (
+        "2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+        61.3,
+        45,
+    ),
+    // Hardcoded subtitles, which `reject_hardcoded_subs` turns away.
+    ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
+];
+const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
+
+const CAPS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<caps>
+  <server title="bowerbird-stubs" />
+  <limits default="100" max="100" />
+  <searching>
+    <search available="yes" supportedParams="q" />
+    <tv-search available="yes" supportedParams="q,season,ep,imdbid,tvdbid,tmdbid" />
+    <movie-search available="yes" supportedParams="q,imdbid,tmdbid" />
+  </searching>
+  <categories>
+    <category id="2000" name="Movies" />
+    <category id="5000" name="TV" />
+  </categories>
+</caps>
+"#;
+
+static SEASON_EPISODE: LazyLock<regex::Regex> = LazyLock::new(|| {
+    #[allow(clippy::expect_used, reason = "a constant pattern")]
+    regex::Regex::new(r"(?i)\bS(\d{1,3})(?:E(\d{1,4}))?\b").expect("valid regex")
+});
+
+pub fn router(catalogue: Arc<Catalogue>) -> Router {
+    Router::new()
+        .route("/api", get(api))
+        .fallback(not_found)
+        .with_state(catalogue)
+}
+
+/// One made-up offering, before it becomes an `<item>`.
+#[derive(Debug, Clone)]
+pub struct StubRelease {
+    pub name: String,
+    pub bytes: u64,
+    pub seeders: u32,
+    pub category: u32,
+    pub published: Date,
+    pub ids: Ids,
+    /// One per episode for a season pack; empty for a single video.
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Ids {
+    pub imdb: Option<&'static str>,
+    pub tmdb: Option<u64>,
+    pub tvdb: Option<u64>,
+}
+
+async fn api(
+    State(catalogue): State<Arc<Catalogue>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let mode = params.get("t").map_or("search", String::as_str);
+    if mode == "caps" {
+        return xml(CAPS.to_owned());
+    }
+    if !matches!(mode, "search" | "movie" | "tvsearch") {
+        // Torznab error 202: no such function.
+        let body = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><error code="202" description="no such function: {}" />"#,
+            escape(mode)
+        );
+        return (StatusCode::BAD_REQUEST, xml(body)).into_response();
+    }
+    let releases = search(&catalogue, mode, &params);
+    let offset: usize = params
+        .get("offset")
+        .and_then(|o| o.parse().ok())
+        .unwrap_or(0);
+    let limit: usize = params
+        .get("limit")
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(PAGE)
+        .min(PAGE);
+    let page: Vec<&StubRelease> = releases.iter().skip(offset).take(limit).collect();
+    xml(feed(&page))
+}
+
+fn xml(body: String) -> Response {
+    ([(header::CONTENT_TYPE, "application/rss+xml")], body).into_response()
+}
+
+/// Ids first, then the name in `q`. Unreleased Parts have nothing.
+pub fn search(
+    catalogue: &Catalogue,
+    mode: &str,
+    params: &HashMap<String, String>,
+) -> Vec<StubRelease> {
+    let param = |key: &str| {
+        params
+            .get(key)
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
+    };
+    let number =
+        |key: &str| param(key).and_then(|v| v.trim_start_matches("tt").parse::<u64>().ok());
+    let imdb = number("imdbid");
+    let tmdb = number("tmdbid");
+    let tvdb = number("tvdbid");
+    let q = param("q").unwrap_or_default();
+    let (films, shows) = match mode {
+        "movie" => (true, false),
+        "tvsearch" => (false, true),
+        _ => {
+            let categories = param("cat").unwrap_or_default();
+            let wants = |category: u32| {
+                categories.is_empty()
+                    || categories
+                        .split(',')
+                        .filter_map(|c| c.trim().parse::<u32>().ok())
+                        .any(|c| c / 1000 == category / 1000)
+            };
+            (wants(FILM_CATEGORY), wants(TV_CATEGORY))
+        }
+    };
+    let imdb_number = |id: &str| id.trim_start_matches("tt").parse::<u64>().ok();
+    let by_id = if films {
+        catalogue
+            .films
+            .iter()
+            .find(|f| Some(f.tmdb_id) == tmdb || (imdb.is_some() && imdb_number(f.imdb_id) == imdb))
+            .map(Entry::Film)
+    } else {
+        None
+    };
+    let by_id = by_id.or_else(|| {
+        shows
+            .then(|| {
+                catalogue.shows.iter().find(|s| {
+                    Some(s.tvdb_id) == tvdb
+                        || Some(s.tmdb_id) == tmdb
+                        || (imdb.is_some() && imdb_number(s.imdb_id) == imdb)
+                })
+            })
+            .flatten()
+            .map(Entry::Show)
+    });
+    let asked_by_id = imdb.is_some() || tmdb.is_some() || tvdb.is_some();
+    let entry = match by_id {
+        Some(entry) => Some(entry),
+        None if asked_by_id => None,
+        None => catalogue.named_in(q).filter(|entry| match entry {
+            Entry::Film(_) => films,
+            Entry::Show(_) => shows,
+        }),
+    };
+    // `S02E05` or `S02` in the text counts as season and ep when those are absent.
+    let in_text = SEASON_EPISODE.captures(q);
+    let from_text = |group: usize| {
+        in_text
+            .as_ref()
+            .and_then(|c| c.get(group))
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+    };
+    let season = param("season")
+        .and_then(|s| s.parse().ok())
+        .or_else(|| from_text(1));
+    let episode = param("ep")
+        .and_then(|e| e.parse().ok())
+        .or_else(|| from_text(2));
+    match entry {
+        Some(Entry::Film(film)) => film_releases(film),
+        Some(Entry::Show(show)) => show_releases(show, catalogue.today, season, episode),
+        None => Vec::new(),
+    }
+}
+
+fn film_releases(film: &Film) -> Vec<StubRelease> {
+    let base = format!("{}.{}", dotted(film.title), film.year());
+    QUALITIES
+        .iter()
+        .map(|&(tag, gib, seeders)| StubRelease {
+            name: format!("{base}.{tag}"),
+            bytes: (gib * GIB) as u64,
+            seeders,
+            category: FILM_CATEGORY,
+            published: film.digital(),
+            ids: Ids {
+                imdb: Some(film.imdb_id),
+                tmdb: Some(film.tmdb_id),
+                tvdb: None,
+            },
+            files: Vec::new(),
+        })
+        .collect()
+}
+
+fn show_releases(
+    show: &Show,
+    today: Date,
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> Vec<StubRelease> {
+    let seasons = show
+        .seasons
+        .iter()
+        .filter(|s| season.is_none_or(|number| s.number == number));
+    let mut releases = Vec::new();
+    for season in seasons {
+        if season.complete(today) {
+            releases.push(pack(show, season));
+        }
+        let episodes = season
+            .episodes
+            .iter()
+            .filter(|e| e.air <= today)
+            .filter(|e| episode.is_none_or(|number| e.number == number));
+        for episode in episodes {
+            releases.extend(episode_releases(show, episode));
+        }
+    }
+    releases
+}
+
+fn show_ids(show: &Show) -> Ids {
+    Ids {
+        imdb: Some(show.imdb_id),
+        tmdb: Some(show.tmdb_id),
+        tvdb: Some(show.tvdb_id),
+    }
+}
+
+fn episode_releases(show: &Show, episode: &Episode) -> Vec<StubRelease> {
+    let base = format!(
+        "{}.S{:02}E{:02}",
+        dotted(show.name),
+        episode.season,
+        episode.number
+    );
+    QUALITIES
+        .iter()
+        .map(|&(tag, gib, seeders)| StubRelease {
+            name: format!("{base}.{tag}"),
+            bytes: (gib * GIB / 10.0) as u64,
+            seeders: seeders / 3,
+            category: TV_CATEGORY,
+            published: episode.air,
+            ids: show_ids(show),
+            files: Vec::new(),
+        })
+        .collect()
+}
+
+fn pack(show: &Show, season: &Season) -> StubRelease {
+    let show_name = dotted(show.name);
+    let files: Vec<String> = season
+        .episodes
+        .iter()
+        .map(|e| {
+            format!(
+                "{show_name}.S{:02}E{:02}.{PACK_QUALITY}.mkv",
+                e.season, e.number
+            )
+        })
+        .collect();
+    let episode_bytes = 11.8 * GIB / 10.0;
+    StubRelease {
+        name: format!("{show_name}.S{:02}.{PACK_QUALITY}", season.number),
+        bytes: (episode_bytes * files.len() as f64) as u64,
+        seeders: 120,
+        category: TV_CATEGORY,
+        published: season.episodes.last().map_or(show.first_air, |e| e.air),
+        ids: show_ids(show),
+        files,
+    }
+}
+
+/// `Mad Max: Fury Road` → `Mad.Max.Fury.Road`, as scene names spell it.
+fn dotted(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    for c in title.chars() {
+        let c = fold(c);
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if c == '&' {
+            out.push_str("and");
+        } else if (c.is_whitespace() || matches!(c, '-' | '·' | '.')) && !out.ends_with('.') {
+            out.push('.');
+        }
+    }
+    out.trim_matches('.').to_owned()
+}
+
+fn feed(releases: &[&StubRelease]) -> String {
+    let mut body = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
+<channel>
+<title>bowerbird-stubs</title>
+"#,
+    );
+    for release in releases {
+        let magnet = Magnet::new(&release.name, release.bytes, release.files.clone());
+        let link = escape(&magnet.link());
+        let date = release.published.strftime("%a, %d %b %Y 12:00:00 +0000");
+        let name = escape(&release.name);
+        let _ = write!(
+            body,
+            r#"<item>
+<title>{name}</title>
+<guid>{hash}</guid>
+<link>{link}</link>
+<size>{bytes}</size>
+<pubDate>{date}</pubDate>
+<enclosure url="{link}" length="{bytes}" type="application/x-bittorrent" />
+<torznab:attr name="category" value="{category}" />
+<torznab:attr name="seeders" value="{seeders}" />
+<torznab:attr name="peers" value="{peers}" />
+<torznab:attr name="infohash" value="{hash}" />
+<torznab:attr name="magneturl" value="{link}" />
+"#,
+            hash = magnet.hash,
+            bytes = release.bytes,
+            category = release.category,
+            seeders = release.seeders,
+            peers = release.seeders + release.seeders / 4,
+        );
+        if let Some(imdb) = release.ids.imdb {
+            let _ = writeln!(body, r#"<torznab:attr name="imdbid" value="{imdb}" />"#);
+        }
+        if let Some(tmdb) = release.ids.tmdb {
+            let _ = writeln!(body, r#"<torznab:attr name="tmdbid" value="{tmdb}" />"#);
+        }
+        if let Some(tvdb) = release.ids.tvdb {
+            let _ = writeln!(body, r#"<torznab:attr name="tvdbid" value="{tvdb}" />"#);
+        }
+        body.push_str("</item>\n");
+    }
+    body.push_str("</channel>\n</rss>\n");
+    body
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn catalogue() -> Catalogue {
+        Catalogue::new("2026-12-11".parse().unwrap())
+    }
+
+    fn names(mode: &str, params: &[(&str, &str)]) -> Vec<String> {
+        let params = params
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        search(&catalogue(), mode, &params)
+            .into_iter()
+            .map(|release| release.name)
+            .collect()
+    }
+
+    #[test]
+    fn a_film_by_id_or_name_has_one_release_per_quality() {
+        let by_id = names("movie", &[("imdbid", "1160419")]);
+        assert_eq!(by_id.len(), QUALITIES.len());
+        assert_eq!(by_id[2], "Dune.2021.1080p.BluRay.x264-PLUME");
+        assert_eq!(names("movie", &[("q", "Dune 2021")]), by_id);
+        assert_eq!(
+            names("movie", &[("q", "Mad Max Fury Road")])[0],
+            "Mad.Max.Fury.Road.2015.720p.WEB-DL.DDP5.1.x264-NESTLE"
+        );
+        assert!(
+            names("movie", &[("imdbid", "9999999")]).is_empty(),
+            "unknown id"
+        );
+        assert!(names("tvsearch", &[("q", "Dune")]).is_empty(), "not a show");
+    }
+
+    #[test]
+    fn an_episode_has_its_releases_and_its_season_pack() {
+        let found = names(
+            "tvsearch",
+            &[("tvdbid", "81189"), ("season", "1"), ("ep", "3")],
+        );
+        assert_eq!(found[0], "Breaking.Bad.S01.1080p.BluRay.x264-PLUME");
+        assert_eq!(
+            found[1],
+            "Breaking.Bad.S01E03.720p.WEB-DL.DDP5.1.x264-NESTLE"
+        );
+        assert_eq!(found.len(), 1 + QUALITIES.len());
+        assert_eq!(names("tvsearch", &[("q", "Breaking Bad S01E03")]), found);
+    }
+
+    #[test]
+    fn unreleased_episodes_have_nothing_and_their_season_no_pack() {
+        let out = names(
+            "tvsearch",
+            &[("tvdbid", "371980"), ("season", "3"), ("ep", "2")],
+        );
+        assert_eq!(out.len(), QUALITIES.len(), "aired, and no pack: {out:?}");
+        let unreleased = names(
+            "tvsearch",
+            &[("tvdbid", "371980"), ("season", "3"), ("ep", "7")],
+        );
+        assert!(unreleased.is_empty(), "{unreleased:?}");
+    }
+}
