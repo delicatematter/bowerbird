@@ -1,0 +1,62 @@
+use std::collections::BTreeMap;
+
+use bowerbird_core::id::IndexerId;
+use bowerbird_core::{ConfigKind, ValidationError};
+use bowerbird_settings::Secret;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+/// A Torznab Indexer, defined in `config/indexers/<id>.yaml`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Indexer {
+    /// The Torznab endpoint without the final `api`: Prowlarr's `http://prowlarr:9696/1/`,
+    /// Jackett's `http://jackett:9117/api/v2.0/indexers/<name>/results/torznab/`.
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<Secret>,
+    /// The Indexer's own category numbers to Newznab ones, e.g. `100001: 2040`. Applied to
+    /// every Release it returns.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<u32, u32>,
+    /// At most this many pages per search.
+    #[serde(default = "default_max_pages")]
+    pub max_pages: u32,
+}
+
+/// Also keeps `page * page_size` far from overflowing.
+const MAX_PAGES: u32 = 100;
+
+fn default_max_pages() -> u32 {
+    3
+}
+
+impl ConfigKind for Indexer {
+    const KEY: &'static str = "indexer";
+    const FOLDER: &'static str = "indexers";
+    type Id = IndexerId;
+
+    fn validate(&self) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        match Url::parse(&self.url) {
+            Ok(url) if !matches!(url.scheme(), "http" | "https") => {
+                errors.push(ValidationError::new("url", "must be http or https"));
+            }
+            // Building the api URL drops the query, and a pasted `?apikey=` belongs in api_key.
+            Ok(url) if url.query().is_some() => errors.push(ValidationError::new(
+                "url",
+                "must not have a query; put the key in api_key",
+            )),
+            Ok(_) => {}
+            Err(error) => errors.push(ValidationError::new("url", error.to_string())),
+        }
+        if !(1..=MAX_PAGES).contains(&self.max_pages) {
+            errors.push(ValidationError::new(
+                "max_pages",
+                format!("must be from 1 to {MAX_PAGES}"),
+            ));
+        }
+        errors
+    }
+}

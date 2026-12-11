@@ -46,6 +46,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let _libraries = config.kind::<bowerbird_core::Library>()?;
     bowerbird_rules::register(&mut registry, &scripts, config.kind::<Profile>()?)?;
+    let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
+    bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
     bowerbird_config::register(&mut registry, &config)?;
     let events = Events::new(settings.section()?, store, bus, http);
     system::register(&mut registry)?;

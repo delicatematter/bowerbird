@@ -128,6 +128,14 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
 | File match | `FileMatch` | | A file the Matcher assigned to a Part. |
 
+## Indexers
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Torznab | `Torznab` | `torznab` | The Indexer protocol Prowlarr and Jackett speak; one `Torznab` value per Indexer. Crate `bowerbird-torznab`. |
+| Capabilities | `Capabilities` | `capabilities` | What an Indexer's `t=caps` says: search modes and their parameters, page limit, categories. |
+| Category | `Category` | `categories` | A Newznab category number, e.g. `2000` films. `Category` is a caps entry (number and name); `Release.categories` holds bare numbers, and an Indexer's `categories` maps its own numbers to standard ones. |
+
 ## Parsing
 
 What the Parser reads from a Release name.

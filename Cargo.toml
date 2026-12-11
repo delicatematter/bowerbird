@@ -24,6 +24,7 @@ bowerbird-rules = { path = "crates/bowerbird-rules" }
 bowerbird-script = { path = "crates/bowerbird-script" }
 bowerbird-settings = { path = "crates/bowerbird-settings" }
 bowerbird-store = { path = "crates/bowerbird-store" }
+bowerbird-torznab = { path = "crates/bowerbird-torznab" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 
 anyhow = "1"
@@ -35,6 +36,8 @@ futures = "0.3"
 getrandom = "0.4"
 hmac = "0.13"
 http = "1"
+# RFC 2822 parsing for feed dates; no time zone database needed.
+jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
 regex = "1"
@@ -42,6 +45,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+# Pure Rust, read-only DOM. Torznab feeds are small, so a tree is simpler than events.
+roxmltree = "0.21"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = { version = "1", features = ["fs"] }
 schemars = "1.2"

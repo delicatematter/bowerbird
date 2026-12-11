@@ -23,8 +23,7 @@ use crate::diff::{FieldDiff, diff};
 
 const EXTENSION: &str = "yaml";
 
-/// A kind's valid items by id, replaced on every apply that touches the kind.
-pub type KindReceiver<K> = watch::Receiver<Arc<BTreeMap<<K as ConfigKind>::Id, K>>>;
+pub use bowerbird_core::KindReceiver;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {

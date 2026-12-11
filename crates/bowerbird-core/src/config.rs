@@ -1,14 +1,20 @@
 //! The contract a Config kind meets. The machinery (files, plan, apply) lives in
 //! `bowerbird-config`; a kind lives with the crate that uses it and depends only on core.
 
+use std::collections::BTreeMap;
 use std::fmt::Display;
+use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 use crate::id::ConfigItemId;
 use crate::text_enum;
+
+/// A kind's valid items by id, replaced on every apply that touches the kind.
+pub type KindReceiver<K> = watch::Receiver<Arc<BTreeMap<<K as ConfigKind>::Id, K>>>;
 
 /// One kind of Config item, stored one item per file in its own folder.
 ///

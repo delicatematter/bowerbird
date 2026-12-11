@@ -20,7 +20,7 @@ mod text_enum;
 pub mod title;
 pub mod want;
 
-pub use config::{ConfigAction, ConfigChange, ConfigKind, ValidationError};
+pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent};
 pub use language::Language;
