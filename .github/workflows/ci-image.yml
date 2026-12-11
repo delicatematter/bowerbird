@@ -1,0 +1,81 @@
+name: ci-image
+
+# Publishes ghcr.io/delicatematter/bowerbird-ci:<tag.sh>, the job container of ci.yml and
+# image.yml: the runner image with the toolchain baked in. Built by the PR that changes its
+# inputs; that PR then pins the new digest (docs/architecture/ci.md).
+on:
+  pull_request:
+    paths:
+      - .github/ci-image/**
+      - .github/workflows/ci-image.yml
+      - rust-toolchain.toml
+      - ui/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Must name the same image as the job container below.
+  BASE: ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+  IMAGE: ghcr.io/delicatematter/bowerbird-ci
+
+jobs:
+  image:
+    name: CI job image
+    runs-on: server
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # No Docker: install into this container, then take every file the install created or
+      # changed as one layer on top of BASE. -cnewer, not -newer: dpkg and tar keep the
+      # packaged mtimes.
+      - name: install
+        run: |
+          sudo touch "$RUNNER_TEMP/before"
+          sleep 1
+          sudo .github/ci-image/install.sh "$GITHUB_WORKSPACE"
+          sudo find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp \
+              -o -path /__w -o -path /__e -o -path /__t -o -path /github -o -path /home/runner \
+              -o -path /etc/hosts -o -path /etc/hostname -o -path /etc/resolv.conf \
+              -o -path /var/log -o -path /var/cache -o -path /var/lib/apt/lists -o -path /var/lib/sudo \) -prune \
+              -o -cnewer "$RUNNER_TEMP/before" -print \
+            | sed -n 's|^/\(.\)|\1|p' | LC_ALL=C sort > "$RUNNER_TEMP/files"
+          wc -l < "$RUNNER_TEMP/files"
+          sudo tar --numeric-owner --no-recursion -cf "$RUNNER_TEMP/layer.tar" -C / -T "$RUNNER_TEMP/files"
+          ls -lh "$RUNNER_TEMP/layer.tar"
+
+      # Assembled in a registry inside the job and only copied to ghcr.io: ghcr.io may not
+      # serve a manifest right after it is pushed (image.yml has the same note).
+      - name: push
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(.github/ci-image/tag.sh)
+          mkdir -p "$RUNNER_TEMP/registry"
+          crane registry serve --address localhost:55000 --disk "$RUNNER_TEMP/registry" 2>"$RUNNER_TEMP/registry.log" &
+          trap 'kill $!' EXIT
+          curl -fs --retry 20 --retry-connrefused --retry-delay 1 localhost:55000/v2/ >/dev/null
+          build=localhost:55000/ci
+          crane append --platform linux/amd64 -b "$BASE" -f "$RUNNER_TEMP/layer.tar" -t "$build:layer"
+          crane mutate "$build:layer" -t "$build:final" \
+            --env RUSTUP_HOME=/usr/local/rustup \
+            --env CARGO_HOME=/usr/local/cargo \
+            --env PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            --env BOWERBIRD_CI_IMAGE="$tag" \
+            -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            -l org.opencontainers.image.revision="$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          crane copy "$build:final" "$IMAGE:$tag"
+          echo "Image: $IMAGE:$tag@$(crane digest "$build:final")" | tee -a "$GITHUB_STEP_SUMMARY"

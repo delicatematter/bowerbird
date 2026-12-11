@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run as root in the base image: installs what the ci job needs. ci-image.yml captures every
+# file this adds as one layer, so nothing may be written outside the image's filesystem.
+# Arg: repository root.
+set -euo pipefail
+repo=$1
+
+NODE_VERSION=26.15.0
+NODE_SHA256=a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0
+RUSTUP_VERSION=1.29.3
+RUSTUP_SHA256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+DENY_VERSION=0.22.3
+DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+# Assembles and pushes images without Docker (image.yml, ci-image.yml).
+CRANE_VERSION=v0.22.1
+CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+
+tmp=$(mktemp -d)
+fetch() { # fetch <url> <sha256> <file>
+  curl --proto '=https' --tlsv1.2 -fsSL -o "$3" "$1"
+  echo "$2  $3" | sha256sum -c -
+}
+
+# gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
+# musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+
+fetch "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.gz" "$NODE_SHA256" "$tmp/node.tgz"
+tar -xzf "$tmp/node.tgz" -C /usr/local --strip-components=1 --no-same-owner \
+  --exclude CHANGELOG.md --exclude LICENSE --exclude README.md
+npm install -g --silent "$(node -p "require('$repo/ui/package.json').packageManager")"
+rm -rf /root/.npm
+
+# Owned by the job user, so a PR that bumps rust-toolchain.toml can still install the new
+# toolchain before the image is rebuilt.
+export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
+fetch "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/x86_64-unknown-linux-gnu/rustup-init" "$RUSTUP_SHA256" "$tmp/rustup-init"
+chmod +x "$tmp/rustup-init"
+"$tmp/rustup-init" -y -q --no-modify-path --profile minimal --default-toolchain none
+(cd "$repo" && "$CARGO_HOME/bin/rustup" toolchain install)
+"$CARGO_HOME/bin/rustup" default "$(sed -n 's/^channel = "\(.*\)"/\1/p' "$repo/rust-toolchain.toml")"
+rm -rf "$RUSTUP_HOME/downloads" "$RUSTUP_HOME/tmp"
+
+fetch "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl.tar.gz" "$DENY_SHA256" "$tmp/deny.tgz"
+tar -xzf "$tmp/deny.tgz" -C "$CARGO_HOME/bin" --strip-components=1 --no-same-owner \
+  "cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl/cargo-deny"
+
+fetch "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_x86_64.tar.gz" "$CRANE_SHA256" "$tmp/crane.tgz"
+tar -xzf "$tmp/crane.tgz" -C /usr/local/bin --no-same-owner crane
+
+chown -R runner:runner "$RUSTUP_HOME" "$CARGO_HOME"
+rm -rf "$tmp"

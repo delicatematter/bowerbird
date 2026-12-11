@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: write # prune-caches.sh
 
 concurrency:
   group: image
@@ -23,8 +24,6 @@ env:
   IMAGE: ghcr.io/delicatematter/bowerbird
   # Development stand-ins for TMDB, an Indexer and qBittorrent (playground/).
   STUBS_IMAGE: bowerbird-stubs
-  CRANE_VERSION: v0.22.1
-  CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
 
 jobs:
   image:
@@ -34,9 +33,13 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       stubs_digest: ${{ steps.push.outputs.stubs_digest }}
-    # Same job container as ci.yml: no Docker daemon, so crane assembles and pushes the image.
+    # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
+    # crane assembles and pushes the image.
     container:
-      image: ghcr.io/actions/actions-runner:latest
+      image: ghcr.io/delicatematter/bowerbird-ci:952368defe2e9a6d@sha256:da88187be9e87d5d03da2985d4e02f1d0b67cc296f26b442cc8dd558d32bb0e5
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
@@ -44,30 +47,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Same UI build as ci.yml: bowerbird-ui embeds ui/dist at compile time.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
       - name: UI build
         working-directory: ui
         run: |
-          npm install -g --silent "$(node -p "require('./package.json').packageManager")"
           pnpm install --frozen-lockfile
           pnpm build
 
-      - name: C toolchain
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
-
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: |
-          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
-            | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" toolchain install
+      - name: prune old Rust caches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/prune-caches.sh v0-rust-image-
 
       # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
 
       - name: cargo build --release
         env:
@@ -87,15 +81,6 @@ jobs:
           "target/$CARGO_BUILD_TARGET/release/bowerbird" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
           "target/$CARGO_BUILD_TARGET/release/bowerbird-stubs" --version
 
-      - name: crane
-        run: |
-          curl -fsSL -o crane.tgz \
-            "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_x86_64.tar.gz"
-          echo "$CRANE_SHA256  crane.tgz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf crane.tgz -C "$RUNNER_TEMP/bin" crane
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
       - name: push images
         id: push
         env:
@@ -103,38 +88,40 @@ jobs:
         run: |
           # push() runs in $(...), which drops -e without this.
           shopt -s inherit_errexit
+          # Images are assembled in a registry inside the job and only copied to ghcr.io,
+          # never read back from it: ghcr.io can answer MANIFEST_UNKNOWN for a manifest it
+          # accepted half a second earlier.
+          crane registry serve --address localhost:55000 2>"$RUNNER_TEMP/registry.log" &
+          trap 'kill $!' EXIT
+          curl -fs --retry 20 --retry-connrefused --retry-delay 1 localhost:55000/v2/ >/dev/null
           printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # push <binary> <image> <crane mutate flags>: prints the digest.
           push() {
             local bin="$1" image="$2"
             shift 2
-            local root="$RUNNER_TEMP/rootfs-$bin" tar="$RUNNER_TEMP/$bin.tar"
+            local root="$RUNNER_TEMP/rootfs-$bin" build="localhost:55000/$bin"
             mkdir -p "$root"
             install -m 0755 "target/$CARGO_BUILD_TARGET/release/$bin" "$root/$bin"
             tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/$bin-layer.tar" -C "$root" "$bin"
-            # Assemble untagged and tag once at the end: consumers pin <sha>@<digest>, so the
-            # commit tag must only ever name the final image.
             # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
-            crane append --oci-empty-base -f "$RUNNER_TEMP/$bin-layer.tar" -t "$image" -o "$tar" >&2
-            local base
-            base="$image@$(crane digest --tarball "$tar")"
-            crane push "$tar" "$base" >&2
-            # Without -t, mutate pushes by digest and prints the new reference.
-            local final
-            final=$(crane mutate "$base" \
+            crane append --oci-empty-base -f "$RUNNER_TEMP/$bin-layer.tar" -t "$build:layer" >&2
+            crane mutate "$build:layer" -t "$build:final" \
               --set-platform linux/amd64 \
               --entrypoint "/$bin" \
               --user 65534:65534 \
               -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
               -l org.opencontainers.image.revision="$GITHUB_SHA" \
-              "$@")
-            crane tag "$final" "$GITHUB_SHA" >&2
+              "$@" >&2
+            local digest
+            digest=$(crane digest "$build:final")
+            # Only the final image ever gets a tag: consumers pin <sha>@<digest>.
+            crane copy "$build:final" "$image:$GITHUB_SHA" >&2
             # A re-run or dispatch from an older or other ref must not move :main backwards.
             if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
-              crane tag "$final" main >&2
+              crane copy "$build:final" "$image:main" >&2
             fi
-            echo "Image: $image:$GITHUB_SHA@${final#*@}" | tee -a "$GITHUB_STEP_SUMMARY" >&2
-            echo "${final#*@}"
+            echo "Image: $image:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            echo "$digest"
           }
           digest=$(push bowerbird "$IMAGE" \
             --cmd serve \

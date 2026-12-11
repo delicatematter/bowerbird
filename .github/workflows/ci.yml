@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  packages: read # the CI image
+  actions: write # prune-caches.sh
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -27,56 +29,46 @@ jobs:
     name: fmt, deny, clippy, test, static link
     runs-on: server
     timeout-minutes: 30
-    # ARC kubernetes mode requires a job container. The image has sudo and apt but no C
-    # compiler and no Docker.
+    # ARC kubernetes mode requires a job container. This one is the CI image;
+    # ci-image.yml builds it, and the PR that changes its inputs pins the new tag@digest
+    # here and in image.yml (docs/architecture/ci.md).
     container:
-      image: ghcr.io/actions/actions-runner:latest
+      image: ghcr.io/delicatematter/bowerbird-ci:952368defe2e9a6d@sha256:da88187be9e87d5d03da2985d4e02f1d0b67cc296f26b442cc8dd558d32bb0e5
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: every job runs on server
+        run: .github/check-runs-on.sh
+
       # The UI builds first: bowerbird-ui embeds ui/dist at compile time.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
-      # Not pnpm/action-setup: its self-installer runs the runner's bundled npm, which is
-      # broken in the ARC job container ("Cannot find module '../lib/cli.js'").
       - name: UI typecheck and build
         working-directory: ui
         run: |
-          npm install -g --silent "$(node -p "require('./package.json').packageManager")"
           pnpm install --frozen-lockfile
           pnpm build
 
-      # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
-      # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
-      - name: C toolchain
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+      - name: prune old Rust caches
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/prune-caches.sh v0-rust-check-
 
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: |
-          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
-            | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" toolchain install
-
-      # After the toolchain and CARGO_* env: both are part of the cache key. Saving costs
-      # minutes, so only main saves.
+      # Saving costs minutes, so only main saves (docs/architecture/ci.md). The image's
+      # tools live in $CARGO_HOME/bin, so that stays out of the cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: cargo fmt
         run: cargo fmt --all --check
 
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
-        if: ${{ !cancelled() }}
-        with:
-          tool: cargo-deny@0.22.3
       - name: cargo deny
         if: ${{ !cancelled() }}
         run: cargo deny --locked check
@@ -105,3 +97,12 @@ jobs:
               echo "::error::$bin links a shared library"; exit 1
             fi
           done
+
+      - name: the CI image matches its inputs
+        if: ${{ !cancelled() }}
+        run: |
+          want=$(.github/ci-image/tag.sh)
+          if [ "${BOWERBIRD_CI_IMAGE:-none}" != "$want" ]; then
+            echo "::error::the CI image is ${BOWERBIRD_CI_IMAGE:-none}, its inputs say $want: pin the image ci-image.yml built for this PR in ci.yml and image.yml"
+            exit 1
+          fi

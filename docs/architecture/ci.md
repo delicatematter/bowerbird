@@ -1,0 +1,38 @@
+# CI
+
+### Every job runs on server
+**Chose:** `runs-on: server` for every job, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but the literal `server` fails, including lists, matrices, expressions and reusable-workflow jobs.
+**Over:** GitHub-hosted runners for anything.
+**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. server's pool runs two jobs at a time, so a new job costs everyone queue time.
+**Revisit if:** a job needs something server cannot give (another OS or arch); widen the script on purpose.
+
+### CI builds everything for musl
+**Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.
+**Over:** host-target clippy and tests plus a separate musl build.
+**Because:** the C code (SQLite, crypto) compiles once, and the static check inspects the debug binary the tests already built. The target is set only in CI so `cargo` on a Mac stays native.
+**Revisit if:** CI time is dominated by something a split job would parallelise.
+
+### The toolchain is baked into the CI image
+**Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny and crane, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml and image.yml pin it by tag and digest.
+**Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
+**Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The image is built without Docker: `install.sh` runs in the base image and every file it adds becomes one layer.
+**Still from the network:** the image itself (cached on server after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
+**Revisit if:** server runs a registry mirror or a crate cache; then point the job at it.
+
+### Rebuilding the image is part of the PR that changes it
+**Chose:** the PR that changes the image's inputs builds it and pins the new `tag@digest` by hand; a stale pin fails CI. (`BOWERBIRD_CI_IMAGE` in the image is a CI marker, not a Bowerbird setting.)
+**Over:** the workflow committing the new digest itself (every change is a PR), or a floating tag (runs would not be reproducible).
+**Because:** a pinned digest makes a run repeatable, and the check makes a stale pin loud instead of silently re-downloading the toolchain. Every push to such a PR rebuilds and moves the tag; any of those digests is fine to pin, since the digest is what ci.yml runs.
+**Revisit if:** bumps get frequent enough that a bot opening the pin PR pays.
+
+### GitHub's cache for Rust builds, one entry per job
+**Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job before each main run.
+**Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
+**Because:** measured on server: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
+**Revisit if:** server gets a persistent target dir or sccache; then drop GitHub's cache.
+
+### Images are assembled in a registry inside the job
+**Chose:** `crane registry serve` inside the job; images are built there and only copied to ghcr.io, never read back.
+**Over:** pushing intermediate images to ghcr.io and mutating or tagging them there, or retrying reads.
+**Because:** ghcr.io is eventually consistent: image.yml at 7cc455c got `MANIFEST_UNKNOWN` fetching the stubs manifest by the digest `crane mutate` had pushed 0.5 s earlier. A local registry answers its own writes, and the copy to ghcr.io only writes.
+**Revisit if:** crane gains offline mutate of a tarball.

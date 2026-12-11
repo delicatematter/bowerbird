@@ -6,12 +6,6 @@
 **Because:** ring's provider is deprecated in rustls 0.23.48 (no post-quantum), which fails clippy under `-D warnings`, and turning off rustls defaults in every crate that pulls it in is a constant fight. aws-lc-rs builds static for x86_64 musl without cmake. It costs about 13 s more on a cold build and 2 MB of binary.
 **Revisit if:** aws-lc-sys stops building on musl without cmake, or binary size matters.
 
-### CI builds everything for musl
-**Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.
-**Over:** host-target clippy and tests plus a separate musl build.
-**Because:** the C code (SQLite, crypto) compiles once, and the static check inspects the debug binary the tests already built. The target is set only in CI so `cargo` on a Mac stays native.
-**Revisit if:** CI time is dominated by something a split job would parallelise.
-
 ### TLS roots compiled in
 **Chose:** Mozilla's roots from `webpki-root-certs`, set with reqwest's `tls_certs_only` in `bowerbird_http::client_builder`. Every reqwest client starts from that builder; it is the workspace's one roots crate.
 **Over:** reqwest's default platform verifier, which reads `/etc/ssl/certs` on Linux; and `webpki-roots`, whose parsed trust anchors reqwest's `Certificate::from_der` cannot take.
@@ -21,7 +15,7 @@
 ### Images assembled by crane, not Docker
 **Chose:** `crane` in `image.yml`, onto an empty base.
 **Over:** `docker build`/buildx, or Nix `streamLayeredImage` plus skopeo.
-**Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static download. `playground/Dockerfile` exists only for local Compose builds, because a laptop has Docker and no crane; it is never published, and CI images stay crane-built.
+**Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static binary, baked into the CI image ([ci.md](ci.md)). `playground/Dockerfile` exists only for local Compose builds, because a laptop has Docker and no crane; it is never published, and CI images stay crane-built.
 **Revisit if:** the image needs more than the binary.
 
 ### The UI is embedded if built, a placeholder if not
