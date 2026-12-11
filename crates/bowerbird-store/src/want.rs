@@ -223,10 +223,11 @@ pub fn rescope(
     Ok(rescoped)
 }
 
-/// Reads the library area's `media_file` table, which the binary always migrates.
+/// Reads the library area's `media_file` table, which the binary always migrates. Only
+/// live rows count, as in `media_file::live`: a replaced row's file is gone.
 fn has_file(connection: &Connection, id: PartId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1 AND replaced_by IS NULL)",
         [id.get()],
         |row| row.get(0),
     )?)
@@ -671,7 +672,8 @@ mod tests {
             .call(|connection| {
                 // The library area's table, which rescope reads.
                 connection.execute_batch(
-                    "CREATE TABLE media_file (id INTEGER PRIMARY KEY, part_id INTEGER)",
+                    "CREATE TABLE media_file (id INTEGER PRIMARY KEY, part_id INTEGER,
+                         replaced_by INTEGER)",
                 )?;
                 let bus = EventBus::default();
                 let mut new = input();

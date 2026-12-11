@@ -78,8 +78,8 @@
 **Because:** a crash leaves at worst an orphan file, never a Part without one. A Profile without upgrades keeps both files, since the old one may be one the scan adopted. Every other live file of the Part is retired, a second adopted edition included.
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
-### Upgrade cadence rides on `want_search` until #75
+### Upgrade cadence rides on `want_search` until #105
 **Chose:** `want_search` also starts Jobs for available Parts below the cutoff whose last Job started over `engine.upgrade_interval_hours` (24) ago.
 **Over:** a scheduler of its own.
-**Because:** #75's worker will call the search on its own; missing Parts then go every time and upgrades at the slower cadence, with no second scheduler.
-**Revisit if:** #75 lands with its own back-off; fold the interval into it.
+**Because:** the worker's schedule (#83) searches only `missing` Parts; upgrades belong in that schedule at the slower cadence, not in a second scheduler.
+**Revisit if:** #105 folds the interval into the worker's back-off.

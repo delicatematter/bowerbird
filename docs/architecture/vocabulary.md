@@ -12,7 +12,8 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Title | `Title`, `TitleId` | `title`, `title_id` | The film or show a Want points at. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
-| Season | `PartGroup` | `seasons[]`, `season` | A show's Parts grouped by season number in `want_get`; a film's one group has no season. |
+| Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` (`seasons[]`); a film's one group has no season. |
+| Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04. How a Selection names a Part, so it can be chosen before the Parts exist. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection and `future`. Default `"all"`, future on. Parts outside are `skipped`. |
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons and Part numbers combined. A chosen season also takes its later Parts. |
@@ -193,8 +194,6 @@ What the Parser reads from a Release name.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
-| Season | | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. Not a type. |
-| Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. |
 | Absolute number | | `absolute_numbers` | A Part's place counting across all seasons, as anime names it. |
 | Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`; what its name gives instead of numbers. |
 | Season pack | | | A Release of whole seasons: seasons and no Part named, `ParsedRelease::is_season_pack()`. Not a partial season or a lone special. |
