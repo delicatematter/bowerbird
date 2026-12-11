@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # One target for every step: the C deps (SQLite, TLS crypto) compile once, and the test
+  # build's deps are reused by the binary the static check inspects. Set here, never in
+  # .cargo/config.toml, so a native `cargo build` on a Mac keeps working.
+  CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+  CC_x86_64_unknown_linux_musl: musl-gcc
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  check:
+    name: fmt, deny, clippy, test, static link
+    runs-on: server
+    timeout-minutes: 30
+    # ARC kubernetes mode requires a job container. The image has sudo and apt but no C
+    # compiler and no Docker.
+    container:
+      image: ghcr.io/actions/actions-runner:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
+      # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.
+      - name: C toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+            | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+
+      # After the toolchain and CARGO_* env: both are part of the cache key. Saving costs
+      # minutes, so only main saves.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        if: ${{ !cancelled() }}
+        with:
+          tool: cargo-deny@0.22.3
+      - name: cargo deny
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked check
+
+      - name: cargo clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features
+
+      # The debug binary is nearly free after the tests; release builds belong to the image.
+      - name: binary is statically linked
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --locked --all-features
+          bin="target/$CARGO_BUILD_TARGET/debug/bowerbird"
+          file -b "$bin"
+          # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC
+          # segment for self-relocation, hence checking INTERP/NEEDED, not DYNAMIC.
+          file -b "$bin" | grep -Eq 'static(-pie)? linked'
+          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+            echo "::error::$bin links a shared library"; exit 1
+          fi

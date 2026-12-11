@@ -1,0 +1,85 @@
+//! REST surface over the operation registry: `GET /api/v1/operations` lists them,
+//! `POST /api/v1/operations/{name}` calls one with a JSON object body.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
+use serde_json::{Value, json};
+
+pub const OPERATIONS_PATH: &str = "/api/v1/operations";
+
+/// Expects a [`Caller`] in the request extensions, put there by the server's auth layer.
+pub fn router(registry: Arc<Registry>) -> Router {
+    Router::new()
+        .route(OPERATIONS_PATH, get(list))
+        .route(&format!("{OPERATIONS_PATH}/{{name}}"), post(call))
+        .with_state(registry)
+}
+
+async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {
+    let operations: Vec<Value> = registry
+        .iter()
+        .map(|spec| {
+            json!({
+                "name": spec.name,
+                "description": spec.description,
+                "read_only": spec.read_only,
+                "input_schema": *spec.input_schema,
+                "output_schema": *spec.output_schema,
+            })
+        })
+        .collect();
+    Json(Value::Array(operations))
+}
+
+// The body is parsed here rather than by axum's `Json` extractor so that a malformed body
+// gets the same error envelope as every other failure.
+async fn call(
+    State(registry): State<Arc<Registry>>,
+    Path(name): Path<String>,
+    Extension(caller): Extension<Caller>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let args = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| OperationError::new(ErrorKind::InvalidInput, e.to_string()))?
+    };
+    let output = registry.call(CallContext { caller }, &name, args).await?;
+    Ok(Json(output))
+}
+
+/// An [`OperationError`] as an HTTP response: `{"error": {"kind", "message", "hint"?}}`.
+#[derive(Debug)]
+pub struct ApiError(pub OperationError);
+
+impl From<OperationError> for ApiError {
+    fn from(error: OperationError) -> Self {
+        Self(error)
+    }
+}
+
+pub fn status(kind: ErrorKind) -> StatusCode {
+    match kind {
+        ErrorKind::InvalidInput => StatusCode::UNPROCESSABLE_ENTITY,
+        ErrorKind::NotFound => StatusCode::NOT_FOUND,
+        ErrorKind::Unauthenticated => StatusCode::UNAUTHORIZED,
+        ErrorKind::Forbidden => StatusCode::FORBIDDEN,
+        ErrorKind::Conflict => StatusCode::CONFLICT,
+        ErrorKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        ErrorKind::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (status(self.0.kind), Json(json!({ "error": self.0 }))).into_response()
+    }
+}

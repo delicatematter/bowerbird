@@ -1,0 +1,60 @@
+# Rust conventions
+
+- [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html): the base. Bowerbird is application code, so its API-design rules are strong defaults, not law; `[chrome]`/`[fuchsia]` rules don't apply.
+- [Rust Style Guide](https://doc.rust-lang.org/style-guide/) and [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/): what Google defers to.
+- [Comprehensive Rust: Idiomatic Rust](https://google.github.io/comprehensive-rust/idiomatic/welcome.html): Google's worked examples for naming, newtypes, errors.
+
+Below are only the rules that change how code is written here. Clippy enforces what it can; review catches the rest.
+
+## Layout
+
+- `crates/bowerbird`: the binary. Wiring, the CLI and `serve`; no domain logic.
+- `crates/bowerbird-core`: ids, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
+- `crates/bowerbird-rest`, `crates/bowerbird-mcp`: surfaces over the registry. They never name an operation.
+- A new area is a new crate `crates/bowerbird-<area>`. Add it to `[workspace.dependencies]` and to the binary's dependencies; `members = ["crates/*"]` picks it up.
+- Its operations: one `impl Operation` per capability (see `crates/bowerbird/src/system.rs`), a `pub fn register(registry: &mut Registry) -> Result<(), RegistryError>` in the crate, and one line calling it in `crates/bowerbird/src/main.rs`. Handles the operation needs (store, clients) are fields of the operation value, passed in at registration.
+- Operations with no arguments take `bowerbird_core::NoInput`.
+- Every third-party dependency is declared once in `[workspace.dependencies]`; members use `dep.workspace = true`.
+
+## Toolchain and gate
+
+- `rust-toolchain.toml` pins channel, `rustfmt`, `clippy`: every machine and CI compile alike.
+- Gate: `cargo clippy --all-targets --all-features -- -D warnings`. A warning is a failure, so nothing rots.
+- `cargo fmt`, stock rustfmt, no `rustfmt.toml`: formatting is never a review topic.
+- Lints live in root `[workspace.lints]`; members set `lints.workspace = true`. Relax with `#[allow(lint, reason = "...")]`, never by weakening the workspace entry.
+- `cargo deny check` in CI: a dependency with a bad licence or a known advisory fails the build.
+- Stable Rust only, no `#![feature]`: the pinned stable toolchain must build it.
+
+## Errors and panics
+
+- `thiserror` in library crates, `anyhow` in the binary: callers of a library need variants to match on.
+- No `unwrap`/`expect` outside tests (`clippy::unwrap_used`, `expect_used`; `clippy.toml` allows them in tests). Encode the invariant in the type; where that's impossible, `#[allow(..., reason)]` plus an `expect` message that proves it.
+- `Option` when the cause is obvious, `Result` when the caller must tell failures apart, panic only for a bug.
+- Match instead of check-then-unwrap: `if let Some(v) = x`, not `if x.is_some() { x.unwrap() }`.
+- `assert!` says why it holds (`clippy::missing_assert_message`): the message lands in logs.
+- Never `catch_unwind`; never read through a poisoned mutex.
+
+## Types and APIs
+
+- Newtypes, not bare `String`/`u64`/`PathBuf`, for ids, tokens and paths: swapped arguments become compile errors.
+- Id accessors: row ids (`i64`) expose `.get()`, config ids (strings) `.as_str()`. New id types follow suit.
+- Named fields over tuples beyond a newtype: `.0`/`.1` stop meaning anything fast.
+- `enum` instead of a `bool` parameter whose meaning isn't obvious at the call site.
+- Take `&str`, `&[T]`, `Option<&T>`; never `&String`, `&Vec<T>`, `&Option<T>`.
+- Implement std traits (`FromStr`, `Display`, `From`, `Default`) rather than look-alike methods; `#[derive]` when possible.
+- A trait only for generics or `dyn`; not to group methods. Extension traits end in `Ext`.
+- Prefer ownership and borrows over `Rc`/`Arc`; `Arc` for state shared across tasks is fine.
+- Names: `new`/`try_new`; getters `foo()`, `foo_mut()`, `set_foo()`, no `get_`; `as_`/`to_`/`into_` by cost; no abbreviations outsiders would not know.
+
+## Code shape
+
+- One runtime, tokio. Never block inside an `async fn`: filesystem and CPU work go through `spawn_blocking`.
+- No glob imports except `use super::*` in test modules (`clippy::wildcard_imports`): readers find where a name came from.
+- Call free functions through their module (`fs::read`), use types unqualified (`PathBuf`): lowercase bare names stay local.
+- Name a file after its primary item; non-leaf modules hold only `mod` and `pub use`.
+- Annotate the type of `.parse()`, `.into()` and long iterator chains.
+- No combinator chain in a `for` header and no `for_each`: bind the chain to a named variable, or loop.
+- `format!`/`write!` over `+` for more than two pieces.
+- Plain functions first, then `macro_rules!`, then our own proc macros last: macros make dialects tooling can't follow.
+- `unsafe` is denied workspace-wide; an exception needs a `// SAFETY:` comment proving soundness.
+- Doc comments only where they say something the signature doesn't.

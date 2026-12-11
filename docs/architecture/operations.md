@@ -1,0 +1,31 @@
+# Operations
+
+### Explicit registration, one line per crate
+**Chose:** each crate exposes `register(&mut Registry)`; the binary calls each one.
+**Over:** link-time collection (`linkme`, `inventory`), which needs no line at all.
+**Because:** a new crate already needs a dependency line in the binary's `Cargo.toml`, so link-time magic saves one line and costs a hidden mechanism plus a check that it works in the static musl binary. Adding an operation inside an existing crate touches no shared file either way.
+**Revisit if:** registration lines become a regular merge conflict.
+
+### Handles live in the operation, not in a shared app state
+**Chose:** an operation carries what it needs (store, clients) as fields; `CallContext` holds only per-call data.
+**Over:** one `App` struct of every handle, passed to every call.
+**Because:** core cannot name types from crates that depend on it, and a shared struct is a file every parallel PR would edit.
+**Revisit if:** many operations need the same long list of handles.
+
+### Surfaces in their own crates, CLI in the binary
+**Chose:** `bowerbird-rest` and `bowerbird-mcp` as crates; the CLI is part of the binary.
+**Over:** all surfaces in the binary, or all in core.
+**Because:** core stays free of axum and rmcp, so domain crates compile without them, and the auth and MCP work can change a surface without touching the binary. The CLI is the binary's own argument parsing.
+**Revisit if:** a surface crate ends up holding nothing but a re-export.
+
+### Schemas from schemars, not rmcp's helpers
+**Chose:** core generates draft 2020-12 schemas with schemars directly: input in deserialize mode and rooted at an object, output in serialize mode.
+**Over:** `rmcp::handler::server::tool::schema_for_input`.
+**Because:** it keeps rmcp out of core. Same settings as rmcp's helpers, so REST and MCP publish identical schemas.
+**Revisit if:** rmcp's helpers start doing something our schemas need.
+
+### MCP: unknown tool is a protocol error, failures are tool results
+**Chose:** an unknown tool returns JSON-RPC `-32602`; an `internal` failure returns a JSON-RPC internal error; every other `OperationError` returns `isError: true` with the error as structured content.
+**Over:** everything as `isError` results.
+**Because:** the model reads tool results and can react to bad input or a missing Want; it cannot fix our bugs.
+**Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.

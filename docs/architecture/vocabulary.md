@@ -1,0 +1,120 @@
+# Vocabulary
+
+One name per concept. Use these spellings in types, modules, operations, tables, settings and docs. A new concept gets a row in the PR that introduces it; an existing concept never gets a second name.
+
+Columns: the term as prose uses it, the Rust type, and the `snake_case` form for tables, columns, JSON fields, operation names and settings keys. A blank cell means the obvious form (`Want`, `want`).
+
+## Model
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
+| Title | `Title`, `TitleId` | `title`, `title_id` | The film or show a Want points at. |
+| Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
+| Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
+| Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: all, future only, chosen seasons, chosen Parts. |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4K-Preferred`. Defined in config. |
+| Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. |
+| Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
+| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
+| Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. |
+| Download | `Download`, `DownloadId` | `download`, `download_id` | A Release grabbed and handed to a download client. |
+| Job | `Job`, `JobId` | `job`, `job_id` | One attempt to get one Part through the stages. |
+| Step | | `step` | One plugin invocation within a Stage. |
+| Step result | `StepResult` | `step_result` | The recorded outcome and reason of one Step in a Job. |
+
+## Kinds
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Film | `Kind::Film` | `film` | A Title that is one Part. |
+| Series | `Kind::Series` | `series` | A show with episodes numbered by season and number. |
+| Daily show | `Kind::DailyShow` | `daily_show` | A show with episodes numbered by air date. |
+| Anime | `Kind::Anime` | `anime` | A show with episodes numbered absolutely. |
+| Show | | `show` | Prose for a Title of a series kind; in code it is a `Title`. |
+| Episode | | `episode` | Prose for a Part of a show; in code it is a `Part`. |
+
+## Want states
+
+Rust `WantState`, column `state`.
+
+| State | Meaning |
+|---|---|
+| `pending` | Accepted, not yet matched to a Title. |
+| `active` | At least one Part is out and not in the Library. |
+| `waiting` | Nothing to do now; the remaining Parts are unreleased. |
+| `fulfilled` | Every Part in scope is in the Library and nothing more is coming. |
+| `stuck` | A Part needs help, or nothing acceptable turned up in time. |
+| `paused` | Held by a person or agent. |
+| `cancelled` | Withdrawn; files stay. |
+
+## Part states
+
+Rust `PartState`, column `state`.
+
+| State | Meaning |
+|---|---|
+| `unreleased` | Not out yet. |
+| `missing` | Out, wanted, no file. |
+| `searching` | Asking Indexers. |
+| `downloading` | Release grabbed, in the download client. |
+| `processing` | Unpack, verify, match, place. |
+| `available` | In the Library. |
+| `needs_help` | A Processor or the Matcher gave up. |
+| `skipped` | Outside the Want's scope. |
+
+## Stages
+
+Rust `Stage`, column `stage`. Fixed, in this order.
+
+| Stage | snake_case | Meaning |
+|---|---|---|
+| Search | `search` | Ask Indexers for Releases. |
+| Decide | `decide` | Parse Releases and run the Rule chain. |
+| Fetch | `fetch` | Hand the chosen Release to a download client. |
+| Process | `process` | Run the Processor chain over the finished Download. |
+| Place | `place` | Match files to Parts and put them in the Library. |
+| Announce | `announce` | Send Events to Sinks. |
+
+## Plugin points
+
+| Term | Rust trait | snake_case | Meaning |
+|---|---|---|---|
+| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. |
+| Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
+| Parser | `Parser` | `parser` | Release name to fields. |
+| Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
+| Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
+| Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
+| Matcher | `Matcher` | `matcher` | Files to Parts. |
+| Placer | `Placer` | `placer` | Put files in the Library. |
+| Sink | `Sink` | `sink` | Send Events out. |
+| Workspace | `Workspace` | `workspace` | A block-shared copy of a Download that Processors change, so the original keeps seeding. Not the Cargo workspace. |
+
+## Operations and surfaces
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Operation | `Operation` | `operation` | One capability, defined once, reachable from every surface. |
+| Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
+| Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
+| Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: unauthenticated HTTP. Auth adds variants. |
+| Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
+| Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
+
+## Cross-cutting
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Event | `Event` | `event` | Something that happened, on the internal bus and in the event log. |
+| Webhook | `Webhook` | `webhook` | An inbound HTTP trigger that calls an Operation. |
+| Webhook sink | `WebhookSink` | `webhook_sink` | A Sink that POSTs Events to a URL. |
+| Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
+| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. |
+| Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
+| Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
+| Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
+| File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
+| Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
+| Shadow mode | | `shadow` | Decide and log, never grab. |
