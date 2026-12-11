@@ -3,7 +3,7 @@
 use std::fmt;
 
 use bowerbird_core::id::{LibraryId, MediaFileId, PartId, TitleId};
-use bowerbird_core::{PartState, Quality};
+use bowerbird_core::{PartState, Quality, Revision};
 use bowerbird_store::{Migrations, StoreError, want};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -13,7 +13,10 @@ use crate::film_matcher::Identified;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "library",
-    steps: &[include_str!("../migrations/0001_media_file.sql")],
+    steps: &[
+        include_str!("../migrations/0001_media_file.sql"),
+        include_str!("../migrations/0002_upgrades.sql"),
+    ],
 };
 
 /// A path inside a Library, relative to its root, with `/` between components.
@@ -97,6 +100,7 @@ pub fn adopt(
                 path: file.path.clone(),
                 bytes: file.bytes,
                 quality: file.film.parsed.quality,
+                revision: file.film.parsed.revision,
             },
         )?;
         adoption.adopted.push(Adopted {
@@ -118,16 +122,29 @@ pub struct NewMediaFile {
     pub path: LibraryPath,
     pub bytes: u64,
     pub quality: Quality,
+    pub revision: Revision,
+}
+
+/// A media file row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaFile {
+    pub id: MediaFileId,
+    pub part_id: PartId,
+    pub library_id: LibraryId,
+    pub path: LibraryPath,
+    pub quality: Quality,
+    pub revision: Revision,
 }
 
 /// A row already at the path is taken over: the Placement replaced its file.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
     let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
     let id = connection.query_row(
-        "INSERT INTO media_file (part_id, library_id, path, bytes, quality)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO media_file (part_id, library_id, path, bytes, quality, revision)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (library_id, path) DO UPDATE SET part_id = excluded.part_id,
              bytes = excluded.bytes, quality = excluded.quality,
+             revision = excluded.revision, replaced_by = NULL,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
@@ -136,8 +153,61 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
             file.path.as_str(),
             bytes,
             serde_json::to_string(&file.quality)?,
+            serde_json::to_string(&file.revision)?,
         ),
         |row| row.get(0),
     )?;
     Ok(MediaFileId::new(id))
+}
+
+/// The Part's media files that nothing replaced, newest first. More than one only when a
+/// Profile without upgrades placed a second file.
+pub fn live(connection: &Connection, part_id: PartId) -> Result<Vec<MediaFile>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, part_id, library_id, path, quality, revision FROM media_file
+         WHERE part_id = ?1 AND replaced_by IS NULL ORDER BY id DESC",
+    )?;
+    let rows = statement.query_map([part_id.get()], |row| {
+        Ok((
+            MediaFileId::new(row.get(0)?),
+            PartId::new(row.get(1)?),
+            LibraryId::new(row.get::<_, String>(2)?),
+            LibraryPath::new(row.get::<_, String>(3)?),
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+        ))
+    })?;
+    let mut files = Vec::new();
+    for row in rows {
+        let (id, part_id, library_id, path, quality, revision) = row?;
+        files.push(MediaFile {
+            id,
+            part_id,
+            library_id,
+            path,
+            quality: serde_json::from_str(&quality)?,
+            revision: serde_json::from_str(&revision)?,
+        });
+    }
+    Ok(files)
+}
+
+/// Marks the Part's other live rows replaced by `by` and returns them, so the caller
+/// removes their files once this commits.
+pub fn retire(
+    connection: &Connection,
+    part_id: PartId,
+    by: MediaFileId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    let retired: Vec<MediaFile> = live(connection, part_id)?
+        .into_iter()
+        .filter(|file| file.id != by)
+        .collect();
+    for file in &retired {
+        connection.execute(
+            "UPDATE media_file SET replaced_by = ?2 WHERE id = ?1",
+            (file.id.get(), by.get()),
+        )?;
+    }
+    Ok(retired)
 }

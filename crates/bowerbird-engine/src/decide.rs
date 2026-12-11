@@ -1,8 +1,9 @@
-//! The Decide stage: parse each Release, run the Profile's rule chain, pick the best.
+//! The Decide stage: parse each Release, run the Profile's rule chain, pick the best. With
+//! a media file on disk, only an upgrade over it is accepted.
 
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{Profile, Release, Title};
-use bowerbird_rules::{ChainDecision, RuleChain};
+use bowerbird_rules::{ChainDecision, OnDisk, RuleChain};
 
 use crate::job::StepOutcome;
 
@@ -30,11 +31,12 @@ pub(crate) fn decide(
     profile: &Profile,
     chain: &RuleChain,
     title: &Title,
+    on_disk: Option<&OnDisk>,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
-        judged.push(judge(parser, profile, chain, title, release));
+        judged.push(judge(parser, profile, chain, title, on_disk, release));
     }
     let mut best: Option<usize> = None;
     for (index, candidate) in judged.iter().enumerate() {
@@ -53,6 +55,7 @@ fn judge(
     profile: &Profile,
     chain: &RuleChain,
     title: &Title,
+    on_disk: Option<&OnDisk>,
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
@@ -62,12 +65,23 @@ fn judge(
         title,
         profile,
     };
+    let upgrade = on_disk.map(|on_disk| bowerbird_rules::upgrade(profile, on_disk, &parsed));
     let (outcome, reason, decision) = match chain.decide(&candidate) {
-        Ok(decision) if decision.verdict == Verdict::Accept => (
-            StepOutcome::Accepted,
-            format!("score {}", decision.score),
-            Some(decision),
-        ),
+        Ok(decision) if decision.verdict == Verdict::Accept => match upgrade {
+            Some(upgrade) if let Some(refusal) = upgrade.refusal() => {
+                (StepOutcome::Rejected, refusal, Some(decision))
+            }
+            Some(upgrade) => (
+                StepOutcome::Accepted,
+                format!("score {}, upgrade: {}", decision.score, upgrade.reason),
+                Some(decision),
+            ),
+            None => (
+                StepOutcome::Accepted,
+                format!("score {}", decision.score),
+                Some(decision),
+            ),
+        },
         Ok(decision) => {
             let reasons: Vec<String> = decision
                 .rejections()
@@ -127,7 +141,7 @@ mod tests {
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         let chain = RuleChain::new(&profile, &scripts).unwrap();
         let releases = names.iter().map(|name| release(name)).collect();
-        decide(&FilmParser, &profile, &chain, &title(), releases)
+        decide(&FilmParser, &profile, &chain, &title(), None, releases)
     }
 
     #[test]

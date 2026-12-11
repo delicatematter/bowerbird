@@ -1,3 +1,9 @@
+minimum: { resolution: 1080p }
+maximum: { resolution: 2160p }
+# A 2160p Blu-ray or remux is the end; a remux sits above the cutoff.
+upgrade:
+  allowed: true
+  cutoff: { source: blu_ray, resolution: 2160p }
 rules:
   - rule: title_match
   - rule: resolution

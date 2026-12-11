@@ -38,6 +38,9 @@ pub struct EngineSettings {
     /// starts on its own, so hundreds of Wants never burst at an Indexer or the metadata
     /// source.
     pub start_spacing_seconds: u64,
+    /// How long `want_search` waits after a Part's last Job before it looks for an upgrade
+    /// of an available Part below its Profile's cutoff.
+    pub upgrade_interval_hours: u64,
 }
 
 impl Default for EngineSettings {
@@ -52,6 +55,7 @@ impl Default for EngineSettings {
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
+            upgrade_interval_hours: 24,
         }
     }
 }

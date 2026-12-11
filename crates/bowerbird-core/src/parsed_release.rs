@@ -55,12 +55,61 @@ impl ParsedRelease {
     }
 }
 
-/// Source, resolution and modifier; each is `None` when the name does not say.
+/// Source, resolution and modifier; each is `None` when the name does not say. As a
+/// pattern (a ladder rung, a Profile bound), `None` means any.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Quality {
     pub source: Option<Source>,
     pub resolution: Option<Resolution>,
     pub modifier: Option<Modifier>,
+}
+
+impl Quality {
+    pub const fn new(
+        source: Option<Source>,
+        resolution: Option<Resolution>,
+        modifier: Option<Modifier>,
+    ) -> Self {
+        Self {
+            source,
+            resolution,
+            modifier,
+        }
+    }
+
+    /// Every field the pattern names is the same here.
+    pub fn matches(&self, pattern: &Quality) -> bool {
+        fn agrees<T: PartialEq>(value: Option<T>, wanted: Option<T>) -> bool {
+            wanted.is_none() || value == wanted
+        }
+        agrees(self.source, pattern.source)
+            && agrees(self.resolution, pattern.resolution)
+            && agrees(self.modifier, pattern.modifier)
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `blu_ray 1080p remux`, the wire words of what is known; `unknown` when nothing is.
+impl fmt::Display for Quality {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let words: Vec<&str> = [
+            self.source.map(Source::as_str),
+            self.resolution.map(Resolution::as_str),
+            self.modifier.map(Modifier::as_str),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if words.is_empty() {
+            f.write_str("unknown")
+        } else {
+            f.write_str(&words.join(" "))
+        }
+    }
 }
 
 text_enum! {

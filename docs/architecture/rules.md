@@ -33,3 +33,36 @@
 **Over:** matching the Title's original language.
 **Because:** the Title carries no language yet. A FRENCH release of a French film is rejected until the Profile adds `french`.
 **Revisit if:** Metadata gives the Title its original language.
+
+### Quality bounds run as the first Rule
+**Chose:** `minimum` and `maximum` are Profile fields, checked by an implicit Rule `quality` at the head of the chain.
+**Over:** a Rule entry agents list, or a check beside the chain.
+**Because:** Decide and `release_explain` report the bounds as one more Rule verdict, and as fields they are validated at plan time by name.
+
+### Upgrade is judged beside the chain
+**Chose:** `bowerbird_rules::upgrade` runs after the chain, against the Part's live media file; `Upgrade::refusal` words the refusal for Decide and `release_explain` alike.
+**Over:** a Rule.
+**Because:** a Candidate carries no media file, and an upgrade compares two Releases rather than scoring one.
+**Revisit if:** Candidate gains the file on disk.
+
+### A file of unknown Quality is never upgraded
+**Chose:** a live media file whose name puts it on no rung is not below the cutoff and no Release upgrades it.
+**Over:** treating it as worse than every rung.
+**Because:** a scan adopts plainly named files, such as `Dune (2021).mkv`, which may be remuxes; an upgrade deletes the old file.
+**Revisit if:** quality is probed from the media rather than read from the name.
+
+### No rung names only a resolution
+**Chose:** the built-in ladder puts cam, telesync, telecine, workprint and DVD at the bottom by source alone, then every rung names a source and a resolution. A Quality with no source is on no rung, so a Profile with a minimum refuses it.
+**Over:** resolution-only rungs as a floor under each resolution.
+**Because:** a rung is a pattern, and `{ resolution: 1080p }` also matches `CAM 1080p`, which would climb above a 720p WEB-DL. The built-in Profiles already reject an unknown source.
+**Revisit if:** good releases that name no source turn out common.
+
+### A bound names a span of rungs
+**Chose:** a minimum or cutoff starts at the lowest rung it matches; a maximum ends at the highest.
+**Over:** bounds that must equal one rung.
+**Because:** `maximum: { resolution: 1080p }` then includes the 1080p remux, and `cutoff: { source: blu_ray, resolution: 2160p }` stops at a Blu-ray or a remux, with nothing spelled out.
+
+### A PROPER upgrades up to and including the cutoff
+**Chose:** a higher Revision of the file's own rung is an upgrade while the file is at or below the cutoff.
+**Over:** stopping at the cutoff as for quality, or taking every PROPER.
+**Because:** a PROPER fixes the file the Profile settled on, so the cutoff should not lock in a broken release. Above the cutoff the file is more than was asked for and not worth another download.

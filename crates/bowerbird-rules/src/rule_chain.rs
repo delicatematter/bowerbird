@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::builtin;
+use crate::quality_bounds::QualityBounds;
 use crate::script_rule::ScriptRule;
 
 /// A Profile's Rules, built once from its entries and run in the Profile's order.
@@ -54,9 +55,16 @@ pub fn validate_profile(
 }
 
 impl RuleChain {
-    /// Every entry is checked, so one pass reports all of a Profile's mistakes.
+    /// Every entry is checked, so one pass reports all of a Profile's mistakes. Quality
+    /// bounds run first, as the Rule `quality`.
     pub fn new(profile: &Profile, scripts: &Arc<ScriptHost>) -> Result<Self, Vec<ValidationError>> {
-        let mut links = Vec::with_capacity(profile.rules.len());
+        let mut links = Vec::with_capacity(profile.rules.len() + 1);
+        if profile.minimum.is_some() || profile.maximum.is_some() {
+            links.push(Link {
+                name: QualityBounds::NAME.to_owned(),
+                rule: Box::new(QualityBounds),
+            });
+        }
         let mut errors = Vec::new();
         for (index, entry) in profile.rules.iter().enumerate() {
             let built = if entry.rule == ScriptRule::NAME {
@@ -113,7 +121,7 @@ impl RuleChain {
 mod tests {
     use bowerbird_core::id::{IndexerId, TitleId};
     use bowerbird_core::plugin::Parser;
-    use bowerbird_core::{DownloadLink, ExternalIds, Kind, Release, Title};
+    use bowerbird_core::{ConfigKind, DownloadLink, ExternalIds, Kind, Release, Title};
     use bowerbird_parser::FilmParser;
     use serde_json::json;
 
@@ -164,6 +172,7 @@ mod tests {
         assert_eq!(profiles.len(), 3, "4k-preferred, 1080p, any");
         for (id, profile) in &profiles {
             assert!(RuleChain::new(profile, &host()).is_ok(), "{id}");
+            assert_eq!(profile.validate(), [], "{id}");
         }
     }
 

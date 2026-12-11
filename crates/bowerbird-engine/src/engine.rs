@@ -11,7 +11,8 @@ use bowerbird_core::{
     ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
     Title, Want, WantState, date,
 };
-use bowerbird_library::{NewMediaFile, naming};
+use bowerbird_library::{MediaFile, NewMediaFile, media_file, naming};
+use bowerbird_rules::OnDisk;
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
@@ -277,9 +278,12 @@ impl Engine {
         Ok(())
     }
 
-    /// Starts a Job for each `missing` Part; Parts outside the Scope are `skipped`.
+    /// Starts a Job for each `missing` Part, and for each `available` one whose media file
+    /// is below the Profile's cutoff and whose last Job started more than
+    /// `upgrade_interval_hours` ago. Parts outside the Scope are `skipped`.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
+        let interval = self.inner.settings.upgrade_interval_hours;
         let (want, parts) = self
             .inner
             .store
@@ -304,11 +308,36 @@ impl Engine {
             }
             _ => {}
         }
-        let missing: Vec<_> = parts
-            .iter()
-            .filter(|part| part.state == PartState::Missing)
-            .map(|part| part.id)
-            .collect();
+        let mut missing = Vec::new();
+        let mut available = Vec::new();
+        for part in &parts {
+            match part.state {
+                PartState::Missing => missing.push(part.id),
+                PartState::Available => available.push(part.id),
+                _ => {}
+            }
+        }
+        // A Profile that is gone only stops upgrades; its Jobs fail at Decide and say why.
+        if let Ok(profile) = self.inner.plugins.profiles.get(&want.profile_id)
+            && profile.upgrade.allowed
+        {
+            let upgradable = self
+                .inner
+                .store
+                .call(move |connection| {
+                    let mut upgradable = Vec::new();
+                    for part_id in available {
+                        let below = on_disk(connection, part_id)?
+                            .is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file));
+                        if below && !job::started_within(connection, part_id, interval)? {
+                            upgradable.push(part_id);
+                        }
+                    }
+                    Ok(upgradable)
+                })
+                .await?;
+            missing.extend(upgradable);
+        }
         let jobs = self
             .inner
             .store
@@ -356,13 +385,16 @@ impl Engine {
             return Ok(Advanced::Waiting);
         };
         let job = job.clone();
-        let logged = self
+        let applied = self
             .inner
             .store
             .call(move |c| job::apply(c, &job, transition))
             .await?;
-        if let Some(event) = logged {
+        if let Some(event) = applied.event {
             self.inner.bus.publish(event);
+        }
+        for file in applied.retired {
+            self.remove(file).await;
         }
         Ok(Advanced::Moved)
     }
@@ -422,12 +454,32 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        let part_id = job.part_id;
+        let on_disk = match self.inner.store.call(move |c| on_disk(c, part_id)).await {
+            Ok(on_disk) => on_disk,
+            Err(error) => {
+                steps.push(NewStepResult::new(
+                    Stage::Decide,
+                    "media file",
+                    StepOutcome::Failed,
+                    error.to_string(),
+                ));
+                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+            }
+        };
         let found = releases.len();
         let parser = Arc::clone(&plugins.parser);
         let decide_title = title.clone();
         // Script Rules are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
-            decide::decide(parser.as_ref(), &profile, &chain, &decide_title, releases)
+            decide::decide(
+                parser.as_ref(),
+                &profile,
+                &chain,
+                &decide_title,
+                on_disk.as_ref(),
+                releases,
+            )
         })
         .await;
         let (judged, best) = match decided {
@@ -475,6 +527,7 @@ impl Engine {
             steps,
             event: None,
             media_file: None,
+            retire: false,
         }
     }
 
@@ -510,6 +563,7 @@ impl Engine {
                     steps: vec![step],
                     event: None,
                     media_file: None,
+                    retire: false,
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
@@ -548,6 +602,7 @@ impl Engine {
                 )],
                 event: None,
                 media_file: None,
+                retire: false,
             }),
             DownloadState::Failed => Some(stopped(Stop {
                 part_state: PartState::Missing,
@@ -614,6 +669,15 @@ impl Engine {
             Err(stop) => return Some(stopped(stop)),
         };
         let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
+        // Never remove anything in shadow mode, and never without a Profile that upgrades:
+        // the old file may be one the scan adopted.
+        let retire = !job.shadow
+            && self
+                .inner
+                .plugins
+                .profiles
+                .get(&want.profile_id)
+                .is_ok_and(|profile| profile.upgrade.allowed);
         let result = self
             .place(
                 &workspace_dir,
@@ -623,7 +687,11 @@ impl Engine {
                 release_name,
                 status.files,
             )
-            .await;
+            .await
+            .map(|transition| Transition {
+                retire,
+                ..transition
+            });
         if !self.inner.plugins.processors.is_empty() {
             remove_dir(workspace_dir).await;
         }
@@ -753,6 +821,7 @@ impl Engine {
             path: placed_path,
             bytes: placed.bytes,
             quality: parsed.quality,
+            revision: parsed.revision,
         };
         let part = Part {
             state: PartState::Available,
@@ -776,6 +845,7 @@ impl Engine {
                 part,
             }),
             media_file: Some(media_file),
+            retire: false,
         })
     }
 
@@ -831,6 +901,38 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// The row already says replaced; a file left behind is logged, not retried.
+    async fn remove(&self, file: MediaFile) {
+        let library = self.inner.libraries.borrow().get(&file.library_id).cloned();
+        let Some(library) = library else {
+            tracing::warn!(library_id = %file.library_id, path = %file.path,
+                "a replaced media file's Library is not in config; file left in place");
+            return;
+        };
+        let path = library.path.join(file.path.as_str());
+        match tokio::fs::remove_file(&path).await {
+            Ok(()) => tracing::info!(path = %path.display(), "removed a replaced media file"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(path = %path.display(), %error, "removing a replaced media file");
+            }
+        }
+    }
+}
+
+/// The Part's newest live media file, as an upgrade is measured against it.
+fn on_disk(
+    connection: &rusqlite::Connection,
+    part_id: bowerbird_core::id::PartId,
+) -> Result<Option<OnDisk>, StoreError> {
+    let newest = media_file::live(connection, part_id)?.into_iter().next();
+    Ok(newest.map(|file| OnDisk {
+        quality: file.quality,
+        revision: file.revision,
+    }))
+}
+
 fn judged_step(judged: &Judged) -> NewStepResult {
     let mut step = NewStepResult::new(
         Stage::Decide,
@@ -865,6 +967,7 @@ fn ended(
         steps,
         event: None,
         media_file: None,
+        retire: false,
     }
 }
 

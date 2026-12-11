@@ -65,3 +65,21 @@
 **Over:** one pattern for both, either all traits or all direct dependencies.
 **Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it.
 **Revisit if:** a second Rules or Library implementation appears.
+
+### A Part with a media file stays available
+**Chose:** while a Part has a live media file, every Job transition leaves it `available`; an upgrade Job shows in `job_list`, not on the Part.
+**Over:** `searching` and `downloading` during an upgrade.
+**Because:** the file is in the Library the whole time, and a failed upgrade would otherwise send the Part to `missing`.
+**Revisit if:** people need to see upgrades in progress from the Part.
+
+### Retire the old file after the commit
+**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Only when the Profile allows upgrades, never in shadow mode.
+**Over:** removing the old file before or inside the transaction.
+**Because:** a crash leaves at worst an orphan file, never a Part without one. A Profile without upgrades keeps both files, since the old one may be one the scan adopted. Every other live file of the Part is retired, a second adopted edition included.
+**Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
+
+### Upgrade cadence rides on `want_search` until #75
+**Chose:** `want_search` also starts Jobs for available Parts below the cutoff whose last Job started over `engine.upgrade_interval_hours` (24) ago.
+**Over:** a scheduler of its own.
+**Because:** #75's worker will call the search on its own; missing Parts then go every time and upgrades at the slower cadence, with no second scheduler.
+**Revisit if:** #75 lands with its own back-off; fold the interval into it.

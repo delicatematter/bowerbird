@@ -125,6 +125,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 |---|---|---|---|
 | Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`. |
 | Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
+| Live, replaced (retire) | `media_file::live`, `media_file::retire` | `replaced_by` | A media file is live until an upgrade replaces it; the replaced row stays, its file is removed. |
 | Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
 | Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
 | Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `not_utf8`, `unreadable`. |
@@ -166,6 +167,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
 | Profiles | `Profiles` | | Every Profile by id, Config's over the built-in ones, and the Rule chain each builds. What Decide and `release_explain` look a Profile up in. |
 | Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
+| Quality ladder, rung | `QualityLadder`, `BUILTIN_LADDER` | `ladder` | Qualities worst to best: what "better" means. Each rung is a Quality used as a pattern; a Quality sits on the highest rung it matches. A Profile may give its own. |
+| Quality bounds | `QualityBounds` | `minimum`, `maximum` | A Profile's lowest and highest acceptable Quality, each naming rungs. Checked by the Rule `quality`, first in the chain. |
+| Upgrade policy, cutoff | `UpgradePolicy` | `upgrade`, `allowed`, `cutoff` | Whether a better Release replaces a Part's media file, and the rung from which a file is good enough. |
+| Upgrade | `upgrade`, `Upgrade`, `OnDisk` | `upgrade`, `is_upgrade` | A Release that replaces the media file on disk: higher on the ladder, or a higher Revision of its rung, while the file is below the cutoff. `OnDisk` is that file's Quality and Revision. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
 | Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |

@@ -1,4 +1,5 @@
 # The right film in any quality, better first. Cams and telesyncs only when nothing else is out.
+# No bounds, and the first file placed stays.
 rules:
   - rule: title_match
   - rule: resolution

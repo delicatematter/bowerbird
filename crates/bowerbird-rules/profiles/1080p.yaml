@@ -1,8 +1,13 @@
+minimum: { resolution: 720p }
+maximum: { resolution: 1080p }
+upgrade:
+  allowed: true
+  cutoff: { source: blu_ray, resolution: 1080p }
 rules:
   - rule: title_match
   - rule: resolution
     arguments:
-      scores: { 1080p: 100 }
+      scores: { 1080p: 100, 720p: 50 }
   - rule: source
     arguments:
       scores: { blu_ray: 30, web_dl: 25, web_rip: 20, tv: 5 }

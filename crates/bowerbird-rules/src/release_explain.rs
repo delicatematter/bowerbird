@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::profiles::Profiles;
 use crate::rule_chain::{ChainDecision, RuleChain};
+use crate::upgrade::{self, OnDisk, Upgrade};
 
 pub fn register(registry: &mut Registry, profiles: &Profiles) -> Result<(), RegistryError> {
     registry.register(ReleaseExplain {
@@ -28,6 +29,10 @@ pub struct ReleaseExplainInput {
     #[serde(default)]
     pub year: Option<u16>,
     pub releases: Vec<ReleaseInput>,
+    /// The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
+    /// Given, each Release says whether it is an upgrade over it.
+    #[serde(default)]
+    pub on_disk_name: Option<String>,
 }
 
 /// What an Indexer would report; size and seeders are optional so a bare name can be tried.
@@ -57,6 +62,10 @@ pub struct ExplainedRelease {
     pub why: String,
     #[serde(flatten)]
     pub decision: ChainDecision,
+    /// Only with `on_disk_name`. A Release that is not an upgrade ranks with the rejected, as
+    /// Decide would refuse it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<Upgrade>,
     pub parsed: ParsedRelease,
 }
 
@@ -67,7 +76,8 @@ pub struct ReleaseExplain {
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
     const DESCRIPTION: &'static str = "Rank release names for a film against a Profile, with \
-        every Rule's verdict, score and reason, and why each release lost.";
+        every Rule's verdict, score and reason, and why each release lost. Given the name of \
+        the file on disk, also whether each release is an upgrade over it.";
     const READ_ONLY: bool = true;
     type Input = ReleaseExplainInput;
     type Output = ReleaseExplainOutput;
@@ -104,6 +114,13 @@ fn explain(
         year: input.year,
         ids: ExternalIds::default(),
     };
+    let on_disk = input.on_disk_name.as_deref().map(|name| {
+        let parsed = FilmParser.parse(name);
+        OnDisk {
+            quality: parsed.quality,
+            revision: parsed.revision,
+        }
+    });
     let mut explained = Vec::with_capacity(input.releases.len());
     for given in &input.releases {
         let release = Release {
@@ -125,11 +142,15 @@ fn explain(
             title: &title,
             profile,
         })?;
+        let upgrade = on_disk
+            .as_ref()
+            .map(|on_disk| upgrade::upgrade(profile, on_disk, &parsed));
         explained.push(ExplainedRelease {
             rank: 0,
             name: release.name,
             why: String::new(),
             decision,
+            upgrade,
             parsed,
         });
     }
@@ -137,22 +158,30 @@ fn explain(
     Ok(explained)
 }
 
-/// Accepted before rejected, then by score; ties keep the order given.
+impl ExplainedRelease {
+    fn takeable(&self) -> bool {
+        self.decision.verdict == Verdict::Accept
+            && self.upgrade.as_ref().is_none_or(|u| u.is_upgrade)
+    }
+
+    fn refusal(&self) -> Option<String> {
+        self.upgrade.as_ref().and_then(Upgrade::refusal)
+    }
+}
+
+/// Takeable before the rest, then by score; ties keep the order given.
 fn rank(releases: &mut [ExplainedRelease]) {
-    releases.sort_by_key(|r| {
-        (
-            r.decision.verdict == Verdict::Reject,
-            std::cmp::Reverse(r.decision.score),
-        )
-    });
+    releases.sort_by_key(|r| (!r.takeable(), std::cmp::Reverse(r.decision.score)));
     let best = releases
         .first()
-        .filter(|r| r.decision.verdict == Verdict::Accept)
+        .filter(|r| r.takeable())
         .map(|r| r.decision.score);
     for (index, release) in releases.iter_mut().enumerate() {
         release.rank = index + 1;
         let score = release.decision.score;
+        let refusal = release.refusal();
         release.why = match (release.decision.verdict, best) {
+            (Verdict::Accept, _) if let Some(refusal) = refusal => refusal,
             (Verdict::Reject, _) => {
                 let reasons: Vec<String> = release
                     .decision
@@ -183,6 +212,16 @@ mod tests {
     use crate::builtin_profiles::builtin_profiles;
 
     fn run(profile: &str, title: &str, year: u16, names: &[&str]) -> Vec<ExplainedRelease> {
+        run_over(profile, title, year, names, None)
+    }
+
+    fn run_over(
+        profile: &str,
+        title: &str,
+        year: u16,
+        names: &[&str],
+        on_disk: Option<&str>,
+    ) -> Vec<ExplainedRelease> {
         let profile = builtin_profiles().remove(&ProfileId::new(profile)).unwrap();
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         let chain = RuleChain::new(&profile, &scripts).unwrap();
@@ -198,6 +237,7 @@ mod tests {
                     seeders: Some(50),
                 })
                 .collect(),
+            on_disk_name: on_disk.map(str::to_owned),
         };
         explain(&chain, &profile, &input).unwrap()
     }
@@ -257,6 +297,7 @@ mod tests {
         assert_eq!(
             rules,
             [
+                "quality",
                 "title_match",
                 "resolution",
                 "source",
@@ -276,7 +317,12 @@ mod tests {
             .collect();
         assert_eq!(
             rejected,
-            ["resolution", "reject_dub_only", "reject_hardcoded_subs"],
+            [
+                "quality",
+                "resolution",
+                "reject_dub_only",
+                "reject_hardcoded_subs"
+            ],
             "{:#?}",
             ranked[0].decision
         );
@@ -298,6 +344,38 @@ mod tests {
             "{ranked:#?}"
         );
         assert_eq!(ranked[1].why, "scores 140, 10 below the best");
+    }
+
+    #[test]
+    fn says_whether_each_release_is_an_upgrade_over_the_file_on_disk() {
+        let ranked = run_over(
+            "1080p",
+            "Alien",
+            1979,
+            &[
+                "Alien.1979.1080p.BluRay.x264-GRP",
+                "Alien.1979.1080p.WEBRip.x264-GRP",
+                "Alien.1979.720p.BluRay.x264-GRP",
+            ],
+            Some("Alien (1979) [WEBDL-1080p].mkv"),
+        );
+        let upgrades: Vec<(&str, bool)> = ranked
+            .iter()
+            .map(|r| (r.name.as_str(), r.upgrade.as_ref().unwrap().is_upgrade))
+            .collect();
+        assert_eq!(
+            upgrades,
+            [
+                ("Alien.1979.1080p.BluRay.x264-GRP", true),
+                ("Alien.1979.1080p.WEBRip.x264-GRP", false),
+                ("Alien.1979.720p.BluRay.x264-GRP", false),
+            ],
+            "{ranked:#?}"
+        );
+        assert_eq!(
+            ranked[1].why,
+            "not an upgrade: web_rip 1080p is not better than web_dl 1080p on disk"
+        );
     }
 
     #[test]

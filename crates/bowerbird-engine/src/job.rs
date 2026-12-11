@@ -6,8 +6,8 @@ use std::str::FromStr;
 use bowerbird_core::id::{JobId, PartId, WantId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
-use bowerbird_library::NewMediaFile;
 use bowerbird_library::media_file;
+use bowerbird_library::{MediaFile, NewMediaFile};
 use bowerbird_store::{Migrations, StoreError, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
@@ -141,10 +141,22 @@ pub(crate) struct Transition {
     pub event: Option<Event>,
     /// Recorded with the rest, so a later `library_scan` knows the file.
     pub media_file: Option<NewMediaFile>,
+    /// Mark the Part's other media files replaced by `media_file`. Only when the Profile
+    /// upgrades: otherwise a second file is kept beside the first.
+    pub retire: bool,
 }
 
-/// One Job per Part given, each `running` at Search, its Part `searching`. Parts that
-/// already have a running Job, or are no longer `missing`, are left out.
+/// What `apply` wrote that the engine acts on after the commit.
+#[derive(Debug, Default)]
+pub(crate) struct Applied {
+    pub event: Option<LoggedEvent>,
+    /// Media files the new one replaced; their files are still in the Library.
+    pub retired: Vec<MediaFile>,
+}
+
+/// One Job per Part given, each `running` at Search. A `missing` Part goes `searching`;
+/// an `available` one is an upgrade and stays `available`. Parts that already have a
+/// running Job, or are in any other state, are left out.
 pub(crate) fn start(
     connection: &mut Connection,
     want_id: WantId,
@@ -154,7 +166,8 @@ pub(crate) fn start(
     let transaction = connection.transaction()?;
     let mut ids = Vec::new();
     for part_id in parts {
-        if want::part(&transaction, *part_id)?.state != PartState::Missing {
+        let state = want::part(&transaction, *part_id)?.state;
+        if !matches!(state, PartState::Missing | PartState::Available) {
             continue;
         }
         let inserted: Option<i64> = transaction
@@ -173,7 +186,9 @@ pub(crate) fn start(
             )
             .optional()?;
         let Some(id) = inserted else { continue };
-        want::set_part_state(&transaction, *part_id, PartState::Searching)?;
+        if state == PartState::Missing {
+            want::set_part_state(&transaction, *part_id, PartState::Searching)?;
+        }
         ids.push(JobId::new(id));
     }
     let mut jobs = Vec::new();
@@ -184,11 +199,13 @@ pub(crate) fn start(
     Ok(jobs)
 }
 
+/// A Part with a media file stays `available` whatever its Job does: a failed upgrade
+/// leaves the file it had.
 pub(crate) fn apply(
     connection: &mut Connection,
     job: &Job,
     transition: Transition,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<Applied, StoreError> {
     let release = transition
         .release
         .as_ref()
@@ -213,10 +230,18 @@ pub(crate) fn apply(
     )?;
     // A Part skipped mid-Job stays skipped; a placed file is still recorded below.
     if want::part(&transaction, job.part_id)?.state != PartState::Skipped {
-        want::set_part_state(&transaction, job.part_id, transition.part_state)?;
+        let mut part_state = transition.part_state;
+        if !media_file::live(&transaction, job.part_id)?.is_empty() {
+            part_state = PartState::Available;
+        }
+        want::set_part_state(&transaction, job.part_id, part_state)?;
     }
+    let mut retired = Vec::new();
     if let Some(file) = &transition.media_file {
-        media_file::record(&transaction, file)?;
+        let id = media_file::record(&transaction, file)?;
+        if transition.retire {
+            retired = media_file::retire(&transaction, job.part_id, id)?;
+        }
     }
     for step in &transition.steps {
         transaction.execute(
@@ -239,7 +264,26 @@ pub(crate) fn apply(
         .map(|event| event_log::append(&transaction, event))
         .transpose()?;
     transaction.commit()?;
-    Ok(event)
+    Ok(Applied { event, retired })
+}
+
+/// Whether a Job for the Part started within the last `hours`: an upgrade search waits
+/// that long after the last one.
+pub(crate) fn started_within(
+    connection: &Connection,
+    part_id: PartId,
+    hours: u64,
+) -> Result<bool, StoreError> {
+    let since = format!("-{hours} hours");
+    let found = connection
+        .query_row(
+            "SELECT 1 FROM job WHERE part_id = ?1
+             AND started_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?2) LIMIT 1",
+            (part_id.get(), since),
+            |_| Ok(()),
+        )
+        .optional()?;
+    Ok(found.is_some())
 }
 
 const SELECT: &str = "SELECT id, want_id, part_id, stage, state, shadow, release,

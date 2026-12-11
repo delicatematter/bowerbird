@@ -33,13 +33,27 @@ use rusqlite::OptionalExtension;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
-/// `hd`: web-dl only, so a cam is rejected.
+/// `hd`: web-dl only, so a cam is rejected. `up`: 720p to 1080p, upgrading until 1080p
+/// Blu-ray.
 fn profiles() -> Profiles {
     let hd: Profile = serde_json::from_value(serde_json::json!({
         "rules": [{ "rule": "source", "arguments": { "scores": { "web_dl": 10 } } }]
     }))
     .unwrap();
-    let (_, config) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("hd"), hd)])));
+    let up: Profile = serde_json::from_value(serde_json::json!({
+        "rules": [
+            { "rule": "resolution", "arguments": { "scores": { "720p": 1, "1080p": 100 } } },
+            { "rule": "source", "arguments": { "scores": { "web_dl": 10, "blu_ray": 20 } } },
+        ],
+        "minimum": { "resolution": "720p" },
+        "maximum": { "resolution": "1080p" },
+        "upgrade": { "allowed": true, "cutoff": { "source": "blu_ray", "resolution": "1080p" } },
+    }))
+    .unwrap();
+    let (_, config) = watch::channel(Arc::new(BTreeMap::from([
+        (ProfileId::new("hd"), hd),
+        (ProfileId::new("up"), up),
+    ])));
     Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())))
 }
 
@@ -571,4 +585,120 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(attempts.as_array().map(Vec::len), Some(1), "{attempts}");
     assert_eq!(attempts[0]["want_id"], undated.get());
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
+}
+
+/// Issue #80: with a 720p file on disk and a Profile that upgrades until 1080p Blu-ray, a
+/// 1080p web release is taken, a later 1080p Blu-ray is taken, and nothing after that is.
+#[tokio::test]
+async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
+    let h = harness(false, false);
+    let want_id = h.matched_want().await;
+    let library = h._dir.path().join("films");
+    let old_path = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
+    std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
+    std::fs::write(library.join(old_path), b"720p").unwrap();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE want SET profile_id = 'up' WHERE id = ?1",
+                [want_id.get()],
+            )?;
+            c.execute("UPDATE part SET state = 'available'", [])?;
+            c.execute(
+                "INSERT INTO media_file (part_id, library_id, path, bytes, quality)
+                 SELECT id, 'films', ?1, 4, ?2 FROM part",
+                (
+                    old_path,
+                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                ),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let offered = Arc::new(std::sync::Mutex::new(Vec::<Release>::new()));
+    let shared = Arc::clone(&offered);
+    let indexers: Arc<dyn Indexers> = Arc::new(move || {
+        let releases = shared.lock().unwrap().clone();
+        let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
+        BTreeMap::from([(IndexerId::new("fake"), indexer)])
+    });
+    let engine = Engine::new(
+        EngineSettings {
+            shadow: false,
+            workspace_dir: h._dir.path().join("workspaces"),
+            upgrade_interval_hours: 0,
+            ..EngineSettings::default()
+        },
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            indexers,
+            parser: Arc::new(FilmParser),
+            profiles: profiles(),
+            download_client: Some(h.client.clone()),
+            processors: Vec::new(),
+            matcher: Arc::new(FakeMatcher),
+            placer: h.placer.clone(),
+            metadata_source: metadata_source(),
+        },
+        watch::channel(Arc::new(BTreeMap::from([(
+            LibraryId::new("films"),
+            Library {
+                path: library.clone(),
+                naming: Default::default(),
+                storage: Storage::default(),
+            },
+        )])))
+        .1,
+    );
+    let live = || {
+        h.store.call(|c| {
+            let mut statement =
+                c.prepare("SELECT path FROM media_file WHERE replaced_by IS NULL ORDER BY id")?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<Result<Vec<String>, _>>()?)
+        })
+    };
+
+    let rounds = [
+        ("Dune.2021.1080p.WEB-DL-GROUP", "WEBDL-1080p"),
+        ("Dune.2021.1080p.BluRay-GROUP", "Bluray-1080p"),
+    ];
+    for (round, (name, quality)) in rounds.iter().enumerate() {
+        *offered.lock().unwrap() = vec![
+            release("Dune.2021.720p.BluRay-GROUP"),
+            release(name),
+            release("Dune.2021.2160p.BluRay-GROUP"),
+        ];
+        let jobs = engine.search(want_id).await.unwrap();
+        assert_eq!(jobs.len(), 1, "round {round}");
+        assert_eq!(h.part_state(want_id).await, PartState::Available);
+        engine.tick().await.unwrap();
+        let (_, steps) = h.job(&jobs[0]).await;
+        assert_eq!(h.client.added()[round].name, *name, "{steps:#?}");
+        assert_eq!(h.part_state(want_id).await, PartState::Available);
+        h.client.complete(
+            &ClientDownloadId::new(format!("fake-{}", round + 1)),
+            movie(),
+        );
+        engine.tick().await.unwrap();
+        let (job, steps) = h.job(&jobs[0]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+        assert_eq!(
+            live().await.unwrap(),
+            [format!("Dune (2021)/Dune (2021) [{quality}].mkv")]
+        );
+    }
+    assert!(
+        !library.join(old_path).exists(),
+        "the 720p file is still in the Library"
+    );
+
+    *offered.lock().unwrap() = vec![release("Dune.2021.1080p.BluRay.REMUX-GROUP")];
+    assert!(
+        engine.search(want_id).await.unwrap().is_empty(),
+        "searched past the cutoff"
+    );
 }
