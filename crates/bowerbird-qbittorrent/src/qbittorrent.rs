@@ -208,7 +208,7 @@ impl Qbittorrent {
             })?,
             Upload::Torrent(torrent) => InfoHash::from_torrent(torrent).ok_or_else(|| {
                 OperationError::new(
-                    ErrorKind::Unavailable,
+                    ErrorKind::InvalidInput,
                     format!("the link for {} is not a v1 torrent file", release.name),
                 )
             })?,
@@ -227,8 +227,9 @@ impl Qbittorrent {
         // `Fails.` also means qBittorrent already has it: ours only if it is in our
         // category, or a later remove would delete another user's files.
         match self.info(&id).await? {
+            // It refused this torrent; retrying the same one would loop.
             None => Err(OperationError::new(
-                ErrorKind::Unavailable,
+                ErrorKind::InvalidInput,
                 format!("qBittorrent did not add {}", release.name),
             )),
             Some(torrent) if torrent.category != self.settings.category => {

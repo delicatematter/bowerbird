@@ -62,6 +62,7 @@ const MISBEHAVING: &[(&str, Misbehaviour)] = &[
     ("Gladiator", Misbehaviour::Stall),
     ("Inception", Misbehaviour::Error),
     ("Interstellar", Misbehaviour::Sample),
+    ("Whiplash", Misbehaviour::Reject),
 ];
 
 /// Episode names by show and season; the rest are "Episode N".

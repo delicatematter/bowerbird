@@ -117,7 +117,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
 | Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; Torznab's `bowerbird_torznab::Indexers` fills it. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
-| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear` | A Release given up on for a Part, by name, with the reason: its Download failed, stalled (no progress for `engine.stall_minutes`, no data for `engine.stall_unstarted_minutes`) or vanished from the client, came out far smaller than the Release said, held no video for the Part, or was refused by a Processor or Verify. Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. |
+| Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear` | A Release given up on for a Part, by name, with the reason: the download client would not add it, its Download failed, stalled (no progress for `engine.stall_minutes`, no data for `engine.stall_unstarted_minutes`) or vanished from the client, came out far smaller than the Release said, held no video for the Part, or was refused by a Processor or Verify. Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. |
 
 ## Placement
 
@@ -161,7 +161,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Made only when a Processor applies to the Download; files a Processor reads in place (`download`) are not copied. Not the Cargo workspace. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts the videos in a Download's RAR and zip archives into the Workspace, one nested level deep. |
 | Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
-| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a downloaded Release because it cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why, and it becomes a Refusal. |
+| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |

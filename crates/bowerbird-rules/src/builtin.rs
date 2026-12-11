@@ -532,7 +532,12 @@ mod tests {
         let aliases = ["Sen to Chihiro no Kamikakushi"];
         let film = title(Kind::Film, "Spirited Away", 2001, &aliases, none.clone());
         let name = "Sen.to.Chihiro.no.Kamikakushi.2001.1080p.BluRay-G";
-        let (verdict, reason) = verdict("any", "title_match", &film, &release(name, GIB, none), 1);
-        assert_eq!(verdict, Accept, "the original title: {reason}");
+        let release_named = |name| release(name, GIB, none.clone());
+        let (verdict_of, reason) = verdict("any", "title_match", &film, &release_named(name), 1);
+        assert_eq!(verdict_of, Accept, "the original title: {reason}");
+        let amelie = title(Kind::Film, "Amélie", 2001, &[], none.clone());
+        let name = "Amelie.2001.1080p.BluRay-G";
+        let (verdict_of, reason) = verdict("any", "title_match", &amelie, &release_named(name), 1);
+        assert_eq!(verdict_of, Accept, "without the accent: {reason}");
     }
 }

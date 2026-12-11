@@ -817,15 +817,11 @@ impl Engine {
                 tracing::warn!(%error, "download client unavailable; retrying");
                 None
             }
-            Err(error) => Some(stopped(Stop {
-                part_state: PartState::Missing,
-                step: NewStepResult::new(
-                    Stage::Fetch,
-                    "download client",
-                    StepOutcome::Failed,
-                    error.to_string(),
-                ),
-            })),
+            // A plain failure would grab the same Release again at the next search.
+            Err(error) => {
+                self.refuse_all(job, want, held, Stage::Fetch, error.to_string())
+                    .await
+            }
         }
     }
 

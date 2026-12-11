@@ -49,16 +49,102 @@ pub struct ExternalIds {
     pub tvdb_id: Option<u64>,
 }
 
-/// Letters and digits, lowercased. The one form every name comparison uses, so the
-/// store, match and `title_match` cannot disagree about `Spider-Man: No Way Home`.
+/// Letters and digits, lowercased, Latin letters folded to ASCII the way release names
+/// spell them (`Amélie` as `amelie`, `Straße` as `strasse`). The one form every name
+/// comparison uses, so the store, match and `title_match` cannot disagree about
+/// `Spider-Man: No Way Home`.
 pub fn comparable(name: &str) -> String {
-    let kept = name.chars().filter(|c| c.is_alphanumeric());
-    kept.flat_map(char::to_lowercase).collect()
+    let mut out = String::with_capacity(name.len());
+    let mut decomposed = Vec::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if let Some(spelled) = ascii_spelling(c) {
+            out.push_str(spelled);
+            continue;
+        }
+        // Symbols like '™' have an ASCII decomposition ("TM") but are not part of a name.
+        if !c.is_alphanumeric() {
+            continue;
+        }
+        decomposed.clear();
+        unicode_normalization::char::decompose_compatible(c, |d| decomposed.push(d));
+        // Only a letter that decomposes onto ASCII loses its marks: stripping them from
+        // kana or Cyrillic would make different names equal.
+        if decomposed.first().is_some_and(char::is_ascii) {
+            out.extend(
+                decomposed
+                    .iter()
+                    .filter(|d| d.is_ascii_alphanumeric())
+                    .map(char::to_ascii_lowercase),
+            );
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Latin letters with no decomposition, as release names write them.
+fn ascii_spelling(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ß' => "ss",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ø' => "o",
+        'ł' => "l",
+        'đ' | 'ð' => "d",
+        'þ' => "th",
+        'ħ' => "h",
+        'ı' => "i",
+        'ŧ' => "t",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::comparable;
+
+    #[test]
+    fn folds_what_release_names_drop() {
+        let same = [
+            ("Amélie", "Amelie"),
+            ("Léon: The Professional", "Leon.The.Professional"),
+            ("Pokémon", "Pokemon"),
+            ("Ça", "Ca"),
+            ("Straße", "Strasse"),
+            ("STRASSE", "Straße"),
+            ("Æon Flux", "Aeon Flux"),
+            ("Kærlighed", "Kaerlighed"),
+            ("Les Misérables", "Les.Miserables"),
+            ("Cœur", "Coeur"),
+            ("Søren", "Soren"),
+            ("Łódź", "Lodz"),
+            ("Þór", "Thor"),
+            ("İstanbul", "Istanbul"),
+            ("Ｓｈｏｇｕｎ", "Shogun"),
+            ("Señor", "Senor"),
+            ("WALL·E", "WALL-E"),
+            ("Foo™", "Foo"),
+            ("ℕorth", "North"),
+        ];
+        for (title, release) in same {
+            assert_eq!(
+                comparable(title),
+                comparable(release),
+                "{title} vs {release}"
+            );
+        }
+        let different = [
+            ("Amélie", "Amelia"),
+            ("Léon", "Leo"),
+            ("ガンダム", "カンタム"),
+            ("Йо", "Ио"),
+            ("Straße", "Strase"),
+        ];
+        for (a, b) in different {
+            assert_ne!(comparable(a), comparable(b), "{a} vs {b}");
+        }
+    }
 
     #[test]
     fn comparable_names() {

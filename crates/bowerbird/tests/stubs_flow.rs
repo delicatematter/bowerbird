@@ -460,6 +460,7 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
         ("Gladiator", 2000, "STALL", "stalled: no data for "),
         ("Inception", 2010, "ERROR", "qBittorrent: error"),
         ("Interstellar", 2014, "SAMPLE", "far below"),
+        ("Whiplash", 2014, "REJECT", "did not add"),
     ];
     let mut wants = Vec::new();
     for (name, year, _, _) in films {
@@ -498,17 +499,17 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
             .map(String::as_str)
             .filter(|name| name.starts_with("release_"))
             .collect();
-        assert_eq!(
-            steps,
-            [
-                "release_chosen",
-                "release_grabbed",
-                "release_refused",
-                "release_chosen",
-                "release_grabbed",
-                "release_placed"
-            ],
-            "{name}: {events:?}"
-        );
+        let mut expected = vec![
+            "release_chosen",
+            "release_grabbed",
+            "release_refused",
+            "release_chosen",
+            "release_grabbed",
+            "release_placed",
+        ];
+        if group == "REJECT" {
+            expected.remove(1);
+        }
+        assert_eq!(steps, expected, "{name}: {events:?}");
     }
 }

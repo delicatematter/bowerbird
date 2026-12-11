@@ -36,7 +36,7 @@ impl Pack {
 }
 
 /// How the torrent client stub mistreats a Release whose name ends in its group
-/// (`-STALL`, `-ERROR`, `-SAMPLE`), so Bowerbird's recovery can be watched.
+/// (`-STALL`, `-ERROR`, `-SAMPLE`, `-REJECT`), so Bowerbird's recovery can be watched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Misbehaviour {
     /// Downloading forever, no data.
@@ -45,16 +45,19 @@ pub enum Misbehaviour {
     Error,
     /// Completes with only a sample in it.
     Sample,
+    /// Never added: `Fails.`, as for a torrent qBittorrent cannot read.
+    Reject,
 }
 
 impl Misbehaviour {
-    const ALL: [Self; 3] = [Self::Stall, Self::Error, Self::Sample];
+    const ALL: [Self; 4] = [Self::Stall, Self::Error, Self::Sample, Self::Reject];
 
     pub fn group(self) -> &'static str {
         match self {
             Self::Stall => "STALL",
             Self::Error => "ERROR",
             Self::Sample => "SAMPLE",
+            Self::Reject => "REJECT",
         }
     }
 

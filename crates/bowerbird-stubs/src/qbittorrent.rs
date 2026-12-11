@@ -374,6 +374,7 @@ async fn add(State(stub): State<QbittorrentStub>, mut form: Multipart) -> Respon
                 Some(Misbehaviour::Stall) => TorrentState::Stalled,
                 Some(Misbehaviour::Error) => TorrentState::Errored,
                 Some(Misbehaviour::Sample) | None => TorrentState::Queued,
+                Some(Misbehaviour::Reject) => continue,
             };
             queue.torrents.push(Torrent {
                 size: size_of(&magnet),
