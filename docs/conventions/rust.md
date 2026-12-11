@@ -11,6 +11,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - `crates/bowerbird`: the binary. Wiring, the CLI and `serve`; no domain logic.
 - `crates/bowerbird-core`: ids, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
 - `crates/bowerbird-rest`, `crates/bowerbird-mcp`: surfaces over the registry. They never name an operation.
+- `crates/bowerbird-ui`: embeds the built `ui/` app and serves it as the HTTP fallback. Not a surface, no operations.
 - A new area is a new crate `crates/bowerbird-<area>`. Add it to `[workspace.dependencies]` and to the binary's dependencies; `members = ["crates/*"]` picks it up.
 - Its operations: one `impl Operation` per capability (see `crates/bowerbird/src/system.rs`), a `pub fn register(registry: &mut Registry) -> Result<(), RegistryError>` in the crate, and one line calling it in `crates/bowerbird/src/main.rs`. Handles the operation needs (store, clients) are fields of the operation value, passed in at registration.
 - Operations with no arguments take `bowerbird_core::NoInput`.

@@ -110,6 +110,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: unauthenticated HTTP. Auth adds variants. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
+| UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
 
 ## Cross-cutting
 

@@ -14,6 +14,7 @@ pub async fn serve(registry: Arc<Registry>, listen: &str) -> anyhow::Result<()> 
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .nest_service("/mcp", McpServer::new(registry).http_service())
+        .fallback(bowerbird_ui::serve)
         .layer(middleware::from_fn(authenticate));
     let listener = TcpListener::bind(listen)
         .await

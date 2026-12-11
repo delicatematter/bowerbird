@@ -210,6 +210,7 @@ dependencies = [
  "bowerbird-placer",
  "bowerbird-rest",
  "bowerbird-script",
+ "bowerbird-ui",
  "clap",
  "reqwest",
  "schemars",
@@ -276,6 +277,13 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-ui"
+version = "0.1.0"
+dependencies = [
+ "axum",
 ]
 
 [[package]]

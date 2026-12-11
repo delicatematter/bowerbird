@@ -13,6 +13,7 @@ bowerbird-mcp.workspace = true
 bowerbird-placer.workspace = true
 bowerbird-rest.workspace = true
 bowerbird-script.workspace = true
+bowerbird-ui.workspace = true
 clap.workspace = true
 reqwest.workspace = true
 schemars.workspace = true

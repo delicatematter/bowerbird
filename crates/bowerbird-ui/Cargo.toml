@@ -1,0 +1,12 @@
+[package]
+name = "bowerbird-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+
+[lints]
+workspace = true

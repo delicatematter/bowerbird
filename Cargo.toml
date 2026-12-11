@@ -14,6 +14,7 @@ bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-script = { path = "crates/bowerbird-script" }
+bowerbird-ui = { path = "crates/bowerbird-ui" }
 
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }

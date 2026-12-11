@@ -23,3 +23,9 @@
 **Over:** `docker build`/buildx, or Nix `streamLayeredImage` plus skopeo.
 **Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static download.
 **Revisit if:** the image needs more than the binary.
+
+### The UI is embedded if built, a placeholder if not
+**Chose:** `bowerbird-ui`'s build script embeds `ui/dist` when it exists and a placeholder page otherwise; CI and the image workflow run `pnpm build` first and set `BOWERBIRD_UI_REQUIRED=1` so a missing build fails there.
+**Over:** a build script that runs pnpm, or committing the built assets.
+**Because:** most contributors touch only Rust and should not need node to build and test. Running pnpm from `build.rs` forces node on everyone and hides a network step inside cargo; committed assets go stale and bloat every diff. The UI step costs CI a few seconds.
+**Revisit if:** a release ever ships with the placeholder, i.e. some build path skips CI's env.

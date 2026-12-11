@@ -1,0 +1,39 @@
+const OPERATIONS = "/api/v1/operations";
+
+export type OperationSpec = {
+  name: string;
+  description: string;
+  read_only: boolean;
+};
+
+export type OperationError = { kind: string; message: string; hint?: string };
+
+export class ApiError extends Error {
+  readonly error: OperationError;
+  constructor(error: OperationError) {
+    super(error.message);
+    this.error = error;
+  }
+}
+
+async function parse<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    // An error body may not be JSON (an empty 404, a proxy page).
+    const body = await response.json().catch(() => undefined);
+    throw new ApiError(body?.error ?? { kind: "internal", message: response.statusText });
+  }
+  return (await response.json()) as T;
+}
+
+export async function listOperations(): Promise<OperationSpec[]> {
+  return parse(await fetch(OPERATIONS));
+}
+
+export async function call<T>(name: string, args: object = {}): Promise<T> {
+  const response = await fetch(`${OPERATIONS}/${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  return parse(response);
+}

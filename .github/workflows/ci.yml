@@ -20,6 +20,8 @@ env:
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
   CC_x86_64_unknown_linux_musl: musl-gcc
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Fail the build instead of embedding the placeholder page when ui/dist is missing.
+  BOWERBIRD_UI_REQUIRED: "1"
 
 jobs:
   check:
@@ -35,6 +37,19 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The UI builds first: bowerbird-ui embeds ui/dist at compile time.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      # Not pnpm/action-setup: its self-installer runs the runner's bundled npm, which is
+      # broken in the ARC job container ("Cannot find module '../lib/cli.js'").
+      - name: UI typecheck and build
+        working-directory: ui
+        run: |
+          npm install -g --silent "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          pnpm build
 
       # gcc + libc6-dev: host build scripts and proc-macros link with `cc`.
       # musl-tools: musl-gcc, which cc-rs uses for the musl target's C code.

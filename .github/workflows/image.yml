@@ -18,6 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
   CC_x86_64_unknown_linux_musl: musl-gcc
+  BOWERBIRD_UI_REQUIRED: "1"
   IMAGE: ghcr.io/delicatematter/bowerbird
   CRANE_VERSION: v0.22.1
   CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
@@ -35,6 +36,17 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same UI build as ci.yml: bowerbird-ui embeds ui/dist at compile time.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+      - name: UI build
+        working-directory: ui
+        run: |
+          npm install -g --silent "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          pnpm build
 
       - name: C toolchain
         run: |
