@@ -150,8 +150,14 @@ What the Parser reads from a Release name.
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
-| Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
-| Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
+| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. Crate `bowerbird-config`. |
+| Config kind | `ConfigKind` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. |
+| Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name without `.yaml`. |
+| Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |
+| Plan, apply | `Plan`, `Applied`, `Change`, `PlannedChange`, `ConfigChange` | `plan`, `apply`, `changes` | A dry run that returns a diff and validation errors, then the change. `Change` is requested, `PlannedChange` adds the field diff, `ConfigChange` is what the `config_applied` Event records. |
+| Config action | `ConfigAction` | `action` | What a change does to an item: `create`, `update` or `delete`. |
+| Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
+| Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |

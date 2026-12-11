@@ -18,6 +18,10 @@ fn registry(mut settings: Settings) -> anyhow::Result<Registry> {
     // A crate with tables adds its `Migrations` to this list.
     let store = Store::new(settings.section()?, &[]);
     bowerbird_store::register(&mut registry, &store)?;
+    // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
+    let mut config = bowerbird_config::Config::new(settings.section()?, store.clone());
+    let _libraries = config.kind::<bowerbird_core::Library>()?;
+    bowerbird_config::register(&mut registry, &config)?;
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     bowerbird_settings::register(&mut registry, settings.finish()?)?;

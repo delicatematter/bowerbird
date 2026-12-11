@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::config::ConfigChange;
 use crate::want::Want;
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
@@ -9,6 +10,7 @@ use crate::want::Want;
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Event {
     WantAdded { want: Want },
+    ConfigApplied { changes: Vec<ConfigChange> },
 }
 
 impl Event {
@@ -17,6 +19,7 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match self {
             Self::WantAdded { .. } => "want_added",
+            Self::ConfigApplied { .. } => "config_applied",
         }
     }
 }

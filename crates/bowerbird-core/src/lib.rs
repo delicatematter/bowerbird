@@ -2,15 +2,19 @@
 //! operation registry and its error type. Tables and engine stages live in their own
 //! crates.
 
+pub mod config;
 pub mod event;
 pub mod id;
+pub mod library;
 pub mod operation;
 pub mod part;
 mod text_enum;
 pub mod title;
 pub mod want;
 
+pub use config::{ConfigAction, ConfigChange, ConfigKind, ValidationError};
 pub use event::Event;
+pub use library::Library;
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,

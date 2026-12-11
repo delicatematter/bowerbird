@@ -1,0 +1,62 @@
+//! The contract a Config kind meets. The machinery (files, plan, apply) lives in
+//! `bowerbird-config`; a kind lives with the crate that uses it and depends only on core.
+
+use std::fmt::Display;
+
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::id::ConfigItemId;
+use crate::text_enum::text_enum;
+
+/// One kind of Config item, stored one item per file in its own folder.
+///
+/// Derive `Deserialize` with `#[serde(deny_unknown_fields)]` so a typo is an error. Hold
+/// secrets as references, never values: items are written back to disk and into Events.
+pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static {
+    /// snake_case, singular: `profile`.
+    const KEY: &'static str;
+    /// The folder under the config directory: `profiles`.
+    const FOLDER: &'static str;
+    /// The item's id is its file name without `.yaml`.
+    type Id: From<ConfigItemId> + Display + Clone + Ord + Send + Sync + 'static;
+
+    /// Checks the schema cannot express. `field` is a dotted path inside the item.
+    fn validate(&self) -> Vec<ValidationError> {
+        Vec::new()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ValidationError {
+    /// Dotted path inside the item; empty for the item as a whole.
+    pub field: String,
+    pub message: String,
+}
+
+impl ValidationError {
+    pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            field: field.into(),
+            message: message.into(),
+        }
+    }
+}
+
+text_enum! {
+    pub enum ConfigAction ("config action") {
+        Create = "create",
+        Update = "update",
+        Delete = "delete",
+    }
+}
+
+/// One item changed by a Config apply, with its new content (`None` once deleted).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfigChange {
+    pub kind: String,
+    pub id: ConfigItemId,
+    pub action: ConfigAction,
+    pub item: Option<serde_json::Value>,
+}

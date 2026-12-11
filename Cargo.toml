@@ -10,6 +10,7 @@ publish = false
 
 [workspace.dependencies]
 bowerbird-cache = { path = "crates/bowerbird-cache" }
+bowerbird-config = { path = "crates/bowerbird-config" }
 bowerbird-core = { path = "crates/bowerbird-core" }
 bowerbird-http = { path = "crates/bowerbird-http" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
