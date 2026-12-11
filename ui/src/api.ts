@@ -6,6 +6,9 @@ export type OperationSpec = {
   read_only: boolean;
 };
 
+/** The largest `limit` the list operations accept. */
+export const MAX_PAGE = 500;
+
 export type OperationError = { kind: string; message: string; hint?: string };
 
 export class ApiError extends Error {

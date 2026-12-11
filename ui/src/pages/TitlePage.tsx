@@ -1,26 +1,41 @@
 import { useEffect, useState } from "react";
 import { call, type OperationError } from "../api";
 import { WantActions } from "../actions";
-import { Empty, ErrorBox, KindTag, Loading, Poster, StatePill, toOperationError, useLoad } from "../common";
+import {
+  DownloadBar,
+  Empty,
+  ErrorBox,
+  KindTag,
+  Loading,
+  PartPill,
+  Poster,
+  StatePill,
+  toOperationError,
+  useLoad,
+} from "../common";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
+  DownloadProgress,
   LibraryUnmatchedOutput,
   MediaFile,
   Part,
   PartGroup,
+  PartState,
   Scope,
   TitleGetOutput,
   Want,
   WantRescopeOutput,
 } from "../types";
 import {
-  PART_STATE_LABEL,
   UNMATCHABLE_LABEL,
   WANT_STATE_LABEL,
   dateLabel,
   episodeCode,
+  episodesLabel,
   fileLabel,
   isShow,
+  partNumbers,
+  percent,
   scopeLabel,
   seasonLabel,
 } from "../words";
@@ -28,15 +43,28 @@ import {
 export function TitlePage({ titleId }: { titleId: number }) {
   // Bumped after a Want changes, to read the Title again.
   const [version, setVersion] = useState(0);
-  const loaded = useLoad(() => call<TitleGetOutput>("title_get", { title_id: titleId }), [titleId, version]);
+  const loaded = useLoad(
+    () => call<TitleGetOutput>("title_get", { title_id: titleId }),
+    [titleId, version],
+    (value) =>
+      value.downloads.length > 0 ||
+      value.seasons.some((group) => group.parts.some((part) => RUNNING.includes(part.state))),
+  );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { title, seasons, media_files: files, wants } = loaded.value;
+  const { title, seasons, media_files: files, wants, downloads } = loaded.value;
   const show = isShow(title.kind);
   const filesByPart = new Map<number, MediaFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
   }
+  const downloadByPart = new Map<number, DownloadProgress>();
+  for (const download of downloads) {
+    for (const id of download.part_ids) downloadByPart.set(id, download);
+  }
+  const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
+  // A Download for several episodes gets one bar above the seasons; its episodes point to it.
+  const shared = downloads.filter((download) => download.part_ids.length > 1);
 
   return (
     <article>
@@ -77,12 +105,32 @@ export function TitlePage({ titleId }: { titleId: number }) {
             The show's episodes appear once its Want is matched to the metadata source.
           </Empty>
         ) : (
-          seasons.map((group) => (
-            <Season key={group.season ?? "none"} group={group} filesByPart={filesByPart} />
-          ))
+          <>
+            {shared.length > 0 && (
+              <section className="panel">
+                <h2>In the download client</h2>
+                <ul className="shared">
+                  {shared.map((download) => (
+                    <li key={download.client_download_id}>
+                      <b>{episodesLabel(partNumbers(download.part_ids.flatMap((id) => partById.get(id) ?? [])))}</b>
+                      <DownloadBar download={download} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {seasons.map((group) => (
+              <Season
+                key={group.season ?? "none"}
+                group={group}
+                filesByPart={filesByPart}
+                downloadByPart={downloadByPart}
+              />
+            ))}
+          </>
         )
       ) : (
-        <Film parts={seasons.flatMap((group) => group.parts)} files={files} />
+        <Film parts={seasons.flatMap((group) => group.parts)} files={files} downloads={downloads} />
       )}
     </article>
   );
@@ -186,17 +234,20 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: (changed:
   );
 }
 
-function Film({ parts, files }: { parts: Part[]; files: MediaFile[] }) {
+function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadProgress[] }) {
+  const { parts, files, downloads } = props;
   const part = parts[0];
+  const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   return (
     <section className="panel">
       <h2>File</h2>
       {part && (
         <p>
-          <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />
+          <PartPill part={part} download={download} />
           <ReleaseDate part={part} />
         </p>
       )}
+      {download && <DownloadBar download={download} />}
       {files.length === 0 ? <p className="muted">No file in the library.</p> : <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>
@@ -231,42 +282,64 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   );
 }
 
-function Season({ group, filesByPart }: { group: PartGroup; filesByPart: Map<number, MediaFile[]> }) {
+function Season(props: {
+  group: PartGroup;
+  filesByPart: Map<number, MediaFile[]>;
+  downloadByPart: Map<number, DownloadProgress>;
+}) {
+  const { group, filesByPart, downloadByPart } = props;
   const available = group.parts.filter((part) => part.state === "available").length;
-  const wanted = group.parts.filter((part) => part.state !== "skipped").length;
+  const wanted = group.parts.filter((part) => part.state !== "skipped" && part.state !== "unreleased").length;
+  const unreleased = group.parts.filter((part) => part.state === "unreleased").length;
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
           {available} of {wanted} in library
+          {unreleased > 0 && ` · ${unreleased} not out yet`}
         </span>
       </div>
       <table className="episodes">
         <tbody>
-          {group.parts.map((part) => (
-            <tr key={part.id} className={part.state === "skipped" ? "off" : undefined}>
-              <td className="code">{episodeCode(part.season, part.number)}</td>
-              <td className="state">
-                <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />
-              </td>
-              <td className="when muted">
-                <ReleaseDate part={part} />
-              </td>
-              <td>
-                {(filesByPart.get(part.id) ?? []).map((file) => (
-                  <span key={file.id} className="file" title={file.path}>
-                    {fileLabel(file)}
-                  </span>
-                ))}
-              </td>
-            </tr>
-          ))}
+          {group.parts.map((part) => {
+            const download = part.state === "downloading" ? downloadByPart.get(part.id) : undefined;
+            const files = filesByPart.get(part.id) ?? [];
+            return (
+              <tr key={part.id} className={part.state === "skipped" ? "off" : undefined}>
+                <td className="code">{episodeCode(part.season, part.number)}</td>
+                <td className="name">{part.name}</td>
+                <td className="state">
+                  <PartPill part={part} download={download} />
+                </td>
+                <td className="when muted">
+                  {download && download.part_ids.length === 1 ? (
+                    <DownloadBar download={download} compact />
+                  ) : download ? (
+                    <span>
+                      {download.state === "queued" ? "Queued with other episodes" : `With other episodes, ${percent(download.progress)}`}
+                    </span>
+                  ) : (
+                    <ReleaseDate part={part} />
+                  )}
+                </td>
+                <td className="files-cell">
+                  {files.map((file) => (
+                    <span key={file.id} className="file" title={file.path}>
+                      {fileLabel(file)}
+                    </span>
+                  ))}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </section>
   );
 }
+
+const RUNNING: PartState[] = ["searching", "downloading", "processing"];
 
 function ReleaseDate({ part }: { part: Part }) {
   const { air, digital, physical, cinema } = part.release_dates;

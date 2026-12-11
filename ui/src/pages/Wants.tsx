@@ -1,17 +1,31 @@
 import { useState } from "react";
-import { call } from "../api";
+import { MAX_PAGE, call } from "../api";
 import { WantActions } from "../actions";
 import { Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
 import { Link } from "../router";
-import type { WantListOutput, WantState } from "../types";
-import { WANT_STATE_LABEL, dateLabel, profileWords, scopeLabel } from "../words";
+import type { DownloadProgress, JobListOutput, WantListOutput, WantState } from "../types";
+import { WANT_STATE_LABEL, dateLabel, downloadsLabel, profileWords, scopeLabel } from "../words";
 
 const STATES: WantState[] = ["pending", "active", "waiting", "stuck", "fulfilled", "paused", "cancelled"];
 
 export function Wants() {
   const [state, setState] = useState<WantState | "">("");
   const [version, setVersion] = useState(0);
-  const loaded = useLoad(() => call<WantListOutput>("want_list", state ? { state } : {}), [state, version]);
+  const loaded = useLoad(
+    async () => {
+      const [{ wants }, { jobs }] = await Promise.all([
+        call<WantListOutput>("want_list", state ? { state } : {}),
+        call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
+      ]);
+      const downloads = new Map<number, DownloadProgress[]>();
+      for (const job of jobs) {
+        if (job.download) downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
+      }
+      return { wants, downloads, running: jobs.length > 0 };
+    },
+    [state, version],
+    (value) => value.running,
+  );
   // Ids alone ("1080p", "films") say little; their bounds and path say what they are.
   const choices = useChoices();
   const profileWordsById = new Map<string, string>();
@@ -76,6 +90,7 @@ export function Wants() {
                   </td>
                   <td>
                     <StatePill state={want.state} label={WANT_STATE_LABEL[want.state]} />
+                    <span className="cell-note">{downloadsLabel(loaded.value.downloads.get(want.id) ?? [])}</span>
                   </td>
                   <td>{scopeLabel(want.scope, want.title.kind)}</td>
                   <td>

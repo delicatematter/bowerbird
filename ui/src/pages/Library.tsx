@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import mascot from "../../../assets/brand/mascot.svg";
-import { call } from "../api";
-import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError, useLoad } from "../common";
+import { MAX_PAGE, call } from "../api";
+import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError, useLoad, useRefresh } from "../common";
 import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, LibraryUnmatchedOutput, TitleListOutput, TitleSummary } from "../types";
-import { UNMATCHABLE_LABEL } from "../words";
+import { UNMATCHABLE_LABEL, downloadsLabel } from "../words";
 
 const PAGE = 60;
 
@@ -62,7 +62,7 @@ export function Library() {
   }, [filter, name]);
 
   const more = () => {
-    const started = generation.current;
+    const started = ++generation.current;
     const current = () => generation.current === started;
     setLoading(true);
     page(titles.length)
@@ -75,6 +75,30 @@ export function Library() {
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));
   };
+
+  // Reread the Titles shown while any is downloading. Not useLoad's `running`: "Show more"
+  // appends to this list, which useLoad would replace.
+  const refresh = useRefresh(titles.some((summary) => summary.downloads.length > 0));
+  useEffect(() => {
+    if (refresh === 0) return;
+    const started = generation.current;
+    call<TitleListOutput>("title_list", {
+      kinds: FILTERS[filter]?.kinds ?? [],
+      name: name || undefined,
+      offset: 0,
+      limit: Math.min(Math.max(titles.length, PAGE), MAX_PAGE),
+    }).then(
+      (fresh) => {
+        if (generation.current !== started) return;
+        // Keep what lies past the reread: a page "Show more" landed meanwhile, or past MAX_PAGE.
+        setTitles((before) => [...fresh.titles, ...before.slice(fresh.titles.length)]);
+        setTotal(fresh.total);
+        setAvailable(fresh.available);
+      },
+      // The next refresh tries again.
+      () => undefined,
+    );
+  }, [refresh]);
 
   const filtered = filter !== 0 || name !== "";
 
@@ -141,8 +165,13 @@ export function Library() {
 }
 
 function TitleCard({ summary }: { summary: TitleSummary }) {
-  const { title, parts_wanted: wanted, parts_available: available, want_count: wants } = summary;
+  const { title, parts_wanted: wanted, parts_available: available, downloads } = summary;
   const ratio = wanted === 0 ? 0 : available / wanted;
+  // The share of wanted Parts the running Downloads have fetched so far.
+  const fetching =
+    wanted === 0
+      ? 0
+      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / wanted;
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -152,9 +181,12 @@ function TitleCard({ summary }: { summary: TitleSummary }) {
           <span className="card-meta">
             {title.year ?? "Year unknown"} · <KindTag kind={title.kind} />
           </span>
-          <Completeness kind={title.kind} wanted={wanted} available={available} wants={wants} />
+          <Completeness summary={summary} />
           <div className="bar" aria-hidden="true">
             <div className={ratio >= 1 ? "bar-fill done" : "bar-fill"} style={{ width: `${ratio * 100}%` }} />
+            {fetching > 0 && (
+              <div className="bar-fill moving" style={{ width: `${Math.min(fetching, 1 - ratio) * 100}%` }} />
+            )}
           </div>
         </div>
       </Link>
@@ -162,19 +194,27 @@ function TitleCard({ summary }: { summary: TitleSummary }) {
   );
 }
 
-function Completeness(props: { kind: Kind; wanted: number; available: number; wants: number }) {
-  const { kind, wanted, available, wants } = props;
-  if (wanted === 0) {
+function Completeness({ summary }: { summary: TitleSummary }) {
+  const { title, parts_wanted: wanted, parts_available: available, parts_unreleased: unreleased } = summary;
+  const downloading = downloadsLabel(summary.downloads);
+  if (wanted === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
-    return <span className="card-state">{wants > 0 ? "Not matched yet" : "Not wanted"}</span>;
+    return <span className="card-state">{summary.want_count > 0 ? "Not matched yet" : "Not wanted"}</span>;
   }
-  if (kind === "film") {
-    return <span className="card-state">{available >= wanted ? "In library" : "Missing"}</span>;
+  if (title.kind === "film") {
+    const state = downloading ?? (wanted === 0 ? "Not out yet" : available >= wanted ? "In library" : "Missing");
+    return <span className="card-state">{state}</span>;
   }
   return (
-    <span className="card-state">
-      {available} of {wanted} episodes
-    </span>
+    <>
+      {wanted > 0 && (
+        <span className="card-state">
+          {available} of {wanted} {wanted === 1 ? "episode" : "episodes"}
+          {downloading && ` · ${downloading}`}
+        </span>
+      )}
+      {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
+    </>
   );
 }
 

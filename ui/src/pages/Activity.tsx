@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, useLoad } from "../common";
+import { DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { Link } from "../router";
 import type {
   EventListOutput,
@@ -13,7 +13,16 @@ import type {
   StepResult,
   Title,
 } from "../types";
-import { JOB_STATE_LABEL, STAGE_LABEL, episodeCode, episodesLabel, jobTone, timeLabel } from "../words";
+import {
+  DOWNLOAD_STATE_LABEL,
+  JOB_STATE_LABEL,
+  STAGE_LABEL,
+  episodeCode,
+  episodesLabel,
+  jobTone,
+  partNumbers,
+  timeLabel,
+} from "../words";
 
 const RECENT = 40;
 
@@ -25,6 +34,7 @@ export function Activity() {
         call<EventListOutput>("event_list", { limit: RECENT }),
       ]),
     [],
+    ([{ jobs }]) => jobs.some((job) => job.state === "running"),
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -76,9 +86,18 @@ function JobRow({ job }: { job: JobSummary }) {
           <span className="muted"> · {job.release_name ?? "no release chosen"}</span>
         </span>
         <span className="muted job-when">
-          {job.state === "running" ? STAGE_LABEL[job.stage] : timeLabel(job.updated_at)}
+          {job.state !== "running"
+            ? timeLabel(job.updated_at)
+            : job.download?.state === "queued"
+              ? DOWNLOAD_STATE_LABEL.queued
+              : STAGE_LABEL[job.stage]}
         </span>
       </button>
+      {job.state === "running" && job.download && job.download.state !== "queued" && (
+        <div className="job-download">
+          <DownloadBar download={job.download} />
+        </div>
+      )}
       {job.state === "shadowed" && (
         <p className="notice">
           Shadow mode is on: Bowerbird chose this release but downloaded nothing. Turn{" "}
@@ -139,9 +158,7 @@ function refusals(step: StepResult) {
 
 /** " S01E01–E03", or nothing for a film. */
 function partsOf(parts: Part[]): string {
-  const numbers = parts.flatMap((part) =>
-    part.season == null || part.number == null ? [] : [{ season: part.season, number: part.number }],
-  );
+  const numbers = partNumbers(parts);
   return numbers.length > 0 ? ` ${episodesLabel(numbers)}` : "";
 }
 

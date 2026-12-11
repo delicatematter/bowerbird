@@ -18,6 +18,12 @@
 **Because:** the episodes exist only after match, so a plan on `want_add` would have to match too; a paused Want left behind by a closed tab is litter, and the worker could match it first. Counting a Selection over known episodes is a few lines; `future` cannot change the count before saving.
 **Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.
 
+### Download progress refreshes by polling the same operation
+**Chose:** a page that shows something running reads its operation again every 4 seconds, only while the answer still has a running Job or Download and the tab is visible.
+**Over:** server-sent events or a websocket fed by the Events, or a dedicated progress operation.
+**Because:** Fetch stores progress only once per `engine.poll_interval_seconds`, so a push would not arrive sooner; a page re-reading what it already reads needs no new route, auth path or reconnect logic. Stopping when idle or hidden keeps an open tab from costing anything.
+**Revisit if:** many browsers stay open on busy pages, or the UI needs to react to Events it does not already read.
+
 ### Posters load from TMDB's image host
 **Chose:** store the poster's full URL on the Title; the browser fetches it from `image.tmdb.org`.
 **Over:** proxying or caching images through Bowerbird.

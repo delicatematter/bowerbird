@@ -1,8 +1,11 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  DownloadProgress,
+  DownloadState,
   JobState,
   Kind,
   MediaFile,
+  Part,
   PartState,
   ProfileSummary,
   Quality,
@@ -145,6 +148,13 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** Where the Parts sit in a show; none for a film. */
+export function partNumbers(parts: Part[]): PartNumber[] {
+  return parts.flatMap((part) =>
+    part.season == null || part.number == null ? [] : [{ season: part.season, number: part.number }],
+  );
+}
+
 /** "S01E01–E03, S02E05": a run of episodes reads as a range. */
 export function episodesLabel(numbers: PartNumber[]): string {
   const runs: { season: number; first: number; last: number }[] = [];
@@ -222,3 +232,38 @@ export const STAGE_LABEL: Record<Stage, string> = {
   place: "Putting it in the library",
   announce: "Announcing",
 };
+
+export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
+  queued: "Queued",
+  downloading: "Downloading",
+  paused: "Paused in the download client",
+  failed: "Failed in the download client",
+  completed: "Downloaded",
+};
+
+/** "45 s", "3 min", "1 h 05 min". */
+export function durationLabel(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${pad(minutes % 60)} min`;
+}
+
+export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
+
+/** How far several Downloads are together, weighted by size when the client gives every size. */
+export function downloadsFraction(downloads: DownloadProgress[]): number {
+  if (downloads.length === 0) return 0;
+  if (downloads.every((d) => d.bytes != null && d.bytes > 0)) {
+    const total = downloads.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
+    return downloads.reduce((sum, d) => sum + d.progress * (d.bytes ?? 0), 0) / total;
+  }
+  return downloads.reduce((sum, d) => sum + d.progress, 0) / downloads.length;
+}
+
+/** "Downloading 61%", or "Queued" while every one waits in the client's queue. */
+export function downloadsLabel(downloads: DownloadProgress[]): string | undefined {
+  if (downloads.length === 0) return undefined;
+  if (downloads.every((d) => d.state === "queued")) return DOWNLOAD_STATE_LABEL.queued;
+  return `${DOWNLOAD_STATE_LABEL.downloading} ${percent(downloadsFraction(downloads))}`;
+}

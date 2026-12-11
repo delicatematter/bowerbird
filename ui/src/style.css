@@ -278,6 +278,75 @@ main {
   background: var(--accent);
 }
 
+.card .bar {
+  display: flex;
+}
+
+/* Stripes that drift, so a bar for a Download still reads as live between refreshes. */
+.bar-fill.moving {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--blue) 0 6px,
+    var(--blue-soft) 6px 12px
+  );
+  background-size: 17px 100%;
+  animation: drift 1s linear infinite;
+  transition: width 0.6s ease;
+}
+
+.bar-fill.queued {
+  background: var(--accent);
+}
+
+@keyframes drift {
+  to {
+    background-position: 17px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-fill.moving {
+    animation: none;
+  }
+}
+
+.download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+}
+
+.download .bar {
+  flex: 1 1 12rem;
+  height: 6px;
+  margin-top: 0;
+}
+
+.download.compact {
+  margin: 0;
+}
+
+.download.compact .bar {
+  flex-basis: 4rem;
+}
+
+.download-words {
+  white-space: nowrap;
+}
+
+.shared {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.job-download {
+  padding: 0 1rem 0.6rem;
+}
+
 .more {
   display: flex;
   justify-content: center;
@@ -460,6 +529,16 @@ tr:last-child td {
 .episodes .when {
   width: 13rem;
   white-space: nowrap;
+}
+
+.episodes .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episodes .files-cell {
+  width: 12rem;
 }
 
 .episodes tr.off {

@@ -1,14 +1,24 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import type {
   ConfigListOutput,
+  DownloadProgress,
   Kind,
+  Part,
   PartState,
   ProfileListOutput,
   ProfileSummary,
   WantState,
 } from "./types";
-import { KIND_LABEL, tone } from "./words";
+import {
+  DOWNLOAD_STATE_LABEL,
+  KIND_LABEL,
+  PART_STATE_LABEL,
+  durationLabel,
+  percent,
+  sizeLabel,
+  tone,
+} from "./words";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -20,21 +30,106 @@ export function toOperationError(error: unknown): OperationError {
   return { kind: "unavailable", message: error instanceof Error ? error.message : String(error) };
 }
 
-/** Reruns `load` when `deps` change; a stale answer never overwrites a newer one. */
-export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Loaded<T> {
+/**
+ * Reruns `load` when `deps` change; a stale answer never overwrites a newer one. While
+ * `running` says the value is still changing, it reruns quietly every few seconds: the
+ * page keeps what it shows, and a failed refresh waits for the next.
+ */
+export function useLoad<T>(
+  load: () => Promise<T>,
+  deps: unknown[],
+  running?: (value: T) => boolean,
+): Loaded<T> {
   const [state, setState] = useState<Loaded<T>>({ status: "loading" });
+  const refresh = useRefresh(!!running && state.status === "ready" && running(state.value));
+  const loadedDeps = useRef<unknown[] | undefined>(undefined);
   useEffect(() => {
     let current = true;
-    setState({ status: "loading" });
+    // Quiet only when the tick alone changed; new deps show Loading and their errors.
+    const quiet = !!loadedDeps.current && deps.every((dep, i) => Object.is(dep, loadedDeps.current?.[i]));
+    loadedDeps.current = deps;
+    if (!quiet) setState({ status: "loading" });
     load().then(
       (value) => current && setState({ status: "ready", value }),
-      (error: unknown) => current && setState({ status: "failed", error: toOperationError(error) }),
+      (error: unknown) => current && !quiet && setState({ status: "failed", error: toOperationError(error) }),
     );
     return () => {
       current = false;
     };
-  }, deps);
+  }, [...deps, refresh]);
   return state;
+}
+
+const REFRESH_MS = 4000;
+
+/** Counts up every few seconds while `running` and the tab is visible. */
+export function useRefresh(running: boolean): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const sync = () => {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "visible") return;
+      timer = setInterval(() => setCount((n) => n + 1), REFRESH_MS);
+    };
+    // Back on the tab, catch up at once rather than a full interval later.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setCount((n) => n + 1);
+      sync();
+    };
+    sync();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [running]);
+  return count;
+}
+
+/** A running Download: a bar, then percentage, speed and time left; or that it is queued. */
+export function DownloadBar({ download, compact }: { download: DownloadProgress; compact?: boolean }) {
+  const queued = download.state === "queued";
+  const words = queued
+    ? [DOWNLOAD_STATE_LABEL.queued]
+    : [
+        download.state === "downloading" ? percent(download.progress) : DOWNLOAD_STATE_LABEL[download.state],
+        download.state === "downloading" && download.bytes_per_second
+          ? `${sizeLabel(download.bytes_per_second)}/s`
+          : undefined,
+        download.state === "downloading" && download.seconds_left != null
+          ? `${durationLabel(download.seconds_left)} left`
+          : undefined,
+        !compact && download.bytes ? sizeLabel(download.bytes) : undefined,
+      ];
+  return (
+    <div className={compact ? "download compact" : "download"}>
+      <div
+        className="bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(download.progress * 100)}
+      >
+        <div
+          className={queued ? "bar-fill queued" : "bar-fill moving"}
+          style={{ width: `${download.progress * 100}%` }}
+        />
+      </div>
+      <span className="download-words">{words.filter(Boolean).join(" · ")}</span>
+      {!compact && download.message && <span className="muted"> {download.message}</span>}
+    </div>
+  );
+}
+
+/** A Part's pill, saying Queued while its Download waits in the client's queue. */
+export function PartPill({ part, download }: { part: Part; download?: DownloadProgress }) {
+  if (part.state === "downloading" && download?.state === "queued") {
+    return <span className="pill pill-wait">{DOWNLOAD_STATE_LABEL.queued}</span>;
+  }
+  return <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />;
 }
 
 /** `kinds` absent means every Kind, as for a Library without the field. */
