@@ -1,14 +1,15 @@
-/* Brand colours live here only; #109 brings the logo's exact values. */
+/* Brand colours live here only, taken from assets/brand/logo.svg. */
 :root {
-  --bg: #0b0d12;
+  --bg: #0d1226;
   --surface: #141822;
   --surface-2: #1c2230;
   --line: #262d3d;
   --text: #e6e9f0;
   --muted: #8b93a7;
-  --blue: #3b6cf6;
-  --blue-soft: #8fb0ff;
-  --accent: #f5b301;
+  --blue: #3b7bff;
+  --blue-soft: #8db8ff;
+  --blue-deep: #2550cc;
+  --accent: #ffc53d;
   --done: #3fb67a;
   --trouble: #f06a5a;
   --radius: 8px;
@@ -93,9 +94,20 @@ button:focus-visible {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   font-weight: 700;
   font-size: 1.1rem;
   color: var(--text);
+}
+
+.brand:hover {
+  text-decoration: none;
+}
+
+.brand img {
+  height: 1.6em;
 }
 
 .site-header nav {
@@ -169,6 +181,10 @@ main {
   background: var(--blue);
   border-color: var(--blue);
   color: #fff;
+}
+
+.segmented button.on:hover {
+  background: var(--blue-deep);
 }
 
 .grid {
@@ -269,6 +285,10 @@ main {
   border: 1px dashed var(--line);
   border-radius: var(--radius);
   color: var(--muted);
+}
+
+.empty-mascot {
+  width: 8rem;
 }
 
 .empty-title {

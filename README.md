@@ -1,4 +1,10 @@
+<p align="center">
+  <img src="assets/brand/logo.svg" alt="Bowerbird logo" width="128" />
+</p>
+
 # Bowerbird
+
+<img src="assets/brand/mascot.svg" alt="Bowerbird mascot, an origami bird" width="96" align="right" />
 
 One static Rust binary that finds, fetches and files media.
 

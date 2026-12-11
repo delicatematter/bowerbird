@@ -1,3 +1,4 @@
+import logo from "../../assets/brand/logo.svg";
 import { Empty } from "./common";
 import { Library } from "./pages/Library";
 import { TitlePage } from "./pages/TitlePage";
@@ -10,6 +11,7 @@ export function App() {
     <>
       <header className="site-header">
         <Link to="/" className="brand">
+          <img src={logo} alt="" />
           Bowerbird
         </Link>
         <nav>

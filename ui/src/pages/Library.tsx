@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import mascot from "../../../assets/brand/mascot.svg";
 import { call } from "../api";
 import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError } from "../common";
 import type { OperationError } from "../api";
@@ -108,6 +109,7 @@ export function Library() {
           <Empty title="Nothing matches">Try another name, or show everything.</Empty>
         ) : (
           <Empty title="The library is empty">
+            <img className="empty-mascot" src={mascot} alt="" />
             <p>
               Scan a Library to adopt the films already on disk (<code>bowerbird library-scan</code>),
               or add a Want.
