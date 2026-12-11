@@ -188,7 +188,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Upgrade | `upgrade`, `Upgrade`, `OnDisk` | `upgrade`, `is_upgrade` | A Release that replaces the media file on disk: higher on the ladder, or a higher Revision of its rung, while the file is below the cutoff. `OnDisk` is that file's Quality and Revision. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
 | Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |
-| Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |
+| Download status | `DownloadStatus` | `status` | A Download's state, progress, bytes, speed, seconds left and files, as its client reports them. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads` | A running Download's latest Download status without its files, with the Parts it is for. On a Job, `download` is its Download's progress; `title_get` and `title_list` list them as `downloads`. Its `state` tells a queued Download from one downloading; their Parts are `downloading` either way. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
