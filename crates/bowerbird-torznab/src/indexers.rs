@@ -67,3 +67,47 @@ impl Indexers {
         indexers
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_http::HttpSettings;
+    use tokio::sync::watch;
+
+    use super::*;
+
+    #[test]
+    fn an_apply_reaches_the_next_search() {
+        let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
+        let indexers = Indexers::new(receiver, HttpClient::new(&HttpSettings::default()).unwrap());
+        assert!(indexers.indexers().is_empty());
+
+        let indexer = Indexer {
+            url: "http://prowlarr:9696/1/".to_owned(),
+            api_key: None,
+            categories: BTreeMap::new(),
+            max_pages: 1,
+        };
+        let id = IndexerId::new("prowlarr");
+        config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
+        assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
+    }
+
+    #[test]
+    fn an_unchanged_config_keeps_its_torznab_until_the_next_apply() {
+        let indexer = Indexer {
+            url: "http://prowlarr:9696/1/".to_owned(),
+            api_key: None,
+            categories: BTreeMap::new(),
+            max_pages: 1,
+        };
+        let id = IndexerId::new("prowlarr");
+        let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
+        let (config, receiver) = watch::channel(items());
+        let indexers = Indexers::new(receiver, HttpClient::new(&HttpSettings::default()).unwrap());
+
+        let first = indexers.indexers();
+        assert!(Arc::ptr_eq(&first[&id], &indexers.indexers()[&id]));
+        config.send_replace(items());
+        assert!(!Arc::ptr_eq(&first[&id], &indexers.indexers()[&id]));
+    }
+}

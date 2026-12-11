@@ -17,10 +17,10 @@ services:
       BOWERBIRD_STUBS_DOWNLOAD_MAX_SECONDS: ${DOWNLOAD_MAX_SECONDS:-600}
     # Bowerbird shares this network namespace, so its ports are published here too.
     ports:
-      - "127.0.0.1:7979:7979"
-      - "127.0.0.1:7980:7980"
-      - "127.0.0.1:7981:7981"
-      - "127.0.0.1:7982:7982"
+      - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
+      - "127.0.0.1:${TMDB_PORT:-7980}:7980"
+      - "127.0.0.1:${TORZNAB_PORT:-7981}:7981"
+      - "127.0.0.1:${QBITTORRENT_PORT:-7982}:7982"
     volumes:
       - downloads:/tmp/bowerbird-playground/downloads
 

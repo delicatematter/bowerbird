@@ -1,9 +1,9 @@
 # Stubs
 
 ### HTTP Stubs beside the in-process Fakes
-**Chose:** Stubs that speak each service's HTTP API, used by the Playground and one end-to-end test against the built binary.
+**Chose:** Stubs that speak each service's HTTP API, used by the Playground and by `stubs_flow.rs`, the one end-to-end test: the built binary against the Stubs over REST.
 **Over:** only the Fakes in `bowerbird_core::fake`, or recorded fixtures replayed per test.
-**Because:** a Fake replaces the client, so settings, URLs, auth, paging and the client code go untested, and nobody can click through the UI with one. Fixtures answer only the requests they recorded. The Fakes stay for unit tests, which need control and no sockets.
+**Because:** a Fake replaces the client, so settings, URLs, auth, paging and the client code go untested, and nobody can click through the UI with one. Fixtures answer only the requests they recorded, and an end-to-end test wired from them breaks on every struct change. The Fakes stay for the engine's own flow test and unit tests, which need control and no sockets; recorded real responses stay as fixtures in the client crates, where they check real response shapes.
 **Revisit if:** a Stub grows logic of its own worth testing; that is the sign it is turning into a second implementation.
 
 ### A second binary, outside hard rule 1

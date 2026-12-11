@@ -10,14 +10,23 @@ docker compose down -v       # stop and forget everything
 
 `docker compose pull` instead of `--build` runs the published `:main` images (amd64).
 
-| Port | Service | Setting it answers |
-|---|---|---|
-| 7979 | Bowerbird (UI, REST, MCP) | |
-| 7980 | TMDB Stub | `tmdb.url: http://127.0.0.1:7980/3`, any `tmdb.api_key` |
-| 7981 | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
-| 7982 | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
+| Port | Host port variable | Service | Setting it answers |
+|---|---|---|---|
+| 7979 | `BOWERBIRD_PORT` | Bowerbird (UI, REST, MCP) | |
+| 7980 | `TMDB_PORT` | TMDB Stub | `tmdb.url: http://127.0.0.1:7980/3`, any `tmdb.api_key` |
+| 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
+| 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
 
-A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 5 shows; Severance's third season is half aired, so its later episodes stay `unreleased`. Config is mounted read-only: edit the files in `config/` and restart.
+The variables move only the ports published on the host; inside, the containers keep 7979 to 7982, so the settings stay as they are. A second playground beside the first needs its own ports and project name:
+
+```sh
+COMPOSE_PROJECT_NAME=bowerbird-playground-2 BOWERBIRD_PORT=17979 TMDB_PORT=17980 \
+  TORZNAB_PORT=17981 QBITTORRENT_PORT=17982 docker compose up --build
+```
+
+A native run (below) also uses 7979 to 7982; move the playground's ports with the variables above.
+
+A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 6 shows; Attack on Titan is anime, its Releases numbered across seasons (`- 28`); Severance's third season is half aired, so its later episodes stay `unreleased`. Config is mounted read-only: edit the files in `config/` and restart.
 
 ## Without Docker
 

@@ -184,3 +184,19 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     assert!(files[0].contains("S01E01"), "{files:?}");
     assert!(bowerbird.dir.join("shows").join(&files[0]).is_file());
 }
+
+#[tokio::test]
+async fn an_anime_episode_is_searched_by_its_absolute_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // S02E03 follows season 1's 25 episodes: the Indexer is asked for `Attack on Titan 28`.
+    let add = json!({"kind": "anime", "name": "Attack on Titan",
+                     "scope": {"selection": {"parts": [{"season": 2, "number": 3}]}, "future": false},
+                     "profile_id": "1080p", "library_id": "shows"});
+    let want = bowerbird.call("want_add", add).await;
+
+    let placed = bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].contains("S02E03"), "{files:?}");
+}

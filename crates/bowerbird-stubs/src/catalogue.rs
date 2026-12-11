@@ -115,6 +115,18 @@ const SHOWS: &[ShowRow] = &[
     ),
 ];
 
+/// Shows whose Releases are numbered across seasons (`Name - 28`), as anime trackers name
+/// them. Real ids; the seasons stop early.
+const ANIME: &[ShowRow] = &[(
+    "Attack on Titan",
+    1429,
+    267440,
+    "tt2560140",
+    "2013-04-07",
+    &[25, 12, 22],
+    false,
+)];
+
 /// How far before the stubs started the airing season's first episode aired. With
 /// weekly episodes, four of eight are out.
 const AIRING_STARTED_DAYS_AGO: i64 = 24;
@@ -146,6 +158,8 @@ pub struct Show {
     pub name: &'static str,
     pub first_air: Date,
     pub airing: bool,
+    /// Its Releases carry absolute numbers, not `S01E01`.
+    pub anime: bool,
     pub seasons: Vec<Season>,
 }
 
@@ -205,10 +219,11 @@ impl Catalogue {
                 cinema: date(cinema),
             })
             .collect();
-        let shows = SHOWS
-            .iter()
+        let rows = SHOWS.iter().map(|row| (row, false));
+        let shows = rows
+            .chain(ANIME.iter().map(|row| (row, true)))
             .map(
-                |&(name, tmdb_id, tvdb_id, imdb_id, first_air, counts, airing)| {
+                |(&(name, tmdb_id, tvdb_id, imdb_id, first_air, counts, airing), anime)| {
                     let first_air = date(first_air);
                     let last = counts.len();
                     let seasons = (1..=last)
@@ -229,6 +244,7 @@ impl Catalogue {
                         name,
                         first_air,
                         airing,
+                        anime,
                         seasons,
                     }
                 },

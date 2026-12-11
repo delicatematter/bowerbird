@@ -36,6 +36,12 @@ const QUALITIES: &[(&str, f64, u32)] = &[
     ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
 ];
 const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
+/// Group, tags, size of an episode in GiB, seeders: anime is named `[Group] Name - 28 (tags)`.
+const ANIME_QUALITIES: &[(&str, &str, f64, u32)] = &[
+    ("NESTLE", "1080p WEB-DL x264", 1.4, 300),
+    ("PLUME", "1080p BluRay x264", 2.2, 120),
+];
+const ANIME_CATEGORY: u32 = 5070;
 
 const CAPS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <caps>
@@ -199,6 +205,20 @@ pub fn search(
         .or_else(|| from_text(2));
     match entry {
         Some(Entry::Film(film)) => film_releases(film),
+        // Anime trackers number across seasons, so `season` and `ep` find nothing; the
+        // number ends `q` instead, as in `Attack on Titan 28`.
+        Some(Entry::Show(show)) if show.anime => match (season, episode) {
+            (None, None) => {
+                // The shape `SearchQuery.absolute` sends. No number returns every aired
+                // episode, as an RSS-like query wants.
+                let absolute = q
+                    .split_whitespace()
+                    .next_back()
+                    .and_then(|n| n.parse().ok());
+                anime_releases(show, catalogue.today, absolute)
+            }
+            _ => Vec::new(),
+        },
         Some(Entry::Show(show)) => show_releases(show, catalogue.today, season, episode),
         None => Vec::new(),
     }
@@ -249,6 +269,28 @@ fn show_releases(
         }
     }
     releases
+}
+
+/// One Release per quality for each aired episode, numbered across seasons; no packs.
+fn anime_releases(show: &Show, today: Date, absolute: Option<u32>) -> Vec<StubRelease> {
+    let episodes = show.seasons.iter().flat_map(|season| &season.episodes);
+    (1..)
+        .zip(episodes)
+        .filter(|(number, episode)| episode.air <= today && absolute.is_none_or(|a| a == *number))
+        .flat_map(|(number, episode)| {
+            ANIME_QUALITIES
+                .iter()
+                .map(move |&(group, tags, gib, seeders)| StubRelease {
+                    name: format!("[{group}] {} - {number:02} ({tags})", show.name),
+                    bytes: (gib * GIB) as u64,
+                    seeders,
+                    category: ANIME_CATEGORY,
+                    published: episode.air,
+                    ids: show_ids(show),
+                    files: Vec::new(),
+                })
+        })
+        .collect()
 }
 
 fn show_ids(show: &Show) -> Ids {
@@ -425,6 +467,20 @@ mod tests {
         );
         assert_eq!(found.len(), 1 + QUALITIES.len());
         assert_eq!(names("tvsearch", &[("q", "Breaking Bad S01E03")]), found);
+    }
+
+    #[test]
+    fn anime_is_numbered_across_seasons() {
+        let found = names("tvsearch", &[("q", "Attack on Titan 28")]);
+        assert_eq!(
+            found,
+            [
+                "[NESTLE] Attack on Titan - 28 (1080p WEB-DL x264)",
+                "[PLUME] Attack on Titan - 28 (1080p BluRay x264)",
+            ]
+        );
+        let by_season = [("tvdbid", "267440"), ("season", "2"), ("ep", "3")];
+        assert!(names("tvsearch", &by_season).is_empty());
     }
 
     #[test]
