@@ -11,7 +11,7 @@ use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
 use bowerbird_cache::{CacheSettings, Caches};
-use bowerbird_core::fake::FakeDownloadClient;
+use bowerbird_core::fake::{FakeDownloadClient, FakeMetadataSource};
 use bowerbird_core::id::{IndexerId, LibraryId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
@@ -115,6 +115,8 @@ async fn a_film_want_is_matched_decided_fetched_and_placed() {
     )])));
     let client = Arc::new(FakeDownloadClient::default());
     let plugins = Plugins {
+        // Matching goes through want_match here, not the schedule.
+        metadata_source: Arc::new(FakeMetadataSource::default()),
         indexers,
         parser: Arc::new(bowerbird_parser::FilmParser),
         profiles,

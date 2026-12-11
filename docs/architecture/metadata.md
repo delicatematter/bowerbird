@@ -17,6 +17,7 @@
 **Over:** taking TMDB's top result.
 **Because:** fetching the wrong film is worse than one more call. An agent can pick from `title_search` and pass the id.
 **Revisit if:** most Wants come in with names that differ from TMDB's spelling.
+The worker's automatic match is stricter; see engine.md, "The worker matches only an unambiguous result".
 
 ### `want_match` lives in the TMDB crate for now
 **Chose:** the operations hold `Tmdb` directly; the store writes the match through `want::match_title`, which takes any `TitleMetadata`.

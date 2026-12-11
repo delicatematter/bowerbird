@@ -1,5 +1,6 @@
 //! Want, Title and Part rows.
 
+use std::collections::HashSet;
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
@@ -145,6 +146,63 @@ pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
         wants.push(row?.into_want(connection)?);
     }
     Ok(wants)
+}
+
+/// Wants no metadata source has matched yet, oldest first.
+pub fn pending(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    let mut statement =
+        connection.prepare(&format!("{SELECT} WHERE want.state = ?1 ORDER BY want.id"))?;
+    let rows = statement.query_map([StoredWantState::Pending.as_str()], WantRow::read)?;
+    let mut wants = Vec::new();
+    for row in rows {
+        wants.push(row?.into_want(connection)?);
+    }
+    Ok(wants)
+}
+
+/// A `missing` Part in the scope of a Want.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantedPart {
+    pub want_id: WantId,
+    pub part: Part,
+}
+
+/// Every `missing` Part in scope of a matched Want that is not paused or cancelled,
+/// oldest Want first. A Part two Wants cover is listed once, under the older.
+pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT want.id, want.scope, part.id, part.title_id, part.state, part.season,
+             part.number, part.cinema, part.digital, part.physical
+         FROM want JOIN part ON part.title_id = want.title_id
+         WHERE want.state IS NULL AND part.state = ?1
+         ORDER BY want.id, part.season, part.number, part.id",
+    )?;
+    let rows = statement.query_map([PartState::Missing.as_str()], |row| {
+        let scope: String = row.get(1)?;
+        let scope: Scope = serde_json::from_str(&scope).map_err(|e| invalid(1, e))?;
+        let part = Part {
+            id: PartId::new(row.get(2)?),
+            title_id: TitleId::new(row.get(3)?),
+            state: parsed(row, 4)?,
+            season: row.get(5)?,
+            number: row.get(6)?,
+            release_dates: ReleaseDates {
+                cinema: row.get(7)?,
+                digital: row.get(8)?,
+                physical: row.get(9)?,
+            },
+        };
+        Ok((WantId::new(row.get(0)?), scope, part))
+    })?;
+    let mut seen = HashSet::new();
+    let mut wanted = Vec::new();
+    for row in rows {
+        let (want_id, scope, part) = row?;
+        if scope.covers(&part) && seen.insert(part.id) {
+            wanted.push(WantedPart { want_id, part });
+        }
+    }
+    Ok(wanted)
 }
 
 /// Every Part of the Title, in scope or not.

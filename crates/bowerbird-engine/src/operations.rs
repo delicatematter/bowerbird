@@ -1,11 +1,14 @@
 use bowerbird_core::id::{JobId, WantId};
-use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+};
 use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
 use crate::job::{self, Job, JobState, StepResult};
+use crate::match_attempt::{self, MatchAttempt};
 
 const MAX_LIMIT: u32 = 500;
 
@@ -23,8 +26,38 @@ pub fn register(
         })?
         .register(JobGet {
             store: store.clone(),
+        })?
+        .register(MatchAttemptList {
+            store: store.clone(),
         })?;
     Ok(())
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MatchAttemptListOutput {
+    pub match_attempts: Vec<MatchAttempt>,
+}
+
+pub struct MatchAttemptList {
+    store: Store,
+}
+
+impl Operation for MatchAttemptList {
+    const NAME: &'static str = "match_attempt_list";
+    const DESCRIPTION: &'static str = "List pending Wants the engine would not match on its \
+        own, with why and the candidates. Pick one and pass its tmdb_id to want_match.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = MatchAttemptListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        _: NoInput,
+    ) -> Result<MatchAttemptListOutput, OperationError> {
+        let match_attempts = self.store.call(|c| match_attempt::list(c)).await?;
+        Ok(MatchAttemptListOutput { match_attempts })
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

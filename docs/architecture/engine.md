@@ -18,11 +18,35 @@
 **Because:** a settings change during a Job then never strands a grab halfway, and the Job explains itself.
 **Revisit if:** someone wants to promote a shadowed decision into a grab; that is a new Job.
 
-### The engine does not match Wants
-**Chose:** `want_search` refuses a `pending` Want; matching it to a Title and its Parts belongs to the metadata source's operation (#34).
+### Matching is not a Job Step
+**Chose:** `want_search` refuses a `pending` Want. The worker matches pending Wants on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
 **Over:** a match Step at the start of every Job.
-**Because:** matching writes Titles and Parts, not one Part's attempt, and has its own operation. Two writers of Parts would disagree.
+**Because:** matching writes Titles and Parts, not one Part's attempt. One writer of Parts keeps the two paths from disagreeing.
 **Revisit if:** agents keep calling `want_search` on pending Wants.
+
+### The worker matches only an unambiguous result
+**Chose:** the worker takes a search result only when it is the one result whose name (as `want::comparable` sees it) and year agree with the Want's, or when the Want's Title already has ids. Otherwise it records a Match attempt with the candidates and retries later.
+**Over:** `want_match`'s rule, where TMDB's popularity order breaks a tie between films of the same name.
+**Because:** nobody checks an automatic match before Jobs grab for it, so a wrong film costs a download. An agent asked to pick is cheap.
+**Revisit if:** many Wants sit in `match_attempt_list` with one obvious candidate.
+
+### The job table is the search schedule
+**Chose:** a Part is due again `search_interval_minutes` after its last Job ended, doubling for each Job in a row that ended without the Part (failed or shadowed), up to `search_max_interval_minutes`. No schedule table.
+**Over:** a per-Part schedule row with its own next-search time.
+**Because:** the Jobs already say when each search happened and how it ended, and `want_search` Jobs count without extra writes. A failed grab counts too: nothing blocklists the Release, so the next search would grab it again. An Indexer outage also counts as a miss, pushing Parts toward the longest wait; acceptable for now.
+**Revisit if:** the window query over `job` gets slow, or a Part needs a schedule no Job explains.
+
+### A shadowed Job counts as a search that found nothing
+**Chose:** in shadow mode, one shadowed Job per Part per interval, and the interval grows as if nothing acceptable turned up.
+**Over:** recording a new shadowed Job only when the best Release changes.
+**Because:** the Part stays `missing`, so the next search most likely says the same. Only recording a change would still search every interval and need per-Part state for a mode that is temporary. Each shadowed Job is also the honest record of a search the Indexers answered.
+**Revisit if:** shadow runs need to notice a better Release soon after it appears.
+
+### Paced starts, not per-host limits
+**Chose:** the worker starts at most one search, and one match, per `start_spacing_seconds`, most overdue first. The HttpClient's per-host limit stays as the backstop.
+**Over:** starting every due Part at once and letting the per-host limit queue them.
+**Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
+**Revisit if:** one spacing is wrong for both Indexers and the metadata source.
 
 ### A missing plugin fails its Step, not the start
 **Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. No Indexers fails Search the same way.

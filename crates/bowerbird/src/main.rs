@@ -5,7 +5,7 @@ mod system;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
-use bowerbird_core::plugin::DownloadClient;
+use bowerbird_core::plugin::{DownloadClient, MetadataSource};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_events::Events;
@@ -85,7 +85,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         engine_settings,
         store.clone(),
         bus.clone(),
-        plugins(indexers, profiles, download_client),
+        plugins(Arc::new(tmdb), indexers, profiles, download_client),
         libraries,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
@@ -104,11 +104,13 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
 
 /// The one place plugins are chosen.
 fn plugins(
+    metadata_source: Arc<dyn MetadataSource>,
     indexers: Arc<dyn Indexers>,
     profiles: Profiles,
     download_client: Option<Arc<dyn DownloadClient>>,
 ) -> Plugins {
     Plugins {
+        metadata_source,
         indexers,
         parser: Arc::new(bowerbird_parser::FilmParser),
         profiles,

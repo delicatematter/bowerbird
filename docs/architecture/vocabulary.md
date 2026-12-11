@@ -50,6 +50,8 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 
 **Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in a pending Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
 
+**Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
+
 ## Part states
 
 Rust `PartState`, column `state`.

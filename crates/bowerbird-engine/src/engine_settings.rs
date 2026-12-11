@@ -6,6 +6,8 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::schedule::{Backoff, Pacer};
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineSettings {
@@ -21,6 +23,21 @@ pub struct EngineSettings {
     /// How `workspace_dir` behaves, as a Library's `storage` does, except that a Workspace
     /// never hardlinks.
     pub workspace_storage: Storage,
+    /// How long after a Part's last Job the worker searches it again on its own. Doubles
+    /// with every Job in a row that ended without the Part (nothing acceptable, shadowed,
+    /// or a failed grab).
+    pub search_interval_minutes: u64,
+    /// The most that wait grows to.
+    pub search_max_interval_minutes: u64,
+    /// How long after a failed try the worker matches a pending Want again; doubles with
+    /// every try.
+    pub match_interval_minutes: u64,
+    /// The most that wait grows to.
+    pub match_max_interval_minutes: u64,
+    /// At least this long between two searches, and between two matches, the worker
+    /// starts on its own, so hundreds of Wants never burst at an Indexer or the metadata
+    /// source.
+    pub start_spacing_seconds: u64,
 }
 
 impl Default for EngineSettings {
@@ -30,11 +47,37 @@ impl Default for EngineSettings {
             poll_interval_seconds: 30,
             workspace_dir: PathBuf::from("workspaces"),
             workspace_storage: Storage::default(),
+            search_interval_minutes: 6 * 60,
+            search_max_interval_minutes: 2 * 24 * 60,
+            match_interval_minutes: 60,
+            match_max_interval_minutes: 24 * 60,
+            start_spacing_seconds: 60,
         }
     }
 }
 
 impl EngineSettings {
+    pub(crate) fn search_backoff(&self) -> Backoff {
+        backoff(
+            self.search_interval_minutes,
+            self.search_max_interval_minutes,
+        )
+    }
+
+    pub(crate) fn match_backoff(&self) -> Backoff {
+        backoff(self.match_interval_minutes, self.match_max_interval_minutes)
+    }
+
+    /// Spaced starts, as many per poll as the spacing allows.
+    pub(crate) fn pacer(&self) -> Pacer {
+        let spacing = self.start_spacing_seconds.max(1);
+        let per_tick = self.poll_interval_seconds.max(1).div_ceil(spacing);
+        Pacer::new(
+            seconds(spacing),
+            usize::try_from(per_tick).unwrap_or(usize::MAX),
+        )
+    }
+
     /// A hardlinked Workspace file is the seeding file: a Processor changing it would
     /// change the Download.
     pub fn workspace_methods(&self) -> Vec<PlacementMethod> {
@@ -56,6 +99,17 @@ impl EngineSettings {
             ));
         }
         errors
+    }
+}
+
+fn seconds(value: u64) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
+}
+
+fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
+    Backoff {
+        first: seconds(first_minutes.saturating_mul(60)).max(1),
+        max: seconds(max_minutes.saturating_mul(60)),
     }
 }
 

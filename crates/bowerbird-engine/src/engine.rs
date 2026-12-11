@@ -2,23 +2,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{LibraryId, WantId};
+use bowerbird_core::id::{LibraryId, PartId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, SearchQuery,
-    SourcePath, Workspace,
+    SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
     Title, Want, WantState, date,
 };
 use bowerbird_library::{NewMediaFile, naming};
-use bowerbird_store::{Store, StoreError, want};
-use tokio::sync::Notify;
+use bowerbird_store::want::{self, WantedPart};
+use bowerbird_store::{Store, StoreError};
+use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Judged};
 use crate::engine_settings::EngineSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
+use crate::match_attempt;
 use crate::plugins::Plugins;
+use crate::schedule::{self, Pacer, Pick};
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -33,6 +36,8 @@ struct Inner {
     plugins: Plugins,
     libraries: KindReceiver<Library>,
     wake: Notify,
+    search_pacer: Mutex<Pacer>,
+    match_pacer: Mutex<Pacer>,
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -58,6 +63,8 @@ impl Engine {
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
+                search_pacer: Mutex::new(settings.pacer()),
+                match_pacer: Mutex::new(settings.pacer()),
                 settings,
                 store,
                 bus,
@@ -75,6 +82,7 @@ impl Engine {
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
         tokio::spawn(async move {
             loop {
+                engine.schedule().await;
                 if let Err(error) = engine.tick().await {
                     tracing::error!(%error, "reading Jobs");
                 }
@@ -118,6 +126,153 @@ impl Engine {
                     break;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// What the worker does unasked: match pending Wants and start Jobs for missing Parts
+    /// that are due, as far as the pacers allow. Errors are logged; the next run retries.
+    pub async fn schedule(&self) {
+        let now = bowerbird_core::date::now_seconds();
+        if let Err(error) = self.match_pending(now).await {
+            tracing::error!(%error, "matching pending Wants");
+        }
+        if let Err(error) = self.search_missing(now).await {
+            tracing::error!(%error, "searching missing Parts");
+        }
+    }
+
+    async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
+        let mut pacer = self.inner.match_pacer.lock().await;
+        if !pacer.ready(now) {
+            return Ok(());
+        }
+        let backoff = self.inner.settings.match_backoff();
+        let (pending, tried) = self
+            .inner
+            .store
+            .call(|c| Ok((want::pending(c)?, match_attempt::tried(c)?)))
+            .await?;
+        let due = schedule::due(
+            now,
+            pending.into_iter().map(|want| {
+                let at = tried.get(&want.id).map_or(0, |tried| {
+                    schedule::match_due_at(tried.attempted_at, tried.attempts, backoff)
+                });
+                (want, Some(at))
+            }),
+        );
+        let taken = pacer.take(now, due.len());
+        drop(pacer);
+        for want in due.into_iter().take(taken) {
+            self.match_want(want).await?;
+        }
+        Ok(())
+    }
+
+    /// The Want's own ids are looked up as they are; otherwise only an unambiguous search
+    /// result is taken, and the rest is left for `want_match` with the candidates recorded.
+    async fn match_want(&self, want: Want) -> Result<(), StoreError> {
+        let source = &self.inner.plugins.metadata_source;
+        let ids = &want.title.ids;
+        let looked_up = if ids.tmdb_id.is_some() || ids.imdb_id.is_some() {
+            source
+                .lookup(ids)
+                .await
+                .map_err(|e| (e.to_string(), Vec::new()))
+        } else {
+            let query = TitleQuery {
+                kind: want.title.kind,
+                name: want.title.name.clone(),
+                year: want.title.year,
+            };
+            match source.search(&query).await {
+                Ok(found) => match schedule::pick(&want.title, &found) {
+                    Pick::One(ids) => source
+                        .lookup(&ids)
+                        .await
+                        .map_err(|e| (e.to_string(), found)),
+                    Pick::Ask(reason) => Err((reason, found)),
+                },
+                Err(error) => Err((error.to_string(), Vec::new())),
+            }
+        };
+        let want_id = want.id;
+        let (reason, candidates) = match looked_up {
+            Ok(metadata) => {
+                let bus = self.inner.bus.clone();
+                let today = date::today();
+                let matched = self
+                    .inner
+                    .store
+                    .call(move |c| {
+                        let want = want::match_title(c, &bus, want_id, &metadata, &today)?;
+                        match_attempt::clear(c, want_id)?;
+                        Ok(want)
+                    })
+                    .await;
+                match matched {
+                    Ok(want) => {
+                        tracing::info!(want_id = %want.id, title = %want.title.name, "matched");
+                        return Ok(());
+                    }
+                    // Matched by an agent meanwhile, or a Kind that disagrees.
+                    Err(StoreError::Conflict(reason)) => (reason, Vec::new()),
+                    Err(error) => return Err(error),
+                }
+            }
+            Err(unmatched) => unmatched,
+        };
+        tracing::info!(%want_id, %reason, "left pending for an agent");
+        self.inner
+            .store
+            .call(move |c| match_attempt::record(c, want_id, &reason, &candidates))
+            .await
+    }
+
+    async fn search_missing(&self, now: i64) -> Result<(), StoreError> {
+        let mut pacer = self.inner.search_pacer.lock().await;
+        if !pacer.ready(now) {
+            return Ok(());
+        }
+        let backoff = self.inner.settings.search_backoff();
+        let (wanted, history) = self
+            .inner
+            .store
+            .call(|c| {
+                let wanted = want::missing(c)?;
+                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id).collect();
+                Ok((wanted, job::history(c, &parts)?))
+            })
+            .await?;
+        let due = schedule::due(
+            now,
+            wanted.into_iter().map(|wanted| {
+                let jobs = history.get(&wanted.part.id).map_or(&[][..], Vec::as_slice);
+                let at = schedule::search_due_at(jobs, backoff);
+                (wanted, at)
+            }),
+        );
+        let taken = pacer.take(now, due.len());
+        drop(pacer);
+        if taken == 0 {
+            return Ok(());
+        }
+        let starts: Vec<WantedPart> = due.into_iter().take(taken).collect();
+        let shadow = self.inner.settings.shadow;
+        let started = self
+            .inner
+            .store
+            .call(move |c| {
+                let mut started = 0;
+                for wanted in &starts {
+                    started += job::start(c, wanted.want_id, &[wanted.part.id], shadow)?.len();
+                }
+                Ok(started)
+            })
+            .await?;
+        if started > 0 {
+            tracing::info!(jobs = started, "searching missing Parts");
         }
         Ok(())
     }

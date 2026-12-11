@@ -9,10 +9,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{
-    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakePlacer, FakeProcessor,
+    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource, FakePlacer,
+    FakeProcessor,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, WantId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
+    TitleMetadata,
+};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
     PartState, Profile, Release, Scope, Storage, WantState,
@@ -43,6 +47,29 @@ fn indexers(releases: Vec<Release>) -> Arc<dyn Indexers> {
     let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
     let all = BTreeMap::from([(IndexerId::new("fake"), indexer)]);
     Arc::new(move || all.clone())
+}
+
+/// Two films named Dune, so a Want without a year is ambiguous.
+fn metadata_source() -> Arc<dyn MetadataSource> {
+    let film = |year: u16, tmdb_id: u64| TitleMetadata {
+        kind: Kind::Film,
+        name: "Dune".into(),
+        year: Some(year),
+        ids: ExternalIds {
+            tmdb_id: Some(tmdb_id),
+            imdb_id: None,
+        },
+        parts: vec![PartMetadata {
+            release_dates: ReleaseDates {
+                digital: Some("2000-01-01".into()),
+                ..ReleaseDates::default()
+            },
+            ..PartMetadata::default()
+        }],
+    };
+    Arc::new(FakeMetadataSource {
+        titles: vec![film(2021, 438_631), film(1984, 841)],
+    })
 }
 
 fn no_indexers() -> Arc<dyn Indexers> {
@@ -87,6 +114,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
     let placer = Arc::new(FakePlacer::default());
     let processor = Arc::new(FakeProcessor::default());
     let plugins = Plugins {
+        metadata_source: metadata_source(),
         indexers: indexers(vec![
             release("Dune.2021.CAM-X"),
             release("Dune.2021.1080p.WEB-DL-GROUP"),
@@ -116,6 +144,8 @@ fn harness(shadow: bool, processors: bool) -> Harness {
     let settings = EngineSettings {
         shadow,
         workspace_dir: dir.path().join("workspaces"),
+        // Every due Want and Part in one `schedule`.
+        start_spacing_seconds: 1,
         ..EngineSettings::default()
     };
     let engine = Engine::new(settings, store.clone(), bus.clone(), plugins, libraries);
@@ -346,6 +376,7 @@ async fn a_restart_resumes_a_download() {
         h.store.clone(),
         h.bus.clone(),
         Plugins {
+            metadata_source: metadata_source(),
             indexers: no_indexers(),
             parser: Arc::new(FilmParser),
             profiles: profiles(),
@@ -392,6 +423,7 @@ async fn a_failed_processor_needs_help() {
         h.store.clone(),
         h.bus.clone(),
         Plugins {
+            metadata_source: metadata_source(),
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
             parser: Arc::new(FilmParser),
             profiles: profiles(),
@@ -485,4 +517,58 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
         .await
         .unwrap();
     assert_eq!(running, None);
+}
+
+#[tokio::test]
+async fn the_worker_matches_and_searches_on_its_own() {
+    let h = harness(true, false);
+    let mut ids = Vec::new();
+    for year in [Some(2021), None] {
+        let bus = h.bus.clone();
+        let want = h
+            .store
+            .call(move |connection| {
+                let input = NewWant {
+                    kind: Kind::Film,
+                    name: "dune".into(),
+                    year,
+                    scope: Scope::All,
+                    profile_id: ProfileId::new("hd"),
+                    library_id: LibraryId::new("films"),
+                };
+                want::add(connection, &bus, input)
+            })
+            .await
+            .unwrap();
+        ids.push(want.id);
+    }
+    let (dated, undated) = (ids[0], ids[1]);
+
+    h.engine.schedule().await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.want_state(undated).await, WantState::Pending, "ambiguous");
+    assert_eq!(h.want_state(dated).await, WantState::Active);
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+    let context = || bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::Local,
+    };
+    let jobs = registry
+        .call(context(), "job_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    let jobs: Vec<Job> = serde_json::from_value(jobs["jobs"].clone()).unwrap();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(
+        (jobs[0].want_id, jobs[0].state),
+        (dated, JobState::Shadowed)
+    );
+    let attempts = registry
+        .call(context(), "match_attempt_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    let attempts = &attempts["match_attempts"];
+    assert_eq!(attempts.as_array().map(Vec::len), Some(1), "{attempts}");
+    assert_eq!(attempts[0]["want_id"], undated.get());
+    assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
 }

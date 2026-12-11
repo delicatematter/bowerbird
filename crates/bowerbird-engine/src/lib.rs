@@ -5,11 +5,14 @@ mod decide;
 mod engine;
 mod engine_settings;
 mod job;
+mod match_attempt;
 mod operations;
 mod plugins;
+mod schedule;
 
 pub use engine::Engine;
 pub use engine_settings::EngineSettings;
 pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
+pub use match_attempt::MatchAttempt;
 pub use operations::register;
 pub use plugins::{Indexers, Named, Plugins};

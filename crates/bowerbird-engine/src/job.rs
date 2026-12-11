@@ -1,5 +1,6 @@
 //! Job and step-result rows.
 
+use std::collections::HashMap;
 use std::str::FromStr;
 
 use bowerbird_core::id::{JobId, PartId, WantId};
@@ -14,9 +15,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::schedule::PastJob;
+
 pub const MIGRATIONS: Migrations = Migrations {
     area: "engine",
-    steps: &[include_str!("../migrations/0001_job.sql")],
+    steps: &[
+        include_str!("../migrations/0001_job.sql"),
+        include_str!("../migrations/0002_match_attempt.sql"),
+    ],
 };
 
 text_enum! {
@@ -248,6 +254,37 @@ pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError
     let mut statement = connection.prepare(&format!("{SELECT} WHERE state = ?1 ORDER BY id"))?;
     let rows = statement.query_map([JobState::Running.as_str()], read)?;
     Ok(rows.collect::<Result<Vec<JobRow>, rusqlite::Error>>()?)
+}
+
+/// More fruitless searches in a row than this change no wait (`Backoff` caps it first).
+const HISTORY: i64 = 16;
+
+/// Each Part's latest Jobs, newest first; a Part with none is left out.
+pub(crate) fn history(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<HashMap<PartId, Vec<PastJob>>, StoreError> {
+    let ids: Vec<i64> = parts.iter().map(|id| id.get()).collect();
+    let mut statement = connection.prepare(
+        "SELECT part_id, state, unixepoch(updated_at) FROM (
+             SELECT part_id, state, updated_at, id,
+                 row_number() OVER (PARTITION BY part_id ORDER BY id DESC) AS n
+             FROM job WHERE part_id IN (SELECT value FROM json_each(?1)))
+         WHERE n <= ?2 ORDER BY part_id, id DESC",
+    )?;
+    let rows = statement.query_map((serde_json::to_string(&ids)?, HISTORY), |row| {
+        let job = PastJob {
+            state: parsed(row, 1)?,
+            updated_at: row.get(2)?,
+        };
+        Ok((PartId::new(row.get(0)?), job))
+    })?;
+    let mut history: HashMap<PartId, Vec<PastJob>> = HashMap::new();
+    for row in rows {
+        let (part_id, job) = row?;
+        history.entry(part_id).or_default().push(job);
+    }
+    Ok(history)
 }
 
 #[derive(Debug, Clone, Default)]

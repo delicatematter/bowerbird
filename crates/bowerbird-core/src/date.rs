@@ -3,12 +3,17 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Today in UTC.
-pub fn today() -> String {
+/// Now as Unix seconds.
+pub fn now_seconds() -> i64 {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    let (year, month, day) = civil(i64::try_from(seconds / 86_400).unwrap_or(0));
+    i64::try_from(seconds).unwrap_or(i64::MAX)
+}
+
+/// Today in UTC.
+pub fn today() -> String {
+    let (year, month, day) = civil(now_seconds() / 86_400);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
