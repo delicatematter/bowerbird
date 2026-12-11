@@ -1,0 +1,16 @@
+# <case file>	<name>: the cases that fail today, each group under its reason. A fix deletes its line.
+# A hyphen joining season, episode and tags in one word: splitting it breaks `S01E01-06` and `WEB-DL`.
+names.tsv	Quiet Harbor S3-E2-1080p-GRP
+# One-off joiners for a second episode.
+names.tsv	Quiet Harbor - 2x04_05 - The Ferry
+names.tsv	Quiet Harbor Se.2 afl.4 en 5 1080p
+# Five-digit scene numbers: too close to dates and ids.
+names.tsv	quiet.harbor.10607.1080p-grp
+# A bare number a title word could equally be.
+names.tsv	Quiet.Harbor.s04.12.2009.1080p
+# An air date before a season and episode wins, as daily shows need.
+names.tsv	Quiet Harbor 2018 03 09 S26E24 1080p
+# Rare title shapes: a part spelled out, `(Miniseries)`, numbering repeated in each title.
+names.tsv	Quiet.Harbor.Part.Two.1080p-GRP
+names.tsv	Quiet Harbor (Miniseries) S01E07 1080p
+names.tsv	Тихая гавань S1E4 / Quiet Harbor S1E4 1080p

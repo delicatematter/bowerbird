@@ -135,7 +135,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 |---|---|---|---|
 | Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
-| Parser | `Parser` | `parser` | Release name to fields. |
+| Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `SeriesParser` for every show Kind. |
 | Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
@@ -187,7 +187,13 @@ What the Parser reads from a Release name.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs. Its titles are names as written, not Titles. |
+| Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
+| Season | | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. Not a type. |
+| Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. |
+| Absolute number | | `absolute_numbers` | A Part's place counting across all seasons, as anime names it. |
+| Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`; what its name gives instead of numbers. |
+| Season pack | | | A Release of whole seasons: seasons and no Part named, `ParsedRelease::is_season_pack()`. Not a partial season or a lone special. |
+| Season part | | `season_part` | The `2` of `S03 Part 2` or `S03 Vol.2`: a Release holding some of a season's Parts, not saying which. |
 | Quality | `Quality` | `quality` | Source, resolution and modifier together. |
 | Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |

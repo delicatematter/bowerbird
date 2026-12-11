@@ -1,0 +1,191 @@
+# Whole show names. Each name is checked in full: a field its line leaves out must read empty.
+# `3-5` in a value is 3, 4 and 5.
+
+# A season and an episode, in every spelling. A word or a hyphen may follow at once.
+Harbor.{S02E03|s2e3|S02.E03|S02.Ep.03|S02.E.03|S02EP03|S02E03b|S02E03.5|Se.2.afl.3|Se.2.afl3|2x03}.1080p.WEB-DL.H.264-GRP	titles=Harbor	seasons=2	numbers=3	source=web_dl	resolution=1080p	group=GRP
+Harbor {- S02 E03 -|- S02 - E03 -|Season 2 Episode 3|- Season 02 - Episode 03|[S02E03]|- [02x03] -|_-_2x03_-_} The Ferry 1080p WEB-DL-GRP	titles=Harbor	seasons=2	numbers=3	source=web_dl	resolution=1080p	group=GRP
+{S02E03.|2x03 - }The Ferry 1080p WEB-DL-GRP	titles=	seasons=2	numbers=3	source=web_dl	resolution=1080p	group=GRP
+Harbor S2E3{-WEB-DL-1080p-GRP|-The_Ferry-WEB-DL-1080p-GRP}	titles=Harbor	seasons=2	numbers=3	source=web_dl	resolution=1080p	group=GRP
+Harbor S02E03v2 1080p	titles=Harbor	seasons=2	numbers=3	resolution=1080p	version=2
+quiet-harbor-s02e03-1080p	titles=quiet-harbor	seasons=2	numbers=3	resolution=1080p
+
+# Seasons and episodes of unusual width, and years as seasons.
+Quiet.Harbor.S026E003.1080p-GRP	titles=Quiet Harbor	seasons=26	numbers=3	resolution=1080p	group=GRP
+Quiet.Harbor.S35E7800.1080p-GRP	titles=Quiet Harbor	seasons=35	numbers=7800	resolution=1080p	group=GRP
+Quiet Harbor S64 E11102 1080p	titles=Quiet Harbor	seasons=64	numbers=11102	resolution=1080p
+Quiet Harbor - {S2007E12|2007x12} - The Ferry	titles=Quiet Harbor	seasons=2007	numbers=12
+Quiet Harbor - 1998x04 - The Ferry	titles=Quiet Harbor	seasons=1998	numbers=4
+
+# A frame size is no season and episode.
+Quiet Harbor - S03E02 1920x1080	titles=Quiet Harbor	seasons=3	numbers=2	resolution=1080p
+Quiet Harbor 1920x800 x264-GRP	titles=Quiet Harbor	resolution=1080p	group=GRP
+Quiet Harbor 2048x858 x264-GRP	titles=Quiet Harbor	group=GRP
+
+# Numbers in the title stay in it, and the episode's own numbers are not read.
+{The 100|24|9-1-1|1883|The Harbor Part 3} S04E13 1080p-GRP	titles={}	seasons=4	numbers=13	resolution=1080p	group=GRP
+Quiet Harbor - S03E04 - {1 to 50|23-42-8|The 200th Ferry|02.18.2009|Number #3.5|Part 6 The Ferry} [1080p x264]	titles=Quiet Harbor	seasons=3	numbers=4	resolution=1080p
+Quiet Harbor S03E04 2 4 6 1080p	titles=Quiet Harbor	seasons=3	numbers=4	resolution=1080p
+
+# A year before the numbering is the show's; one after it is not.
+Quiet Harbor {2004|(2004)|[2004]} S03E20 1080p-GRP	titles=Quiet Harbor	year=2004	seasons=3	numbers=20	resolution=1080p	group=GRP
+Quiet Harbor (2024/S01E07/WEB-DL/1080p)	titles=Quiet Harbor	year=2024	seasons=1	numbers=7	source=web_dl	resolution=1080p
+Quiet Harbor S01E02 {2019|(13 May 2019)} 1080p-GRP	titles=Quiet Harbor	seasons=1	numbers=2	resolution=1080p	group=GRP
+
+# The tags after the numbering are read as a film's are.
+Quiet.Harbor.S02E03.The.French.Lesson.GERMAN.DL.HC.REPACK.720p.HDTV.x264-GRP	titles=Quiet Harbor	seasons=2	numbers=3	source=tv	resolution=720p	version=2	repack=true	languages=german,original	hardcoded_subs=generic	group=GRP
+
+# Site names, folders and groups around the name.
+{[ www.example.org ] - |www.example.com - |D:\Series\Quiet Harbor 1x03\}Quiet.Harbor.S04E12.1080p-GRP.mkv	titles=Quiet Harbor	seasons=4	numbers=12	resolution=1080p	group=GRP
+Quiet Harbor S04E12 1080p x264-GRP [eztv].mkv	titles=Quiet Harbor	seasons=4	numbers=12	resolution=1080p	group=GRP
+[Harbor-Films.pl]Quiet.Harbor.S04E12.PL.1080p	titles=Quiet Harbor	seasons=4	numbers=12	resolution=1080p	languages=polish	group=Harbor-Films.pl
+
+# Every title a name gives is kept.
+Тихая гавань / Quiet Harbor / S1E3 1080p	titles=Тихая гавань / Quiet Harbor|Тихая гавань|Quiet Harbor	seasons=1	numbers=3	resolution=1080p
+三体.Three.Body.S01E05.1080p-GRP	titles=三体 Three Body|Three Body|三体	seasons=1	numbers=5	resolution=1080p	group=GRP
+三体.S01E05.1080p-GRP	titles=三体	seasons=1	numbers=5	resolution=1080p	group=GRP
+Tihaya Gavan AKA Quiet Harbor S03 1080p	titles=Tihaya Gavan AKA Quiet Harbor|Tihaya Gavan|Quiet Harbor	seasons=3	resolution=1080p
+
+# Several episodes: two numbers are a range, three or more a list.
+Harbor {S01E03-05|S01E03-E05|S01.E03-E05|Season 1 Episode 3-5|S01E03 E04 E05|01x03-x05|01x03-05|1x03 - 1x05|1x03.1x05|1x03-1x05|S01E03 - S01E05} 1080p-GRP	titles=Harbor	seasons=1	numbers=3-5	resolution=1080p	group=GRP
+Harbor {S01E03E04|S01E03 E04|S01E03.S01E04|S01E03-S01E04|S01.E03E04|S01.E03.E04|S01.E03-S01E04|S1E3-4|1x03x04} 1080p-GRP	titles=Harbor	seasons=1	numbers=3-4	resolution=1080p	group=GRP
+Harbor Se.3 afl.3 1080p-GRP	titles=Harbor	seasons=3	numbers=3	resolution=1080p	group=GRP
+Harbor {S01E03-05-07|Se.1 afl.3-5-7} 1080p-GRP	titles=Harbor	seasons=1	numbers=3,5,7	resolution=1080p	group=GRP
+Harbor S64 Ep11102 - Ep11104 1080p	titles=Harbor	seasons=64	numbers=11102-11104	resolution=1080p
+Harbor 2007x15 - 2007x16 1080p	titles=Harbor	seasons=2007	numbers=15-16	resolution=1080p
+Harbor.S01E03.S02E04.1080p-GRP	titles=Harbor	seasons=1	numbers=3	resolution=1080p	group=GRP
+
+# Episodes out of a total are those episodes, unless they are all of them: then it is the season.
+Quiet Harbor S2E{3-5 of 9|3-5_of_9|3-5 of XX} 1080p	titles=Quiet Harbor	seasons=2	numbers=3-5	resolution=1080p
+Quiet Harbor S2E1-9 of 9 1080p	titles=Quiet Harbor	seasons=2	resolution=1080p
+
+# Scene numbers: `613` is season 6, episode 13.
+harbor.{613|0613}.1080p-grp	titles=harbor	seasons=6	numbers=13	resolution=1080p	group=grp
+harbor.613.614.1080p-grp	titles=harbor	seasons=6	numbers=13-14	resolution=1080p	group=grp
+harbor.624.701.1080p-grp	titles=harbor	seasons=6	numbers=24	resolution=1080p	group=grp
+harbor.2019.613.1080p-grp	titles=harbor	year=2019	seasons=6	numbers=13	resolution=1080p	group=grp
+harbor.500.1080p-grp	titles=harbor	absolute_numbers=500	resolution=1080p	group=grp
+
+# A mini-series' part or episode, with no season, is season 1's.
+Harbor.{Part.3|Part03|3of13|E03}.1080p-GRP	titles=Harbor	seasons=1	numbers=3	resolution=1080p	group=GRP
+quiet-harbor-e11-1080p	titles=quiet-harbor	seasons=1	numbers=11	resolution=1080p
+Harbor.2012.E014.1080p-GRP	titles=Harbor	year=2012	seasons=1	numbers=14	resolution=1080p	group=GRP
+
+# Korean names put the air date after the number, so a long number is still season 1's.
+Quiet.Harbor.E560.210704.1080p-GRP	titles=Quiet Harbor	seasons=1	numbers=560	resolution=1080p	group=GRP
+Quiet.Harbor.E205-E206.1080p-GRP	titles=Quiet Harbor	seasons=1	numbers=205-206	resolution=1080p	group=GRP
+
+# Spanish `Cap.203` is season 2, episode 3, whatever season stands before it.
+Harbor {[1080p][Cap.203]|[1080p][Cap. 203]|- Temporada 2 [1080p][Cap.203]|Temporada 1 1080p Cap.203}	titles=Harbor	seasons=2	numbers=3	resolution=1080p
+Harbor [1080p][Cap.1204]	titles=Harbor	seasons=12	numbers=4	resolution=1080p
+Harbor Temporada 2 1080p Cap.205_208	titles=Harbor	seasons=2	numbers=5-8	resolution=1080p
+
+# A season alone, joined to its number or not, in the languages names come in.
+Harbor {S03|s3|S 03|- S03|(Season 3)|Season 3|Season03|Saison 3|Saison3|Stagione 3|Temporada 3|Seizoen 3|Staffel 3|Sezon 3|Se 3|- Series 3|S03 Season 3} 1080p WEB-DL-GRP	titles=Harbor	seasons=3	source=web_dl	resolution=1080p	group=GRP
+Harbor-S03-1080p-GRP64	titles=Harbor	seasons=3	resolution=1080p	group=GRP64
+Harbor.S2012.1080p-GRP	titles=Harbor	seasons=2012	resolution=1080p	group=GRP
+Harbor.S00.1080p-GRP	titles=Harbor	seasons=0	resolution=1080p	group=GRP
+
+# A season word that names no season is the title's.
+{Harbor Series 7|A Series of Harbors|Open Season Harbor} S01 1080p-GRP	titles={}	seasons=1	resolution=1080p	group=GRP
+
+# Two seasons are a range, three or more named one by one a list.
+Quiet Harbor {S02-S05|S02-05|S02 - S05|Seasons 2-5|- Series 2-5|Season 2 - Season 5} 1080p-GRP	titles=Quiet Harbor	seasons=2-5	resolution=1080p	group=GRP
+Quiet Harbor S03 S04 1080p-GRP	titles=Quiet Harbor	seasons=3-4	resolution=1080p	group=GRP
+Quiet Harbor S01 S03 S06 1080p-GRP	titles=Quiet Harbor	seasons=1,3,6	resolution=1080p	group=GRP
+
+# Part of a season, which is no whole season.
+Harbor S04 {Part 2|Part2|Vol 2|Volume 2|- P2} 1080p-GRP	titles=Harbor	seasons=4	season_part=2	resolution=1080p	group=GRP
+Harbor S01-S02 Part 1 1080p-GRP	titles=Harbor	seasons=1-2	resolution=1080p	group=GRP
+
+# The title drops a trailing year, Complete and Complete Series.
+Quiet Harbor {1990|(1990)|1990 Complete|(1990) Complete Series} S01 1080p-GRP	titles=Quiet Harbor	year=1990	seasons=1	resolution=1080p	group=GRP
+
+# Anime: after a leading group a bare number counts from the first episode, so it names no season.
+[GRP] Harbor {- 09|09|[09]} (1080p) [7C1D0B52].mkv	titles=Harbor	absolute_numbers=9	resolution=1080p	group=GRP
+[GRP] Harbor - 09v2 [1080p]	titles=Harbor	absolute_numbers=9	resolution=1080p	version=2	group=GRP
+[GRP]_Harbor_-_09_[1080p].mkv	titles=Harbor	absolute_numbers=9	resolution=1080p	group=GRP
+[GRP].Harbor.-.09.[1080p]	titles=Harbor	absolute_numbers=9	resolution=1080p	group=GRP
+[GRP] Harbor {- 1089|1089} [1080p]	titles=Harbor	absolute_numbers=1089	resolution=1080p	group=GRP
+[GRP] Harbor (2019) - 08 [1080p]	titles=Harbor	year=2019	absolute_numbers=8	resolution=1080p	group=GRP
+[GRP] Harbor 2019 [1080p]	titles=Harbor	year=2019	resolution=1080p	group=GRP
+
+# Without a group a number needs the dash, or it could be a scene number.
+Harbor {- 731 - The Ferry|- 731|EP731|Episode 731|Episodio 731|#731|731.Bolum|731. Bölüm (28.09.2016)|731.Blm (12.02.2018)|E731} 1080p	titles=Harbor	absolute_numbers=731	resolution=1080p
+Harbor - 13 Ferries	titles=Harbor	absolute_numbers=13
+Harbor 2003 14 1080p	titles=Harbor	year=2003	absolute_numbers=14	resolution=1080p
+
+# A number in the title yields to the one after the dash, or to the last one before the tags.
+[GRP] {86 Eighty-Six|Quiet Harbor 100|Quiet Harbor 3|Harbor - 40 Ferries} - 12 [1080p]	titles={}	absolute_numbers=12	resolution=1080p	group=GRP
+[GRP] Level 1 Harbor 04 [1080p]	titles=Level 1 Harbor	absolute_numbers=4	resolution=1080p	group=GRP
+
+# Several absolute numbers. A spaced hyphen joins them only after a zero and before a larger number.
+[GRP] Harbor {- 01-26|- 01~26|- 01 ~ 26} [1080p]	titles=Harbor	absolute_numbers=1-26	resolution=1080p	group=GRP
+[GRP] Harbor 01 - 26 (Dual Audio 1080p)	titles=Harbor	absolute_numbers=1-26	resolution=1080p	languages=original	group=GRP
+Harbor {01 - 26|EP01-26|Episode 01-26} 1080p	titles=Harbor	absolute_numbers=1-26	resolution=1080p
+[GRP] Harbor - 003-005-007 [1080p]	titles=Harbor	absolute_numbers=3,5,7	resolution=1080p	group=GRP
+[GRP] Harbor - 12 - 90 Ferries Home [1080p]	titles=Harbor	absolute_numbers=12	resolution=1080p	group=GRP
+[GRP] Harbor - 09 - 7 Ferries Home [1080p]	titles=Harbor	absolute_numbers=9	resolution=1080p	group=GRP
+[GRP] Harbor - 0001-1700 [1080p]	titles=Harbor - 0001-1700	resolution=1080p	group=GRP
+
+# A recap's decimal is no episode, but the title still ends there.
+[GRP] Quiet Harbor - 24.5 [1080p]	titles=Quiet Harbor	resolution=1080p	group=GRP
+Quiet Harbor - 13.5 - The Ferry [1080p x264]	titles=Quiet Harbor	resolution=1080p
+[GRP] Quiet Harbor S3 - 08.5 [1080p]	titles=Quiet Harbor	seasons=3	resolution=1080p	group=GRP
+[GRP] Quiet Harbor {- 13.5 - S00E02|- S00E02 - 013.5} [1080p]	titles=Quiet Harbor	seasons=0	numbers=2	resolution=1080p	group=GRP
+
+# A season before the number makes it count within the season.
+[GRP] Harbor {S2 - 07|S02 - 07|S2 [07]|S2 - EP07|S2 - Episode 7} [1080p]	titles=Harbor	seasons=2	numbers=7	resolution=1080p	group=GRP
+[GRP] Harbor S02 - 07v2 [1080p]	titles=Harbor	seasons=2	numbers=7	resolution=1080p	version=2	group=GRP
+[GRP] Harbor 100 S3 - 02 [1080p]	titles=Harbor 100	seasons=3	numbers=2	resolution=1080p	group=GRP
+Harbor S25 {213|1000|1213} [1080p x264]	titles=Harbor S25	absolute_numbers={}	resolution=1080p
+Harbor S1-6 - 74 [1080p x264]	titles=Harbor S1-6	absolute_numbers=74	resolution=1080p
+
+# An absolute number beside season and episode is kept with them.
+[GRP] Quiet Harbor {- 176 - S07E01|176 S07E01|S07E01 176} [1080p]	titles=Quiet Harbor	seasons=7	numbers=1	absolute_numbers=176	resolution=1080p	group=GRP
+Quiet Harbor {- 052 - S07E01|S07E01 - 052 - The Ferry} [1080p x264]	titles=Quiet Harbor	seasons=7	numbers=1	absolute_numbers=52	resolution=1080p
+[GRP] Quiet Harbor S02E01 15 [1080p]	titles=Quiet Harbor	seasons=2	numbers=1	resolution=1080p	group=GRP
+[GRP] Harbor 11 S01E11 [1080p]	titles=Harbor 11	seasons=1	numbers=11	resolution=1080p	group=GRP
+Quiet Harbor S02E01 152 Ferries [1080p x264]	titles=Quiet Harbor	seasons=2	numbers=1	resolution=1080p
+Quiet Harbor S02E01-02 - 021-022 - The Ferry [1080p x264]	titles=Quiet Harbor	seasons=2	numbers=1-2	absolute_numbers=21-22	resolution=1080p
+Quiet Harbor S02E01-02-04 (021-022-024) [1080p x264]	titles=Quiet Harbor	seasons=2	numbers=1-2,4	absolute_numbers=21-22,24	resolution=1080p
+
+# OVAs, creditless openings and specials are season 0.
+[GRP] Harbor {OVA|OAV|OVD|NCOP|NCED|- Special|- Specials|- Special (The Ferry)} [1080p]	titles=Harbor	seasons=0	resolution=1080p	group=GRP
+[GRP] Harbor - 027 - OVA [1080p]	titles=Harbor	seasons=0	absolute_numbers=27	resolution=1080p	group=GRP
+Quiet - Special Harbor - 04 [1080p x264]	titles=Quiet - Special Harbor	absolute_numbers=4	resolution=1080p
+
+# An air date, year first with any separator, or year last with a number over 12 as the day.
+Harbor {2022.03.13|- 2022-03-13 -|(2022-03-13)|2022/03/13|2022.13.03|13.03.2022|03.13.2022|13-03-2022|20220313|220313|13th March 2022} 1080p WEB-DL-GRP	titles=Harbor	air_date=2022-03-13	source=web_dl	resolution=1080p	group=GRP
+Harbor {1st Jun|1st.Jun} 2024 1080p	titles=Harbor	air_date=2024-06-01	resolution=1080p
+Harbor 2nd Sep 2024 1080p	titles=Harbor	air_date=2024-09-02	resolution=1080p
+Harbor 3rd Dec 2024 1080p	titles=Harbor	air_date=2024-12-03	resolution=1080p
+Harbor 4th May 2024 1080p	titles=Harbor	air_date=2024-05-04	resolution=1080p
+{2014.12.18|20141218} - Harbor 1080p	titles=	air_date=2014-12-18	resolution=1080p
+Harbor.2024.3.8.1080p	titles=Harbor	air_date=2024-03-08	resolution=1080p
+
+# Both could be the month: no date rather than a guess. Nor is a day no calendar has.
+Quiet Harbor 12.07.2019 1080p	titles=Quiet Harbor 12 07	year=2019	resolution=1080p
+Quiet Harbor 07-12-2019 1080p	titles=Quiet Harbor 07-12-2019	resolution=1080p
+Quiet.Harbor.2024.02.29.1080p	titles=Quiet Harbor	air_date=2024-02-29	resolution=1080p
+Quiet.Harbor.{20230229|20231341}.1080p	titles=Quiet Harbor {}	resolution=1080p
+230415 Quiet Harbor 1080p	titles=230415 Quiet Harbor	resolution=1080p
+
+# Numbers and years before the date are the title's and the show's.
+{60 Minutes|20 20} 2022.02.13 1080p	titles={}	air_date=2022-02-13	resolution=1080p
+Harbor.Week.2021.2021.07.11.1080p	titles=Harbor Week	year=2021	air_date=2021-07-11	resolution=1080p
+
+# A date before an episode number wins; a number before the date keeps it. Neither is an absolute number.
+Quiet.Harbor.2022.05.16.{S14E95|Part.2}.1080p	titles=Quiet Harbor	air_date=2022-05-16	resolution=1080p
+Quiet.Harbor.S14E95.2022.05.16.1080p	titles=Quiet Harbor	seasons=14	numbers=95	resolution=1080p
+[GRP] Quiet Harbor - 2015-04-05 - 7203 [1080p]	titles=Quiet Harbor	air_date=2015-04-05	resolution=1080p	group=GRP
+
+# The names in known_failures.tsv, with what they should read.
+Quiet Harbor S3-E2-1080p-GRP	titles=Quiet Harbor	seasons=3	numbers=2	resolution=1080p	group=GRP
+Quiet Harbor - 2x04_05 - The Ferry	titles=Quiet Harbor	seasons=2	numbers=4-5
+Quiet Harbor Se.2 afl.4 en 5 1080p	titles=Quiet Harbor	seasons=2	numbers=4-5	resolution=1080p
+quiet.harbor.10607.1080p-grp	titles=quiet harbor	seasons=1	numbers=6-7	resolution=1080p	group=grp
+Quiet.Harbor.s04.12.2009.1080p	titles=Quiet Harbor	seasons=4	numbers=12	resolution=1080p
+Quiet.Harbor.Part.Two.1080p-GRP	titles=Quiet Harbor	seasons=1	numbers=2	resolution=1080p	group=GRP
+Quiet Harbor 2018 03 09 S26E24 1080p	titles=Quiet Harbor	seasons=26	numbers=24	resolution=1080p
+Quiet Harbor (Miniseries) S01E07 1080p	titles=Quiet Harbor	seasons=1	numbers=7	resolution=1080p
+Тихая гавань S1E4 / Quiet Harbor S1E4 1080p	titles=Тихая гавань / Quiet Harbor|Тихая гавань|Quiet Harbor	seasons=1	numbers=4	resolution=1080p

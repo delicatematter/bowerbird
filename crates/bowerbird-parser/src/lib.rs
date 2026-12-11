@@ -1,5 +1,5 @@
-//! Parsers: release names into `ParsedRelease`. Films for now; series parsers reuse the field
-//! parsers (quality, group, language, edition) and add their own title and numbering.
+//! Parsers: release names into `ParsedRelease`. The film and series parsers share the field
+//! parsers (quality, group, language) and differ in title and numbering.
 
 mod edition;
 mod film;
@@ -8,6 +8,8 @@ mod language;
 mod name;
 mod quality;
 mod release_parse;
+mod series;
 
 pub use film::FilmParser;
 pub use release_parse::{ReleaseParse, ReleaseParseInput, register};
+pub use series::SeriesParser;

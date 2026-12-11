@@ -21,11 +21,37 @@ pub struct ParsedRelease {
     /// Audio languages named in the release, in order of appearance.
     pub languages: Vec<Language>,
     pub hardcoded_subs: Option<HardcodedSubs>,
+    /// Empty for a film. Several for a multi-season pack; `0` holds specials.
+    #[serde(default)]
+    pub seasons: Vec<u32>,
+    /// Numbers within the season, as `Part::number`. Empty for a season pack.
+    #[serde(default)]
+    pub numbers: Vec<u32>,
+    /// A Part's place counting across all seasons, as anime names it.
+    #[serde(default)]
+    pub absolute_numbers: Vec<u32>,
+    /// A daily show's Part, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub air_date: Option<String>,
+    /// The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's Parts, not which.
+    #[serde(default)]
+    pub season_part: Option<u32>,
 }
 
 impl ParsedRelease {
     pub fn title(&self) -> Option<&str> {
         self.titles.first().map(String::as_str)
+    }
+
+    /// Whole seasons with no Part named: every Part of each season in `seasons`. Never season 0
+    /// alone: a bare `OVA` or `Special` names one special, not all of them.
+    pub fn is_season_pack(&self) -> bool {
+        !self.seasons.is_empty()
+            && self.seasons != [0]
+            && self.season_part.is_none()
+            && self.numbers.is_empty()
+            && self.absolute_numbers.is_empty()
+            && self.air_date.is_none()
     }
 }
 
@@ -148,6 +174,7 @@ mod tests {
             group: Some("GRP".into()),
             languages: vec![Language::English],
             hardcoded_subs: Some(HardcodedSubs::Tagged("KORSUB".into())),
+            ..ParsedRelease::default()
         };
         let json = serde_json::to_value(&parsed).unwrap();
         assert_eq!(json["quality"]["source"], "web_dl");
