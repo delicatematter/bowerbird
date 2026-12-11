@@ -76,6 +76,14 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Place | `place` | Match files to Parts and put them in the Library. |
 | Announce | `announce` | Send Events to Sinks. |
 
+## Placement
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. What a Placer does per file. |
+| Placement method | `PlacementMethod` | `placement_method` | How a file got there: `block_share` (`copy_file_range`), `hardlink` or `copy`. JSON field `method`. |
+| Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it. |
+
 ## Plugin points
 
 | Term | Rust trait | snake_case | Meaning |
