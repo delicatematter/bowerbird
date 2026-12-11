@@ -66,8 +66,8 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     })
     .unwrap();
     let mut registry = Registry::default();
-    let (profiles, libraries) = bowerbird_rules::fake::want_add_choices(&["films"]);
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries).unwrap();
+    let profiles = bowerbird_rules::fake::want_add_profiles();
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
     let events = Events::new(webhooks_receiver, sinks, store, bus, http);
@@ -76,7 +76,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     let webhook: Webhook = serde_json::from_value(json!({
         "operation": "want_add",
         "secret": { "file": secret_file },
-        "arguments": { "profile_id": "1080p", "library_id": "films" }
+        "arguments": { "profile_id": "1080p" }
     }))
     .unwrap();
     webhooks.send_replace(Arc::new(BTreeMap::from([(WebhookId::new("add"), webhook)])));

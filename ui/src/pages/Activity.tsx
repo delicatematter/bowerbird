@@ -251,8 +251,14 @@ function describe(event: LoggedEvent) {
     case "library_scanned":
       return (
         <>
-          Scanned library <b>{event.library_id}</b>: {event.adopted} new, {event.known} known,{" "}
+          Scanned <b>{event.root_id}</b>: {event.adopted} new, {event.known} known,{" "}
           {event.unmatched} not matched{event.gone > 0 ? `, ${event.gone} gone from disk` : ""}
+        </>
+      );
+    case "placement_defaulted":
+      return (
+        <>
+          <TitleName title={event.title} /> went to <b>{event.root_id}</b>, the default: {event.reason}
         </>
       );
     case "config_applied":

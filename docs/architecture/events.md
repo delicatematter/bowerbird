@@ -24,7 +24,7 @@
 ### Webhooks and webhook sinks are Config
 **Chose:** Config kinds `webhook` and `webhook_sink`, owned by `bowerbird-events`, picked up live by `serve`.
 **Over:** the `events` settings section.
-**Because:** agents add and change them, so they belong with plan and apply and need no restart. That holds for applies through `--server`; an in-process `config-apply` updates only its own process, so a running `serve` keeps the old ones until it restarts, as with Libraries. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`; but a CLI plan resolves in the CLI's environment, not the server's. Validation cannot see the registry, so a Webhook naming an unknown Operation loads and its requests answer `not_found`.
+**Because:** agents add and change them, so they belong with plan and apply and need no restart. That holds for applies through `--server`; an in-process `config-apply` updates only its own process, so a running `serve` keeps the old ones until it restarts, as with the Library. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`; but a CLI plan resolves in the CLI's environment, not the server's. Validation cannot see the registry, so a Webhook naming an unknown Operation loads and its requests answer `not_found`.
 **Revisit if:** agents keep applying Webhooks with a mistyped `operation`.
 
 ### Inbound Webhooks accept a bearer secret or a signature

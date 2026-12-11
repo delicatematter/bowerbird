@@ -81,13 +81,13 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let (profiles, libraries) = bowerbird_rules::fake::want_add_choices(&["films"]);
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries).unwrap();
+    let profiles = bowerbird_rules::fake::want_add_profiles();
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = call(&registry, "want_add", add.clone()).await.unwrap();
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]}))
         .await

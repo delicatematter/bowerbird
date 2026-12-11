@@ -1,0 +1,14 @@
+roots:
+  media:
+    path: /tmp/bowerbird-playground/library/media
+    storage:
+      filesystem: plain
+  standup:
+    path: /tmp/bowerbird-playground/library/standup
+    storage:
+      filesystem: plain
+default_root: media
+# Stand-up specials (Bo Burnham: Inside) go to their own Root; everything else, a drama
+# such as The Godfather included, to the default.
+placement_script: |
+  if tags.contains("standup") { "standup" }

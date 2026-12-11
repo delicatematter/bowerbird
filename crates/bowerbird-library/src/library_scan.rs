@@ -5,12 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use bowerbird_core::KindReceiver;
-use bowerbird_core::id::LibraryId;
+use bowerbird_core::id::RootId;
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, Library, NoInput, Operation, OperationError,
-    ParsedRelease,
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, NoInput, Operation,
+    OperationError, ParsedRelease,
 };
 use bowerbird_parser::SeriesParser;
 use bowerbird_store::{Store, StoreError, event_log};
@@ -24,19 +23,28 @@ use crate::film_matcher::{
     FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
 };
 use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath};
+use crate::placement_script::PlacementScript;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryScanInput {
-    pub library_id: LibraryId,
-    /// Mark files gone even when more are missing than the Library's `max_gone_percent`,
-    /// or its root is empty. Check the Library is mounted first.
+    /// Scan only this Root. Default: every Root.
+    #[serde(default)]
+    pub root_id: Option<RootId>,
+    /// Mark files gone even when more are missing than `max_gone_percent`, or a Root is
+    /// empty. Check the Roots are mounted first.
     #[serde(default)]
     pub confirm_gone: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryScanOutput {
+    pub roots: BTreeMap<RootId, RootScan>,
+}
+
+/// What a scan found in one Root.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RootScan {
     /// One per Part: a multi-episode file is listed once for each episode it holds. A
     /// file marked gone that is back is listed again.
     pub adopted: Vec<Adopted>,
@@ -57,19 +65,20 @@ pub struct Unmatched {
 pub struct LibraryScan {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) libraries: KindReceiver<Library>,
+    pub(crate) placement: PlacementScript,
 }
 
 impl Operation for LibraryScan {
     const NAME: &'static str = "library_scan";
-    const DESCRIPTION: &'static str = "Adopt the films and episodes already in a Library: \
-        match each film or show folder to a Title (creating it if none matches), record its \
-        video files as media files and mark their Parts available. An episode's season and \
-        number come from its file name or season folder. Never changes files on \
-        disk. Safe to rerun; files recorded before are counted as known. Lists what it could \
-        not match and why. Recorded files missing from disk are marked gone and their Parts \
-        are missing again; it refuses instead, changing nothing, when the root is empty or \
-        more than the Library's max_gone_percent are missing, unless confirm_gone is set.";
+    const DESCRIPTION: &'static str = "Adopt the films and episodes already in the \
+        Library's Roots: tell film folders from show folders, match each to a Title \
+        (creating it if none matches), record its video files as media files and mark their \
+        Parts available. An episode's season and number come from its file name or season \
+        folder. Never changes files on disk. Safe to rerun; files recorded before are \
+        counted as known. Lists what it could not match and why. Recorded files missing from \
+        disk are marked gone and their Parts are missing again; it refuses instead, \
+        changing nothing in that Root, when the Root is empty or more than max_gone_percent \
+        are missing, unless confirm_gone is set.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -78,39 +87,86 @@ impl Operation for LibraryScan {
         _: CallContext,
         input: LibraryScanInput,
     ) -> Result<LibraryScanOutput, OperationError> {
-        let library = self.libraries.borrow().get(&input.library_id).cloned();
-        let Some(library) = library else {
-            return Err(OperationError::new(
-                ErrorKind::NotFound,
-                format!("library {}", input.library_id),
-            )
-            .with_hint("config_list with kind library shows the Libraries and their errors"));
+        let Some(library) = self.placement.library() else {
+            return Err(no_library());
         };
+        let roots: Vec<(RootId, PathBuf)> = match &input.root_id {
+            Some(id) => {
+                let Some(root) = library.root(id) else {
+                    return Err(
+                        OperationError::new(ErrorKind::NotFound, format!("root {id}")).with_hint(
+                            format!(
+                                "the Roots are {}",
+                                library
+                                    .roots
+                                    .keys()
+                                    .map(RootId::as_str)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ),
+                        ),
+                    );
+                };
+                vec![(id.clone(), root.path.clone())]
+            }
+            None => library
+                .roots
+                .iter()
+                .map(|(id, root)| (id.clone(), root.path.clone()))
+                .collect(),
+        };
+        let mut scanned = BTreeMap::new();
+        for (root_id, path) in roots {
+            let scan = self
+                .scan_root(&root_id, path, library.max_gone_percent, input.confirm_gone)
+                .await
+                .map_err(|error| OperationError {
+                    message: format!("root {root_id}: {}", error.message),
+                    ..error
+                })?;
+            scanned.insert(root_id, scan);
+        }
+        Ok(LibraryScanOutput { roots: scanned })
+    }
+}
+
+/// What every operation that needs the Library answers when there is none.
+pub(crate) fn no_library() -> OperationError {
+    OperationError::new(ErrorKind::NotFound, "no Library is configured").with_hint(format!(
+        "add config/{}/{}.yaml; config_list with kind library shows its errors",
+        <Library as ConfigKind>::FOLDER,
+        Library::ID
+    ))
+}
+
+impl LibraryScan {
+    async fn scan_root(
+        &self,
+        root_id: &RootId,
+        root: PathBuf,
+        max_gone_percent: u8,
+        confirm_gone: bool,
+    ) -> Result<RootScan, OperationError> {
         let started = Instant::now();
-        let Library {
-            path: root,
-            kinds,
-            max_gone_percent,
-            ..
-        } = library;
-        let library_id = input.library_id.clone();
+        let id = root_id.clone();
         let recorded = self
             .store
-            .call(move |connection| media_file::live_paths(connection, &library_id))
+            .call(move |connection| media_file::live_paths(connection, &id))
             .await?;
         let recorded_count = recorded.len();
-        // Off the store's lock: only the adoption below holds it.
+        // Off the store's lock: only the adoption below holds it. A Root holds anything,
+        // so the walk tells film folders from show folders itself.
         let (walked, gone) = tokio::task::spawn_blocking(move || {
-            let walked = walk(&root, &kinds)?;
+            let walked = walk(&root, Kind::ALL)?;
             Ok::<_, WalkError>((walked, missing_from_disk(&root, recorded)))
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        if !input.confirm_gone {
+        if !confirm_gone {
             check_gone(gone.len(), recorded_count, walked.empty, max_gone_percent)?;
         }
         let walk_ms = started.elapsed().as_millis();
-        let library_id = input.library_id.clone();
+        let id = root_id.clone();
         let bus = self.bus.clone();
         let unmatched = walked.unmatched;
         let (adoption, unmatched, gone) = self
@@ -119,7 +175,7 @@ impl Operation for LibraryScan {
                 let adoption = record_scan(
                     connection,
                     &bus,
-                    &library_id,
+                    &id,
                     walked.films,
                     walked.shows,
                     &unmatched,
@@ -129,7 +185,7 @@ impl Operation for LibraryScan {
             })
             .await?;
         tracing::info!(
-            library = %input.library_id,
+            root = %root_id,
             adopted = adoption.adopted.len(),
             known = adoption.known,
             unmatched = unmatched.len(),
@@ -138,7 +194,7 @@ impl Operation for LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        Ok(LibraryScanOutput {
+        Ok(RootScan {
             adopted: adoption.adopted,
             known: adoption.known,
             unmatched,
@@ -158,7 +214,7 @@ fn missing_from_disk(root: &Path, recorded: Vec<LibraryPath>) -> Vec<LibraryPath
         .collect()
 }
 
-/// An unmounted Library looks like one whose files were all deleted, so marking files gone
+/// An unmounted Root looks like one whose files were all deleted, so marking files gone
 /// stops at an empty root and at more than `max_percent` of the recorded files unless the
 /// caller confirms.
 fn check_gone(
@@ -170,11 +226,11 @@ fn check_gone(
     if gone == 0 {
         return Ok(());
     }
-    let hint = "check the Library is mounted, then rerun with confirm_gone: true";
+    let hint = "check the Root is mounted, then rerun with confirm_gone: true";
     if root_empty {
         return Err(OperationError::new(
             ErrorKind::Unavailable,
-            format!("the Library's root is empty but {recorded} media files are recorded there"),
+            format!("the Root is empty but {recorded} media files are recorded there"),
         )
         .with_hint(hint));
     }
@@ -182,8 +238,8 @@ fn check_gone(
         return Err(OperationError::new(
             ErrorKind::Conflict,
             format!(
-                "{gone} of {recorded} media files are missing from disk, more than the \
-                 Library's max_gone_percent ({max_percent}%)"
+                "{gone} of {recorded} media files are missing from disk, more than \
+                 max_gone_percent ({max_percent}%)"
             ),
         )
         .with_hint(hint));
@@ -193,8 +249,8 @@ fn check_gone(
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryUnmatchedOutput {
-    /// By Library; one never scanned is absent.
-    pub libraries: BTreeMap<LibraryId, Vec<Unmatched>>,
+    /// By Root; one never scanned is absent.
+    pub roots: BTreeMap<RootId, Vec<Unmatched>>,
 }
 
 pub struct LibraryUnmatched {
@@ -203,7 +259,7 @@ pub struct LibraryUnmatched {
 
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
-    const DESCRIPTION: &'static str = "List what each Library's last library_scan could not \
+    const DESCRIPTION: &'static str = "List what each Root's last library_scan could not \
         match and why.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -214,64 +270,63 @@ impl Operation for LibraryUnmatched {
         _: CallContext,
         _: NoInput,
     ) -> Result<LibraryUnmatchedOutput, OperationError> {
-        let libraries = self.store.call(unmatched_by_library).await?;
-        Ok(LibraryUnmatchedOutput { libraries })
+        let roots = self.store.call(unmatched_by_root).await?;
+        Ok(LibraryUnmatchedOutput { roots })
     }
 }
 
-fn unmatched_by_library(
+fn unmatched_by_root(
     connection: &mut Connection,
-) -> Result<BTreeMap<LibraryId, Vec<Unmatched>>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT library_id, path, reason FROM library_unmatched ORDER BY library_id, path",
-    )?;
+) -> Result<BTreeMap<RootId, Vec<Unmatched>>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT root_id, path, reason FROM library_unmatched ORDER BY root_id, path")?;
     let rows = statement.query_map([], |row| {
         let reason: String = row.get(2)?;
         let reason = reason.parse::<Unmatchable>().map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
         })?;
         Ok((
-            LibraryId::new(row.get::<_, String>(0)?),
+            RootId::new(row.get::<_, String>(0)?),
             Unmatched {
                 path: LibraryPath::new(row.get::<_, String>(1)?),
                 reason,
             },
         ))
     })?;
-    let mut libraries: BTreeMap<LibraryId, Vec<Unmatched>> = BTreeMap::new();
+    let mut roots: BTreeMap<RootId, Vec<Unmatched>> = BTreeMap::new();
     for row in rows {
-        let (library_id, unmatched) = row?;
-        libraries.entry(library_id).or_default().push(unmatched);
+        let (root_id, unmatched) = row?;
+        roots.entry(root_id).or_default().push(unmatched);
     }
-    Ok(libraries)
+    Ok(roots)
 }
 
-/// Adopts what the walk found, marks `gone` files gone, replaces the Library's unmatched
+/// Adopts what the walk found, marks `gone` files gone, replaces the Root's unmatched
 /// list and appends the one `library_scanned` Event, in one transaction.
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
-    library_id: &LibraryId,
+    root_id: &RootId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
     unmatched: &[Unmatched],
     gone: &[LibraryPath],
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
-    let adoption = media_file::adopt(&transaction, library_id, films, shows)?;
-    // After adopting: a file moved within the Library keeps its Part available.
-    media_file::mark_gone(&transaction, library_id, gone)?;
+    let adoption = media_file::adopt(&transaction, root_id, films, shows)?;
+    // After adopting: a file moved within the Root keeps its Part available.
+    media_file::mark_gone(&transaction, root_id, gone)?;
     transaction.execute(
-        "DELETE FROM library_unmatched WHERE library_id = ?1",
-        [library_id.as_str()],
+        "DELETE FROM library_unmatched WHERE root_id = ?1",
+        [root_id.as_str()],
     )?;
     {
         let mut insert = transaction.prepare(
-            "INSERT OR IGNORE INTO library_unmatched (library_id, path, reason) VALUES (?1, ?2, ?3)",
+            "INSERT OR IGNORE INTO library_unmatched (root_id, path, reason) VALUES (?1, ?2, ?3)",
         )?;
         for skipped in unmatched {
             insert.execute((
-                library_id.as_str(),
+                root_id.as_str(),
                 skipped.path.as_str(),
                 skipped.reason.as_str(),
             ))?;
@@ -283,7 +338,7 @@ fn record_scan(
         .map(|a| a.title_id.clone())
         .collect();
     let event = Event::LibraryScanned {
-        library_id: library_id.clone(),
+        root_id: root_id.clone(),
         titles: u32::try_from(titles.len()).unwrap_or(u32::MAX),
         adopted: u32::try_from(adoption.adopted.len()).unwrap_or(u32::MAX),
         known: adoption.known,
@@ -352,7 +407,7 @@ fn season_folder(name: &str) -> Option<u32> {
 }
 
 /// One level of film or show folders under the root, plus films loose at the root. The
-/// Library's Kinds decide: with films and shows both, a folder holding a season folder or
+/// Kinds decide: with films and shows both, a folder holding a season folder or
 /// a file named like an episode is a show's. A film folder's subfolders hold extras, as
 /// do a show folder's other than its season folders, so they are not entered.
 fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
@@ -556,7 +611,7 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walk
     });
 }
 
-/// Which show Kind a new Title gets: the Library's only one, else what the names say. A
+/// Which show Kind a new Title gets: the only one, else what the names say. A
 /// wrong guess costs little: the Want and the match set the Kind.
 fn show_kind(shows: &[Kind], files: &[EpisodeFile]) -> Kind {
     let holds = |kind| shows.contains(&kind);
@@ -635,18 +690,18 @@ mod tests {
         kinds: &[Kind],
     ) -> (Adoption, Vec<Unmatched>) {
         let walked = walk(root, kinds).unwrap();
-        let library_id = LibraryId::new("films");
+        let root_id = RootId::new("films");
         let bus = bus.clone();
         let unmatched = walked.unmatched;
         let root = root.to_owned();
         store
             .call(move |connection| {
-                let recorded = media_file::live_paths(connection, &library_id)?;
+                let recorded = media_file::live_paths(connection, &root_id)?;
                 let gone = missing_from_disk(&root, recorded);
                 let adoption = record_scan(
                     connection,
                     &bus,
-                    &library_id,
+                    &root_id,
                     walked.films,
                     walked.shows,
                     &unmatched,
@@ -659,9 +714,9 @@ mod tests {
     }
 
     async fn listed(store: &Store) -> Vec<String> {
-        let libraries = store.call(unmatched_by_library).await.unwrap();
-        libraries
-            .get(&LibraryId::new("films"))
+        let roots = store.call(unmatched_by_root).await.unwrap();
+        roots
+            .get(&RootId::new("films"))
             .into_iter()
             .flatten()
             .map(|u| u.path.as_str().to_owned())
@@ -706,7 +761,6 @@ mod tests {
                     ids: bowerbird_core::ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
-                    library_id: LibraryId::new("films"),
                 };
                 want::add(connection, &EventBus::default(), input)
             })
@@ -762,7 +816,7 @@ mod tests {
         assert_eq!(parts[0].state, PartState::Available);
 
         let summary = |adopted, known| Event::LibraryScanned {
-            library_id: LibraryId::new("films"),
+            root_id: RootId::new("films"),
             titles: adopted,
             adopted,
             known,
@@ -1050,7 +1104,6 @@ mod tests {
             ids: bowerbird_core::ExternalIds::default(),
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
-            library_id: LibraryId::new("films"),
         }
     }
 
@@ -1108,6 +1161,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             status: None,
+            facts: Default::default(),
         };
         let severance = metadata(
             Kind::Series,

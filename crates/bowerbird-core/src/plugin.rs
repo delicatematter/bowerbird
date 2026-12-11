@@ -20,7 +20,7 @@ pub use download_client::{
 pub use indexer_protocol::{IndexerProtocol, SearchQuery};
 pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{
-    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TitleQuery,
+    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata, TitleQuery,
 };
 pub use parser::Parser;
 pub use placer::{DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath};

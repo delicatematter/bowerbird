@@ -111,6 +111,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
               </>
             )}
           </p>
+          {title.tags.length > 0 && <p className="muted">{title.tags.join(" · ")}</p>}
           <Wants wants={wants} seasons={seasons} onChanged={changed} />
           {notice && <p className="notice">{notice}</p>}
         </div>
@@ -178,8 +179,8 @@ function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: (notice?
           <div className="want-line">
             <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
             <span>
-              {scopeLabel(want.scope, want.title.kind)} · Profile <b>{want.profile_id}</b> · Library{" "}
-              <b>{want.library_id}</b> · added {dateLabel(want.added_at)}
+              {scopeLabel(want.scope, want.title.kind)} · Profile <b>{want.profile_id}</b> · added{" "}
+              {dateLabel(want.added_at)}
             </span>
             {isShow(want.title.kind) && episodes.length > 0 && editing !== want.id && (
               <button type="button" onClick={() => setEditing(want.id)}>
@@ -420,7 +421,7 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
     const slash = file.path.lastIndexOf("/");
     if (slash < 0) return [];
     const folder = file.path.slice(0, slash + 1);
-    return (loaded.value.libraries[file.library_id] ?? []).filter(
+    return (loaded.value.roots[file.root_id] ?? []).filter(
       (unmatched) => unmatched.reason === "extra_video" && unmatched.path.startsWith(folder),
     );
   });
@@ -521,7 +522,7 @@ function Files({ files }: { files: MediaFile[] }) {
         <li key={file.id}>
           <code>{file.path}</code>
           <span className="muted">
-            {fileLabel(file)} · Library {file.library_id}
+            {fileLabel(file)} · in {file.root_id}
           </span>
         </li>
       ))}

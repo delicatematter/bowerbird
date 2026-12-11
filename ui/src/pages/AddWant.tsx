@@ -139,31 +139,23 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   }, [pick.kind, pick.tmdb_id]);
 
   const [profile, setProfile] = useState<string>();
-  const [library, setLibrary] = useState<string>();
   const [scope, setScope] = useState<Scope>({ selection: "all", future: true });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<OperationError>();
   const [unmatched, setUnmatched] = useState<{ want: Want; error: OperationError }>();
 
-  // `want_add` refuses a Library that does not hold the Kind.
-  const libraries =
-    choices.status === "ready"
-      ? choices.value.libraries.filter((l) => !l.kinds || l.kinds.includes(pick.kind))
-      : [];
-
-  // Pick the first of each once they load, so a person with one Library never has to.
+  // Pick one once they load, so a person who does not care never has to.
   useEffect(() => {
     if (choices.status !== "ready") return;
     const { profiles } = choices.value;
     setProfile((current) => current ?? profiles.find((p) => p.id === "1080p")?.id ?? profiles[0]?.id);
-    setLibrary((current) => current ?? libraries[0]?.id);
   }, [choices.status]);
 
   const episodes = lookup.status === "ready" ? lookup.value : [];
   const wanted = episodes.filter((episode) => inScope(scope, episode)).length;
 
   const save = async () => {
-    if (!profile || !library) return;
+    if (!profile) return;
     setSaving(true);
     setError(undefined);
     try {
@@ -174,7 +166,6 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
         ids: pick.tmdb_id != null ? { tmdb_id: pick.tmdb_id } : {},
         scope: show ? scope : undefined,
         profile_id: profile,
-        library_id: library,
       });
       if (pick.tmdb_id != null) {
         // Matching now fills in the episodes. The Want is saved either way: a failure is a notice.
@@ -244,25 +235,6 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
             ))}
           </div>
 
-          <h3>Library</h3>
-          {libraries.length === 0 ? (
-            <ErrorBox
-              error={{
-                kind: "invalid_input",
-                message: `No Library takes this kind (${KIND_LABEL[pick.kind]}).`,
-                hint: "Add one in config/libraries/, or add this kind to the kinds of one there.",
-              }}
-            />
-          ) : (
-            <select value={library} onChange={(event) => setLibrary(event.target.value)}>
-              {libraries.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.path ? `${item.id} · ${item.path}` : item.id}
-                </option>
-              ))}
-            </select>
-          )}
-
           {show && (
             <>
               <h3>Episodes</h3>
@@ -279,7 +251,7 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
 
           {error && <ErrorBox error={error} />}
           <div className="actions">
-            <button type="button" className="primary" onClick={save} disabled={saving || !profile || !library}>
+            <button type="button" className="primary" onClick={save} disabled={saving || !profile}>
               {saving ? "Adding…" : show ? "Want this show" : "Want this film"}
             </button>
           </div>

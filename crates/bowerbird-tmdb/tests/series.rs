@@ -104,13 +104,13 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let (profiles, libraries) = bowerbird_rules::fake::want_add_choices(&["tv", "tv2"]);
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries).unwrap();
+    let profiles = bowerbird_rules::fake::want_add_profiles();
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
 
     let add = json!({"kind": "series", "name": "severance",
-                     "profile_id": "1080p", "library_id": "tv"});
+                     "profile_id": "1080p"});
     let want = call(&registry, "want_add", add).await;
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     let title = &matched["want"]["title"];
@@ -125,14 +125,11 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(pilot["release_dates"]["air"], "2022-02-18");
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
-    // The same show again, in another Library: one Want per Title, so it changes.
-    let moved = json!({"kind": "series", "name": "severance",
-                       "profile_id": "1080p", "library_id": "tv2"});
-    let changed = call(&registry, "want_add", moved).await;
-    assert_eq!(
-        (&changed["id"], &changed["library_id"]),
-        (&want["id"], &json!("tv2"))
-    );
+    // The same show again: one Want per Title, so it changes.
+    let again = json!({"kind": "series", "name": "severance",
+                       "profile_id": "1080p"});
+    let changed = call(&registry, "want_add", again).await;
+    assert_eq!(changed["id"], want["id"]);
 
     // Episode 10 was found and placed before TMDB moved its date.
     let finale_id = part(parts, 2, 10)["id"].as_str().unwrap().to_owned();
@@ -176,7 +173,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     // Wanted again after a cancel: the same Title, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
     let again = json!({"kind": "series", "name": "severance", "scope": {"future": false},
-                       "profile_id": "1080p", "library_id": "tv2"});
+                       "profile_id": "1080p"});
     let readded = call(&registry, "want_add", again).await;
     let matched = call(&registry, "want_match", json!({"want_id": readded["id"]})).await;
     assert_eq!(matched["want"]["title"]["id"], title["id"]);

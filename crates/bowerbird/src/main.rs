@@ -63,18 +63,19 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
-    let libraries = config.kind::<bowerbird_core::Library>()?;
+    let libraries = config.kind_validated(bowerbird_library::validate_library(&scripts))?;
+    let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
     let profiles = Profiles::new(
         config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
         &scripts,
     );
     bowerbird_rules::register(&mut registry, &profiles)?;
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries)?;
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
     let indexers: Arc<dyn Indexers> = Arc::new(move || torznab.indexers());
-    bowerbird_library::register(&mut registry, &store, &bus, libraries.clone())?;
+    bowerbird_library::register(&mut registry, &store, &bus, &placement)?;
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
@@ -96,7 +97,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         store.clone(),
         bus.clone(),
         plugins(Arc::new(tmdb), indexers, profiles, download_client),
-        libraries,
+        placement,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let events = Events::new(webhooks, webhook_sinks, store.clone(), bus, http);

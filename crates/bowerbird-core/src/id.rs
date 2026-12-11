@@ -320,6 +320,7 @@ config_id! {
     IndexerId,
     ProfileId,
     LibraryId,
+    RootId,
     WebhookId,
     WebhookSinkId,
 }

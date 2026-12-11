@@ -1,0 +1,269 @@
+//! Tags and the Classifier that fills them from metadata.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::plugin::TitleFacts;
+use crate::text_enum;
+use crate::title::Kind;
+
+/// A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
+/// and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct Tag(String);
+
+impl Tag {
+    /// Lowercases and joins the words with `-`; `None` when nothing is left.
+    pub fn new(raw: &str) -> Option<Self> {
+        let mut tag = String::with_capacity(raw.len());
+        for c in raw.chars().flat_map(char::to_lowercase) {
+            if c.is_alphanumeric() {
+                tag.push(c);
+            } else if !tag.is_empty() && !tag.ends_with('-') {
+                tag.push('-');
+            }
+        }
+        while tag.ends_with('-') {
+            tag.pop();
+        }
+        (!tag.is_empty()).then_some(Self(tag))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Tag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Normalizes too, so `"Stand Up"` from a person is `stand-up` like any other.
+impl<'de> Deserialize<'de> for Tag {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        Self::new(&raw)
+            .ok_or_else(|| serde::de::Error::custom(format!("{raw:?} holds no letter or digit")))
+    }
+}
+
+text_enum! {
+    /// Where a Title's Tag comes from. A refresh replaces only the Classifier's.
+    pub enum TagOrigin ("tag origin") {
+        Classifier = "classifier",
+        /// A person or agent added it.
+        Added = "added",
+        /// A person or agent took it away; the Classifier does not bring it back.
+        Removed = "removed",
+    }
+}
+
+/// The Classifier: every Tag the metadata supports. Kind and decade always; the rest only
+/// when the metadata names them.
+pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<Tag> {
+    let mut tags = BTreeSet::new();
+    let mut add = |raw: &str| tags.extend(Tag::new(raw));
+    add(match kind {
+        Kind::Film => "film",
+        Kind::Series => "show",
+        Kind::DailyShow => "daily",
+        Kind::Anime => "anime",
+    });
+    if kind.is_show() {
+        add("show");
+    }
+    if let Some(year) = year {
+        add(&format!("{}s", year / 10 * 10));
+    }
+    for genre in &facts.genres {
+        add(genre);
+    }
+    for studio in &facts.studios {
+        add(studio);
+    }
+    for country in &facts.countries {
+        add(country);
+    }
+    if let Some(code) = &facts.original_language {
+        add(language_name(code).unwrap_or(code));
+    }
+    let named = |words: &[&str]| {
+        facts
+            .genres
+            .iter()
+            .chain(&facts.keywords)
+            .any(|said| words.contains(&Tag::new(said).as_ref().map_or("", Tag::as_str)))
+    };
+    if named(&["stand-up", "standup", "stand-up-comedy", "stand-up-special"]) {
+        add("standup");
+    }
+    if named(&["documentary", "docuseries"]) {
+        add("documentary");
+    }
+    if kind == Kind::Anime || named(&["animation", "anime", "animated"]) {
+        add("animation");
+    }
+    if named(&["kids", "family", "children", "children-s"]) {
+        add("kids");
+    }
+    tags
+}
+
+/// ISO 639-1 codes TMDB gives as `original_language`, as the words Release names use.
+fn language_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "ar" => "arabic",
+        "cn" | "zh" => "chinese",
+        "cs" => "czech",
+        "da" => "danish",
+        "de" => "german",
+        "el" => "greek",
+        "en" => "english",
+        "es" => "spanish",
+        "fa" => "persian",
+        "fi" => "finnish",
+        "fr" => "french",
+        "he" => "hebrew",
+        "hi" => "hindi",
+        "hu" => "hungarian",
+        "id" => "indonesian",
+        "is" => "icelandic",
+        "it" => "italian",
+        "ja" => "japanese",
+        "ko" => "korean",
+        "nl" => "dutch",
+        "no" | "nb" => "norwegian",
+        "pl" => "polish",
+        "pt" => "portuguese",
+        "ro" => "romanian",
+        "ru" => "russian",
+        "sv" => "swedish",
+        "ta" => "tamil",
+        "te" => "telugu",
+        "th" => "thai",
+        "tr" => "turkish",
+        "uk" => "ukrainian",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(genres: &[&str], keywords: &[&str]) -> TitleFacts {
+        TitleFacts {
+            genres: genres.iter().map(|g| (*g).to_owned()).collect(),
+            keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+            ..TitleFacts::default()
+        }
+    }
+
+    fn words(tags: BTreeSet<Tag>) -> Vec<String> {
+        tags.into_iter().map(|tag| tag.0).collect()
+    }
+
+    #[test]
+    fn tags_are_plain_lowercase_words() {
+        for (raw, tag) in [
+            ("Science Fiction", Some("science-fiction")),
+            ("Action & Adventure", Some("action-adventure")),
+            ("Warner Bros. Pictures", Some("warner-bros-pictures")),
+            ("  Stand-Up  ", Some("stand-up")),
+            ("US", Some("us")),
+            ("Amélie", Some("amélie")),
+            ("&", None),
+        ] {
+            assert_eq!(Tag::new(raw).map(|t| t.0).as_deref(), tag, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn the_classifier_reads_everything_the_metadata_says() {
+        let cases: &[(Kind, Option<u16>, TitleFacts, &[&str])] = &[
+            (Kind::Film, None, TitleFacts::default(), &["film"]),
+            (
+                Kind::Film,
+                Some(1972),
+                TitleFacts {
+                    genres: vec!["Drama".into(), "Crime".into()],
+                    studios: vec!["Paramount".into()],
+                    original_language: Some("en".into()),
+                    countries: vec!["US".into()],
+                    keywords: vec!["mafia".into()],
+                },
+                &[
+                    "1970s",
+                    "crime",
+                    "drama",
+                    "english",
+                    "film",
+                    "paramount",
+                    "us",
+                ],
+            ),
+            (
+                Kind::Film,
+                Some(2021),
+                facts(&["Comedy"], &["stand-up comedy"]),
+                &["2020s", "comedy", "film", "standup"],
+            ),
+            (
+                Kind::Film,
+                Some(2019),
+                facts(&["Documentary"], &[]),
+                &["2010s", "documentary", "film"],
+            ),
+            (
+                Kind::Film,
+                Some(1995),
+                facts(&["Animation", "Family"], &[]),
+                &["1990s", "animation", "family", "film", "kids"],
+            ),
+            (
+                Kind::Series,
+                Some(2008),
+                facts(&["Kids"], &[]),
+                &["2000s", "kids", "show"],
+            ),
+            (
+                Kind::Anime,
+                Some(2013),
+                TitleFacts {
+                    original_language: Some("ja".into()),
+                    ..facts(&["Action & Adventure"], &[])
+                },
+                &[
+                    "2010s",
+                    "action-adventure",
+                    "animation",
+                    "anime",
+                    "japanese",
+                    "show",
+                ],
+            ),
+            (
+                Kind::DailyShow,
+                None,
+                TitleFacts {
+                    original_language: Some("xx".into()),
+                    ..facts(&["Talk"], &[])
+                },
+                &["daily", "show", "talk", "xx"],
+            ),
+        ];
+        for (kind, year, facts, expected) in cases {
+            assert_eq!(
+                words(classify(*kind, *year, facts)),
+                *expected,
+                "{kind} {year:?} {facts:?}"
+            );
+        }
+    }
+}

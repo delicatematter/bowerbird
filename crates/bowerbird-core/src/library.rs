@@ -1,35 +1,44 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
-use crate::id::LibraryId;
+use crate::id::{ConfigItemId, LibraryId, RootId};
 use crate::storage::Storage;
 use crate::text_enum;
-use crate::title::Kind;
 
-/// A destination directory tree for placed files, defined in `config/libraries/<id>.yaml`.
+/// The one Library: the Roots it spans, the Placement script that picks one for a Title,
+/// and how placed files are named. Its file is `config/library/library.yaml`; an item
+/// under any other id is ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// Absolute path of the tree's root.
-    pub path: PathBuf,
-    /// The Kinds of Title it holds; `want_add` refuses any other. Default: every Kind.
-    #[serde(default = "every_kind")]
-    pub kinds: Vec<Kind>,
+    pub roots: BTreeMap<RootId, Root>,
+    /// Where a Title goes when the Placement script names no Root, an unknown one, or fails.
+    pub default_root: RootId,
+    /// The Placement script: Rhai that sees `tags` (an array of words), `kind`, `year` and
+    /// `title`, and evaluates to a Root's name, or to nothing for the default, e.g.
+    /// `if tags.contains("standup") { "standup" } else if kind != "film" { "shows" }`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub placement_script: String,
     #[serde(default)]
     pub naming: NamingScheme,
-    #[serde(default)]
-    pub storage: Storage,
-    /// The most of its media files, in percent, one `library_scan` may find missing from
-    /// disk before it asks for `confirm_gone`. Default 10.
+    /// The most of a Root's media files, in percent, one `library_scan` may find missing
+    /// from disk before it asks for `confirm_gone`. Default 10.
     #[serde(default = "default_max_gone_percent")]
     pub max_gone_percent: u8,
 }
 
-fn every_kind() -> Vec<Kind> {
-    Kind::ALL.to_vec()
+/// A place on disk the Library spans.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Root {
+    /// Absolute.
+    pub path: PathBuf,
+    #[serde(default)]
+    pub storage: Storage,
 }
 
 fn default_max_gone_percent() -> u8 {
@@ -37,30 +46,48 @@ fn default_max_gone_percent() -> u8 {
 }
 
 impl Library {
-    pub fn holds(&self, kind: Kind) -> bool {
-        self.kinds.contains(&kind)
+    /// The id of the one Library item.
+    pub const ID: &'static str = "library";
+
+    /// The one Library among the loaded items.
+    pub fn of(items: &BTreeMap<LibraryId, Library>) -> Option<&Library> {
+        items.get(&LibraryId::new(Self::ID))
+    }
+
+    pub fn root(&self, id: &RootId) -> Option<&Root> {
+        self.roots.get(id)
     }
 }
 
 impl ConfigKind for Library {
     const KEY: &'static str = "library";
-    const FOLDER: &'static str = "libraries";
+    const FOLDER: &'static str = "library";
     type Id = LibraryId;
 
     fn validate(&self) -> Vec<ValidationError> {
-        let mut errors = self.storage.validate("storage");
-        // Relative to what would depend on the working directory of whoever applied it.
-        if !self.path.is_absolute() {
-            errors.push(ValidationError::new("path", "must be absolute"));
+        let mut errors = Vec::new();
+        if self.roots.is_empty() {
+            errors.push(ValidationError::new("roots", "must name at least one Root"));
         }
-        if self.kinds.is_empty() {
+        for (id, root) in &self.roots {
+            let field = format!("roots.{id}");
+            if let Err(message) = ConfigItemId::try_new(id.as_str()) {
+                errors.push(ValidationError::new(field.clone(), message));
+            }
+            errors.extend(root.storage.validate(&format!("{field}.storage")));
+            // Relative to what would depend on the working directory of whoever applied it.
+            if !root.path.is_absolute() {
+                errors.push(ValidationError::new(
+                    format!("{field}.path"),
+                    "must be absolute",
+                ));
+            }
+        }
+        if !self.roots.is_empty() && !self.roots.contains_key(&self.default_root) {
             errors.push(ValidationError::new(
-                "kinds",
-                "must name a Kind; leave it out for every Kind",
+                "default_root",
+                format!("no Root named {}", self.default_root),
             ));
-        }
-        if (1..self.kinds.len()).any(|i| self.kinds[..i].contains(&self.kinds[i])) {
-            errors.push(ValidationError::new("kinds", "names a Kind twice"));
         }
         if self.max_gone_percent > 100 {
             errors.push(ValidationError::new("max_gone_percent", "must be 0 to 100"));
@@ -99,7 +126,7 @@ impl ConfigKind for Library {
     }
 }
 
-/// Where a placed file goes inside its Library: `<folder>/<file>.<extension>`. Each
+/// Where a placed file goes inside its Root: `<folder>/<file>.<extension>`. Each
 /// template is text with `{token}`s; a bracket pair left empty (no year) is dropped.
 /// The default is what Radarr writes, so the films already on disk follow it. An episode
 /// goes to `<folder>/<season_folder>/<episode_file>.<extension>`.
@@ -179,16 +206,40 @@ mod tests {
 
     fn library(folder: &str, file: &str) -> Library {
         Library {
-            path: "/films".into(),
-            kinds: vec![Kind::Film],
+            roots: BTreeMap::from([(
+                RootId::new("films"),
+                Root {
+                    path: "/films".into(),
+                    storage: Storage::default(),
+                },
+            )]),
+            default_root: RootId::new("films"),
+            placement_script: String::new(),
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),
                 ..NamingScheme::default()
             },
-            storage: Storage::default(),
             max_gone_percent: 10,
         }
+    }
+
+    #[test]
+    fn roots_are_checked() {
+        let mut bad = library("{title}", "{title}");
+        bad.default_root = RootId::new("shows");
+        bad.roots.insert(
+            RootId::new("Standup"),
+            Root {
+                path: "standup".into(),
+                storage: Storage::default(),
+            },
+        );
+        let fields: Vec<String> = bad.validate().into_iter().map(|e| e.field).collect();
+        assert_eq!(
+            fields,
+            ["roots.Standup", "roots.Standup.path", "default_root"]
+        );
     }
 
     #[test]

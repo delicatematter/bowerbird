@@ -10,10 +10,10 @@ use bowerbird_core::plugin::{
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, KindReceiver, Library, OperationError, Part, PartState,
-    Profile, Release, Title, Want, date,
+    ErrorKind, Event, EventBus, Kind, Library, OperationError, Part, PartState, Profile, Release,
+    Title, Want, date,
 };
-use bowerbird_library::{MediaFile, NewMediaFile, media_file, naming};
+use bowerbird_library::{MediaFile, NewMediaFile, PlacementScript, RootChoice, media_file, naming};
 use bowerbird_rules::OnDisk;
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError, WantSettings, warning};
@@ -47,7 +47,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
-    libraries: KindReceiver<Library>,
+    placement: PlacementScript,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
     comb: Mutex<Comb>,
@@ -110,7 +110,7 @@ impl Engine {
         store: Store,
         bus: EventBus,
         plugins: Plugins,
-        libraries: KindReceiver<Library>,
+        placement: PlacementScript,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -126,7 +126,7 @@ impl Engine {
                 store,
                 bus,
                 plugins,
-                libraries,
+                placement,
                 wake: Notify::new(),
             }),
         }
@@ -1544,25 +1544,31 @@ impl Engine {
             }
             workspace.files
         };
-        let Some(library_id) = &title.library_id else {
+        let Some((library, choice)) = self.choose_root(title).await else {
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "library",
                 StepOutcome::Failed,
-                "the Title has no Library",
+                "no Library in config",
             ));
             return Placing::NeedsHelp(steps);
         };
-        let library = self.inner.libraries.borrow().get(library_id).cloned();
-        let Some(library) = library else {
+        steps.push(NewStepResult::new(
+            Stage::Place,
+            "placement script",
+            StepOutcome::Ok,
+            format!("Root {}: {}", choice.root_id, choice.reason),
+        ));
+        let Some(root) = library.root(&choice.root_id).cloned() else {
             steps.push(NewStepResult::new(
                 Stage::Place,
                 "library",
                 StepOutcome::Failed,
-                format!("no Library {library_id} in config"),
+                format!("no Root {} in config", choice.root_id),
             ));
             return Placing::NeedsHelp(steps);
         };
+        let root_id = choice.root_id;
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
             .into_iter()
@@ -1657,14 +1663,10 @@ impl Engine {
                     continue;
                 }
             };
-            let destination = DestinationPath::new(library.path.join(placed_path.as_str()));
+            let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
             let placed = match plugins
                 .placer
-                .place(
-                    SourcePath::new(&path),
-                    destination,
-                    library.storage.methods(),
-                )
+                .place(SourcePath::new(&path), destination, root.storage.methods())
                 .await
             {
                 Ok(placed) => placed,
@@ -1682,7 +1684,7 @@ impl Engine {
             for part in parts {
                 media_files.push(NewMediaFile {
                     part_id: part.id.clone(),
-                    library_id: library_id.clone(),
+                    root_id: root_id.clone(),
                     path: placed_path.clone(),
                     bytes: placed.bytes,
                     quality: parsed.quality,
@@ -1834,6 +1836,59 @@ impl Engine {
 }
 
 impl Engine {
+    /// The Library and the Root the Title's files go to. A Placement script that fails or
+    /// names no Root there is sends them to the default, says so in the log and appends
+    /// `placement_defaulted`: a bad script must never stop a placement.
+    async fn choose_root(&self, title: &Title) -> Option<(Library, RootChoice)> {
+        let id = title.id.clone();
+        let current = match self
+            .inner
+            .store
+            .call(move |connection| media_file::root_of_title(connection, &id))
+            .await
+        {
+            Ok(current) => current,
+            Err(error) => {
+                tracing::warn!(%error, title_id = %title.id, "reading where a Title's files are");
+                None
+            }
+        };
+        let placement = self.inner.placement.clone();
+        let owned = title.clone();
+        let chosen = tokio::task::spawn_blocking(move || {
+            let library = placement.library()?;
+            let choice = placement.choose(&owned, current.as_ref())?;
+            Some((library, choice))
+        })
+        .await;
+        let (library, choice) = match chosen {
+            Ok(chosen) => chosen?,
+            Err(error) => {
+                tracing::error!(%error, title_id = %title.id, "the Placement script panicked");
+                return None;
+            }
+        };
+        if let Some(reason) = &choice.defaulted {
+            tracing::warn!(title_id = %title.id, root_id = %choice.root_id, %reason,
+                "placement script defaulted to the default Root");
+            let event = Event::PlacementDefaulted {
+                title: title.clone(),
+                root_id: choice.root_id.clone(),
+                reason: reason.clone(),
+            };
+            match self
+                .inner
+                .store
+                .call(move |connection| bowerbird_store::event_log::append(connection, &event))
+                .await
+            {
+                Ok(logged) => self.inner.bus.publish(logged),
+                Err(error) => tracing::warn!(%error, "appending placement_defaulted"),
+            }
+        }
+        Some((library, choice))
+    }
+
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
     /// when `delete_removed_files` permits; their rows stay, marked gone, as history.
     /// Returns the Title and how many files were deleted.
@@ -1850,7 +1905,7 @@ impl Engine {
                     for file in media_file::live_of_title(&transaction, &title_id)? {
                         if !files
                             .iter()
-                            .any(|f| f.library_id == file.library_id && f.path == file.path)
+                            .any(|f| f.root_id == file.root_id && f.path == file.path)
                         {
                             files.push(file);
                         }
@@ -1858,7 +1913,7 @@ impl Engine {
                     for file in &files {
                         media_file::mark_gone(
                             &transaction,
-                            &file.library_id,
+                            &file.root_id,
                             std::slice::from_ref(&file.path),
                         )?;
                     }
@@ -1889,13 +1944,17 @@ impl Engine {
 
     /// The row already says replaced or gone; a file left behind is logged, not retried.
     async fn remove(&self, file: MediaFile) {
-        let library = self.inner.libraries.borrow().get(&file.library_id).cloned();
-        let Some(library) = library else {
-            tracing::warn!(library_id = %file.library_id, path = %file.path,
-                "a media file's Library is not in config; file left in place");
+        let root = self
+            .inner
+            .placement
+            .library()
+            .and_then(|library| library.root(&file.root_id).cloned());
+        let Some(root) = root else {
+            tracing::warn!(root_id = %file.root_id, path = %file.path,
+                "a media file's Root is not in config; file left in place");
             return;
         };
-        let path = library.path.join(file.path.as_str());
+        let path = root.path.join(file.path.as_str());
         match tokio::fs::remove_file(&path).await {
             Ok(()) => tracing::info!(path = %path.display(), "removed a media file"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

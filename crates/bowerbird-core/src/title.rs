@@ -1,7 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{LibraryId, ProfileId, TitleId};
+use crate::id::{ProfileId, TitleId};
+use crate::tag::Tag;
 use crate::text_enum;
 
 text_enum! {
@@ -40,15 +41,15 @@ pub struct Title {
     /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// Where a Want's files go, kept like the Profile.
-    #[serde(default)]
-    pub library_id: Option<LibraryId>,
     /// A show's newly announced episodes are wanted by themselves.
     #[serde(default)]
     pub follow: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     #[serde(default)]
     pub removed: bool,
+    /// The Classifier's, with what people added and without what they removed.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

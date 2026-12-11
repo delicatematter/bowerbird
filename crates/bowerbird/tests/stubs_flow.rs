@@ -107,12 +107,19 @@ indexers: {{feed_interval_minutes: 0.01}}
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
         };
         write("config/indexers/stubs.yaml", &indexer);
-        for library in ["films", "shows"] {
-            write(
-                &format!("config/libraries/{library}.yaml"),
-                &format!("path: '{data}/{library}'\nstorage: {{filesystem: plain}}\n"),
-            );
-        }
+        write(
+            "config/library/library.yaml",
+            &format!(
+                "roots:
+  films: {{path: '{data}/films', storage: {{filesystem: plain}}}}
+  shows: {{path: '{data}/shows', storage: {{filesystem: plain}}}}
+  standup: {{path: '{data}/standup', storage: {{filesystem: plain}}}}
+default_root: films
+placement_script: |
+  if tags.contains(\"standup\") {{ \"standup\" }} else if tags.contains(\"show\") {{ \"shows\" }}
+"
+            ),
+        );
         let child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
             .args(["serve", "--settings"])
             .arg(dir.join("settings.yaml"))
@@ -216,7 +223,7 @@ async fn a_film_want_is_placed_from_the_stubs() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add.clone()).await;
     assert_eq!(want["matched"], false, "{want}");
 
@@ -256,7 +263,7 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     let add = json!({"kind": "series", "name": "Breaking Bad",
                      "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
-                     "profile_id": "1080p", "library_id": "shows"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add.clone()).await;
 
     let placed = bowerbird.placed(&want["id"]).await;
@@ -279,13 +286,52 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
 }
 
 #[tokio::test]
+async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let mut placed = Vec::new();
+    for (name, year) in [("Bo Burnham: Inside", 2021), ("The Godfather", 1972)] {
+        let add = json!({"kind": "film", "name": name, "year": year, "profile_id": "1080p"});
+        let want = bowerbird.call("want_add", add).await;
+        placed.push(bowerbird.placed(&want["id"]).await);
+    }
+    let [standup, drama] = [&placed[0]["want"]["title"], &placed[1]["want"]["title"]];
+    let tags = |title: &Value| title["tags"].as_array().unwrap().clone();
+    assert!(tags(standup).contains(&json!("standup")), "{standup:#}");
+    assert!(tags(drama).contains(&json!("drama")), "{drama:#}");
+    let files = bowerbird.media_files(&standup["id"]).await;
+    assert!(
+        bowerbird.dir.join("standup").join(&files[0]).is_file(),
+        "{files:?}"
+    );
+    let files = bowerbird.media_files(&drama["id"]).await;
+    assert!(
+        bowerbird.dir.join("films").join(&files[0]).is_file(),
+        "{files:?}"
+    );
+
+    // Its file is in standup already, so taking the Tag away moves nothing.
+    let removed = bowerbird
+        .call(
+            "tag_remove",
+            json!({"title_id": standup["id"], "tag": "standup"}),
+        )
+        .await;
+    assert!(!tags(&removed).contains(&json!("standup")), "{removed:#}");
+    let explained = bowerbird
+        .call("placement_explain", json!({"title_id": standup["id"]}))
+        .await;
+    assert_eq!(explained["choice"]["root_id"], "standup", "{explained:#}");
+}
+
+#[tokio::test]
 async fn an_anime_episode_is_searched_by_its_absolute_number() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
     // S02E03 follows season 1's 25 episodes: the Indexer is asked for `Attack on Titan 28`.
     let add = json!({"kind": "anime", "name": "Attack on Titan",
                      "scope": {"selection": {"parts": [{"season": 2, "number": 3}]}, "future": false},
-                     "profile_id": "1080p", "library_id": "shows"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
     let placed = bowerbird.placed(&want["id"]).await;
@@ -312,7 +358,7 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
     let takes = Duration::from_secs(2)..Duration::from_secs(3);
     let bowerbird = Bowerbird::start_downloading_for(dir.path(), takes).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
     // The engine polls each second, so it sees the Download mid-way at least once.
@@ -387,7 +433,7 @@ async fn episodes_carry_their_names() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     let add = json!({"kind": "series", "name": "Breaking Bad",
                      "scope": {"selection": {"seasons": [1]}, "future": false},
-                     "profile_id": "1080p", "library_id": "shows"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
     let placed = bowerbird.placed(&want["id"]).await;
     let title = bowerbird
@@ -423,7 +469,7 @@ async fn a_stored_rar_set_is_unpacked_verified_and_placed() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     // The Stubs pack every Alien Release in a stored RAR set: .rar, .r00, .r01.
     let add = json!({"kind": "film", "name": "Alien", "year": 1979,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
     let placed = bowerbird.placed(&want["id"]).await;
@@ -479,7 +525,7 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
     let bowerbird = Bowerbird::start(dir.path()).await;
     // The Stubs put every Arrival Release behind a password.
     let add = json!({"kind": "film", "name": "Arrival", "year": 2016,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
     let started = Instant::now();
@@ -523,7 +569,7 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
     let mut wants = Vec::new();
     for (name, year, _, _) in films {
         let add = json!({"kind": "film", "name": name, "year": year,
-                         "profile_id": "1080p", "library_id": "films"});
+                         "profile_id": "1080p"});
         wants.push(bowerbird.call("want_add", add).await);
     }
     for ((name, year, group, reason), want) in films.into_iter().zip(&wants) {
@@ -580,7 +626,7 @@ async fn a_placed_download_is_kept_to_seed_by_default() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
     let placed = bowerbird.placed(&want["id"]).await;
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
@@ -602,7 +648,7 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
     let bowerbird =
         Bowerbird::start_with(dir.path(), QUICK, Indexer::Searched, AfterPlacing::Remove).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
     let placed = bowerbird.placed(&want["id"]).await;
 
@@ -643,7 +689,7 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
     let bowerbird =
         Bowerbird::start_with(dir.path(), takes, Indexer::QuietFeed, AfterPlacing::Keep).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
-                     "profile_id": "1080p", "library_id": "films"});
+                     "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
     let placed = bowerbird.placed(&want["id"]).await;

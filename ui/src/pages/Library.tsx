@@ -221,13 +221,13 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   );
 }
 
-/** What each Library's last scan left alone, so a film missing from the grid has a reason. */
+/** What each Root's last scan left alone, so a film missing from the grid has a reason. */
 function UnmatchedPanel() {
   const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
   if (loaded.status !== "ready") return null;
-  const { libraries } = loaded.value;
-  const shown = Object.keys(libraries)
-    .filter((id) => libraries[id].length > 0)
+  const { roots } = loaded.value;
+  const shown = Object.keys(roots)
+    .filter((id) => roots[id].length > 0)
     .sort();
   if (shown.length === 0) return null;
   return (
@@ -235,10 +235,10 @@ function UnmatchedPanel() {
       {shown.map((id) => (
         <details key={id}>
           <summary>
-            {libraries[id].length} in library <b>{id}</b> not matched at the last scan
+            {roots[id].length} in <b>{id}</b> not matched at the last scan
           </summary>
           <ul>
-            {libraries[id].map((file) => (
+            {roots[id].map((file) => (
               <li key={file.path}>
                 <code>{file.path}</code> <span className="muted">{UNMATCHABLE_LABEL[file.reason]}</span>
               </li>

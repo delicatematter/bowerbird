@@ -30,15 +30,11 @@ export function Wants({ state: asked }: { state: string | null }) {
     [state, version],
     (value) => value.running,
   );
-  // Ids alone ("1080p", "films") say little; their bounds and path say what they are.
+  // An id alone ("1080p") says little; its bounds say what it is.
   const choices = useChoices();
   const profileWordsById = new Map<string, string>();
-  const libraryPathById = new Map<string, string>();
   if (choices.status === "ready") {
     for (const profile of choices.value.profiles) profileWordsById.set(profile.id, profileWords(profile));
-    for (const library of choices.value.libraries) {
-      if (library.path) libraryPathById.set(library.id, library.path);
-    }
   }
 
   return (
@@ -79,7 +75,6 @@ export function Wants({ state: asked }: { state: string | null }) {
                 <th>State</th>
                 <th>What</th>
                 <th>Profile</th>
-                <th>Library</th>
                 <th>Added</th>
                 <th />
               </tr>
@@ -101,12 +96,6 @@ export function Wants({ state: asked }: { state: string | null }) {
                     {want.profile_id}
                     {profileWordsById.get(want.profile_id) && (
                       <span className="cell-note">{profileWordsById.get(want.profile_id)}</span>
-                    )}
-                  </td>
-                  <td>
-                    {want.library_id}
-                    {libraryPathById.get(want.library_id) && (
-                      <span className="cell-note">{libraryPathById.get(want.library_id)}</span>
                     )}
                   </td>
                   <td className="muted">{dateLabel(want.added_at)}</td>

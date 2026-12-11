@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{IndexerId, JobId, LibraryId, ReleaseId, WantId};
+use crate::id::{IndexerId, JobId, ReleaseId, RootId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::title::Title;
@@ -121,10 +121,16 @@ pub enum Event {
         title: Title,
         part: Part,
     },
-    /// A Library scan finished. One per scan, never one per file: a first scan adopts
+    /// The Placement script named no known Root for the Title, so it went to the default.
+    PlacementDefaulted {
+        title: Title,
+        root_id: RootId,
+        reason: String,
+    },
+    /// A scan of one Root finished. One per Root, never one per file: a first scan adopts
     /// hundreds of films at once.
     LibraryScanned {
-        library_id: LibraryId,
+        root_id: RootId,
         /// Titles that got a newly adopted media file.
         titles: u32,
         adopted: u32,
@@ -168,6 +174,7 @@ impl Event {
             Self::ReleaseRefused { .. } => "release_refused",
             Self::PartNeedsHelp { .. } => "part_needs_help",
             Self::PartAvailable { .. } => "part_available",
+            Self::PlacementDefaulted { .. } => "placement_defaulted",
             Self::LibraryScanned { .. } => "library_scanned",
             Self::FeedGap { .. } => "feed_gap",
         }
@@ -195,13 +202,12 @@ mod tests {
                     poster: None,
                     aliases: Vec::new(),
                     profile_id: None,
-                    library_id: None,
                     follow: false,
                     removed: false,
+                    tags: Vec::new(),
                 },
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
-                library_id: LibraryId::new("films"),
                 matched: false,
                 progress: WantProgress::default(),
                 added_at: "2026-12-11T00:00:00Z".into(),

@@ -13,6 +13,8 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Arrival", 329865, "tt2543164", "2016-11-11"),
     ("Back to the Future", 105, "tt0088763", "1985-07-03"),
     ("Blade Runner 2049", 335984, "tt1856101", "2017-10-06"),
+    // A stand-up special, for the Placement script.
+    ("Bo Burnham: Inside", 823754, "tt14544192", "2021-05-30"),
     ("Dune", 438631, "tt1160419", "2021-10-22"),
     ("Dune: Part Two", 693134, "tt15239678", "2024-03-01"),
     (
@@ -55,6 +57,128 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("WALL·E", 10681, "tt0910970", "2008-06-27"),
     ("Whiplash", 244786, "tt2582802", "2014-10-10"),
 ];
+
+/// What the Classifier reads: genres, studio or network, original language, country of
+/// origin and keywords, as TMDB words them. Titles not listed have none.
+const FACTS: &[(&str, Facts)] = &[
+    (
+        "Bo Burnham: Inside",
+        Facts {
+            genres: &["Comedy", "Music"],
+            studio: "Netflix",
+            language: "en",
+            country: "US",
+            keywords: &["stand-up comedy", "musical"],
+        },
+    ),
+    (
+        "The Godfather",
+        Facts {
+            genres: &["Drama", "Crime"],
+            studio: "Paramount Pictures",
+            language: "en",
+            country: "US",
+            keywords: &["mafia"],
+        },
+    ),
+    (
+        "Dune",
+        Facts {
+            genres: &["Science Fiction", "Adventure"],
+            studio: "Legendary Pictures",
+            language: "en",
+            country: "US",
+            keywords: &["based on novel or book"],
+        },
+    ),
+    (
+        "Amélie",
+        Facts {
+            genres: &["Comedy", "Romance"],
+            studio: "UGC",
+            language: "fr",
+            country: "FR",
+            keywords: &[],
+        },
+    ),
+    (
+        "Parasite",
+        Facts {
+            genres: &["Comedy", "Thriller", "Drama"],
+            studio: "Barunson E&A",
+            language: "ko",
+            country: "KR",
+            keywords: &[],
+        },
+    ),
+    (
+        "Spirited Away",
+        Facts {
+            genres: &["Animation", "Family", "Fantasy"],
+            studio: "Studio Ghibli",
+            language: "ja",
+            country: "JP",
+            keywords: &["anime"],
+        },
+    ),
+    (
+        "Toy Story",
+        Facts {
+            genres: &["Animation", "Family", "Comedy"],
+            studio: "Pixar",
+            language: "en",
+            country: "US",
+            keywords: &[],
+        },
+    ),
+    (
+        "Breaking Bad",
+        Facts {
+            genres: &["Drama", "Crime"],
+            studio: "AMC",
+            language: "en",
+            country: "US",
+            keywords: &[],
+        },
+    ),
+    (
+        "Severance",
+        Facts {
+            genres: &["Drama", "Mystery", "Sci-Fi & Fantasy"],
+            studio: "Apple TV+",
+            language: "en",
+            country: "US",
+            keywords: &[],
+        },
+    ),
+    (
+        "Attack on Titan",
+        Facts {
+            genres: &["Animation", "Action & Adventure"],
+            studio: "MBS",
+            language: "ja",
+            country: "JP",
+            keywords: &["anime"],
+        },
+    ),
+];
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Facts {
+    pub genres: &'static [&'static str],
+    pub studio: &'static str,
+    pub language: &'static str,
+    pub country: &'static str,
+    pub keywords: &'static [&'static str],
+}
+
+fn facts(name: &str) -> Facts {
+    FACTS
+        .iter()
+        .find(|(title, _)| *title == name)
+        .map(|(_, facts)| *facts)
+        .unwrap_or_default()
+}
 
 /// Films with one more Release, best of the lot for the built-in Profiles, that the torrent
 /// client stub mistreats: the Playground shows recovery from each without setup.
@@ -168,6 +292,7 @@ pub struct Film {
     pub title: &'static str,
     pub cinema: Date,
     pub misbehaving: Option<Misbehaviour>,
+    pub facts: Facts,
 }
 
 impl Film {
@@ -193,6 +318,7 @@ pub struct Show {
     /// Its Releases carry absolute numbers, not `S01E01`.
     pub anime: bool,
     pub seasons: Vec<Season>,
+    pub facts: Facts,
 }
 
 impl Show {
@@ -253,6 +379,7 @@ impl Catalogue {
                     .iter()
                     .find(|(name, _)| *name == title)
                     .map(|(_, misbehaviour)| *misbehaviour),
+                facts: facts(title),
             })
             .collect();
         let rows = SHOWS.iter().map(|row| (row, false));
@@ -287,6 +414,7 @@ impl Catalogue {
                         airing,
                         anime,
                         seasons,
+                        facts: facts(name),
                     }
                 },
             )

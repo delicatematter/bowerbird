@@ -123,9 +123,9 @@ fn explain(
         poster: None,
         aliases: Vec::new(),
         profile_id: None,
-        library_id: None,
         follow: false,
         removed: false,
+        tags: Vec::new(),
     };
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let parsed = parser.parse(name);

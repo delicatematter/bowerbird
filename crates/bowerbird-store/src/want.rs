@@ -3,12 +3,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
-use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, LoggedEvent,
-    Part, PartChange, PartNumber, PartState, Scope, Selection, Title, Want, WantProgress,
+    Part, PartChange, PartNumber, PartState, Scope, Selection, Tag, Title, Want, WantProgress,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -17,6 +17,7 @@ use serde::Serialize;
 
 use crate::event_log;
 use crate::store::StoreError;
+use crate::tag;
 
 /// A Want to add, with the Title as the user named it.
 #[derive(Debug, Clone)]
@@ -27,7 +28,6 @@ pub struct NewWant {
     pub ids: ExternalIds,
     pub scope: Scope,
     pub profile_id: ProfileId,
-    pub library_id: LibraryId,
 }
 
 /// Adds a Want, unmatched until a metadata source matches it, and publishes `want_added`.
@@ -58,12 +58,10 @@ pub fn add(
         None => insert_title(&transaction, &named)?,
     };
     transaction.execute(
-        "UPDATE title SET profile_id = ?2, library_id = ?3, follow = ?4, removed_at = NULL
-         WHERE id = ?1",
+        "UPDATE title SET profile_id = ?2, follow = ?3, removed_at = NULL WHERE id = ?1",
         (
             &title_id,
             input.profile_id.as_str(),
-            input.library_id.as_str(),
             follows(input.kind, &input.scope),
         ),
     )?;
@@ -159,8 +157,8 @@ pub fn match_title(
         refuse_held(&transaction, &same, Some(id))?;
         let own = want.title.id;
         transaction.execute(
-            "UPDATE title SET (profile_id, library_id, follow, removed_at) =
-                 (SELECT profile_id, library_id, follow, NULL FROM title WHERE id = ?2)
+            "UPDATE title SET (profile_id, follow, removed_at) =
+                 (SELECT profile_id, follow, NULL FROM title WHERE id = ?2)
              WHERE id = ?1",
             (&same, &own),
         )?;
@@ -188,6 +186,7 @@ pub fn match_title(
             aliases_json(&metadata.aliases)?,
         ),
     )?;
+    tag::classify_title(&transaction, &want.title.id, metadata)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
     merge_parts(
@@ -263,6 +262,7 @@ pub fn refresh_title(
             aliases_json(&metadata.aliases)?,
         ),
     )?;
+    tag::classify_title(&transaction, title_id, metadata)?;
     let followed = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
@@ -292,7 +292,7 @@ pub fn refresh_title(
                 })
             })
             .collect();
-        if !numbers.is_empty() && title.profile_id.is_some() && title.library_id.is_some() {
+        if !numbers.is_empty() && title.profile_id.is_some() {
             let scope = Scope {
                 selection: Selection::Chosen {
                     seasons: BTreeSet::new(),
@@ -714,8 +714,7 @@ pub struct TitleChange {
 }
 
 /// Changes a Title's Profile or whether it is followed, and publishes `title_changed`.
-/// A Title adopted from disk takes the Library of its files. Its Want, if any, follows
-/// along: same Profile, and `future` as followed.
+/// Its Want, if any, follows along: same Profile, and `future` as followed.
 pub fn set_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -740,33 +739,10 @@ pub fn set_title(
             "title {id} has no Profile; give profile_id"
         )));
     }
-    let library_id = match title.library_id.clone() {
-        Some(library_id) => Some(library_id),
-        None => transaction
-            .query_row(
-                "SELECT media_file.library_id FROM media_file
-                 JOIN part ON part.id = media_file.part_id
-                 WHERE part.title_id = ?1 ORDER BY media_file.id DESC LIMIT 1",
-                [id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .map(LibraryId::new),
-    };
-    if library_id.is_none() {
-        return Err(StoreError::Conflict(format!(
-            "title {id} has no Library and no files; ask for it with want_add"
-        )));
-    }
     let follow = change.follow.unwrap_or(title.follow);
     transaction.execute(
-        "UPDATE title SET profile_id = ?2, library_id = ?3, follow = ?4 WHERE id = ?1",
-        (
-            id,
-            profile_id.as_ref().map(ProfileId::as_str),
-            library_id.as_ref().map(LibraryId::as_str),
-            follow,
-        ),
+        "UPDATE title SET profile_id = ?2, follow = ?3 WHERE id = ?1",
+        (id, profile_id.as_ref().map(ProfileId::as_str), follow),
     )?;
     if let Some(want_id) = held_by(&transaction, id, None)? {
         let mut scope = get(&transaction, &want_id)?.scope;
@@ -833,7 +809,7 @@ fn sql_id(id: Option<u64>) -> Result<Option<i64>, rusqlite::Error> {
 pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     let row = connection
         .query_row(
-            &format!("{SELECT} WHERE want.id = ?1"),
+            &format!("{} WHERE want.id = ?1", select()),
             [&id],
             WantRow::read,
         )
@@ -844,7 +820,7 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
 
 /// Oldest first.
 pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    let mut statement = connection.prepare(&format!("{SELECT} ORDER BY want.id"))?;
+    let mut statement = connection.prepare(&format!("{} ORDER BY want.id", select()))?;
     let rows = statement.query_map([], WantRow::read)?;
     let mut wants = Vec::new();
     for row in rows {
@@ -1005,7 +981,8 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
 /// Wants no metadata source has matched yet, oldest first.
 pub fn unmatched(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE want.matched_at IS NULL ORDER BY want.id"
+        "{} WHERE want.matched_at IS NULL ORDER BY want.id",
+        select()
     ))?;
     let rows = statement.query_map([], WantRow::read)?;
     let mut wants = Vec::new();
@@ -1192,6 +1169,7 @@ fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, S
             sql_id(named.ids.tvdb_id)?,
         ),
     )?;
+    tag::classify_bare(connection, &id, named.kind, named.year)?;
     Ok(id)
 }
 
@@ -1503,11 +1481,15 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
             .map_err(|e| invalid(first + 8, e))?
             .unwrap_or_default(),
         profile_id: row.get::<_, Option<String>>(first + 9)?.map(ProfileId::new),
-        library_id: row
-            .get::<_, Option<String>>(first + 10)?
-            .map(LibraryId::new),
-        follow: row.get(first + 11)?,
-        removed: row.get(first + 12)?,
+        follow: row.get(first + 10)?,
+        removed: row.get(first + 11)?,
+        tags: {
+            let text: String = row.get(first + 12)?;
+            let mut tags: Vec<Tag> =
+                serde_json::from_str(&text).map_err(|e| invalid(first + 12, e))?;
+            tags.sort();
+            tags
+        },
     })
 }
 
@@ -1521,14 +1503,17 @@ fn aliases_json(aliases: &[String]) -> Result<Option<String>, StoreError> {
 
 const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
-     title.poster, title.aliases, title.profile_id, title.library_id, title.follow,
-     title.removed_at IS NOT NULL";
+     title.poster, title.aliases, title.profile_id, title.follow, title.removed_at IS NOT NULL,
+     (SELECT json_group_array(tag) FROM title_tag
+         WHERE title_tag.title_id = title.id AND origin != 'removed')";
 
-const SELECT: &str = "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at,
-        title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id,
-        title.tvdb_id, title.poster, title.aliases, title.profile_id, title.library_id,
-        title.follow, title.removed_at IS NOT NULL
-    FROM want JOIN title ON title.id = want.title_id";
+/// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
+fn select() -> String {
+    format!(
+        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at, {TITLE_COLUMNS}
+         FROM want JOIN title ON title.id = want.title_id"
+    )
+}
 
 /// A `want` row before its progress is counted from the Parts.
 struct WantRow {
@@ -1553,11 +1538,9 @@ impl WantRow {
 
     fn into_want(self, connection: &Connection) -> Result<Want, StoreError> {
         let parts = parts(connection, &self.title.id)?;
-        let (Some(profile_id), Some(library_id)) =
-            (self.title.profile_id.clone(), self.title.library_id.clone())
-        else {
+        let Some(profile_id) = self.title.profile_id.clone() else {
             return Err(StoreError::Conflict(format!(
-                "want {}: its Title has no Profile or Library",
+                "want {}: its Title has no Profile",
                 self.id
             )));
         };
@@ -1566,7 +1549,6 @@ impl WantRow {
             title: self.title,
             scope: self.scope,
             profile_id,
-            library_id,
             matched: self.matched,
             progress: WantProgress::of(parts.iter().map(|part| part.state)),
             added_at: self.added_at,
@@ -1619,7 +1601,7 @@ mod tests {
             .call(move |connection| {
                 connection.execute_batch(
                     "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
-                         library_id TEXT, replaced_by TEXT, gone_at TEXT)",
+                         root_id TEXT, replaced_by TEXT, gone_at TEXT)",
                 )?;
                 f(connection)
             })
@@ -1637,7 +1619,6 @@ mod tests {
             ids: ExternalIds::default(),
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
-            library_id: LibraryId::new("films"),
         }
     }
 
@@ -1681,6 +1662,7 @@ mod tests {
             ],
             poster: None,
             aliases: Vec::new(),
+            facts: Default::default(),
         }
     }
 
@@ -1705,6 +1687,7 @@ mod tests {
                 },
             }],
             poster: None,
+            facts: Default::default(),
         }
     }
 
@@ -1734,7 +1717,7 @@ mod tests {
     /// the Want fulfilled when that was its last missing Part.
     fn place(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
         connection.execute(
-            "INSERT INTO media_file (id, part_id, library_id) VALUES (?1, ?2, 'films')",
+            "INSERT INTO media_file (id, part_id, root_id) VALUES (?1, ?2, 'films')",
             (bowerbird_core::id::MediaFileId::generate(), part_id),
         )?;
         set_part_state(connection, part_id, PartState::Available)?;
@@ -2200,8 +2183,8 @@ mod tests {
                 (6, Kind::Film, "Alien 3"),
             ] {
                 connection.execute(
-                    "INSERT INTO title (id, kind, name, profile_id, library_id)
-                     VALUES (printf('title_%017d', ?1), ?2, ?3, 'p', 'l')",
+                    "INSERT INTO title (id, kind, name, profile_id)
+                     VALUES (printf('title_%017d', ?1), ?2, ?3, 'p')",
                     (n, kind.as_str(), name),
                 )?;
             }
@@ -2280,9 +2263,9 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            library_id: None,
             follow: false,
             removed: false,
+            tags: Vec::new(),
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

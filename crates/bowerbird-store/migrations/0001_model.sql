@@ -15,7 +15,6 @@ CREATE TABLE title (
     aliases TEXT,
     -- Set by a Want and kept after it; NULL for a Title only adopted from disk.
     profile_id TEXT,
-    library_id TEXT,
     -- A show whose newly announced episodes get a Want by themselves.
     follow INTEGER NOT NULL DEFAULT 0,
     -- Taken out of the Library; a scan does not take its files in again.
@@ -42,8 +41,17 @@ CREATE TABLE part (
 
 CREATE INDEX part_title_id ON part (title_id);
 
+-- A Title's Tags. A refresh replaces the `classifier` rows only; `removed` keeps a Tag the
+-- Classifier would give from coming back.
+CREATE TABLE title_tag (
+    title_id TEXT NOT NULL REFERENCES title (id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK (origin IN ('classifier', 'added', 'removed')),
+    PRIMARY KEY (title_id, tag)
+) STRICT;
+
 -- A row only while something it asked for is missing: fulfilled or cancelled, it is
--- deleted and the event log keeps it. Its Profile and Library are the Title's.
+-- deleted and the event log keeps it. Its Profile is the Title's.
 CREATE TABLE want (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL UNIQUE REFERENCES title (id),

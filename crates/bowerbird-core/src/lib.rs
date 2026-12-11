@@ -19,6 +19,7 @@ pub mod profile;
 pub mod quality_ladder;
 pub mod release;
 pub mod storage;
+pub mod tag;
 mod text_enum;
 pub mod title;
 pub mod want;
@@ -28,7 +29,7 @@ pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, Validatio
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent};
 pub use language::Language;
-pub use library::{Library, NamingScheme, NamingToken};
+pub use library::{Library, NamingScheme, NamingToken, Root};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,
@@ -41,6 +42,7 @@ pub use profile::{Profile, RuleEntry, UpgradePolicy};
 pub use quality_ladder::{BUILTIN_LADDER, QualityLadder};
 pub use release::{DownloadLink, Release};
 pub use storage::{FilesystemPreset, Storage};
+pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{

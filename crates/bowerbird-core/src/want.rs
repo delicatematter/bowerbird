@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{LibraryId, ProfileId, WantId};
+use crate::id::{ProfileId, WantId};
 use crate::part::{Part, PartState};
 use crate::title::Title;
 
@@ -15,8 +15,6 @@ pub struct Want {
     /// The Title's: a Want and its Title share one Profile, which stays with the Title
     /// once the Want is gone.
     pub profile_id: ProfileId,
-    /// The Title's, like the Profile.
-    pub library_id: LibraryId,
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
     pub progress: WantProgress,

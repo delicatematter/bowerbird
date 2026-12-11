@@ -1,7 +1,25 @@
 # Placement
 
+### The Placement script is a switch body, not an entry function
+**Chose:** Config `placement_script` holds the body (`if tags.contains("standup") { "standup" } else if ...`); Bowerbird wraps it in `fn place(facts)` with `tags`, `kind`, `year` and `title` as variables, on the first line so error positions match.
+**Over:** making the person write `fn place(title) { ... }`, as Rules do.
+**Because:** a person should read the rule in a minute (issue #180). The host's one-entry-function contract (script.md) still holds. Rhai reserves `default`, so the default Root is what evaluating to nothing gives.
+**Revisit if:** the script needs helper functions.
+
+### No match is quiet; a failure warns and still places
+**Chose:** the script naming nothing sends a Title to the default Root silently; an error, a limit, a non-string or an unknown Root also sends it there, with a warning in the log and Event `placement_defaulted`.
+**Over:** warning on no match too, or failing the placement.
+**Because:** falling through to the default is the switch's `else` (INVARIANTS.md 3), not a fault. A bad script must never cost a download, but someone has to hear about it. A Title with no year has `year` as unit, so `year < 2000` throws and defaults it; guard with `year != ()`.
+**Revisit if:** people want to know about every default placement.
+
+### A Title stays in the Root it is in
+**Chose:** a Title with a live file in a Root gets its next files there, whatever the script says now.
+**Over:** running the script for every file.
+**Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (INVARIANTS.md 13).
+**Revisit if:** people want a re-placement operation that moves a Title.
+
 ### Assume copy-on-write storage
-**Chose:** build for block sharing on ZFS by default; each Library and the Workspace pick a filesystem preset (`zfs`, `btrfs`, `xfs`, `plain`) or an explicit method list.
+**Chose:** build for block sharing on ZFS by default; each Root and the Workspace pick a filesystem preset (`zfs`, `btrfs`, `xfs`, `plain`) or an explicit method list.
 **Over:** a lowest-common-denominator default of hardlink then copy, as Sonarr and Radarr have.
 **Because:** ZFS is the first target. Block sharing gives an independent Library file and Workspace at no space cost, so Processors and tag edits never touch the seeding file. The cost falls on ext4 and other plain filesystems: they must set `plain`, which hardlinks a Library file (it is then the seeding file; a Workspace never hardlinks, engine.md) or copies (double the space, and every Workspace is a full copy). Left on `zfs`, `block_share` there is a kernel copy that succeeds and silently doubles the space.
 **Revisit if:** plain filesystems become a common deployment; then detect the filesystem instead of assuming.

@@ -1,5 +1,6 @@
-//! Libraries: the Matcher, the naming scheme for placed files, media files, and
-//! `library_scan`, which adopts what is already on disk, and `title_list`/`title_get`.
+//! The Library: the Matcher, the naming scheme for placed files, media files, the
+//! Placement script, `library_scan`, which adopts what is already in the Roots, and the
+//! Title and Tag operations.
 
 mod episode_matcher;
 mod film_matcher;
@@ -7,13 +8,18 @@ mod library_scan;
 pub mod media_file;
 pub mod naming;
 mod operations;
+mod placement_script;
 
 pub use bowerbird_store::want::TitleSummary;
 pub use episode_matcher::{EpisodeMatcher, KindMatcher};
 pub use film_matcher::{FilmMatcher, Identified, Unmatchable, is_sample, is_video};
 pub use library_scan::{
     LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched, LibraryUnmatchedOutput,
-    Unmatched,
+    RootScan, Unmatched,
 };
 pub use media_file::{Adopted, LibraryPath, MIGRATIONS, MediaFile, NewMediaFile};
-pub use operations::{TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register};
+pub use operations::{
+    PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
+    TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,
+};
+pub use placement_script::{PlacementScript, RootChoice, validate_library};

@@ -13,7 +13,7 @@ use bowerbird_core::fake::{
     FakePlacer, FakeProcessor,
 };
 use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, TitleId, WantId,
+    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
@@ -21,12 +21,13 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
-    PartState, Profile, Release, Scope, Storage, Want,
+    PartState, Profile, Release, Root, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Named,
     Plugins, Stage, StepOutcome, StepResult,
 };
+use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
@@ -34,6 +35,26 @@ use bowerbird_store::{Store, StoreError, StoreSettings, WantSettings};
 use rusqlite::OptionalExtension;
 use tempfile::TempDir;
 use tokio::sync::watch;
+
+/// A Library of one Root, the default, with no Placement script.
+fn placement(root: &str, path: PathBuf) -> PlacementScript {
+    let library = Library {
+        roots: BTreeMap::from([(
+            RootId::new(root),
+            Root {
+                path,
+                storage: Storage::default(),
+            },
+        )]),
+        default_root: RootId::new(root),
+        placement_script: String::new(),
+        naming: Default::default(),
+        max_gone_percent: 10,
+    };
+    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
+    let scripts = Arc::new(ScriptHost::new(Default::default()));
+    PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
+}
 
 /// `hd`: web-dl only, so a cam is rejected. `up`: 720p to 1080p, upgrading until 1080p
 /// Blu-ray.
@@ -85,6 +106,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
         }],
         poster: None,
         aliases: Vec::new(),
+        facts: Default::default(),
     };
     Arc::new(FakeMetadataSource {
         titles: vec![film(2021, 438_631), film(1984, 841)],
@@ -153,16 +175,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         container_reader: Arc::new(FakeContainerReader),
         placer: placer.clone(),
     };
-    let (_, libraries) = watch::channel(Arc::new(BTreeMap::from([(
-        LibraryId::new("films"),
-        Library {
-            path: PathBuf::from("/films"),
-            kinds: vec![Kind::Film],
-            naming: Default::default(),
-            storage: Storage::default(),
-            max_gone_percent: 10,
-        },
-    )])));
+    let placement = placement("films", PathBuf::from("/films"));
     let settings = EngineSettings {
         shadow,
         workspace_dir: dir.path().join("workspaces"),
@@ -178,7 +191,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         store.clone(),
         bus.clone(),
         plugins,
-        libraries,
+        placement,
     );
     Harness {
         _dir: dir,
@@ -205,7 +218,6 @@ impl Harness {
                     ids: ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
-                    library_id: LibraryId::new("films"),
                 };
                 want::add(connection, &bus, input)
             })
@@ -445,17 +457,7 @@ async fn a_restart_resumes_a_download() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        watch::channel(Arc::new(BTreeMap::from([(
-            LibraryId::new("films"),
-            Library {
-                path: PathBuf::from("/films"),
-                kinds: vec![Kind::Film],
-                naming: Default::default(),
-                storage: Storage::default(),
-                max_gone_percent: 10,
-            },
-        )])))
-        .1,
+        placement("films", PathBuf::from("/films")),
     );
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     restarted.tick().await.unwrap();
@@ -522,7 +524,7 @@ async fn a_failed_processor_needs_help() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        watch::channel(Arc::new(BTreeMap::new())).1,
+        placement("films", PathBuf::from("/films")),
     );
     let jobs = engine.search(want_id.clone()).await.unwrap();
     engine.tick().await.unwrap();
@@ -559,7 +561,6 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
                     ids: ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("unknown"),
-                    library_id: LibraryId::new("films"),
                 },
             )
         })
@@ -625,7 +626,6 @@ async fn the_worker_matches_and_searches_on_its_own() {
                     ids: ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
-                    library_id: LibraryId::new("films"),
                 };
                 want::add(connection, &bus, input)
             })
@@ -685,7 +685,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             )?;
             c.execute("UPDATE part SET state = 'available'", [])?;
             c.execute(
-                "INSERT INTO media_file (id, part_id, library_id, path, bytes, quality)
+                "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
                  SELECT ?3, id, 'films', ?1, 4, ?2 FROM part",
                 (
                     old_path,
@@ -726,17 +726,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             placer: h.placer.clone(),
             metadata_source: metadata_source(),
         },
-        watch::channel(Arc::new(BTreeMap::from([(
-            LibraryId::new("films"),
-            Library {
-                path: library.clone(),
-                kinds: vec![Kind::Film],
-                naming: Default::default(),
-                storage: Storage::default(),
-                max_gone_percent: 10,
-            },
-        )])))
-        .1,
+        placement("films", library.clone()),
     );
     let live = || {
         h.store.call(|c| {
@@ -812,6 +802,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
             parts: (1..=episodes).map(episode).collect(),
             poster: None,
             aliases: Vec::new(),
+            facts: Default::default(),
         }],
     })
 }
@@ -849,17 +840,6 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         };
-        let library = Library {
-            path: PathBuf::from("/shows"),
-            kinds: vec![Kind::Series],
-            naming: Default::default(),
-            storage: Storage::default(),
-            max_gone_percent: 10,
-        };
-        let libraries = watch::channel(Arc::new(BTreeMap::from([(
-            LibraryId::new("shows"),
-            library,
-        )])));
         Engine::new(
             settings,
             DownloadSettings::default(),
@@ -868,7 +848,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             h.store.clone(),
             h.bus.clone(),
             plugins,
-            libraries.1,
+            placement("shows", PathBuf::from("/shows")),
         )
     };
     let engine = shows(severance(1), false);
@@ -883,7 +863,6 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
                 ids: ExternalIds::default(),
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
-                library_id: LibraryId::new("shows"),
             };
             want::add(connection, &bus, input)
         })
@@ -973,17 +952,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        watch::channel(Arc::new(BTreeMap::from([(
-            LibraryId::new("shows"),
-            Library {
-                path: PathBuf::from("/shows"),
-                kinds: vec![Kind::Series],
-                naming: Default::default(),
-                storage: Storage::default(),
-                max_gone_percent: 10,
-            },
-        )])))
-        .1,
+        placement("shows", PathBuf::from("/shows")),
     );
     let bus = h.bus.clone();
     let want = h
@@ -996,7 +965,6 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
                 ids: ExternalIds::default(),
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
-                library_id: LibraryId::new("shows"),
             };
             want::add(connection, &bus, input)
         })

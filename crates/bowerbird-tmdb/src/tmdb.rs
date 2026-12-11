@@ -86,7 +86,7 @@ impl Tmdb {
         }
         let params = [(
             "append_to_response",
-            "release_dates,external_ids,alternative_titles".to_owned(),
+            "release_dates,external_ids,alternative_titles,keywords".to_owned(),
         )];
         let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
         Ok(movie.into_metadata())
@@ -101,7 +101,7 @@ impl Tmdb {
                 &path,
                 &[(
                     "append_to_response",
-                    "external_ids,alternative_titles".to_owned(),
+                    "external_ids,alternative_titles,keywords".to_owned(),
                 )],
             )
             .await?;

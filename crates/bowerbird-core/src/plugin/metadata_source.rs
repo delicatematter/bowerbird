@@ -49,6 +49,23 @@ pub struct TitleMetadata {
     /// A show's; `None` for a film or when the source does not say.
     #[serde(default)]
     pub status: Option<ShowStatus>,
+    #[serde(default)]
+    pub facts: TitleFacts,
+}
+
+/// What the Classifier reads besides Kind and year, as the source words it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct TitleFacts {
+    pub genres: Vec<String>,
+    /// Finer than genres: `stand-up comedy`, `based on novel`.
+    pub keywords: Vec<String>,
+    /// A film's production companies, a show's networks.
+    pub studios: Vec<String>,
+    /// ISO 639-1, e.g. `en`.
+    pub original_language: Option<String>,
+    /// ISO 3166-1, e.g. `US`.
+    pub countries: Vec<String>,
 }
 
 text_enum! {

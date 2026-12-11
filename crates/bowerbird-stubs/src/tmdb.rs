@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::{Map, Value, json};
 
-use crate::catalogue::{Catalogue, Film, Season, Show};
+use crate::catalogue::{Catalogue, Facts, Film, Season, Show};
 use crate::not_found::not_found;
 
 type Params = Query<HashMap<String, String>>;
@@ -116,6 +116,18 @@ async fn movie(
     let mut fields = fields(film_result(film));
     fields.insert("imdb_id".into(), json!(film.imdb_id));
     fields.insert("runtime".into(), json!(120));
+    let facts = film.facts;
+    fields.insert("genres".into(), named(facts.genres));
+    fields.insert("original_language".into(), json!(facts.language));
+    fields.insert(
+        "production_companies".into(),
+        named(&non_empty(facts.studio)),
+    );
+    let countries: Vec<Value> = non_empty(facts.country)
+        .iter()
+        .map(|country| json!({"iso_3166_1": country}))
+        .collect();
+    fields.insert("production_countries".into(), json!(countries));
     for appended in appended(&params) {
         match appended {
             "external_ids" => {
@@ -128,6 +140,12 @@ async fn movie(
                     "release_dates": [release(film.cinema, 3), release(film.digital(), 4)],
                 }]});
                 fields.insert("release_dates".into(), dates);
+            }
+            "keywords" => {
+                fields.insert(
+                    "keywords".into(),
+                    json!({"keywords": named(facts.keywords)}),
+                );
             }
             _ => {}
         }
@@ -169,9 +187,16 @@ async fn tv(
     };
     fields.insert("status".into(), json!(status));
     fields.insert("in_production".into(), json!(show.airing));
+    let facts: Facts = show.facts;
+    fields.insert("genres".into(), named(facts.genres));
+    fields.insert("original_language".into(), json!(facts.language));
+    fields.insert("networks".into(), named(&non_empty(facts.studio)));
+    fields.insert("origin_country".into(), json!(non_empty(facts.country)));
     for appended in appended(&params) {
         if appended == "external_ids" {
             fields.insert("external_ids".into(), external_ids(show));
+        } else if appended == "keywords" {
+            fields.insert("keywords".into(), json!({"results": named(facts.keywords)}));
         } else if appended == "alternative_titles" {
             let titles: Vec<Value> = show
                 .aliases
@@ -285,6 +310,24 @@ fn show_result(show: &Show) -> Value {
         "overview": format!("{} is a show in the Bowerbird stub catalogue.", show.name),
         "poster_path": null,
     })
+}
+
+/// TMDB's `[{"id", "name"}]` for genres, keywords, companies and networks.
+fn named(names: &[&str]) -> Value {
+    let list: Vec<Value> = names
+        .iter()
+        .zip(1..)
+        .map(|(name, id)| json!({"id": id, "name": name}))
+        .collect();
+    json!(list)
+}
+
+fn non_empty(text: &'static str) -> Vec<&'static str> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![text]
+    }
 }
 
 fn external_ids(show: &Show) -> Value {

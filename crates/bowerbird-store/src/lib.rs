@@ -5,6 +5,7 @@ pub mod event_log;
 mod operations;
 mod store;
 mod store_settings;
+pub mod tag;
 pub mod want;
 mod want_settings;
 pub mod warning;

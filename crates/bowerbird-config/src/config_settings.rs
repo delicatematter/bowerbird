@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConfigSettings {
-    /// Holds one folder per Config kind, e.g. `libraries/films.yaml`. Relative to
+    /// Holds one folder per Config kind, e.g. `indexers/stubs.yaml`. Relative to
     /// paths.data_dir.
     pub dir: PathBuf,
 }

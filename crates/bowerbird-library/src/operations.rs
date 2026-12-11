@@ -1,18 +1,21 @@
-//! Registers the library operations; `title_list` and `title_get` live here.
+//! Registers the library operations; `title_list`, `title_get`, the Tag operations and
+//! `placement_explain` live here.
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::DownloadProgress;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, KindReceiver, Library, Operation, OperationError,
-    Registry, RegistryError, Title, Want,
+    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Registry, RegistryError,
+    Tag, TagOrigin, Title, Want,
 };
+use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
 use bowerbird_store::{PartGroup, Store, by_season};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::library_scan::{LibraryScan, LibraryUnmatched};
+use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file::{self, MediaFile};
+use crate::placement_script::{PlacementScript, RootChoice};
 
 const MAX_LIMIT: u32 = 500;
 
@@ -20,13 +23,13 @@ pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
-    libraries: KindReceiver<Library>,
+    placement: &PlacementScript,
 ) -> Result<(), RegistryError> {
     registry
         .register(LibraryScan {
             store: store.clone(),
             bus: bus.clone(),
-            libraries,
+            placement: placement.clone(),
         })?
         .register(LibraryUnmatched {
             store: store.clone(),
@@ -36,6 +39,19 @@ pub fn register(
         })?
         .register(TitleGet {
             store: store.clone(),
+        })?
+        .register(TagList {
+            store: store.clone(),
+        })?
+        .register(TagAdd(SetTag {
+            store: store.clone(),
+        }))?
+        .register(TagRemove(SetTag {
+            store: store.clone(),
+        }))?
+        .register(PlacementExplain {
+            store: store.clone(),
+            placement: placement.clone(),
         })?;
     Ok(())
 }
@@ -168,9 +184,152 @@ impl Operation for TitleGet {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagListInput {
+    pub title_id: TitleId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TagListOutput {
+    /// By Tag, removed ones too: `origin` says which came from the Classifier and which a
+    /// person added or removed.
+    pub tags: Vec<TitleTag>,
+}
+
+pub struct TagList {
+    store: Store,
+}
+
+impl Operation for TagList {
+    const NAME: &'static str = "tag_list";
+    const DESCRIPTION: &'static str = "List a Title's Tags with where each came from: the \
+        Classifier, or a person or agent who added or removed it.";
+    const READ_ONLY: bool = true;
+    type Input = TagListInput;
+    type Output = TagListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: TagListInput,
+    ) -> Result<TagListOutput, OperationError> {
+        let tags = self
+            .store
+            .call(move |connection| tag::list(connection, &input.title_id))
+            .await?;
+        Ok(TagListOutput { tags })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TagInput {
+    pub title_id: TitleId,
+    /// Lowercased, words joined with `-`: `Stand Up` is `stand-up`.
+    pub tag: Tag,
+}
+
+struct SetTag {
+    store: Store,
+}
+
+impl SetTag {
+    async fn set(&self, input: TagInput, origin: TagOrigin) -> Result<Title, OperationError> {
+        Ok(self
+            .store
+            .call(move |connection| {
+                tag::set(connection, &input.title_id, &input.tag, origin)?;
+                want::title(connection, &input.title_id)
+            })
+            .await?)
+    }
+}
+
+pub struct TagAdd(SetTag);
+
+impl Operation for TagAdd {
+    const NAME: &'static str = "tag_add";
+    const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
+        and the Placement script sees it from the next placement on; files already placed do \
+        not move.";
+    type Input = TagInput;
+    type Output = Title;
+
+    async fn call(&self, _: CallContext, input: TagInput) -> Result<Title, OperationError> {
+        self.0.set(input, TagOrigin::Added).await
+    }
+}
+
+pub struct TagRemove(SetTag);
+
+impl Operation for TagRemove {
+    const NAME: &'static str = "tag_remove";
+    const DESCRIPTION: &'static str = "Remove a Tag from a Title. The Classifier does not \
+        bring it back on refresh; tag_add undoes it.";
+    type Input = TagInput;
+    type Output = Title;
+
+    async fn call(&self, _: CallContext, input: TagInput) -> Result<Title, OperationError> {
+        self.0.set(input, TagOrigin::Removed).await
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementExplainInput {
+    pub title_id: TitleId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PlacementExplainOutput {
+    /// With the Tags the Placement script sees.
+    pub title: Title,
+    pub choice: RootChoice,
+}
+
+pub struct PlacementExplain {
+    store: Store,
+    placement: PlacementScript,
+}
+
+impl Operation for PlacementExplain {
+    const NAME: &'static str = "placement_explain";
+    const DESCRIPTION: &'static str = "Say which Root a Title's files go to and why: the Root \
+        its files are already in, else what the Placement script makes of its Tags, else the \
+        default Root. Changes nothing.";
+    const READ_ONLY: bool = true;
+    type Input = PlacementExplainInput;
+    type Output = PlacementExplainOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: PlacementExplainInput,
+    ) -> Result<PlacementExplainOutput, OperationError> {
+        let (title, current) = self
+            .store
+            .call(move |connection| {
+                let title = want::title(connection, &input.title_id)?;
+                let current = media_file::root_of_title(connection, &title.id)?;
+                Ok((title, current))
+            })
+            .await?;
+        let placement = self.placement.clone();
+        let (title, choice) = tokio::task::spawn_blocking(move || {
+            let choice = placement.choose(&title, current.as_ref());
+            (title, choice)
+        })
+        .await
+        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let choice = choice.ok_or_else(no_library)?;
+        Ok(PlacementExplainOutput { title, choice })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{LibraryId, PartId, ProfileId};
+    use bowerbird_core::id::{PartId, ProfileId, RootId};
     use bowerbird_core::{Caller, Quality, Revision, Scope};
     use bowerbird_store::StoreSettings;
     use bowerbird_store::want::NewWant;
@@ -199,7 +358,6 @@ mod tests {
                         ids: Default::default(),
                         scope: Scope::default(),
                         profile_id: ProfileId::new("hd"),
-                        library_id: LibraryId::new("shows"),
                     },
                 )?;
                 let title_id = want.title.id;
@@ -217,7 +375,7 @@ mod tests {
                 )?;
                 let file = |path: &str| NewMediaFile {
                     part_id: s1e1.clone(),
-                    library_id: LibraryId::new("shows"),
+                    root_id: RootId::new("shows"),
                     path: LibraryPath::new(path),
                     bytes: 100,
                     quality: Quality::default(),

@@ -558,13 +558,35 @@ fn write_atomically(path: &Path, item: &Value) -> Result<(), ConfigError> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Library;
     use bowerbird_core::id::LibraryId;
     use bowerbird_store::StoreSettings;
+    use schemars::JsonSchema;
+    use serde::{Deserialize, Serialize};
     use serde_json::json;
     use tempfile::TempDir;
 
     use super::*;
+
+    /// A kind for these tests alone, shaped as simply as a kind can be.
+    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Library {
+        path: PathBuf,
+    }
+
+    impl ConfigKind for Library {
+        const KEY: &'static str = "library";
+        const FOLDER: &'static str = "libraries";
+        type Id = LibraryId;
+
+        fn validate(&self) -> Vec<ValidationError> {
+            if self.path.is_absolute() {
+                Vec::new()
+            } else {
+                vec![ValidationError::new("path", "must be absolute")]
+            }
+        }
+    }
 
     fn config(dir: &TempDir) -> (Config, KindReceiver<Library>) {
         let store = Store::new(

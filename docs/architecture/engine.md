@@ -66,7 +66,7 @@
 **Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. A Workspace is made only when a Processor applies, and files a Processor only reads (archive volumes) stay out of it, so on a plain filesystem the copy is of the loose files beside an archive, not the Download.
 **Revisit if:** Processors only ever write new files beside the originals.
 
-### Indexers through a trait, Profiles, Libraries and Parsers direct
+### Indexers through a trait, Profiles, the Library and Parsers direct
 **Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_torznab::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
 **Over:** one pattern for both, either all traits or all direct dependencies.
 **Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. The Matcher also differs by Kind but stays `Plugins.matcher`, with `KindMatcher` dispatching, because the engine flow tests swap in `FakeMatcher`; nothing fakes the Parser. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
@@ -94,7 +94,7 @@
 **Chose:** a Job holds a set of Parts (`job_part`). A whole season missing and due is one Job that searches for the season. Decide ranks accepted Releases by Parts held, then score; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
 **Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
 **Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
-**Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Library, path, Part) gets in a rescan's way.
+**Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Root, path, Part) gets in a rescan's way.
 
 ### Show refresh times live in memory
 **Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `engine.refresh_interval_hours` (24), or `engine.ended_refresh_interval_hours` (a week) once it has ended, paced with matches through the same spacing. After a restart every show is due once more.

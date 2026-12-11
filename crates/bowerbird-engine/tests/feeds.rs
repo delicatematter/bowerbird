@@ -11,15 +11,16 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
 };
-use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, WantId};
+use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, RootId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
 use bowerbird_core::{
     DownloadLink, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile, Release,
-    Scope, Storage,
+    Root, Scope, Storage,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins,
 };
+use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
@@ -175,16 +176,22 @@ fn engine(
         container_reader: Arc::new(FakeContainerReader),
         placer: Arc::new(FakePlacer::default()),
     };
-    let (_, libraries) = watch::channel(Arc::new(BTreeMap::from([(
-        LibraryId::new("films"),
-        Library {
-            path: PathBuf::from("/films"),
-            kinds: vec![Kind::Film],
-            naming: Default::default(),
-            storage: Storage::default(),
-            max_gone_percent: 10,
-        },
-    )])));
+    let library = Library {
+        roots: BTreeMap::from([(
+            RootId::new("films"),
+            Root {
+                path: PathBuf::from("/films"),
+                storage: Storage::default(),
+            },
+        )]),
+        default_root: RootId::new("films"),
+        placement_script: String::new(),
+        naming: Default::default(),
+        max_gone_percent: 10,
+    };
+    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
+    let scripts = Arc::new(ScriptHost::new(Default::default()));
+    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1);
     let engine_settings = EngineSettings {
         shadow: false,
         workspace_dir: dir.path().join("workspaces"),
@@ -199,7 +206,7 @@ fn engine(
         store.clone(),
         bus.clone(),
         plugins,
-        libraries,
+        placement,
     )
 }
 
@@ -220,7 +227,6 @@ impl Harness {
                         ids: ExternalIds::default(),
                         scope: Scope::default(),
                         profile_id: ProfileId::new("hd"),
-                        library_id: LibraryId::new("films"),
                     },
                 )?;
                 c.execute(

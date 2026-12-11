@@ -1,6 +1,6 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
@@ -65,6 +65,54 @@ pub struct Show {
     /// `Returning Series`, `In Production`, `Planned`, `Pilot`, `Ended` or `Canceled`.
     #[serde(default)]
     pub status: Option<String>,
+    #[serde(flatten)]
+    pub about: About,
+    #[serde(default)]
+    pub networks: Vec<Named>,
+    #[serde(default)]
+    pub origin_country: Vec<String>,
+}
+
+/// What the Classifier reads, as both a film and a show carry it.
+#[derive(Debug, Default, Deserialize)]
+pub struct About {
+    #[serde(default)]
+    pub genres: Vec<Named>,
+    #[serde(default)]
+    pub original_language: Option<String>,
+    /// `keywords` appended: the list is `keywords` for a film, `results` for a show.
+    #[serde(default)]
+    pub keywords: Option<Keywords>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Keywords {
+    #[serde(default, alias = "results")]
+    pub keywords: Vec<Named>,
+}
+
+/// A genre, keyword, company or network.
+#[derive(Debug, Deserialize)]
+pub struct Named {
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProductionCountry {
+    pub iso_3166_1: String,
+}
+
+impl About {
+    fn into_facts(self, studios: Vec<Named>, countries: Vec<String>) -> TitleFacts {
+        let names = |list: Vec<Named>| list.into_iter().map(|n| n.name).collect();
+        TitleFacts {
+            genres: names(self.genres),
+            keywords: names(self.keywords.unwrap_or_default().keywords),
+            studios: names(studios),
+            original_language: non_empty(self.original_language),
+            countries,
+        }
+    }
 }
 
 /// `alternative_titles` appended: the list is `titles` for a film, `results` for a show.
@@ -134,6 +182,12 @@ pub struct Movie {
     pub release_dates: Option<Countries>,
     #[serde(default)]
     pub external_ids: Option<MovieExternalIds>,
+    #[serde(flatten)]
+    pub about: About,
+    #[serde(default)]
+    pub production_companies: Vec<Named>,
+    #[serde(default)]
+    pub production_countries: Vec<ProductionCountry>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -216,17 +270,25 @@ impl Movie {
             .or_else(|| non_empty(self.imdb_id));
         let others = self.alternative_titles.unwrap_or_default().names();
         let aliases = aliases(&self.title, self.original_title.into_iter().chain(others));
-        film(
-            self.title,
-            aliases,
-            ExternalIds {
-                tmdb_id: Some(self.id),
-                imdb_id,
-                tvdb_id: None,
-            },
-            dates,
-            poster(self.poster_path),
-        )
+        let countries = self
+            .production_countries
+            .into_iter()
+            .map(|country| country.iso_3166_1)
+            .collect();
+        TitleMetadata {
+            facts: self.about.into_facts(self.production_companies, countries),
+            ..film(
+                self.title,
+                aliases,
+                ExternalIds {
+                    tmdb_id: Some(self.id),
+                    imdb_id,
+                    tvdb_id: None,
+                },
+                dates,
+                poster(self.poster_path),
+            )
+        }
     }
 }
 
@@ -245,6 +307,7 @@ impl ShowResult {
             parts: Vec::new(),
             poster: poster(self.poster_path),
             status: None,
+            facts: Default::default(),
         }
     }
 }
@@ -284,6 +347,7 @@ impl Show {
             parts,
             poster: poster(self.poster_path),
             status,
+            facts: self.about.into_facts(self.networks, self.origin_country),
         }
     }
 }
@@ -307,6 +371,7 @@ fn film(
         }],
         poster,
         status: None,
+        facts: Default::default(),
     }
 }
 

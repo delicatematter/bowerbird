@@ -9,12 +9,14 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `api_token`, `warning`. Things defined in config are named by their file instead. |
-| Want | `Want`, `WantId` | `want`, `want_id` | A request for what a Title is missing, with a Scope; it reads its Profile and Library from the Title. `want_get` returns it with its Parts, `want_set` changes the Title's Profile through it. |
+| Want | `Want`, `WantId` | `want`, `want_id` | A request for what a Title is missing, with a Scope; it reads its Profile from the Title, and the Placement script picks where its files go. `want_get` returns it with its Parts, `want_set` changes the Title's Profile through it. |
 | Follow | `Title::follow` | `follow` | A show whose newly announced episodes get a Want on their own, with the Title's Profile. Set by `want_add` from the Scope's `future`, or `title_set` (Event `title_changed`); a cancel turns it off. |
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and not adopted again by a scan. Its files stay unless `engine.delete_removed_files` (default off). Asking for it again brings it back. |
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer` | `warning`, `warning_list`, `warning_answer`, `warning_raised`, `warning_answered` | Something a person should decide on, open until answered; work carries on meanwhile. `still_wanted`: a Want found nothing for `wants.ask_after_days` (default 180) after its Parts came out; answer `keep` (ask again after the same time) or `cancel`. |
 | Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), those in `needs_help` (`parts_needs_help`), whether it has a Want (`want_count`, 0 or 1) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
+| Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `title_tag`, `origin`, `tag_list`, `tag_add`, `tag_remove` | A plain lowercase word about a Title (`standup`, `drama`, `japanese`, `1990s`), words joined by `-`. Its origin is `classifier`, or `added`/`removed` by a person or agent; those two outlast every refresh. Tag origin is not a setting's Origin. `Title::tags` holds the Classifier's and the added ones, not the removed. |
+| Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What fills a Title's Tags when it is first known and at match and refresh: Kind (`film`, `show`, `anime`, `daily`; the script's `kind` spells them `series` and `daily_show`), decade, and from the metadata's `TitleFacts` its genres, studios or networks, original language, countries, plus `standup`, `documentary`, `animation` and `kids` where genres or keywords say so. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by: the metadata source's original and alternative titles in Latin script, set at match and refresh. A Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
@@ -27,8 +29,10 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Announced | `Announced` | | When a Part became known: `Before` (at match or the last re-scope; the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped`, `plan`, `applied` | Set a Want's Scope: Parts move between `skipped` and their real state; media files, Jobs and history stay. Plan, apply in one operation: `plan: true` returns the moves and changes nothing. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences, e.g. `4k-preferred`, set on a Title (`title_set`) and used by its Want and upgrades. Defined in config. |
-| Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. Its `kinds` (default: every Kind) are the Kinds of Title `want_add` lets in. |
-| Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
+| Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (INVARIANTS.md 1), and its Config item `config/library/library.yaml`: its Roots, `default_root`, Placement script, Naming scheme and `max_gone_percent`. Nobody chooses a Library. |
+| Root | `Root`, `RootId` | `roots`, `root_id`, `default_root` | A place on disk the Library spans: an absolute `path` and its `storage`. Holds any Kind. One is the default. |
+| Placement script | `PlacementScript`, `RootChoice` | `placement_script`, `placement_explain` | The Library's Rhai switch over a Title's `tags`, `kind`, `year` and `title` that names the Root its files go to. Nothing named means the default Root; a failure or an unknown Root also means the default, with a warning and Event `placement_defaulted`. A Title with files already in a Root stays there. `placement_explain` says which Root and why (`RootChoice`). |
+| Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Root that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases, and usually has a Feed. Defined in config. |
 | Release | `Release` | `release` | One offering found by an Indexer; may contain several Parts. |
 | Release id | `ReleaseId` | `release_id` | A Release's stable id, `release_<17 letters and digits>`, hashed from the Indexer's name and the Release's file name: the same Release has it wherever it is seen (Search results, Jobs, Refusals, Events). |
@@ -128,7 +132,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 |---|---|---|---|
 | Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. What a Placer does per file. |
 | Placement method | `PlacementMethod` | `placement_method` | How a file got there: `block_share` (`copy_file_range`), `reflink` (`FICLONE`), `hardlink` or `copy`. JSON field `method`. |
-| Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | How a storage path behaves: the Placement methods tried there, in order. A filesystem preset (`zfs` default, `btrfs`, `xfs`, `plain`) names an order; an explicit `placement_methods` list wins. Set on a Library and for the Workspace (`engine.workspace_storage`). `place_file`'s `source_filesystem`/`destination_filesystem` report the detected filesystem, not a preset. Not the Store. |
+| Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | How a storage path behaves: the Placement methods tried there, in order. A filesystem preset (`zfs` default, `btrfs`, `xfs`, `plain`) names an order; an explicit `placement_methods` list wins. Set on a Root and for the Workspace (`engine.workspace_storage`). `place_file`'s `source_filesystem`/`destination_filesystem` report the detected filesystem, not a preset. Not the Store. |
 | Fallback | `Fallback` | `fell_back` | A Placement method skipped because the filesystem could not do it. |
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
 | Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Newtypes so they cannot be swapped; not the video Source. |
@@ -137,15 +141,15 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, and for an episode `folder`, `season_folder` and `episode_file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`, `{season}`, `{number}`. |
-| Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
+| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | The Library's templates for where a placed file goes under its Root: `folder` and `file`, and for an episode `folder`, `season_folder` and `episode_file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`, `{season}`, `{number}`. |
+| Library path | `LibraryPath` | `path` | A path in the Library, relative to its Root. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retire` | `replaced_by` | A media file is live until an upgrade replaces it (its file is removed) or a scan marks it gone; the row stays either way. |
-| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent` | A media file `library_scan` found missing from disk; the row stays and its Part is `missing` again if no live file is left. A scan marks no more than the Library's `max_gone_percent` of its files gone, nor any at an empty root, without `confirm_gone`. |
-| Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
-| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it, adopt the films and episodes found and mark recorded files that are gone. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
+| Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent` | A media file `library_scan` found missing from disk; the row stays and its Part is `missing` again if no live file is left. A scan marks no more than `max_gone_percent` of a Root's files gone, nor any in an empty Root, without `confirm_gone`. |
+| Adopt | `Adopted` | `adopted` | Record a file already in a Root as a media file, creating its Title and Part when none match. |
+| Library scan | `LibraryScan`, `RootScan` | `library_scan` | Walk every Root (or one) without changing it, tell film folders from show folders, adopt what is found and mark recorded files that are gone. One Event `library_scanned` (`Event::LibraryScanned`) per Root, carrying the counts, never one per file. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season: `Season 01`, `Season 1`, `S01`, `Specials` (season 0). The Naming scheme's `season_folder` template writes one. |
-| File numbering | `FileNumbering` | | Which Part of a show a file in a Library names: a Part number, an Air date or an Absolute number. A Part known only by the last two is seasonless until a match gives it the metadata's season and number. |
-| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason`, `library_unmatched` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `no_episode`, `no_show_folder`, `not_utf8`, `unreadable`. `library_unmatched` lists each Library's last scan's. |
+| File numbering | `FileNumbering` | | Which Part of a show a file in a Root names: a Part number, an Air date or an Absolute number. A Part known only by the last two is seasonless until a match gives it the metadata's season and number. |
+| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason`, `library_unmatched` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `no_episode`, `no_show_folder`, `not_utf8`, `unreadable`. `library_unmatched` lists each Root's last scan's. |
 
 ## Plugin points
 
@@ -270,6 +274,7 @@ What the Parser reads from a Release name.
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Title, Want id (if any), Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
+| Placement defaulted | `Event::PlacementDefaulted` | `placement_defaulted` | The Placement script failed or named a Root that does not exist, so a Title's files went to the default Root; with the reason. |
 | Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Title, Want id, Parts, Release name and reason; a Part gone `needs_help` after too many, with the last reasons. |
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
@@ -278,7 +283,7 @@ What the Parser reads from a Release name.
 | Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
 | Events | `Events` | | What `serve` runs beside the registry: the Sinks and inbound Webhooks. Not a list of Events. |
 | Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink` | A Sink that POSTs Events to a URL. Defined in config. |
-| Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
+| Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule, Processor or the Placement script. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
@@ -291,7 +296,7 @@ What the Parser reads from a Release name.
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
-| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, Libraries, Webhooks, Webhook sinks), changed by plan and apply. Crate `bowerbird-config`. |
+| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, the Library, Webhooks, Webhook sinks), changed by plan and apply. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name without `.yaml`. |
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |

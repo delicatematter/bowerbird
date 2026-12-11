@@ -457,9 +457,9 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
-            library_id: None,
             follow: false,
             removed: false,
+            tags: Vec::new(),
         }
     }
 
@@ -476,6 +476,7 @@ mod tests {
             parts: Vec::new(),
             poster: None,
             aliases: Vec::new(),
+            facts: Default::default(),
         }
     }
 

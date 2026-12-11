@@ -31,10 +31,10 @@
 **Revisit if:** remade shows whose folders carry no year get merged.
 
 ### One Want per Title
-**Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want changes that Want's Scope (and the Title's Profile and Library) instead of refusing. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
+**Chose:** a `UNIQUE` `want.title_id`; `want_add` for a Title with a Want changes that Want's Scope (and the Title's Profile) instead of refusing. Match onto a Title that already has a Want is refused. Match applies the Want's Scope to every Part the Title already has.
 **Over:** several Wants whose Scopes add up per Part.
-**Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want; and a second Library would share the first one's files. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
-**Revisit if:** people want one show in two Libraries, or two Profiles for one film.
+**Because:** Part state, Scope included, is per Title (see "Scope is stored as Part states"). Adding up Scopes needs to know when each Part was announced to each Want. A Want not yet matched only shows to be the same at match (no ids, a misspelt name), so match refuses there and the reason waits for an agent.
+**Revisit if:** people want two Profiles for one film.
 
 ### A Want exists only while something is missing
 **Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile, Library and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.

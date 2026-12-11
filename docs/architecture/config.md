@@ -3,7 +3,7 @@
 ### The kind contract lives in core
 **Chose:** `ConfigKind` (and `Library`) in `bowerbird-core`; the files, plan and apply in `bowerbird-config`; the binary claims each kind with `config.kind::<K>()`.
 **Over:** the trait in `bowerbird-config`, as `SettingsSection` is in `bowerbird-settings`.
-**Because:** Profiles, Indexers and Libraries belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
+**Because:** Profiles, Indexers and the Library belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
 
 ### Crates add checks to a kind at claim time
 **Chose:** a crate can add a check to a kind when it claims it.
@@ -19,7 +19,7 @@
 **Chose:** at startup and after each apply, an item that fails validation is logged at warn and left out of what receivers see; `config_list` shows it with its errors.
 **Over:** failing startup, as a bad settings file does.
 **Because:** agents repair Config through the running process. Settings are few and set by the operator.
-**Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Wants with nowhere to go).
+**Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
 ### Apply is atomic per file, inside the store's call
 **Chose:** plan, write each file by rename, and append `config_applied` in one store transaction while holding the store's connection.

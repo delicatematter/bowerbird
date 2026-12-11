@@ -292,7 +292,7 @@ export type Kind = "film" | "series" | "daily_show" | "anime";
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
 
-/** A path inside a Library, relative to its root, with `/` between components. */
+/** A path in the Library, relative to its Root, with `/` between components. */
 export type LibraryPath = string;
 
 /** An Event as the event log holds it. What the bus carries and Sinks send. */
@@ -391,13 +391,18 @@ export type LoggedEvent = {
   part: Part;
   title: Title;
 } | {
+  name: "placement_defaulted";
+  reason: string;
+  root_id: string;
+  title: Title;
+} | {
   adopted: number;
   /** Media files found missing from disk and marked gone. */
   gone: number;
   /** Files already recorded by an earlier scan or placement. */
   known: number;
-  library_id: string;
   name: "library_scanned";
+  root_id: string;
   /** Titles that got a newly adopted media file. */
   titles: number;
   unmatched: number;
@@ -428,11 +433,11 @@ export type MatchAttempt = {
 export type MediaFile = {
   bytes: number;
   id: string;
-  library_id: string;
   part_id: string;
   path: LibraryPath;
   quality: Quality;
   revision: Revision;
+  root_id: string;
 };
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
@@ -633,6 +638,36 @@ export type Revision = {
   version: number;
 };
 
+/** Where a Title's files go, and why. */
+export type RootChoice = {
+  /**
+   * Set when the script failed or named no Root there is: the Title went to the default
+   * Root instead, and this says what went wrong.
+   */
+  defaulted?: string | null;
+  /** The Root's absolute path. */
+  path: string;
+  reason: string;
+  root_id: string;
+};
+
+/** What a scan found in one Root. */
+export type RootScan = {
+  /**
+   * One per Part: a multi-episode file is listed once for each episode it holds. A
+   * file marked gone that is back is listed again.
+   */
+  adopted: Adopted[];
+  /**
+   * Media files missing from disk, now marked gone. A Part left without a file is
+   * `missing` again, unless `skipped`.
+   */
+  gone: LibraryPath[];
+  /** Files already recorded by an earlier scan or placement. */
+  known: number;
+  unmatched: Unmatched[];
+};
+
 /** One Rule's verdict on one Release, with a reason a person can read later. */
 export type RuleDecision = {
   reason: string;
@@ -738,6 +773,15 @@ export type StepResult = {
   step: string;
 };
 
+/**
+ * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
+ * and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
+ */
+export type Tag = string;
+
+/** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
+export type TagOrigin = "classifier" | "added" | "removed";
+
 export type Title = {
   /**
    * Other names the metadata source knows it by: the original title and alternative
@@ -750,8 +794,6 @@ export type Title = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
-  /** Where a Want's files go, kept like the Profile. */
-  library_id: string | null;
   name: string;
   /** An image URL from the metadata source. */
   poster?: string | null;
@@ -762,13 +804,29 @@ export type Title = {
   profile_id: string | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** The Classifier's, with what people added and without what they removed. */
+  tags: Tag[];
   year: number | null;
+};
+
+/** What the Classifier reads besides Kind and year, as the source words it. */
+export type TitleFacts = {
+  /** ISO 3166-1, e.g. `US`. */
+  countries: string[];
+  genres: string[];
+  /** Finer than genres: `stand-up comedy`, `based on novel`. */
+  keywords: string[];
+  /** ISO 639-1, e.g. `en`. */
+  original_language: string | null;
+  /** A film's production companies, a show's networks. */
+  studios: string[];
 };
 
 /** What a metadata source knows about a Title. */
 export type TitleMetadata = {
   /** See [`Title::aliases`](crate::Title::aliases). */
   aliases?: string[];
+  facts: TitleFacts;
   ids: ExternalIds;
   kind: Kind;
   name: string;
@@ -796,6 +854,11 @@ export type TitleSummary = {
   title: Title;
   /** 1 while a Want for it is open, else 0. */
   want_count: number;
+};
+
+export type TitleTag = {
+  origin: TagOrigin;
+  tag: Tag;
 };
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable";
@@ -844,8 +907,6 @@ export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
-  /** The Title's, like the Profile. */
-  library_id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -979,24 +1040,12 @@ export type JobListOutput = {
 };
 
 export type LibraryScanOutput = {
-  /**
-   * One per Part: a multi-episode file is listed once for each episode it holds. A
-   * file marked gone that is back is listed again.
-   */
-  adopted: Adopted[];
-  /**
-   * Media files missing from disk, now marked gone. A Part left without a file is
-   * `missing` again, unless `skipped`.
-   */
-  gone: LibraryPath[];
-  /** Files already recorded by an earlier scan or placement. */
-  known: number;
-  unmatched: Unmatched[];
+  roots: Record<string, RootScan>;
 };
 
 export type LibraryUnmatchedOutput = {
-  /** By Library; one never scanned is absent. */
-  libraries: Record<string, Unmatched[]>;
+  /** By Root; one never scanned is absent. */
+  roots: Record<string, Unmatched[]>;
 };
 
 export type MatchAttemptListOutput = {
@@ -1014,6 +1063,12 @@ export type PlaceFileOutput = {
   placement_methods: PlacementMethod[];
   /** Found under each path, e.g. `zfs` or `ext4`; `unknown` off Linux. */
   source_filesystem: string;
+};
+
+export type PlacementExplainOutput = {
+  choice: RootChoice;
+  /** With the Tags the Placement script sees. */
+  title: Title;
 };
 
 export type ProfileListOutput = {
@@ -1093,6 +1148,68 @@ export type SystemInfoOutput = {
   version: string;
 };
 
+export type TagAddOutput = {
+  /**
+   * Other names the metadata source knows it by: the original title and alternative
+   * titles. A Release under any of them is the Title's.
+   */
+  aliases?: string[];
+  /** A show's newly announced episodes are wanted by themselves. */
+  follow: boolean;
+  id: string;
+  /** Empty until a metadata source matches the Title. */
+  ids: ExternalIds;
+  kind: Kind;
+  name: string;
+  /** An image URL from the metadata source. */
+  poster?: string | null;
+  /**
+   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
+   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   */
+  profile_id: string | null;
+  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
+  removed: boolean;
+  /** The Classifier's, with what people added and without what they removed. */
+  tags: Tag[];
+  year: number | null;
+};
+
+export type TagListOutput = {
+  /**
+   * By Tag, removed ones too: `origin` says which came from the Classifier and which a
+   * person added or removed.
+   */
+  tags: TitleTag[];
+};
+
+export type TagRemoveOutput = {
+  /**
+   * Other names the metadata source knows it by: the original title and alternative
+   * titles. A Release under any of them is the Title's.
+   */
+  aliases?: string[];
+  /** A show's newly announced episodes are wanted by themselves. */
+  follow: boolean;
+  id: string;
+  /** Empty until a metadata source matches the Title. */
+  ids: ExternalIds;
+  kind: Kind;
+  name: string;
+  /** An image URL from the metadata source. */
+  poster?: string | null;
+  /**
+   * What it is looked for and upgraded with. A Want sets it and it stays after the Want
+   * is gone; `None` for a Title only adopted from disk, which is never upgraded.
+   */
+  profile_id: string | null;
+  /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
+  removed: boolean;
+  /** The Classifier's, with what people added and without what they removed. */
+  tags: Tag[];
+  year: number | null;
+};
+
 export type TitleGetOutput = {
   /** Its running Downloads, one each, with the Parts they are for. */
   downloads: DownloadProgress[];
@@ -1150,8 +1267,6 @@ export type TitleSetOutput = {
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
-  /** Where a Want's files go, kept like the Profile. */
-  library_id: string | null;
   name: string;
   /** An image URL from the metadata source. */
   poster?: string | null;
@@ -1162,6 +1277,8 @@ export type TitleSetOutput = {
   profile_id: string | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** The Classifier's, with what people added and without what they removed. */
+  tags: Tag[];
   year: number | null;
 };
 
@@ -1195,8 +1312,6 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
-  /** The Title's, like the Profile. */
-  library_id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1213,8 +1328,6 @@ export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
-  /** The Title's, like the Profile. */
-  library_id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1266,8 +1379,6 @@ export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
-  /** The Title's, like the Profile. */
-  library_id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1379,11 +1490,12 @@ export type JobListInput = {
 
 export type LibraryScanInput = {
   /**
-   * Mark files gone even when more are missing than the Library's `max_gone_percent`,
-   * or its root is empty. Check the Library is mounted first.
+   * Mark files gone even when more are missing than `max_gone_percent`, or a Root is
+   * empty. Check the Roots are mounted first.
    */
   confirm_gone?: boolean;
-  library_id: string;
+  /** Scan only this Root. Default: every Root. */
+  root_id?: string | null;
 };
 
 export type LibraryUnmatchedInput = Record<string, never>;
@@ -1398,6 +1510,10 @@ export type PlaceFileInput = {
   /** Wins over `filesystem`. */
   placement_methods?: PlacementMethod[] | null;
   source: SourcePath;
+};
+
+export type PlacementExplainInput = {
+  title_id: string;
 };
 
 export type ProfileListInput = Record<string, never>;
@@ -1454,6 +1570,22 @@ export type SettingsEffectiveInput = Record<string, never>;
 export type SettingsSchemaInput = Record<string, never>;
 
 export type SystemInfoInput = Record<string, never>;
+
+export type TagAddInput = {
+  /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
+  tag: Tag;
+  title_id: string;
+};
+
+export type TagListInput = {
+  title_id: string;
+};
+
+export type TagRemoveInput = {
+  /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
+  tag: Tag;
+  title_id: string;
+};
 
 export type TitleGetInput = {
   title_id: string;
@@ -1527,7 +1659,6 @@ export type WantAddInput = {
    */
   ids?: ExternalIdsInput;
   kind: Kind;
-  library_id: string;
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
   profile_id: string;

@@ -1,10 +1,7 @@
-use std::collections::BTreeMap;
-
-use bowerbird_core::id::{LibraryId, ProfileId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, NoInput, Operation,
-    OperationError, Part, PartChange, Registry, RegistryError, Scope, Title, Want, Warning,
-    WarningAnswer, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, NoInput, Operation, OperationError, Part,
+    PartChange, Registry, RegistryError, Scope, Title, Want, Warning, WarningAnswer, date,
 };
 use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
@@ -18,14 +15,12 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-    libraries: &KindReceiver<Library>,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
-            libraries: libraries.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -79,67 +74,19 @@ pub struct WantAddInput {
     #[serde(default)]
     pub scope: Scope,
     pub profile_id: ProfileId,
-    pub library_id: LibraryId,
 }
 
 pub struct WantAdd {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    libraries: KindReceiver<Library>,
 }
 
 impl WantAdd {
     /// A typo would otherwise surface only later, as a failed Job.
     fn check_ids(&self, input: &WantAddInput) -> Result<(), OperationError> {
-        check_profile(&self.profiles, &input.profile_id)?;
-        let libraries = self.libraries.borrow();
-        let Some(library) = libraries.get(&input.library_id) else {
-            let known: Vec<&str> = libraries.keys().map(LibraryId::as_str).collect();
-            let hint = if known.is_empty() {
-                "no Library is configured; add one under config/libraries/".to_owned()
-            } else {
-                format!("known: {}", known.join(", "))
-            };
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("library_id: no Library named {}", input.library_id),
-            )
-            .with_hint(hint));
-        };
-        holds_kind(&libraries, &input.library_id, library, input.kind)
+        check_profile(&self.profiles, &input.profile_id)
     }
-}
-
-/// Refuses a Kind the Library does not hold, naming the Libraries that do.
-fn holds_kind(
-    libraries: &BTreeMap<LibraryId, Library>,
-    library_id: &LibraryId,
-    library: &Library,
-    kind: Kind,
-) -> Result<(), OperationError> {
-    if library.holds(kind) {
-        return Ok(());
-    }
-    let fit: Vec<&str> = libraries
-        .iter()
-        .filter(|(_, library)| library.holds(kind))
-        .map(|(id, _)| id.as_str())
-        .collect();
-    let hint = if fit.is_empty() {
-        format!("no Library holds {kind}; add it to a Library's kinds")
-    } else {
-        format!("Libraries that hold {kind}: {}", fit.join(", "))
-    };
-    let kinds: Vec<&str> = library.kinds.iter().map(|kind| kind.as_str()).collect();
-    Err(OperationError::new(
-        ErrorKind::InvalidInput,
-        format!(
-            "library_id: Library {library_id} does not hold {kind}; its kinds are {}",
-            kinds.join(", ")
-        ),
-    )
-    .with_hint(hint))
 }
 
 impl Operation for WantAdd {
@@ -147,7 +94,8 @@ impl Operation for WantAdd {
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
-        before) is reused; one with an open Want has that Want changed instead.";
+        before) is reused; one with an open Want has that Want changed instead. Where its \
+        files go is the Placement script's choice, not the caller's.";
     type Input = WantAddInput;
     type Output = Want;
 
@@ -166,7 +114,6 @@ impl Operation for WantAdd {
             ids: input.ids,
             scope: input.scope,
             profile_id: input.profile_id,
-            library_id: input.library_id,
         };
         let bus = self.bus.clone();
         Ok(self
@@ -513,46 +460,5 @@ fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), Oper
             ..error
         }),
         Err(error) => Err(error),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn library(kinds: &[Kind]) -> Library {
-        Library {
-            path: "/media".into(),
-            kinds: kinds.to_vec(),
-            naming: Default::default(),
-            storage: Default::default(),
-            max_gone_percent: 10,
-        }
-    }
-
-    #[test]
-    fn a_kind_the_library_lacks_is_refused_naming_one_that_fits() {
-        let films = LibraryId::new("films");
-        let libraries = BTreeMap::from([
-            (films.clone(), library(&[Kind::Film])),
-            (LibraryId::new("shows"), library(&[Kind::Series])),
-        ]);
-        let check = |kind| holds_kind(&libraries, &films, &libraries[&films], kind);
-        let refusal = check(Kind::Series).unwrap_err();
-        assert_eq!(refusal.kind, ErrorKind::InvalidInput);
-        assert!(
-            refusal.message.contains("its kinds are film"),
-            "{}",
-            refusal.message
-        );
-        assert_eq!(
-            refusal.hint.as_deref(),
-            Some("Libraries that hold series: shows")
-        );
-        assert_eq!(
-            check(Kind::Anime).unwrap_err().hint.as_deref(),
-            Some("no Library holds anime; add it to a Library's kinds")
-        );
-        assert!(check(Kind::Film).is_ok());
     }
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import type {
-  ConfigListOutput,
   DownloadProgress,
   Kind,
   Part,
@@ -150,24 +149,11 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
   return <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />;
 }
 
-/** `kinds` absent means every Kind, as for a Library without the field. */
-export type LibraryChoice = { id: string; path?: string; kinds?: Kind[] };
-
-/** The Profiles and Libraries a Want can name. */
-export function useChoices(): Loaded<{ profiles: ProfileSummary[]; libraries: LibraryChoice[] }> {
+/** The Profiles a Want can name. */
+export function useChoices(): Loaded<{ profiles: ProfileSummary[] }> {
   return useLoad(async () => {
-    const [profiles, libraries] = await Promise.all([
-      call<ProfileListOutput>("profile_list"),
-      call<ConfigListOutput>("config_list", { kind: "library" }),
-    ]);
-    return {
-      profiles: profiles.profiles,
-      libraries: libraries.items.map((item) => {
-        // Config items are untyped JSON; the Library kind's schema is in `config_schema`.
-        const library = item.item as { path?: string; kinds?: Kind[] } | undefined;
-        return { id: item.id, path: library?.path, kinds: library?.kinds };
-      }),
-    };
+    const profiles = await call<ProfileListOutput>("profile_list");
+    return { profiles: profiles.profiles };
   }, []);
 }
 
