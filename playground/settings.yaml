@@ -21,7 +21,10 @@ engine:
   shadow: false
   poll_interval_seconds: 5
   start_spacing_seconds: 0
-  # Gladiator's best Release stalls in the Stubs; give up on it soon.
-  stall_unstarted_minutes: 2
   workspace_storage:
     filesystem: plain
+downloads:
+  # The best Releases of Gladiator and Pulp Fiction stall in the Stubs; give up soon.
+  give_up_after_minutes: 2
+  # `remove` takes a placed film out of the stub client at once.
+  after_placing: keep

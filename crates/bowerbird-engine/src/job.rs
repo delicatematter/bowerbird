@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::time::Duration;
 
 use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
@@ -258,11 +259,19 @@ pub(crate) fn apply(
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
+    let ended = transition.state != JobState::Running;
+    let seeding = ended
+        && !transition.media_files.is_empty()
+        && (transition.client_download_id.is_some() || job.client_download_id.is_some());
     let transaction = connection.transaction()?;
+    // An ended Job keeps its Download's id even when refused: one it placed from may
+    // still be removed later.
     transaction.execute(
         "UPDATE job SET stage = ?2, state = ?3, release = coalesce(?4, release),
-             client_download_id = CASE WHEN ?6 THEN NULL
+             client_download_id = CASE WHEN ?6 AND NOT ?7 THEN NULL
                  ELSE coalesce(?5, client_download_id) END,
+             seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 ELSE seeding_since END,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?1",
         (
@@ -275,6 +284,8 @@ pub(crate) fn apply(
                 .as_ref()
                 .map(ClientDownloadId::as_str),
             transition.refused.is_some(),
+            ended,
+            seeding,
         ),
     )?;
     if let Some(refused) = &transition.refused {
@@ -324,21 +335,7 @@ pub(crate) fn apply(
         settle(&transaction, part_id, PartState::NeedsHelp)?;
     }
     for step in &transition.steps {
-        transaction.execute(
-            "INSERT INTO step_result
-                 (id, job_id, stage, step, outcome, reason, release_name, detail)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            (
-                StepResultId::generate(),
-                &job.id,
-                step.stage.as_str(),
-                &step.step,
-                step.outcome.as_str(),
-                &step.reason,
-                &step.release_name,
-                step.detail.as_ref().map(Value::to_string),
-            ),
-        )?;
+        record_step(&transaction, &job.id, step)?;
     }
     let mut events = Vec::new();
     for event in &transition.events {
@@ -346,6 +343,78 @@ pub(crate) fn apply(
     }
     transaction.commit()?;
     Ok(Applied { events, retired })
+}
+
+fn record_step(
+    connection: &Connection,
+    job_id: &JobId,
+    step: &NewStepResult,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO step_result
+             (id, job_id, stage, step, outcome, reason, release_name, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (
+            StepResultId::generate(),
+            job_id,
+            step.stage.as_str(),
+            &step.step,
+            step.outcome.as_str(),
+            &step.reason,
+            &step.release_name,
+            step.detail.as_ref().map(Value::to_string),
+        ),
+    )?;
+    Ok(())
+}
+
+/// A Download left in the client after its Job placed files from it.
+#[derive(Debug, Clone)]
+pub(crate) struct Seeding {
+    pub job_id: JobId,
+    /// The Stage the Job ended in, for the step result of removing it.
+    pub stage: Stage,
+    pub client_download_id: ClientDownloadId,
+    /// Since the Job placed.
+    pub seeded: Duration,
+}
+
+/// Oldest first.
+pub(crate) fn seeding(connection: &Connection) -> Result<Vec<Seeding>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, stage, client_download_id,
+             max(0, unixepoch('now') - unixepoch(seeding_since))
+         FROM job WHERE seeding_since IS NOT NULL AND client_download_id IS NOT NULL
+         ORDER BY id",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let client_download_id: String = row.get(2)?;
+        Ok(Seeding {
+            job_id: row.get(0)?,
+            stage: parsed(row, 1)?,
+            client_download_id: ClientDownloadId::new(client_download_id),
+            seeded: Duration::from_secs(row.get::<_, i64>(3)?.unsigned_abs()),
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<Seeding>, rusqlite::Error>>()?)
+}
+
+/// The Download is no longer Bowerbird's to remove; `step` says why.
+pub(crate) fn stop_seeding(
+    connection: &mut Connection,
+    job_id: &JobId,
+    step: Option<&NewStepResult>,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    transaction.execute(
+        "UPDATE job SET seeding_since = NULL WHERE id = ?1",
+        [job_id],
+    )?;
+    if let Some(step) = step {
+        record_step(&transaction, job_id, step)?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 /// A Part skipped mid-Job stays skipped, and one with a live media file stays available.

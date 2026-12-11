@@ -79,12 +79,16 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
     let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
-    // Caught here rather than at the first Workspace.
-    if let Some(error) = engine_settings.validate().first() {
+    let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
+    // Caught here rather than at the first Workspace or Download.
+    let mut invalid = engine_settings.validate();
+    invalid.extend(download_settings.validate());
+    if let Some(error) = invalid.first() {
         anyhow::bail!("{}: {}", error.field, error.message);
     }
     let engine = Engine::new(
         engine_settings,
+        download_settings,
         store.clone(),
         bus.clone(),
         plugins(Arc::new(tmdb), indexers, profiles, download_client),

@@ -280,6 +280,10 @@ async fn a_torrent_held_outside_the_category_is_not_claimed() {
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
     let error = client.add(&release(magnet)).await.unwrap_err();
     assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
+    let id = ClientDownloadId::new(HASH);
+    let error = client.remove(&id, RemoveFiles::Delete).await.unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
+    assert!(fake.lock().unwrap().deleted.is_empty(), "left alone");
 }
 
 #[tokio::test]

@@ -72,6 +72,8 @@ enum TorrentState {
     },
     /// Never runs, so it holds up no other download.
     Stalled,
+    /// A third done when its seeders left; never runs either.
+    NoSeeds,
     Errored,
 }
 
@@ -263,6 +265,7 @@ fn torrent_info(torrent: &Torrent, priority: usize, now: Instant) -> Value {
         }
         TorrentState::Done { completed_on } => ("stalledUP", 1.0, 0, 0, completed_on),
         TorrentState::Stalled => ("stalledDL", 0.0, 0, NO_ETA, -1),
+        TorrentState::NoSeeds => ("stalledDL", 0.3, 0, NO_ETA, -1),
         TorrentState::Errored => ("error", 0.0, 0, NO_ETA, -1),
     };
     let left = ((1.0 - progress) * size as f64) as u64;
@@ -278,8 +281,9 @@ fn torrent_info(torrent: &Torrent, priority: usize, now: Instant) -> Value {
         "downloaded": size - left,
         "dlspeed": speed,
         "upspeed": 0,
+        "ratio": 0.0,
         "eta": eta,
-        "num_seeds": 12,
+        "num_seeds": if matches!(torrent.state, TorrentState::NoSeeds) { 0 } else { 12 },
         "num_leechs": 3,
         "priority": if completed_on < 0 { priority } else { 0 },
         "category": torrent.category,
@@ -372,6 +376,7 @@ async fn add(State(stub): State<QbittorrentStub>, mut form: Multipart) -> Respon
             queue.categories.insert(category.clone());
             let state = match Misbehaviour::of(&magnet.name) {
                 Some(Misbehaviour::Stall) => TorrentState::Stalled,
+                Some(Misbehaviour::NoSeeds) => TorrentState::NoSeeds,
                 Some(Misbehaviour::Error) => TorrentState::Errored,
                 Some(Misbehaviour::Sample) | None => TorrentState::Queued,
                 Some(Misbehaviour::Reject) => continue,

@@ -20,6 +20,8 @@ pub(crate) struct TorrentInfo {
     /// Seconds; [`NO_ETA`] when qBittorrent cannot tell.
     #[serde(default)]
     pub eta: Option<u64>,
+    #[serde(default)]
+    pub ratio: Option<f64>,
     pub save_path: PathBuf,
     #[serde(default)]
     pub category: String,

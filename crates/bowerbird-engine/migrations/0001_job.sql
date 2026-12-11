@@ -8,12 +8,16 @@ CREATE TABLE job (
     -- The chosen Release as JSON. Its link can hold an Indexer's API key: never return it.
     release TEXT,
     client_download_id TEXT,
+    -- Set when the Job ends with files placed from a Download left in the client; cleared
+    -- once Bowerbird removes it or the client no longer has it.
+    seeding_since TEXT,
     started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
 CREATE INDEX job_want_id ON job (want_id);
 CREATE INDEX job_state ON job (state);
+CREATE INDEX job_seeding ON job (seeding_since) WHERE seeding_since IS NOT NULL;
 
 -- The Parts a Job is for: one, or a season's.
 CREATE TABLE job_part (

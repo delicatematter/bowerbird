@@ -71,6 +71,9 @@ pub struct DownloadStatus {
     /// `None` also when the client cannot tell, e.g. no peers.
     #[serde(default)]
     pub seconds_left: Option<u64>,
+    /// Share ratio: bytes uploaded over bytes downloaded.
+    #[serde(default)]
+    pub ratio: Option<f64>,
 }
 
 /// A running Download's latest Download status, without its files: what a page shows

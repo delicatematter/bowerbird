@@ -62,6 +62,7 @@ const MISBEHAVING: &[(&str, Misbehaviour)] = &[
     ("Gladiator", Misbehaviour::Stall),
     ("Inception", Misbehaviour::Error),
     ("Interstellar", Misbehaviour::Sample),
+    ("Pulp Fiction", Misbehaviour::NoSeeds),
     ("Whiplash", Misbehaviour::Reject),
 ];
 

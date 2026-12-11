@@ -330,6 +330,7 @@ impl Qbittorrent {
             bytes_done: info.amount_left.map(|left| info.size.saturating_sub(left)),
             bytes_per_second: info.dlspeed,
             seconds_left: info.eta.filter(|eta| *eta < NO_ETA),
+            ratio: info.ratio,
         })
     }
 
@@ -338,6 +339,22 @@ impl Qbittorrent {
         id: &ClientDownloadId,
         files: RemoveFiles,
     ) -> Result<(), OperationError> {
+        // Never another owner's torrent, whatever id the engine holds.
+        let Some(info) = self.info(id).await? else {
+            return Err(OperationError::new(
+                ErrorKind::NotFound,
+                format!("qBittorrent has no torrent {id}"),
+            ));
+        };
+        if info.category != self.settings.category {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!(
+                    "qBittorrent holds {id} outside the {} category; Bowerbird leaves it",
+                    self.settings.category
+                ),
+            ));
+        }
         let delete_files = match files {
             RemoveFiles::Keep => "false",
             RemoveFiles::Delete => "true",

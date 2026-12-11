@@ -2,6 +2,7 @@
 //! recording a step result for every Step. Shadow mode stops after Decide.
 
 mod decide;
+mod download_settings;
 mod engine;
 mod engine_settings;
 mod job;
@@ -10,9 +11,11 @@ mod operations;
 mod plugins;
 mod refusal;
 mod schedule;
+mod seeding;
 mod stall;
 mod verify;
 
+pub use download_settings::{AfterPlacing, DownloadSettings};
 pub use engine::Engine;
 pub use engine_settings::EngineSettings;
 pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};

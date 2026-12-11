@@ -20,12 +20,14 @@ use bowerbird_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Judged, Wanted};
+use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::schedule::{self, LastRefresh, Pacer, PastJob, Pick};
+use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
 
@@ -37,6 +39,7 @@ pub struct Engine {
 
 struct Inner {
     settings: EngineSettings,
+    downloads: DownloadSettings,
     store: Store,
     bus: EventBus,
     plugins: Plugins,
@@ -92,6 +95,7 @@ enum Placing {
 impl Engine {
     pub fn new(
         settings: EngineSettings,
+        downloads: DownloadSettings,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -104,6 +108,7 @@ impl Engine {
                 refreshed: Mutex::default(),
                 watches: Mutex::default(),
                 settings,
+                downloads,
                 store,
                 bus,
                 plugins,
@@ -170,7 +175,83 @@ impl Engine {
                 }
             }
         }
+        if let Err(error) = self.end_seeding().await {
+            tracing::error!(%error, "removing placed Downloads");
+        }
         Ok(())
+    }
+
+    /// Removes each placed Download that `downloads` says has seeded enough, with its
+    /// files. Only Downloads a Job added are tracked, and the client removes only those in
+    /// its own category.
+    async fn end_seeding(&self) -> Result<(), StoreError> {
+        let settings = &self.inner.downloads;
+        let Some(client) = &self.inner.plugins.download_client else {
+            return Ok(());
+        };
+        if !settings.removes() {
+            return Ok(());
+        }
+        let placed = self.inner.store.call(|c| job::seeding(c)).await?;
+        for seeding in placed {
+            let job::Seeding {
+                job_id,
+                stage,
+                client_download_id: id,
+                seeded,
+            } = seeding;
+            let ratio = if settings.remove_at_ratio.is_some() {
+                match client.status(&id).await {
+                    Ok(status) => status.ratio,
+                    Err(error) if error.kind == ErrorKind::NotFound => {
+                        self.stop_seeding(&job_id, None).await;
+                        continue;
+                    }
+                    Err(error) if error.kind == ErrorKind::Unavailable => {
+                        tracing::warn!(%error, "download client unavailable; retrying");
+                        return Ok(());
+                    }
+                    // One Download failing must not starve the rest of the sweep.
+                    Err(error) => {
+                        tracing::warn!(%job_id, %error, "reading a seeding Download");
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let Some(reason) = seeding::removal(settings, ratio, seeded) else {
+                continue;
+            };
+            let step = match self.remove_download(&job_id, &id).await {
+                Ok(removed) => removed.map(|(outcome, detail)| {
+                    NewStepResult::new(
+                        stage,
+                        "download client",
+                        outcome,
+                        format!("{detail}: {reason}"),
+                    )
+                }),
+                Err(error) => {
+                    tracing::warn!(%error, "download client unavailable; retrying");
+                    return Ok(());
+                }
+            };
+            self.stop_seeding(&job_id, step).await;
+        }
+        Ok(())
+    }
+
+    async fn stop_seeding(&self, job_id: &JobId, step: Option<NewStepResult>) {
+        let id = job_id.clone();
+        let stopped = self
+            .inner
+            .store
+            .call(move |c| job::stop_seeding(c, &id, step.as_ref()))
+            .await;
+        if let Err(error) = stopped {
+            tracing::error!(%job_id, %error, "forgetting a placed Download");
+        }
     }
 
     /// What the worker does unasked: match pending Wants and start Jobs for missing Parts
@@ -905,7 +986,7 @@ impl Engine {
                     now,
                 );
                 watches.insert(job.id.clone(), watch);
-                stall::stalled(&watch, self.inner.settings.stall_limits(), now)?
+                stall::stalled(&watch, self.inner.downloads.give_up_after(), now)?
             }
         };
         self.refuse_all(job, want, held, Stage::Fetch, reason).await
@@ -963,7 +1044,7 @@ impl Engine {
         if placed.is_none()
             && let Some(id) = &job.client_download_id
         {
-            let removed = match self.remove_download(job, id).await {
+            let removed = match self.remove_download(&job.id, id).await {
                 Ok(removed) => removed,
                 Err(error) => Some((StepOutcome::Failed, format!("left in the client: {error}"))),
             };
@@ -1100,7 +1181,7 @@ impl Engine {
     async fn cancel(&self, job: &Job, reason: &str) -> Option<Transition> {
         let mut steps = Vec::new();
         if let Some(id) = &job.client_download_id {
-            let removed = match self.remove_download(job, id).await {
+            let removed = match self.remove_download(&job.id, id).await {
                 Ok(removed) => removed,
                 Err(error) => {
                     tracing::warn!(%error, "download client unavailable; retrying");
@@ -1134,10 +1215,10 @@ impl Engine {
     /// the step result to record, if any. `Err` while the client is unreachable.
     async fn remove_download(
         &self,
-        job: &Job,
+        job_id: &JobId,
         id: &ClientDownloadId,
     ) -> Result<Option<(StepOutcome, String)>, OperationError> {
-        let (job_id, shared_id) = (job.id.clone(), id.clone());
+        let (job_id, shared_id) = (job_id.clone(), id.clone());
         let shared = self
             .inner
             .store

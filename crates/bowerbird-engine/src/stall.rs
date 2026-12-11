@@ -4,14 +4,6 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::plugin::{DownloadState, DownloadStatus};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StallLimits {
-    /// No progress for this long, once some data came.
-    pub stalled: Duration,
-    /// No data at all for this long: no peers, or a magnet whose metadata never came.
-    pub unstarted: Duration,
-}
-
 /// What the worker remembers of a Download between polls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Watch {
@@ -59,13 +51,14 @@ pub(crate) fn observe(last: Option<Watch>, state: DownloadState, done: u64, now:
     }
 }
 
-/// Why the Download counts as stalled, if it does.
-pub(crate) fn stalled(watch: &Watch, limits: StallLimits, now: Instant) -> Option<String> {
+/// Why the Download counts as stalled, if it does. One limit for both: a Download that
+/// never got data (no seeders, or a magnet whose metadata never came) and one that stopped.
+pub(crate) fn stalled(watch: &Watch, limit: Duration, now: Instant) -> Option<String> {
     let waited = now.saturating_duration_since(watch.progressed_at);
-    let (limit, what) = if watch.got_data {
-        (limits.stalled, "no progress")
+    let what = if watch.got_data {
+        "no progress"
     } else {
-        (limits.unstarted, "no data")
+        "no data"
     };
     (waited >= limit).then(|| format!("stalled: {what} for {}", span(waited)))
 }
@@ -82,10 +75,7 @@ mod tests {
     use super::*;
     use DownloadState::{Downloading, Paused, Queued};
 
-    const LIMITS: StallLimits = StallLimits {
-        stalled: Duration::from_secs(60 * 60),
-        unstarted: Duration::from_secs(20 * 60),
-    };
+    const LIMIT: Duration = Duration::from_secs(60 * 60);
 
     fn minutes(minutes: u64) -> Duration {
         Duration::from_secs(minutes * 60)
@@ -101,7 +91,7 @@ mod tests {
             now = start + minutes(minute as u64);
             watch = Some(observe(watch, state, done, now));
         }
-        stalled(&watch.unwrap(), LIMITS, now)
+        stalled(&watch.unwrap(), LIMIT, now)
     }
 
     #[test]
@@ -120,13 +110,13 @@ mod tests {
     }
 
     #[test]
-    fn a_download_that_never_got_data_stalls_sooner() {
-        let nothing: Vec<_> = (0..=20).map(|_| (Downloading, 0)).collect();
+    fn a_download_that_never_got_data_stalls_after_the_same_limit() {
+        let nothing: Vec<_> = (0..=60).map(|_| (Downloading, 0)).collect();
         assert_eq!(
             run(&nothing).as_deref(),
-            Some("stalled: no data for 20 minutes")
+            Some("stalled: no data for 60 minutes")
         );
-        assert_eq!(run(&nothing[..20]), None);
+        assert_eq!(run(&nothing[..60]), None);
     }
 
     #[test]
@@ -135,7 +125,7 @@ mod tests {
         waiting.extend((0..120).map(|_| (Paused, 0)));
         assert_eq!(run(&waiting), None);
         // The clock starts at the last poll that found it waiting.
-        waiting.extend((0..19).map(|_| (Downloading, 0)));
+        waiting.extend((0..59).map(|_| (Downloading, 0)));
         assert_eq!(run(&waiting), None);
         waiting.push((Downloading, 0));
         assert!(run(&waiting).is_some());

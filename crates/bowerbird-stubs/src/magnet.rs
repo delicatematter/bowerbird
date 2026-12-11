@@ -36,11 +36,14 @@ impl Pack {
 }
 
 /// How the torrent client stub mistreats a Release whose name ends in its group
-/// (`-STALL`, `-ERROR`, `-SAMPLE`, `-REJECT`), so Bowerbird's recovery can be watched.
+/// (`-STALL`, `-NOSEEDS`, `-ERROR`, `-SAMPLE`, `-REJECT`), so Bowerbird's recovery can
+/// be watched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Misbehaviour {
     /// Downloading forever, no data.
     Stall,
+    /// Got some data, then lost its seeders: downloading forever, no progress.
+    NoSeeds,
     /// qBittorrent's `error` state at once.
     Error,
     /// Completes with only a sample in it.
@@ -50,11 +53,18 @@ pub enum Misbehaviour {
 }
 
 impl Misbehaviour {
-    const ALL: [Self; 4] = [Self::Stall, Self::Error, Self::Sample, Self::Reject];
+    const ALL: [Self; 5] = [
+        Self::Stall,
+        Self::NoSeeds,
+        Self::Error,
+        Self::Sample,
+        Self::Reject,
+    ];
 
     pub fn group(self) -> &'static str {
         match self {
             Self::Stall => "STALL",
+            Self::NoSeeds => "NOSEEDS",
             Self::Error => "ERROR",
             Self::Sample => "SAMPLE",
             Self::Reject => "REJECT",

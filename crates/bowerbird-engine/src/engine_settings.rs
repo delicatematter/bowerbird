@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use bowerbird_core::plugin::PlacementMethod;
 use bowerbird_core::{Storage, ValidationError};
@@ -8,7 +7,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::schedule::{Backoff, Fresh, Pacer, RefreshIntervals};
-use crate::stall::StallLimits;
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -56,13 +54,6 @@ pub struct EngineSettings {
     pub refresh_interval_hours: u64,
     /// The same for a show the metadata source says has ended: it rarely changes.
     pub ended_refresh_interval_hours: u64,
-    /// A Download the client says is downloading that makes no progress for this long is
-    /// given up: its Release is refused and the Job tries the next. Fractional, unlike the
-    /// other durations, so stubs_flow can stall a Download in about a second.
-    pub stall_minutes: f64,
-    /// The same for a Download that never got any data: no peers, or a magnet whose
-    /// metadata never came.
-    pub stall_unstarted_minutes: f64,
     /// After this many Releases refused in a row for a Part, it goes `needs_help` and is
     /// not searched until its Refusals are cleared.
     pub max_failures: u32,
@@ -86,8 +77,6 @@ impl Default for EngineSettings {
             upgrade_max_interval_hours: 7 * 24,
             refresh_interval_hours: 24,
             ended_refresh_interval_hours: 7 * 24,
-            stall_minutes: 60.0,
-            stall_unstarted_minutes: 20.0,
             max_failures: 3,
         }
     }
@@ -135,16 +124,6 @@ impl EngineSettings {
         }
     }
 
-    /// Valid once `validate` passed; anything else reads as never stalling.
-    pub(crate) fn stall_limits(&self) -> StallLimits {
-        let limit =
-            |minutes: f64| Duration::try_from_secs_f64(minutes * 60.0).unwrap_or(Duration::MAX);
-        StallLimits {
-            stalled: limit(self.stall_minutes),
-            unstarted: limit(self.stall_unstarted_minutes),
-        }
-    }
-
     /// Spaced starts, as many per poll as the spacing allows.
     pub(crate) fn pacer(&self) -> Pacer {
         let spacing = self.start_spacing_seconds.max(1);
@@ -174,17 +153,6 @@ impl EngineSettings {
                 format!("{KEY}.placement_methods"),
                 "a Workspace never hardlinks: a Processor would change the seeding file",
             ));
-        }
-        for (key, minutes) in [
-            ("engine.stall_minutes", self.stall_minutes),
-            (
-                "engine.stall_unstarted_minutes",
-                self.stall_unstarted_minutes,
-            ),
-        ] {
-            if !(minutes.is_finite() && minutes > 0.0) {
-                errors.push(ValidationError::new(key, "must be a number above 0"));
-            }
         }
         errors
     }

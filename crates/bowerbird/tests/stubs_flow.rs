@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
 use serde_json::{Value, json};
 
 /// The engine polls each second, so a Want needs a few polls from add to placed.
 const PLACED_WITHIN: Duration = Duration::from_secs(20);
+const QUICK: Range<Duration> = Duration::from_millis(10)..Duration::from_millis(50);
 
 struct Bowerbird {
     child: Child,
@@ -29,11 +31,15 @@ impl Drop for Bowerbird {
 
 impl Bowerbird {
     async fn start(dir: &Path) -> Self {
-        Self::start_downloading_for(dir, Duration::from_millis(10)..Duration::from_millis(50)).await
+        Self::start_downloading_for(dir, QUICK).await
     }
 
     /// The qBittorrent Stub takes between `takes.start` and `takes.end` for each Download.
     async fn start_downloading_for(dir: &Path, takes: Range<Duration>) -> Self {
+        Self::start_with(dir, takes, AfterPlacing::Keep).await
+    }
+
+    async fn start_with(dir: &Path, takes: Range<Duration>, after_placing: AfterPlacing) -> Self {
         let stubs = Stubs::start(StubSettings {
             host: [127, 0, 0, 1].into(),
             tmdb_port: 0,
@@ -69,11 +75,12 @@ observability: {{log_level: warn}}
 tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
-engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0,
-          stall_minutes: 0.05, stall_unstarted_minutes: 0.02}}
+engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
+downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
 ",
                 tmdb = stubs.tmdb_url(),
                 qbittorrent = stubs.qbittorrent_url(),
+                after_placing = after_placing.as_str(),
             ),
         );
         write(
@@ -161,6 +168,16 @@ engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0,
             .collect();
         names.reverse();
         names
+    }
+
+    /// The names of the Downloads the qBittorrent Stub holds.
+    async fn in_client(&self) -> Vec<String> {
+        let listed = self.call("qbittorrent_list", json!({})).await;
+        let downloads = listed["downloads"].as_array().unwrap();
+        downloads
+            .iter()
+            .map(|download| download["name"].as_str().unwrap().to_owned())
+            .collect()
     }
 
     async fn media_files(&self, title_id: &Value) -> Vec<String> {
@@ -459,6 +476,7 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
     // Each film's best Release misbehaves in the Stubs, as its group says.
     let films = [
         ("Gladiator", 2000, "STALL", "stalled: no data for "),
+        ("Pulp Fiction", 1994, "NOSEEDS", "stalled: no progress for "),
         ("Inception", 2010, "ERROR", "qBittorrent: error"),
         ("Interstellar", 2014, "SAMPLE", "far below"),
         ("Whiplash", 2014, "REJECT", "did not add"),
@@ -513,4 +531,64 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
         }
         assert_eq!(steps, expected, "{name}: {events:?}");
     }
+}
+
+#[tokio::test]
+async fn a_placed_download_is_kept_to_seed_by_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
+
+    // A few more polls change nothing.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let release = "Dune.2021.1080p.BluRay.x264-PLUME";
+    assert_eq!(bowerbird.in_client().await, [release]);
+    assert!(
+        dir.path().join("downloads").join(release).is_dir(),
+        "still seeding"
+    );
+}
+
+#[tokio::test]
+async fn a_placed_download_is_removed_when_set_to_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_with(dir.path(), QUICK, AfterPlacing::Remove).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+
+    let started = Instant::now();
+    while !bowerbird.in_client().await.is_empty() {
+        assert!(started.elapsed() < PLACED_WITHIN, "never removed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert!(
+        bowerbird.dir.join("films").join(&files[0]).is_file(),
+        "the Library keeps its copy"
+    );
+    let release = dir
+        .path()
+        .join("downloads/Dune.2021.1080p.BluRay.x264-PLUME");
+    assert!(!release.exists(), "its files went with it");
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let job = bowerbird
+        .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
+        .await;
+    let last = job["steps"].as_array().unwrap().last().unwrap().clone();
+    assert!(
+        last["reason"]
+            .as_str()
+            .unwrap()
+            .ends_with("downloads.after_placing is remove"),
+        "{job:#}"
+    );
 }

@@ -131,6 +131,7 @@ impl FakeDownloadClient {
                 bytes_done: None,
                 bytes_per_second: None,
                 seconds_left: None,
+                ratio: None,
             },
         );
     }
@@ -165,6 +166,7 @@ impl DownloadClient for FakeDownloadClient {
                 bytes_done: None,
                 bytes_per_second: None,
                 seconds_left: None,
+                ratio: None,
             },
         );
         future::ready(Ok(id)).boxed()

@@ -22,7 +22,8 @@ use bowerbird_core::{
     PartState, Profile, Release, Scope, Storage, WantState,
 };
 use bowerbird_engine::{
-    Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage, StepOutcome, StepResult,
+    DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage,
+    StepOutcome, StepResult,
 };
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
@@ -167,7 +168,14 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         start_spacing_seconds: 1,
         ..EngineSettings::default()
     };
-    let engine = Engine::new(settings, store.clone(), bus.clone(), plugins, libraries);
+    let engine = Engine::new(
+        settings,
+        DownloadSettings::default(),
+        store.clone(),
+        bus.clone(),
+        plugins,
+        libraries,
+    );
     Harness {
         _dir: dir,
         store,
@@ -394,6 +402,7 @@ async fn a_restart_resumes_a_download() {
             workspace_dir: h._dir.path().join("workspaces"),
             ..EngineSettings::default()
         },
+        DownloadSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -468,6 +477,7 @@ async fn a_failed_processor_needs_help() {
             workspace_dir: h._dir.path().join("workspaces"),
             ..EngineSettings::default()
         },
+        DownloadSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -670,6 +680,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             workspace_dir: h._dir.path().join("workspaces"),
             ..EngineSettings::default()
         },
+        DownloadSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -818,6 +829,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         )])));
         Engine::new(
             settings,
+            DownloadSettings::default(),
             h.store.clone(),
             h.bus.clone(),
             plugins,
@@ -912,6 +924,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             start_spacing_seconds: 1,
             ..EngineSettings::default()
         },
+        DownloadSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {

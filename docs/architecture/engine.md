@@ -129,8 +129,20 @@
 ### Stall clocks live in memory
 **Chose:** the worker keeps each running Download's last progress and when it last moved, by Job, in memory. The clock runs only while the client says `downloading`.
 **Over:** a column per Download.
-**Because:** only the worker reads it, and a restart only restarts the clock: the limits are generous anyway. A Download queued or paused in the client waits on the client, not on its peers.
+**Because:** only the worker reads it, and a restart only restarts the clock: the limit is generous anyway. A Download queued or paused in the client waits on the client, not on its peers.
 **Revisit if:** restarts are frequent enough that stalled Downloads are never given up.
+
+### One give-up limit for every stalled Download
+**Chose:** `downloads.give_up_after_minutes` (60) for a Download that never got data and for one that stopped making progress.
+**Over:** a shorter second limit for a Download that never got data.
+**Because:** a person reads and sets one number; "no seeders" and "no progress" are the same wait to them. Only tests leaned on the shorter one.
+**Revisit if:** magnets that never start hold a Part up long enough that people ask for a faster give-up.
+
+### Keep a placed Download by default
+**Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll.
+**Over:** removing at once, or a ratio limit by default.
+**Because:** placement shares blocks or hardlinks where the Root allows, so seeding costs nothing there; on a Root that copies, keeping doubles the space until removal, which the setting's note says. Days count from placing, not from the client's seeding time, so any client works, and a Download refused after placing some Parts can still be removed.
+**Revisit if:** many seeding Downloads make the per-poll status calls (only made with `remove_at_ratio`) a load on the client.
 
 ### Refuse only what the Release is to blame for
 **Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the back-off searches the rest.

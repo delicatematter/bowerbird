@@ -23,7 +23,7 @@
 **Because:** one copy cannot drift. Download and Library paths sit under `/tmp/bowerbird-playground` in both for the same reason.
 
 ### Misbehaving Releases by name, on by default
-**Chose:** the torrent client Stub stalls, errors, leaves only a sample or will not add a Release whose group is `STALL`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Inception, Interstellar and Whiplash each get one such Release that wins Decide.
+**Chose:** the torrent client Stub stalls with no data, stalls a third done with no seeders, errors, leaves only a sample or will not add a Release whose group is `STALL`, `NOSEEDS`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Pulp Fiction, Inception, Interstellar and Whiplash each get one such Release that wins Decide.
 **Over:** a Stubs flag that turns misbehaviour on.
 **Because:** the marker rides in the name, so the two Stubs still share no state, and the Playground shows recovery with no setup. Every other film takes the happy path, so the tests that use them stay steady.
 **Revisit if:** a test needs one of those films to behave.
