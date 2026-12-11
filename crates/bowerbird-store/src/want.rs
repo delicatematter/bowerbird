@@ -3,7 +3,9 @@
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
-use bowerbird_core::{Event, EventBus, Kind, Part, Scope, StoredWantState, Title, Want, WantState};
+use bowerbird_core::{
+    Event, EventBus, Kind, Part, PartState, Scope, StoredWantState, Title, Want, WantState,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 
@@ -77,20 +79,46 @@ pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
 
 /// Every Part of the Title, in scope or not.
 pub fn parts(connection: &Connection, title_id: TitleId) -> Result<Vec<Part>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT id, title_id, state, season, number FROM part
-         WHERE title_id = ?1 ORDER BY season, number, id",
-    )?;
-    let rows = statement.query_map([title_id.get()], |row| {
-        Ok(Part {
-            id: PartId::new(row.get(0)?),
-            title_id: TitleId::new(row.get(1)?),
-            state: parsed(row, 2)?,
-            season: row.get(3)?,
-            number: row.get(4)?,
-        })
-    })?;
+    let mut statement = connection.prepare(&format!(
+        "{PART_SELECT} WHERE title_id = ?1 ORDER BY season, number, id"
+    ))?;
+    let rows = statement.query_map([title_id.get()], read_part)?;
     Ok(rows.collect::<Result<Vec<Part>, rusqlite::Error>>()?)
+}
+
+pub fn part(connection: &Connection, id: PartId) -> Result<Part, StoreError> {
+    connection
+        .query_row(
+            &format!("{PART_SELECT} WHERE id = ?1"),
+            [id.get()],
+            read_part,
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("part {id}")))
+}
+
+pub fn set_part_state(
+    connection: &Connection,
+    id: PartId,
+    state: PartState,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE part SET state = ?2 WHERE id = ?1",
+        (id.get(), state.as_str()),
+    )?;
+    Ok(())
+}
+
+const PART_SELECT: &str = "SELECT id, title_id, state, season, number FROM part";
+
+fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
+    Ok(Part {
+        id: PartId::new(row.get(0)?),
+        title_id: TitleId::new(row.get(1)?),
+        state: parsed(row, 2)?,
+        season: row.get(3)?,
+        number: row.get(4)?,
+    })
 }
 
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,

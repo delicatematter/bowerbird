@@ -2,10 +2,12 @@ mod cli;
 mod serve;
 mod system;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
 use bowerbird_core::{EventBus, Profile, Registry};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::HttpClient;
 use bowerbird_script::ScriptHost;
@@ -17,6 +19,7 @@ struct App {
     registry: Registry,
     auth: Auth,
     events: Events,
+    engine: Engine,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
@@ -36,7 +39,11 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // A crate with tables adds its `Migrations` to this list.
     let store = Store::new(
         settings.section()?,
-        &[bowerbird_events::MIGRATIONS, bowerbird_auth::MIGRATIONS],
+        &[
+            bowerbird_events::MIGRATIONS,
+            bowerbird_auth::MIGRATIONS,
+            bowerbird_engine::MIGRATIONS,
+        ],
     );
     bowerbird_store::register(&mut registry, &store, &bus)?;
     bowerbird_events::register(&mut registry, &store)?;
@@ -44,11 +51,19 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
-    let _libraries = config.kind::<bowerbird_core::Library>()?;
+    let libraries = config.kind::<bowerbird_core::Library>()?;
     bowerbird_rules::register(&mut registry, &scripts, config.kind::<Profile>()?)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
     bowerbird_config::register(&mut registry, &config)?;
+    let engine = Engine::new(
+        settings.section()?,
+        store.clone(),
+        bus.clone(),
+        plugins(),
+        libraries,
+    );
+    bowerbird_engine::register(&mut registry, &engine, &store)?;
     let events = Events::new(settings.section()?, store, bus, http);
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
@@ -57,7 +72,22 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         registry,
         auth,
         events,
+        engine,
     })
+}
+
+/// The one place plugins are chosen. Indexers, Rules, the download client and the Matcher
+/// join as their crates land; until then a Job records which one it lacked.
+fn plugins() -> Plugins {
+    Plugins {
+        indexers: BTreeMap::new(),
+        parser: Arc::new(bowerbird_parser::FilmParser),
+        rule_chains: None,
+        download_client: None,
+        processors: Vec::new(),
+        matcher: None,
+        placer: Arc::new(bowerbird_placer::FilePlacer),
+    }
 }
 
 #[tokio::main]

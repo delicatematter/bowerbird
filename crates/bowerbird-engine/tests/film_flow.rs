@@ -1,0 +1,470 @@
+//! A film Want through the engine with fake plugins: the state transitions are the contract.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers, outside #[test] functions"
+)]
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bowerbird_core::fake::{
+    FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeParser, FakePlacer, FakeProcessor,
+    FakeRule,
+};
+use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, WantId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Rule};
+use bowerbird_core::{
+    DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
+    PartState, Profile, Release, Scope, WantState,
+};
+use bowerbird_engine::{
+    Engine, EngineSettings, Job, JobState, Named, Plugins, RuleChain, RuleChains, Stage,
+    StepOutcome, StepResult,
+};
+use bowerbird_store::want::{self, NewWant};
+use bowerbird_store::{Store, StoreSettings};
+use rusqlite::OptionalExtension;
+use tempfile::TempDir;
+use tokio::sync::watch;
+
+struct Chains;
+
+impl RuleChains for Chains {
+    fn rule_chain(&self, profile_id: &ProfileId) -> Result<RuleChain, OperationError> {
+        if profile_id.as_str() != "hd" {
+            return Err(OperationError::new(ErrorKind::NotFound, "no such Profile"));
+        }
+        let no_cams: Arc<dyn Rule> = Arc::new(FakeRule::new(|candidate| {
+            if candidate.release.name.contains("CAM") {
+                bowerbird_core::plugin::Decision::reject("cam")
+            } else {
+                bowerbird_core::plugin::Decision::accept(10, "not a cam")
+            }
+        }));
+        Ok(RuleChain {
+            profile: Profile { rules: Vec::new() },
+            rules: vec![Named {
+                name: "no cams".into(),
+                plugin: no_cams,
+            }],
+        })
+    }
+}
+
+fn release(name: &str) -> Release {
+    Release {
+        indexer_id: IndexerId::new("fake"),
+        name: name.into(),
+        link: DownloadLink::new("magnet:?xt=urn:btih:secret"),
+        bytes: Some(1),
+        seeders: Some(5),
+        peers: None,
+        published_at: None,
+        categories: vec![2000],
+        ids: ExternalIds::default(),
+        info_url: None,
+    }
+}
+
+struct Harness {
+    _dir: TempDir,
+    store: Store,
+    bus: EventBus,
+    client: Arc<FakeDownloadClient>,
+    placer: Arc<FakePlacer>,
+    processor: Arc<FakeProcessor>,
+    engine: Engine,
+}
+
+fn harness(shadow: bool, processors: bool) -> Harness {
+    let dir = TempDir::new().unwrap();
+    let store = Store::new(
+        StoreSettings {
+            path: dir.path().join("bowerbird.db"),
+        },
+        &[bowerbird_engine::MIGRATIONS],
+    );
+    let bus = EventBus::default();
+    let client = Arc::new(FakeDownloadClient::default());
+    let placer = Arc::new(FakePlacer::default());
+    let processor = Arc::new(FakeProcessor::default());
+    let indexer = FakeIndexerProtocol::new(vec![
+        release("Dune.2021.CAM-X"),
+        release("Dune.2021.1080p.WEB-DL-GROUP"),
+    ]);
+    let plugins = Plugins {
+        indexers: BTreeMap::from([(IndexerId::new("fake"), Arc::new(indexer) as _)]),
+        parser: Arc::new(FakeParser::default()),
+        rule_chains: Some(Arc::new(Chains)),
+        download_client: Some(client.clone()),
+        processors: if processors {
+            vec![Named {
+                name: "fake".into(),
+                plugin: processor.clone(),
+            }]
+        } else {
+            Vec::new()
+        },
+        matcher: Some(Arc::new(FakeMatcher)),
+        placer: placer.clone(),
+    };
+    let (_, libraries) = watch::channel(Arc::new(BTreeMap::from([(
+        LibraryId::new("films"),
+        Library {
+            path: PathBuf::from("/films"),
+        },
+    )])));
+    let settings = EngineSettings {
+        shadow,
+        workspace_dir: dir.path().join("workspaces"),
+        ..EngineSettings::default()
+    };
+    let engine = Engine::new(settings, store.clone(), bus.clone(), plugins, libraries);
+    Harness {
+        _dir: dir,
+        store,
+        bus,
+        client,
+        placer,
+        processor,
+        engine,
+    }
+}
+
+impl Harness {
+    /// A pending Want, then matched the way a metadata source leaves it: one missing Part,
+    /// stored state cleared.
+    async fn matched_want(&self) -> WantId {
+        let bus = self.bus.clone();
+        let want = self
+            .store
+            .call(move |connection| {
+                let input = NewWant {
+                    kind: Kind::Film,
+                    name: "Dune".into(),
+                    year: Some(2021),
+                    scope: Scope::All,
+                    profile_id: ProfileId::new("hd"),
+                    library_id: LibraryId::new("films"),
+                };
+                want::add(connection, &bus, input)
+            })
+            .await
+            .unwrap();
+        assert_eq!(want.state, WantState::Pending, "a new Want");
+        let id = want.id;
+        self.store
+            .call(move |connection| {
+                connection.execute("UPDATE want SET state = NULL WHERE id = ?1", [id.get()])?;
+                connection.execute(
+                    "INSERT INTO part (title_id, state) VALUES (?1, 'missing')",
+                    [want.title.id.get()],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        id
+    }
+
+    async fn want_state(&self, id: WantId) -> WantState {
+        self.store
+            .call(move |c| want::get(c, id))
+            .await
+            .unwrap()
+            .state
+    }
+
+    async fn part_state(&self, id: WantId) -> PartState {
+        let want = self.store.call(move |c| want::get(c, id)).await.unwrap();
+        let parts = self
+            .store
+            .call(move |c| want::parts(c, want.title.id))
+            .await
+            .unwrap();
+        parts[0].state
+    }
+
+    async fn job(&self, job: &Job) -> (Job, Vec<StepResult>) {
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        let output = registry
+            .call(context, "job_get", serde_json::json!({ "job_id": job.id }))
+            .await
+            .unwrap();
+        assert!(
+            !output.to_string().contains("secret"),
+            "a download link leaked: {output}"
+        );
+        let job: Job = serde_json::from_value(output["job"].clone()).unwrap();
+        let steps: Vec<StepResult> = serde_json::from_value(output["steps"].clone()).unwrap();
+        (job, steps)
+    }
+}
+
+fn movie() -> Vec<DownloadFile> {
+    vec![
+        DownloadFile {
+            path: PathBuf::from("/downloads/Dune/sample.mkv"),
+            bytes: 10,
+        },
+        DownloadFile {
+            path: PathBuf::from("/downloads/Dune/dune.mkv"),
+            bytes: 1000,
+        },
+    ]
+}
+
+#[tokio::test]
+async fn a_want_goes_from_pending_to_fulfilled() {
+    let h = harness(false, false);
+    let mut events = h.bus.subscribe();
+    let want_id = h.matched_want().await;
+    assert_eq!(h.want_state(want_id).await, WantState::Active);
+
+    let jobs = h.engine.search(want_id).await.unwrap();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(h.part_state(want_id).await, PartState::Searching);
+    assert!(
+        h.engine.search(want_id).await.unwrap().is_empty(),
+        "a Part got a second Job"
+    );
+
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Downloading);
+    let added = h.client.added();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "Dune.2021.1080p.WEB-DL-GROUP");
+
+    h.engine.tick().await.unwrap();
+    assert_eq!(
+        h.part_state(want_id).await,
+        PartState::Downloading,
+        "still queued"
+    );
+
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Available);
+    assert_eq!(h.want_state(want_id).await, WantState::Fulfilled);
+    let placed = h.placer.destinations();
+    assert_eq!(placed.len(), 1);
+    assert_eq!(
+        placed[0].as_path(),
+        PathBuf::from("/films/Dune (2021)/Dune (2021).mkv")
+    );
+
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!(job.state, JobState::Succeeded);
+    assert_eq!(
+        job.release_name.as_deref(),
+        Some("Dune.2021.1080p.WEB-DL-GROUP")
+    );
+    let rejected = steps
+        .iter()
+        .find(|s| s.outcome == StepOutcome::Rejected)
+        .unwrap();
+    assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
+    assert_eq!(rejected.reason, "no cams: cam");
+    let stages: Vec<Stage> = steps.iter().map(|s| s.stage).collect();
+    for stage in [
+        Stage::Search,
+        Stage::Decide,
+        Stage::Fetch,
+        Stage::Place,
+        Stage::Announce,
+    ] {
+        assert!(
+            stages.contains(&stage),
+            "no step result for {stage}: {steps:?}"
+        );
+    }
+    let mut published = None;
+    while let Ok(logged) = events.try_recv() {
+        if let Event::PartAvailable { part, .. } = logged.event {
+            published = Some(part);
+        }
+    }
+    assert_eq!(published.map(|p| p.state), Some(PartState::Available));
+}
+
+#[tokio::test]
+async fn shadow_mode_stops_after_the_decision() {
+    let h = harness(true, false);
+    let want_id = h.matched_want().await;
+    let jobs = h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+
+    assert!(h.client.added().is_empty(), "shadow mode grabbed");
+    assert_eq!(h.part_state(want_id).await, PartState::Missing);
+    assert_eq!(h.want_state(want_id).await, WantState::Active);
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!((job.stage, job.state), (Stage::Decide, JobState::Shadowed));
+    let choose = steps.last().unwrap();
+    assert_eq!(choose.step, "choose");
+    assert_eq!(
+        choose.release_name.as_deref(),
+        Some("Dune.2021.1080p.WEB-DL-GROUP")
+    );
+    assert!(choose.reason.contains("shadow mode"), "{}", choose.reason);
+}
+
+#[tokio::test]
+async fn a_restart_resumes_a_download() {
+    let h = harness(false, true);
+    let want_id = h.matched_want().await;
+    h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Downloading);
+
+    // A new engine over the same store and client, as after a restart.
+    let restarted = Engine::new(
+        EngineSettings {
+            shadow: true,
+            workspace_dir: h._dir.path().join("workspaces"),
+            ..EngineSettings::default()
+        },
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            indexers: BTreeMap::new(),
+            parser: Arc::new(FakeParser::default()),
+            rule_chains: None,
+            download_client: Some(h.client.clone()),
+            processors: vec![Named {
+                name: "fake".into(),
+                plugin: h.processor.clone(),
+            }],
+            matcher: Some(Arc::new(FakeMatcher)),
+            placer: h.placer.clone(),
+        },
+        watch::channel(Arc::new(BTreeMap::from([(
+            LibraryId::new("films"),
+            Library {
+                path: PathBuf::from("/films"),
+            },
+        )])))
+        .1,
+    );
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    restarted.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Available);
+    assert_eq!(h.processor.runs(), 1);
+    // Two Workspace copies, then the Library.
+    assert_eq!(h.placer.destinations().len(), 3);
+}
+
+#[tokio::test]
+async fn a_failed_processor_needs_help() {
+    let h = harness(false, false);
+    let want_id = h.matched_want().await;
+    let failing = Arc::new(FakeProcessor::failing(OperationError::new(
+        ErrorKind::Internal,
+        "corrupt archive",
+    )));
+    let engine = Engine::new(
+        EngineSettings {
+            shadow: false,
+            workspace_dir: h._dir.path().join("workspaces"),
+            ..EngineSettings::default()
+        },
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            indexers: BTreeMap::from([(
+                IndexerId::new("fake"),
+                Arc::new(FakeIndexerProtocol::new(vec![release("Dune.2021.1080p")])) as _,
+            )]),
+            parser: Arc::new(FakeParser::default()),
+            rule_chains: Some(Arc::new(Chains)),
+            download_client: Some(h.client.clone()),
+            processors: vec![Named {
+                name: "unpack".into(),
+                plugin: failing,
+            }],
+            matcher: Some(Arc::new(FakeMatcher)),
+            placer: h.placer.clone(),
+        },
+        watch::channel(Arc::new(BTreeMap::new())).1,
+    );
+    let jobs = engine.search(want_id).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    engine.tick().await.unwrap();
+
+    assert_eq!(h.part_state(want_id).await, PartState::NeedsHelp);
+    assert_eq!(h.want_state(want_id).await, WantState::Stuck);
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!(job.state, JobState::Failed);
+    let last = steps.last().unwrap();
+    assert_eq!(last.step, "processor unpack");
+    assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
+    let workspace = h._dir.path().join("workspaces").join(job.id.to_string());
+    let left: Option<()> = std::fs::metadata(&workspace).ok().map(|_| ());
+    assert!(left.is_none(), "the Workspace was left behind");
+}
+
+#[tokio::test]
+async fn nothing_acceptable_sends_the_part_back_to_missing() {
+    let h = harness(false, false);
+    let want_id = h.matched_want().await;
+    let bus = h.bus.clone();
+    let other = h
+        .store
+        .call(move |connection| {
+            want::add(
+                connection,
+                &bus,
+                NewWant {
+                    kind: Kind::Film,
+                    name: "Other".into(),
+                    year: None,
+                    scope: Scope::All,
+                    profile_id: ProfileId::new("unknown"),
+                    library_id: LibraryId::new("films"),
+                },
+            )
+        })
+        .await
+        .unwrap();
+    let pending = h.engine.search(other.id).await.unwrap_err();
+    assert_eq!(pending.kind, ErrorKind::Conflict);
+
+    // Swap the Profile to one with no rule chain.
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE want SET profile_id = 'unknown' WHERE id = ?1",
+                [want_id.get()],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let jobs = h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Missing);
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!(job.state, JobState::Failed);
+    assert!(
+        steps.last().unwrap().reason.contains("no such Profile"),
+        "{steps:?}"
+    );
+    let running: Option<i64> = h
+        .store
+        .call(|c| {
+            Ok(
+                c.query_row("SELECT id FROM job WHERE state = 'running'", [], |r| {
+                    r.get(0)
+                })
+                .optional()?,
+            )
+        })
+        .await
+        .unwrap();
+    assert_eq!(running, None);
+}

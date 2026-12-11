@@ -301,6 +301,7 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-config",
  "bowerbird-core",
+ "bowerbird-engine",
  "bowerbird-events",
  "bowerbird-http",
  "bowerbird-mcp",
@@ -393,6 +394,23 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bowerbird-engine"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-config",
+ "bowerbird-core",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
 ]

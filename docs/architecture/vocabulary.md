@@ -63,6 +63,17 @@ Rust `PartState`, column `state`.
 | `needs_help` | A Processor or the Matcher gave up. |
 | `skipped` | Outside the Want's scope. |
 
+## Job states
+
+Rust `JobState`, column `state`.
+
+| State | Meaning |
+|---|---|
+| `running` | Not done; the worker picks it up, also after a restart. |
+| `succeeded` | The Part is in the Library. |
+| `failed` | Ended without the Part; the last step result says why. |
+| `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. |
+
 ## Stages
 
 Rust `Stage`, column `stage`. Fixed, in this order.
@@ -75,6 +86,14 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Process | `process` | Run the Processor chain over the finished Download. |
 | Place | `place` | Match files to Parts and put them in the Library. |
 | Announce | `announce` | Send Events to Sinks. |
+
+## Engine
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Engine | `Engine`, `EngineSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings section `engine`. |
+| Plugins | `Plugins`, `Named`, `RuleChains` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry; `RuleChains` builds a Profile's Rule chain for Decide. The engine's interim `RuleChain` trait gives way to `bowerbird_rules::RuleChain` in #61. |
+| Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 
 ## Placement
 
@@ -218,4 +237,4 @@ What the Parser reads from a Release name.
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
 | HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host rate limit, an optional cached GET. Not a Download client. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
-| Shadow mode | | `shadow` | Decide and log, never grab. |
+| Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |

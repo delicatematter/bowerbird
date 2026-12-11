@@ -1,0 +1,163 @@
+use bowerbird_core::id::{JobId, WantId};
+use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use bowerbird_store::Store;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::engine::Engine;
+use crate::job::{self, Job, JobState, StepResult};
+
+const MAX_LIMIT: u32 = 500;
+
+pub fn register(
+    registry: &mut Registry,
+    engine: &Engine,
+    store: &Store,
+) -> Result<(), RegistryError> {
+    registry
+        .register(WantSearch {
+            engine: engine.clone(),
+        })?
+        .register(JobList {
+            store: store.clone(),
+        })?
+        .register(JobGet {
+            store: store.clone(),
+        })?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantSearchInput {
+    pub want_id: WantId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WantSearchOutput {
+    /// One per Part started; Parts already being worked on are left out.
+    pub jobs: Vec<Job>,
+}
+
+pub struct WantSearch {
+    engine: Engine,
+}
+
+impl Operation for WantSearch {
+    const NAME: &'static str = "want_search";
+    const DESCRIPTION: &'static str = "Start a Job for each missing Part of a Want: search, \
+        decide and, unless in shadow mode, grab. Follow it with job_get.";
+    type Input = WantSearchInput;
+    type Output = WantSearchOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WantSearchInput,
+    ) -> Result<WantSearchOutput, OperationError> {
+        let jobs = self.engine.search(input.want_id).await?;
+        Ok(WantSearchOutput { jobs })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JobListInput {
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+    #[serde(default)]
+    pub state: Option<JobState>,
+    /// Only Jobs older than this id; pass the last id of a page to get the next.
+    #[serde(default)]
+    pub before: Option<JobId>,
+    /// At most this many, up to 500. Default 50.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+fn default_limit() -> u32 {
+    50
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JobListOutput {
+    pub jobs: Vec<Job>,
+}
+
+pub struct JobList {
+    store: Store,
+}
+
+impl Operation for JobList {
+    const NAME: &'static str = "job_list";
+    const DESCRIPTION: &'static str = "List Jobs, newest first.";
+    const READ_ONLY: bool = true;
+    type Input = JobListInput;
+    type Output = JobListOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: JobListInput,
+    ) -> Result<JobListOutput, OperationError> {
+        if input.limit == 0 || input.limit > MAX_LIMIT {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("limit must be 1 to {MAX_LIMIT}"),
+            ));
+        }
+        let filter = job::Filter {
+            want_id: input.want_id,
+            state: input.state,
+            before: input.before,
+            limit: input.limit,
+        };
+        let jobs = self
+            .store
+            .call(move |connection| job::list(connection, &filter))
+            .await?;
+        Ok(JobListOutput { jobs })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JobGetInput {
+    pub job_id: JobId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct JobGetOutput {
+    pub job: Job,
+    /// Every Step, in order: what each plugin did and why.
+    pub steps: Vec<StepResult>,
+}
+
+pub struct JobGet {
+    store: Store,
+}
+
+impl Operation for JobGet {
+    const NAME: &'static str = "job_get";
+    const DESCRIPTION: &'static str =
+        "Get one Job with its step results: what each Step did and why.";
+    const READ_ONLY: bool = true;
+    type Input = JobGetInput;
+    type Output = JobGetOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: JobGetInput,
+    ) -> Result<JobGetOutput, OperationError> {
+        let output = self
+            .store
+            .call(move |connection| {
+                let job = job::get(connection, input.job_id)?.job;
+                let steps = job::steps(connection, input.job_id)?;
+                Ok(JobGetOutput { job, steps })
+            })
+            .await?;
+        Ok(output)
+    }
+}

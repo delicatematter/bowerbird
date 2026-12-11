@@ -2,6 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
+use crate::part::Part;
+use crate::title::Title;
 use crate::want::Want;
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
@@ -9,8 +11,17 @@ use crate::want::Want;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Event {
-    WantAdded { want: Want },
-    ConfigApplied { changes: Vec<ConfigChange> },
+    WantAdded {
+        want: Want,
+    },
+    ConfigApplied {
+        changes: Vec<ConfigChange>,
+    },
+    /// A Job placed the Part in the Library: the Announce stage.
+    PartAvailable {
+        title: Title,
+        part: Part,
+    },
 }
 
 impl Event {
@@ -20,6 +31,7 @@ impl Event {
         match self {
             Self::WantAdded { .. } => "want_added",
             Self::ConfigApplied { .. } => "config_applied",
+            Self::PartAvailable { .. } => "part_available",
         }
     }
 }

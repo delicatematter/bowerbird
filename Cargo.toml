@@ -13,6 +13,7 @@ bowerbird-auth = { path = "crates/bowerbird-auth" }
 bowerbird-cache = { path = "crates/bowerbird-cache" }
 bowerbird-config = { path = "crates/bowerbird-config" }
 bowerbird-core = { path = "crates/bowerbird-core" }
+bowerbird-engine = { path = "crates/bowerbird-engine" }
 bowerbird-events = { path = "crates/bowerbird-events" }
 bowerbird-http = { path = "crates/bowerbird-http" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }

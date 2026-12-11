@@ -40,11 +40,13 @@ pub async fn run() -> anyhow::Result<()> {
     let Loaded {
         observability,
         serve: serve_settings,
-        app: crate::App {
-            registry,
-            auth,
-            events,
-        },
+        app:
+            crate::App {
+                registry,
+                auth,
+                events,
+                engine,
+            },
     } = match loaded {
         Ok(loaded) => loaded,
         // The schema depends only on types, so defaults serve it: an agent needs it to
@@ -73,7 +75,17 @@ pub async fn run() -> anyhow::Result<()> {
         bail!("no subcommand");
     };
     match subcommand {
-        SERVE => crate::serve::serve(registry, auth, &events, serve_settings, &observability).await,
+        SERVE => {
+            crate::serve::serve(
+                registry,
+                auth,
+                &events,
+                &engine,
+                serve_settings,
+                &observability,
+            )
+            .await
+        }
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),

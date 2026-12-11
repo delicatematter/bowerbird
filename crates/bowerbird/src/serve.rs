@@ -6,6 +6,7 @@ use axum::Router;
 use axum::middleware;
 use bowerbird_auth::Auth;
 use bowerbird_core::Registry;
+use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, track_requests};
@@ -38,6 +39,7 @@ pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
     events: &Events,
+    engine: &Engine,
     settings: ServeSettings,
     observability: &Observability,
 ) -> anyhow::Result<()> {
@@ -68,6 +70,7 @@ pub async fn serve(
         .await
         .with_context(|| format!("binding {listen}"))?;
     events.start_sinks().await?;
+    engine.start();
     tracing::info!(%listen, "serving");
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
