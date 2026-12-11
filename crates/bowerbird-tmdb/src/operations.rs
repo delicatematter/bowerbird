@@ -77,8 +77,9 @@ impl Operation for TitleSearch {
 #[serde(deny_unknown_fields)]
 pub struct WantMatchInput {
     pub want_id: WantId,
-    /// The Title to match, from title_search. Without it the Want's own name and year
-    /// are searched, and only a result with the same name (case and punctuation aside) is taken.
+    /// The Title to match, from title_search. Without it the Title's own ids are looked
+    /// up, as the worker does; failing those its name and year are searched, and only a
+    /// result with the same name (case and punctuation aside) is taken.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
 }
@@ -118,13 +119,20 @@ impl Operation for WantMatch {
                 format!("want {want_id} is {}, not pending", current.state),
             ));
         }
-        let tmdb_id = match input.tmdb_id {
-            Some(id) => id,
-            None => self.best_match(&current).await?,
-        };
-        let ids = ExternalIds {
-            tmdb_id: Some(tmdb_id),
+        let known = &current.title.ids;
+        let tmdb = |id| ExternalIds {
+            tmdb_id: Some(id),
             ..ExternalIds::default()
+        };
+        let ids = match input.tmdb_id {
+            Some(id) => tmdb(id),
+            None if known.tmdb_id.is_some()
+                || known.imdb_id.is_some()
+                || known.tvdb_id.is_some() =>
+            {
+                known.clone()
+            }
+            None => tmdb(self.best_match(&current).await?),
         };
         let metadata = self.tmdb.lookup(current.title.kind, &ids).await?;
         let today = bowerbird_core::date::today();

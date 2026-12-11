@@ -326,6 +326,7 @@ mod tests {
                     kind: Kind::Film,
                     name: "Dune".into(),
                     year: Some(2021),
+                    ids: bowerbird_core::ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                     library_id: LibraryId::new("films"),

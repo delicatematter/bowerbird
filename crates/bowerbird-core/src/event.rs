@@ -25,6 +25,16 @@ pub enum Event {
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
+    WantPaused {
+        want: Want,
+    },
+    WantResumed {
+        want: Want,
+    },
+    /// Final: a cancelled Want is never resumed.
+    WantCancelled {
+        want: Want,
+    },
     ConfigApplied {
         changes: Vec<ConfigChange>,
     },
@@ -54,6 +64,9 @@ impl Event {
             Self::WantAdded { .. } => "want_added",
             Self::WantMatched { .. } => "want_matched",
             Self::WantRescoped { .. } => "want_rescoped",
+            Self::WantPaused { .. } => "want_paused",
+            Self::WantResumed { .. } => "want_resumed",
+            Self::WantCancelled { .. } => "want_cancelled",
             Self::ConfigApplied { .. } => "config_applied",
             Self::PartAvailable { .. } => "part_available",
             Self::LibraryScanned { .. } => "library_scanned",

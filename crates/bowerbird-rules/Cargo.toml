@@ -15,5 +15,8 @@ serde-saphyr.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
+[features]
+fake = []
+
 [lints]
 workspace = true

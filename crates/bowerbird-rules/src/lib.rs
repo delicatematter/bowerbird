@@ -3,6 +3,8 @@
 
 mod builtin;
 mod builtin_profiles;
+#[cfg(feature = "fake")]
+pub mod fake;
 mod profiles;
 mod quality_bounds;
 mod release_explain;

@@ -1,23 +1,28 @@
 use bowerbird_core::id::{LibraryId, ProfileId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Part, PartChange, Registry,
-    RegistryError, Scope, Want, WantState, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Operation,
+    OperationError, Part, PartChange, Registry, RegistryError, Scope, Want, WantState, date,
 };
+use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::store::Store;
+use crate::store::{Store, StoreError};
 use crate::want;
 
 pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
+    profiles: &Profiles,
+    libraries: &KindReceiver<Library>,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
             store: store.clone(),
             bus: bus.clone(),
+            profiles: profiles.clone(),
+            libraries: libraries.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -28,7 +33,10 @@ pub fn register(
         .register(WantRescope {
             store: store.clone(),
             bus: bus.clone(),
-        })?;
+        })?
+        .register(WantPause(SetStored::new(store, bus)))?
+        .register(WantResume(SetStored::new(store, bus)))?
+        .register(WantCancel(SetStored::new(store, bus)))?;
     Ok(())
 }
 
@@ -41,6 +49,10 @@ pub struct WantAddInput {
     /// Release year; tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
+    /// TMDB or IMDb ids when known. A film already stored with the same id is reused
+    /// whatever its name.
+    #[serde(default)]
+    pub ids: ExternalIds,
     /// Which Parts to get. Default: all, and Parts announced later too. A film takes
     /// only "all".
     #[serde(default)]
@@ -52,12 +64,46 @@ pub struct WantAddInput {
 pub struct WantAdd {
     store: Store,
     bus: EventBus,
+    profiles: Profiles,
+    libraries: KindReceiver<Library>,
+}
+
+impl WantAdd {
+    /// A typo would otherwise surface only later, as a failed Job.
+    fn check_ids(&self, input: &WantAddInput) -> Result<(), OperationError> {
+        if let Err(error) = self.profiles.get(&input.profile_id) {
+            if error.kind != ErrorKind::NotFound {
+                return Err(error);
+            }
+            return Err(OperationError {
+                kind: ErrorKind::InvalidInput,
+                message: format!("profile_id: {}", error.message),
+                ..error
+            });
+        }
+        let libraries = self.libraries.borrow();
+        if !libraries.contains_key(&input.library_id) {
+            let known: Vec<&str> = libraries.keys().map(LibraryId::as_str).collect();
+            let hint = if known.is_empty() {
+                "no Library is configured; add one under config/libraries/".to_owned()
+            } else {
+                format!("known: {}", known.join(", "))
+            };
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("library_id: no Library named {}", input.library_id),
+            )
+            .with_hint(hint));
+        }
+        Ok(())
+    }
 }
 
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
-    const DESCRIPTION: &'static str =
-        "Add a Want for a Title. It stays pending until a metadata source matches the Title.";
+    const DESCRIPTION: &'static str = "Add a Want for a Title. It stays pending until a \
+        metadata source matches the Title. A film already known, such as one a Library scan \
+        adopted, is reused.";
     type Input = WantAddInput;
     type Output = Want;
 
@@ -68,10 +114,12 @@ impl Operation for WantAdd {
                 "name is empty",
             ));
         }
+        self.check_ids(&input)?;
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
             year: input.year,
+            ids: input.ids,
             scope: input.scope,
             profile_id: input.profile_id,
             library_id: input.library_id,
@@ -246,5 +294,83 @@ impl Operation for WantRescope {
             skipped: rescoped.skipped,
             applied: commit == want::Commit::Apply,
         })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantStateInput {
+    pub want_id: WantId,
+}
+
+/// What want_pause, want_resume and want_cancel share.
+struct SetStored {
+    store: Store,
+    bus: EventBus,
+}
+
+impl SetStored {
+    fn new(store: &Store, bus: &EventBus) -> Self {
+        Self {
+            store: store.clone(),
+            bus: bus.clone(),
+        }
+    }
+
+    async fn call(
+        &self,
+        id: WantId,
+        set: fn(&mut rusqlite::Connection, &EventBus, WantId) -> Result<Want, StoreError>,
+    ) -> Result<Want, OperationError> {
+        let bus = self.bus.clone();
+        Ok(self
+            .store
+            .call(move |connection| set(connection, &bus, id))
+            .await?)
+    }
+}
+
+pub struct WantPause(SetStored);
+
+impl Operation for WantPause {
+    const NAME: &'static str = "want_pause";
+    const DESCRIPTION: &'static str = "Pause a matched Want: no Job starts for it, and a \
+        running Job waits where it is (its download keeps going in the client). want_resume \
+        lets it go on. Another Want for the same Title can't start a Job for a Part this \
+        Want's waiting Job holds.";
+    type Input = WantStateInput;
+    type Output = Want;
+
+    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
+        self.0.call(input.want_id, want::pause).await
+    }
+}
+
+pub struct WantResume(SetStored);
+
+impl Operation for WantResume {
+    const NAME: &'static str = "want_resume";
+    const DESCRIPTION: &'static str =
+        "Let a paused Want go on; its Jobs carry on where they stopped.";
+    type Input = WantStateInput;
+    type Output = Want;
+
+    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
+        self.0.call(input.want_id, want::resume).await
+    }
+}
+
+pub struct WantCancel(SetStored);
+
+impl Operation for WantCancel {
+    const NAME: &'static str = "want_cancel";
+    const DESCRIPTION: &'static str = "Withdraw a Want for good. No Job starts for it, a \
+        running Job stops at its next step, and files already in the Library stay. To want \
+        the Title again, add a new Want.";
+    type Input = WantStateInput;
+    type Output = Want;
+
+    async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
+        self.0.call(input.want_id, want::cancel).await
     }
 }

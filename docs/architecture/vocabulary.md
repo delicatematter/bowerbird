@@ -52,8 +52,10 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 | `waiting` | Nothing to do now; the remaining Parts are unreleased. |
 | `fulfilled` | Every Part in scope is in the Library and nothing more is coming. |
 | `stuck` | A Part needs help, or nothing acceptable turned up in time. |
-| `paused` | Held by a person or agent. |
-| `cancelled` | Withdrawn; files stay. |
+| `paused` | Held by a person or agent (`want_pause`, `want_resume`; Events `want_paused`, `want_resumed`): no Job starts, a running one waits. Only a matched Want pauses. |
+| `cancelled` | Withdrawn for good (`want_cancel`, Event `want_cancelled`); a running Job stops, files stay. |
+
+Pausing, resuming or cancelling twice changes nothing.
 
 **Match** (operation `want_match`, Event `want_matched`): a Metadata source filling in a pending Want's Title and adding its Parts. Not the Matcher, which assigns files to Parts.
 
@@ -87,7 +89,7 @@ Rust `JobState`, column `state`.
 | `running` | Not done; the worker picks it up, also after a restart. |
 | `succeeded` | The Part is in the Library. |
 | `failed` | Ended without the Part; the last step result says why. |
-| `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. |
+| `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
 
 ## Stages
 

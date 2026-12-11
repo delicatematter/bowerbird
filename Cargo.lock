@@ -431,6 +431,7 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-rest",
+ "bowerbird-rules",
  "bowerbird-settings",
  "bowerbird-store",
  "futures",
@@ -612,6 +613,7 @@ name = "bowerbird-store"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-rules",
  "bowerbird-settings",
  "rusqlite",
  "schemars",
@@ -630,6 +632,7 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
+ "bowerbird-rules",
  "bowerbird-settings",
  "bowerbird-store",
  "futures",

@@ -81,12 +81,13 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    bowerbird_store::register(&mut registry, &store, &bus).unwrap();
+    let (profiles, libraries) = bowerbird_rules::fake::want_add_choices(&["films"]);
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
-                     "profile_id": "hd", "library_id": "films"});
+                     "profile_id": "1080p", "library_id": "films"});
     let want = call(&registry, "want_add", add.clone()).await.unwrap();
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]}))
         .await
@@ -111,11 +112,13 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let again = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     assert_eq!(again, Err(ErrorKind::Conflict));
 
-    // A second Want for the same film is answered from the cache.
+    // A second Want for the same film shares its Title and is matched by its id.
     let second = call(&registry, "want_add", add).await.unwrap();
-    call(&registry, "want_match", json!({"want_id": second["id"]}))
+    assert_eq!(second["title"]["id"], title["id"]);
+    let rematched = call(&registry, "want_match", json!({"want_id": second["id"]}))
         .await
         .unwrap();
+    assert_eq!(rematched["parts"].as_array().map(Vec::len), Some(1));
     assert_eq!(hits.load(Ordering::SeqCst), 2, "one search, one film fetch");
 }
 

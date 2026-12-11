@@ -23,13 +23,15 @@ pub struct NewWant {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
+    pub ids: ExternalIds,
     pub scope: Scope,
     pub profile_id: ProfileId,
     pub library_id: LibraryId,
 }
 
-/// Adds the Want with a new Title, `pending` until a metadata source matches it, and
-/// publishes `want_added` once committed.
+/// Adds the Want, `pending` until a metadata source matches it, and publishes
+/// `want_added` once committed. It reuses a Title that is the same as the one named, such
+/// as a film `library_scan` adopted, so a film on disk is not searched for again.
 pub fn add(
     connection: &mut Connection,
     bus: &EventBus,
@@ -37,16 +39,24 @@ pub fn add(
 ) -> Result<Want, StoreError> {
     check_scope(input.kind, &input.scope)?;
     let transaction = connection.transaction()?;
-    transaction.execute(
-        "INSERT INTO title (kind, name, year) VALUES (?1, ?2, ?3)",
-        (input.kind.as_str(), &input.name, input.year),
-    )?;
-    let title_id = transaction.last_insert_rowid();
+    let named = Named {
+        kind: input.kind,
+        name: &input.name,
+        year: input.year,
+        ids: &input.ids,
+    };
+    let title_id = match find_title(&transaction, &named, None)? {
+        Some(id) => {
+            set_missing_ids(&transaction, id, &input.ids)?;
+            id
+        }
+        None => insert_title(&transaction, &named)?,
+    };
     transaction.execute(
         "INSERT INTO want (title_id, scope, profile_id, library_id, state)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         (
-            title_id,
+            title_id.get(),
             serde_json::to_string(&input.scope)?,
             input.profile_id.as_str(),
             input.library_id.as_str(),
@@ -60,9 +70,11 @@ pub fn add(
     Ok(want)
 }
 
-/// Fills a pending Want's Title from a metadata source and adds its Parts, each
-/// `missing` or `unreleased` by its release dates on `today`. The Want leaves `pending`,
-/// so its state derives from the Parts from now on. Publishes `want_matched`.
+/// Fills a pending Want's Title from a metadata source and adds the Parts it lacks, each
+/// `missing` or `unreleased` by its release dates on `today`. When the metadata names
+/// another Title that is the same, the Want moves to that one and its own empty Title is
+/// dropped. The Want leaves `pending`, so its state derives from the Parts from now on.
+/// Publishes `want_matched`.
 pub fn match_title(
     connection: &mut Connection,
     bus: &EventBus,
@@ -71,7 +83,7 @@ pub fn match_title(
     today: &str,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let want = get(&transaction, id)?;
+    let mut want = get(&transaction, id)?;
     if want.state != WantState::Pending {
         return Err(StoreError::Conflict(format!(
             "want {id} is {}, not pending",
@@ -84,9 +96,29 @@ pub fn match_title(
             want.title.kind, metadata.kind
         )));
     }
+    let named = Named {
+        kind: metadata.kind,
+        name: &metadata.name,
+        year: metadata.year,
+        ids: &metadata.ids,
+    };
+    if let Some(same) = find_title(&transaction, &named, Some(want.title.id))? {
+        let own = want.title.id;
+        transaction.execute(
+            "UPDATE want SET title_id = ?2 WHERE id = ?1",
+            (id.get(), same.get()),
+        )?;
+        transaction.execute(
+            "DELETE FROM title WHERE id = ?1
+             AND NOT EXISTS (SELECT 1 FROM want WHERE title_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM part WHERE title_id = ?1)",
+            [own.get()],
+        )?;
+        want = get(&transaction, id)?;
+    }
     transaction.execute(
-        "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = ?4, imdb_id = ?5,
-         tvdb_id = ?6 WHERE id = ?1",
+        "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = COALESCE(?4, tmdb_id),
+         imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id) WHERE id = ?1",
         (
             want.title.id.get(),
             &metadata.name,
@@ -96,8 +128,15 @@ pub fn match_title(
             sql_id(metadata.ids.tvdb_id)?,
         ),
     )?;
+    // A reused Title may hold Parts already, e.g. the film a scan adopted.
+    let known: HashSet<(Option<u32>, Option<u32>)> = parts(&transaction, want.title.id)?
+        .iter()
+        .map(|part| (part.season, part.number))
+        .collect();
     for part in &metadata.parts {
-        add_part(&transaction, &want, part, Announced::Before, today)?;
+        if !known.contains(&(part.season, part.number)) {
+            add_part(&transaction, &want, part, Announced::Before, today)?;
+        }
     }
     transaction.execute("UPDATE want SET state = NULL WHERE id = ?1", [id.get()])?;
     let want = get(&transaction, id)?;
@@ -315,6 +354,69 @@ pub fn rescope(
     transaction.commit()?;
     bus.publish(event);
     Ok(rescoped)
+}
+
+/// Pauses a matched Want: no Job starts for it and a running one waits. A pending Want has
+/// nothing to pause, and resuming could not tell it from a matched one. Pausing twice
+/// changes nothing.
+pub fn pause(connection: &mut Connection, bus: &EventBus, id: WantId) -> Result<Want, StoreError> {
+    let to = Some(StoredWantState::Paused);
+    let event = |want| Event::WantPaused { want };
+    set_stored(connection, bus, id, to, event, |state| match state {
+        WantState::Paused => Ok(false),
+        WantState::Pending | WantState::Cancelled => Err(format!(
+            "want {id} is {state}; only a matched Want can be paused"
+        )),
+        _ => Ok(true),
+    })
+}
+
+/// Lets a paused Want go on; its waiting Jobs carry on where they stopped.
+pub fn resume(connection: &mut Connection, bus: &EventBus, id: WantId) -> Result<Want, StoreError> {
+    let event = |want| Event::WantResumed { want };
+    set_stored(connection, bus, id, None, event, |state| match state {
+        WantState::Paused => Ok(true),
+        WantState::Pending | WantState::Cancelled => {
+            Err(format!("want {id} is {state}, not paused"))
+        }
+        _ => Ok(false),
+    })
+}
+
+/// Withdraws a Want for good: no Job starts for it, the worker stops a running one, and
+/// its files stay. Cancelling twice changes nothing.
+pub fn cancel(connection: &mut Connection, bus: &EventBus, id: WantId) -> Result<Want, StoreError> {
+    let to = Some(StoredWantState::Cancelled);
+    let event = |want| Event::WantCancelled { want };
+    set_stored(connection, bus, id, to, event, |state| {
+        Ok(state != WantState::Cancelled)
+    })
+}
+
+/// Writes `to` when `changes` says so; `Ok(false)` leaves the Want as it is and logs
+/// nothing, an `Err` is a conflict.
+fn set_stored(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: WantId,
+    to: Option<StoredWantState>,
+    event: fn(Want) -> Event,
+    changes: impl FnOnce(WantState) -> Result<bool, String>,
+) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    let want = get(&transaction, id)?;
+    if !changes(want.state).map_err(StoreError::Conflict)? {
+        return Ok(want);
+    }
+    transaction.execute(
+        "UPDATE want SET state = ?2 WHERE id = ?1",
+        (id.get(), to.map(StoredWantState::as_str)),
+    )?;
+    let want = get(&transaction, id)?;
+    let logged = event_log::append(&transaction, &event(want.clone()))?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(want)
 }
 
 /// Reads the library area's `media_file` table, which the binary always migrates. Only
@@ -545,26 +647,138 @@ pub fn film_title(
     name: &str,
     year: u16,
 ) -> Result<(TitleId, bool), StoreError> {
-    let wanted = comparable(name);
+    let named = Named {
+        kind: Kind::Film,
+        name,
+        year: Some(year),
+        ids: &ExternalIds::default(),
+    };
+    match find_title(connection, &named, None)? {
+        Some(id) => Ok((id, false)),
+        None => Ok((insert_title(connection, &named)?, true)),
+    }
+}
+
+/// A Title as a person, a scan or a metadata source names it, before it has a row.
+struct Named<'a> {
+    kind: Kind,
+    name: &'a str,
+    year: Option<u16>,
+    ids: &'a ExternalIds,
+}
+
+/// Whether `existing` is the Title `named` names. An external id both sides carry decides
+/// alone, so a translated or retitled name still matches; otherwise the year must agree
+/// (remakes) and the names compare equal.
+fn is_same(existing: &Title, named: &Named<'_>) -> bool {
+    if existing.kind != named.kind {
+        return false;
+    }
+    if let (Some(a), Some(b)) = (existing.ids.tmdb_id, named.ids.tmdb_id) {
+        return a == b;
+    }
+    if let (Some(a), Some(b)) = (&existing.ids.imdb_id, &named.ids.imdb_id) {
+        return a == b;
+    }
+    if let (Some(a), Some(b)) = (existing.ids.tvdb_id, named.ids.tvdb_id) {
+        return a == b;
+    }
+    let wanted = comparable(named.name);
     // A name with no letters or digits would match every other such name.
-    if !wanted.is_empty() {
-        let mut statement = connection
-            .prepare("SELECT id, name FROM title WHERE kind = ?1 AND year = ?2 ORDER BY id")?;
-        let rows = statement.query_map((Kind::Film.as_str(), year), |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })?;
-        for row in rows {
-            let (id, existing) = row?;
-            if comparable(&existing) == wanted {
-                return Ok((TitleId::new(id), false));
-            }
+    !wanted.is_empty() && existing.year == named.year && comparable(&existing.name) == wanted
+}
+
+/// The oldest Title [`is_same`] as `named`, other than `except`. Only films: Part state
+/// lives on the Title, so a show's second Want would inherit the first one's `skipped`
+/// Parts.
+fn find_title(
+    connection: &Connection,
+    named: &Named<'_>,
+    except: Option<TitleId>,
+) -> Result<Option<TitleId>, StoreError> {
+    if named.kind != Kind::Film {
+        return Ok(None);
+    }
+    let ids = named.ids;
+    let by_id = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
+    // Without an id only a Title of the same year can match: skip reading the others.
+    let mut statement = connection.prepare(
+        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id FROM title
+         WHERE kind = ?1 AND (?2 OR year IS ?3) AND id IS NOT ?4 ORDER BY id",
+    )?;
+    let rows = statement.query_map(
+        (
+            named.kind.as_str(),
+            by_id,
+            named.year,
+            except.map(TitleId::get),
+        ),
+        read_title,
+    )?;
+    for row in rows {
+        let title = row?;
+        if is_same(&title, named) {
+            return Ok(Some(title.id));
         }
     }
+    Ok(None)
+}
+
+fn insert_title(connection: &Connection, named: &Named<'_>) -> Result<TitleId, StoreError> {
     connection.execute(
-        "INSERT INTO title (kind, name, year) VALUES (?1, ?2, ?3)",
-        (Kind::Film.as_str(), name, year),
+        "INSERT INTO title (kind, name, year, tmdb_id, imdb_id, tvdb_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (
+            named.kind.as_str(),
+            named.name,
+            named.year,
+            sql_id(named.ids.tmdb_id)?,
+            &named.ids.imdb_id,
+            sql_id(named.ids.tvdb_id)?,
+        ),
     )?;
-    Ok((TitleId::new(connection.last_insert_rowid()), true))
+    Ok(TitleId::new(connection.last_insert_rowid()))
+}
+
+/// Keeps the ids a Title has; fills only those it lacks.
+fn set_missing_ids(
+    connection: &Connection,
+    id: TitleId,
+    ids: &ExternalIds,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET tmdb_id = COALESCE(tmdb_id, ?2), imdb_id = COALESCE(imdb_id, ?3),
+         tvdb_id = COALESCE(tvdb_id, ?4) WHERE id = ?1",
+        (
+            id.get(),
+            sql_id(ids.tmdb_id)?,
+            &ids.imdb_id,
+            sql_id(ids.tvdb_id)?,
+        ),
+    )?;
+    Ok(())
+}
+
+fn read_title(row: &Row<'_>) -> rusqlite::Result<Title> {
+    Ok(Title {
+        id: TitleId::new(row.get(0)?),
+        kind: parsed(row, 1)?,
+        name: row.get(2)?,
+        year: row.get(3)?,
+        ids: ExternalIds {
+            tmdb_id: row
+                .get::<_, Option<i64>>(4)?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|e| invalid(4, e))?,
+            imdb_id: row.get(5)?,
+            tvdb_id: row
+                .get::<_, Option<i64>>(6)?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|e| invalid(6, e))?,
+        },
+    })
 }
 
 /// A film's one Part, with no season or number; created `missing` if the Title has none.
@@ -756,6 +970,7 @@ mod tests {
             kind: Kind::Film,
             name: "Dune".into(),
             year: Some(2021),
+            ids: ExternalIds::default(),
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
             library_id: LibraryId::new("films"),
@@ -852,6 +1067,116 @@ mod tests {
         );
     }
 
+    #[test]
+    fn same_title_by_id_else_by_name_and_year() {
+        let ids = |tmdb_id, imdb_id: Option<&str>| ExternalIds {
+            tmdb_id,
+            imdb_id: imdb_id.map(Into::into),
+            tvdb_id: None,
+        };
+        let existing = |name: &str, year, ids| Title {
+            id: TitleId::new(1),
+            kind: Kind::Film,
+            name: name.into(),
+            year,
+            ids,
+        };
+        let named = |name, year, ids| Named {
+            kind: Kind::Film,
+            name,
+            year,
+            ids,
+        };
+        let none = ids(None, None);
+        let adopted = existing("Spider-Man - No Way Home", Some(2021), none.clone());
+        assert!(is_same(
+            &adopted,
+            &named("Spider Man: No Way Home", Some(2021), &none)
+        ));
+        assert!(!is_same(&adopted, &named("Spider-Man", Some(2021), &none)));
+        assert!(
+            !is_same(&adopted, &named("Spider-Man - No Way Home", None, &none)),
+            "remakes"
+        );
+        let dune = ids(Some(438631), None);
+        assert!(
+            is_same(
+                &existing("Dune", Some(2021), none.clone()),
+                &named("Dune", Some(2021), &dune)
+            ),
+            "an id only one side has is no evidence"
+        );
+        let matched = existing("Dune: Part One", Some(2021), dune.clone());
+        assert!(
+            is_same(&matched, &named("Duna", Some(2022), &dune)),
+            "the id decides"
+        );
+        let other = ids(Some(1), None);
+        assert!(!is_same(&matched, &named("Dune", Some(2021), &other)));
+        let imdb = existing("Dune", Some(2021), ids(None, Some("tt1160419")));
+        let other = ids(None, Some("tt0087182"));
+        assert!(!is_same(&imdb, &named("Dune", Some(2021), &other)));
+        let mut show = existing("Dune", Some(2021), none.clone());
+        show.kind = Kind::Series;
+        assert!(!is_same(&show, &named("Dune", Some(2021), &none)));
+        assert!(!is_same(
+            &existing("!!", None, none.clone()),
+            &named("?", None, &none)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_want_reuses_the_title_a_scan_adopted() {
+        let path = temp_path("reuse");
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        store
+            .call(|connection| {
+                let bus = EventBus::default();
+                let (adopted, created) = film_title(connection, "Dune", 2021)?;
+                assert!(created);
+                let part = film_part(connection, adopted)?;
+                set_part_state(connection, part, PartState::Available)?;
+
+                let want = add(connection, &bus, input())?;
+                assert_eq!(want.title.id, adopted, "same name and year");
+
+                // Without a year only the match can tell, and the Want moves then.
+                let mut undated = input();
+                undated.year = None;
+                let undated = add(connection, &bus, undated)?;
+                assert_ne!(undated.title.id, adopted);
+                let metadata = TitleMetadata {
+                    kind: Kind::Film,
+                    name: "Dune".into(),
+                    year: Some(2021),
+                    ids: ExternalIds {
+                        tmdb_id: Some(438631),
+                        ..ExternalIds::default()
+                    },
+                    parts: vec![PartMetadata {
+                        season: None,
+                        number: None,
+                        name: None,
+                        release_dates: ReleaseDates::default(),
+                    }],
+                };
+                let matched = match_title(connection, &bus, undated.id, &metadata, "2026-12-11")?;
+                assert_eq!(matched.title.id, adopted);
+                assert_eq!(matched.state, WantState::Fulfilled, "the film is on disk");
+                assert_eq!(parts(connection, adopted)?.len(), 1, "no second Part");
+                let dropped: i64 = connection.query_row(
+                    "SELECT count(*) FROM title WHERE id = ?1",
+                    [undated.title.id.get()],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(dropped, 0, "the empty Title is gone");
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
     #[tokio::test]
     async fn state_is_derived_from_parts_in_scope() {
         let path = temp_path("derive");
@@ -880,6 +1205,43 @@ mod tests {
             matches!(missing, Err(StoreError::NotFound(_))),
             "{missing:?}"
         );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn pause_resume_cancel() {
+        let path = temp_path("set-stored");
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        store
+            .call(|connection| {
+                let bus = EventBus::default();
+                let id = add(connection, &bus, input())?.id;
+                assert!(matches!(
+                    pause(connection, &bus, id),
+                    Err(StoreError::Conflict(_))
+                ));
+                connection.execute("UPDATE want SET state = NULL WHERE id = ?1", [id.get()])?;
+                assert_eq!(resume(connection, &bus, id)?.state, WantState::Waiting);
+                assert_eq!(pause(connection, &bus, id)?.state, WantState::Paused);
+                assert_eq!(pause(connection, &bus, id)?.state, WantState::Paused);
+                assert_eq!(resume(connection, &bus, id)?.state, WantState::Waiting);
+                assert_eq!(cancel(connection, &bus, id)?.state, WantState::Cancelled);
+                assert_eq!(cancel(connection, &bus, id)?.state, WantState::Cancelled);
+                assert!(matches!(
+                    resume(connection, &bus, id),
+                    Err(StoreError::Conflict(_))
+                ));
+                let logged: i64 = connection.query_row(
+                    "SELECT count(*) FROM event WHERE name IN
+                     ('want_paused', 'want_resumed', 'want_cancelled')",
+                    [],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(logged, 3, "a repeat logs nothing");
+                Ok(())
+            })
+            .await
+            .unwrap();
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

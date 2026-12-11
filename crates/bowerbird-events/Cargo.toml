@@ -26,6 +26,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+bowerbird-rules = { workspace = true, features = ["fake"] }
 tempfile.workspace = true
 
 [lints]

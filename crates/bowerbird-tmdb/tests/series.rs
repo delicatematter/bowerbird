@@ -103,12 +103,13 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     );
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    bowerbird_store::register(&mut registry, &store, &bus).unwrap();
+    let (profiles, libraries) = bowerbird_rules::fake::want_add_choices(&["tv", "tv2"]);
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
 
     let add = json!({"kind": "series", "name": "severance",
-                     "profile_id": "hd", "library_id": "tv"});
+                     "profile_id": "1080p", "library_id": "tv"});
     let want = call(&registry, "want_add", add).await;
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
     let title = &matched["want"]["title"];
@@ -125,7 +126,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
 
     // The same show again, without episodes announced after the match.
     let add = json!({"kind": "series", "name": "severance", "scope": {"future": false},
-                     "profile_id": "hd", "library_id": "tv2"});
+                     "profile_id": "1080p", "library_id": "tv2"});
     let no_future = call(&registry, "want_add", add).await;
     call(&registry, "want_match", json!({"want_id": no_future["id"]})).await;
 

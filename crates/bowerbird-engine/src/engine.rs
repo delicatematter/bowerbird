@@ -515,7 +515,11 @@ impl Engine {
         if job.shadow {
             choose.reason.push_str("; shadow mode, not grabbed");
             steps.push(choose);
-            return ended(Stage::Decide, JobState::Shadowed, PartState::Missing, steps);
+            // Kept so `job_list` shows what a shadow run would have grabbed.
+            return Transition {
+                release: Some(chosen.release.clone()),
+                ..ended(Stage::Decide, JobState::Shadowed, PartState::Missing, steps)
+            };
         }
         steps.push(choose);
         Transition {

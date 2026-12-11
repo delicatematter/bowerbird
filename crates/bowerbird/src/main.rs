@@ -54,7 +54,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
             bowerbird_library::MIGRATIONS,
         ],
     );
-    bowerbird_store::register(&mut registry, &store, &bus)?;
     bowerbird_events::register(&mut registry, &store)?;
     let tmdb = bowerbird_tmdb::Tmdb::new(settings.section()?, http.clone(), &caches)?;
     bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus)?;
@@ -68,6 +67,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &scripts,
     );
     bowerbird_rules::register(&mut registry, &profiles)?;
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());

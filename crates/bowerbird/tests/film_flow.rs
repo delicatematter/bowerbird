@@ -142,7 +142,7 @@ async fn a_film_want_is_matched_decided_fetched_and_placed() {
     let shadow = engine(true);
 
     let mut registry = Registry::default();
-    bowerbird_store::register(&mut registry, &store, &bus).unwrap();
+    bowerbird_store::register(&mut registry, &store, &bus, &plugins.profiles, &libraries).unwrap();
     let key_file = dir.path().join("tmdb_key");
     std::fs::write(&key_file, "k3y\n").unwrap();
     let tmdb = Tmdb::new(
