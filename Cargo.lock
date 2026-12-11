@@ -308,6 +308,7 @@ dependencies = [
  "bowerbird-parser",
  "bowerbird-placer",
  "bowerbird-rest",
+ "bowerbird-rules",
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
@@ -497,6 +498,21 @@ dependencies = [
  "axum",
  "bowerbird-core",
  "serde_json",
+]
+
+[[package]]
+name = "bowerbird-rules"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-config",
+ "bowerbird-core",
+ "bowerbird-parser",
+ "bowerbird-script",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

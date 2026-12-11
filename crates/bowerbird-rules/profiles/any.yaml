@@ -1,0 +1,23 @@
+# The right film in any quality, better first. Cams and telesyncs only when nothing else is out.
+rules:
+  - rule: title_match
+  - rule: resolution
+    arguments:
+      scores: { 2160p: 50, 1080p: 40, 720p: 30, 576p: 20, 480p: 10 }
+      unknown: 0
+  - rule: source
+    arguments:
+      scores:
+        blu_ray: 30
+        web_dl: 25
+        web_rip: 20
+        tv: 15
+        dvd: 10
+        telecine: -50
+        telesync: -60
+        workprint: -70
+        cam: -80
+      unknown: 0
+  - rule: min_seeders
+    arguments: { min: 1 }
+  - rule: revision

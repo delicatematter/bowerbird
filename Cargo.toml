@@ -20,6 +20,7 @@ bowerbird-observability = { path = "crates/bowerbird-observability" }
 bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
+bowerbird-rules = { path = "crates/bowerbird-rules" }
 bowerbird-script = { path = "crates/bowerbird-script" }
 bowerbird-settings = { path = "crates/bowerbird-settings" }
 bowerbird-store = { path = "crates/bowerbird-store" }

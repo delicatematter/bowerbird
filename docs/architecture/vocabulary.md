@@ -13,7 +13,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: all, future only, chosen seasons, chosen Parts. |
-| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4K-Preferred`. Defined in config. |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4k-preferred`. Defined in config. |
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
@@ -118,6 +118,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
 | Rule entry | `RuleEntry` | `rules[]` | One Rule in a Profile's chain: its name and `arguments`. |
+| Rule chain | `RuleChain` | | A Profile's Rules, built from its Rule entries, run in order. Crate `bowerbird-rules`. |
+| Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. `rules[]` here holds Decisions, not Rule entries. |
+| Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
+| Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress and files, as its client reports them. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |

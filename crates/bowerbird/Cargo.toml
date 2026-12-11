@@ -19,6 +19,7 @@ bowerbird-observability.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true
 bowerbird-rest.workspace = true
+bowerbird-rules.workspace = true
 bowerbird-script.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true

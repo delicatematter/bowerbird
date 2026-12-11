@@ -1,0 +1,19 @@
+rules:
+  - rule: title_match
+  - rule: resolution
+    arguments:
+      scores: { 1080p: 100 }
+  - rule: source
+    arguments:
+      scores: { blu_ray: 30, web_dl: 25, web_rip: 20, tv: 5 }
+  - rule: codec
+    arguments:
+      scores: { h264: 10, h265: 10, av1: 5 }
+      unknown: 0
+  - rule: size
+    arguments: { min_gib: 1, max_gib: 40 }
+  - rule: min_seeders
+    arguments: { min: 3 }
+  - rule: reject_dub_only
+  - rule: reject_hardcoded_subs
+  - rule: revision

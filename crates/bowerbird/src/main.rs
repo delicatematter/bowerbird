@@ -2,10 +2,13 @@ mod cli;
 mod serve;
 mod system;
 
+use std::sync::Arc;
+
 use bowerbird_auth::Auth;
-use bowerbird_core::{EventBus, Registry};
+use bowerbird_core::{EventBus, Profile, Registry};
 use bowerbird_events::Events;
 use bowerbird_http::HttpClient;
+use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
 use bowerbird_store::Store;
 
@@ -22,7 +25,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
-    bowerbird_script::register(&mut registry, settings.section()?)?;
+    let scripts = Arc::new(ScriptHost::new(settings.section()?));
+    bowerbird_script::register(&mut registry, &scripts)?;
     let caches = bowerbird_cache::Caches::new(settings.section()?);
     bowerbird_cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the per-host rate limit. Plugin
@@ -41,6 +45,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let _libraries = config.kind::<bowerbird_core::Library>()?;
+    bowerbird_rules::register(&mut registry, &scripts, config.kind::<Profile>()?)?;
     bowerbird_config::register(&mut registry, &config)?;
     let events = Events::new(settings.section()?, store, bus, http);
     system::register(&mut registry)?;

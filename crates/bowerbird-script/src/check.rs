@@ -7,11 +7,11 @@ use serde_json::Value;
 
 use crate::error::ScriptError;
 use crate::host::{ScriptFunction, ScriptHost};
-use crate::script_settings::ScriptSettings;
 
-pub fn register(registry: &mut Registry, settings: ScriptSettings) -> Result<(), RegistryError> {
+/// The host every Script runs on, so a check sees production's limits and host functions.
+pub fn register(registry: &mut Registry, host: &Arc<ScriptHost>) -> Result<(), RegistryError> {
     registry.register(ScriptCheck {
-        host: Arc::new(ScriptHost::new(settings)),
+        host: Arc::clone(host),
     })?;
     Ok(())
 }
@@ -46,8 +46,7 @@ pub struct ScriptCheckOutput {
 }
 
 /// A script failure is this operation's normal answer, so it comes back in the output, not as an
-/// `OperationError`. No host functions are registered here: a script that calls one compiles,
-/// but a sample call that reaches it fails as a missing function.
+/// `OperationError`.
 pub struct ScriptCheck {
     host: Arc<ScriptHost>,
 }
