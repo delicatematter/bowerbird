@@ -1678,7 +1678,7 @@ mod tests {
     /// The library area's table, which `has_file` reads.
     fn media_file_table(connection: &Connection) -> rusqlite::Result<()> {
         connection.execute_batch(
-            "CREATE TABLE media_file (id INTEGER PRIMARY KEY, part_id TEXT,
+            "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
                  replaced_by TEXT, gone_at TEXT)",
         )
     }
@@ -1705,7 +1705,7 @@ mod tests {
                 let title = first.title.id;
                 let s2e1 = parts(connection, &title)?[2].id.clone();
                 set_part_state(connection, &s2e1, Available)?;
-                connection.execute("INSERT INTO media_file (part_id) VALUES (?1)", [&s2e1])?;
+                connection.execute("INSERT INTO media_file (id, part_id) VALUES (printf('media_file_%017d', 1), ?1)", [&s2e1])?;
 
                 let refused = add(connection, &bus, show(Scope::default()));
                 assert!(
@@ -1837,7 +1837,7 @@ mod tests {
 
                 let s2e1 = parts(connection, &title)?[2].id.clone();
                 set_part_state(connection, &s2e1, Available)?;
-                connection.execute("INSERT INTO media_file (part_id) VALUES (?1)", [&s2e1])?;
+                connection.execute("INSERT INTO media_file (id, part_id) VALUES (printf('media_file_%017d', 1), ?1)", [&s2e1])?;
                 let future_only = chosen(&[], &[], true);
                 let narrowed = rescope(
                     connection,
