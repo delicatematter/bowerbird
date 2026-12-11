@@ -44,6 +44,15 @@ impl ChainDecision {
     }
 }
 
+/// For `Config::kind_validated`, so a bad Rule is refused at plan time rather than at the
+/// first decision.
+pub fn validate_profile(
+    scripts: &Arc<ScriptHost>,
+) -> impl Fn(&Profile) -> Vec<ValidationError> + Send + Sync + 'static {
+    let scripts = Arc::clone(scripts);
+    move |profile| RuleChain::new(profile, &scripts).err().unwrap_or_default()
+}
+
 impl RuleChain {
     /// Every entry is checked, so one pass reports all of a Profile's mistakes.
     pub fn new(profile: &Profile, scripts: &Arc<ScriptHost>) -> Result<Self, Vec<ValidationError>> {

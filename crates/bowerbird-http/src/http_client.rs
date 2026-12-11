@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bowerbird_cache::FileCache;
 use bowerbird_core::{ErrorKind, OperationError};
-use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode};
+use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +93,15 @@ impl HttpClient {
         let client = client_builder()?
             .connect_timeout(Duration::from_secs(settings.connect_timeout_seconds))
             .timeout(Duration::from_secs(settings.timeout_seconds))
+            // Indexers (Prowlarr among them) redirect a download link to a magnet; hand
+            // that 30x back so the caller can read the Location, instead of an error.
+            .redirect(redirect::Policy::custom(|attempt| {
+                if matches!(attempt.url().scheme(), "http" | "https") {
+                    redirect::Policy::default().redirect(attempt)
+                } else {
+                    attempt.stop()
+                }
+            }))
             .build()
             .map_err(HttpError::Build)?;
         Ok(Self {

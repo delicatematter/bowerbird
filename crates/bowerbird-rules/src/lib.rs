@@ -13,4 +13,4 @@ pub use release_explain::{
     ExplainedRelease, ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput,
     register,
 };
-pub use rule_chain::{ChainDecision, RuleChain, RuleDecision};
+pub use rule_chain::{ChainDecision, RuleChain, RuleDecision, validate_profile};

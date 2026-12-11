@@ -5,6 +5,11 @@
 **Over:** the trait in `bowerbird-config`, as `SettingsSection` is in `bowerbird-settings`.
 **Because:** Profiles, Indexers and Libraries belong to crates that should not depend on the store and config machinery just to describe a file, and the orphan rule would forbid the binary from joining the two.
 
+### Crates add checks to a kind at claim time
+**Chose:** a crate can add a check to a kind when it claims it.
+**Over:** a validate method on `ConfigKind` that sees a context.
+**Because:** core cannot see the Rules or the Script host, and a closure carries whatever its crate needs without core naming it.
+
 ### The file name is the id
 **Chose:** `config/<folder>/<id>.yaml`, with no `id` field inside.
 **Over:** an `id` field, as sketched in issue #1.

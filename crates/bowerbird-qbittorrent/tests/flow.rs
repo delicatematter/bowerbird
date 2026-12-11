@@ -244,6 +244,32 @@ async fn a_torrent_url_is_fetched_hashed_and_uploaded() {
 }
 
 #[tokio::test]
+async fn a_link_that_redirects_to_a_magnet_adds_the_magnet() {
+    let (fake, client, _secrets) = start().await;
+    let magnet = format!("magnet:?xt=urn:btih:{HASH}&dn=bunny");
+    let location = magnet.clone();
+    let indexer = Router::new().route(
+        "/download",
+        get(move || async move { (StatusCode::FOUND, [(header::LOCATION, location)]) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let link = format!(
+        "http://{}/download?apikey=secret",
+        listener.local_addr().unwrap()
+    );
+    tokio::spawn(async move { axum::serve(listener, indexer).await });
+
+    let id = client.add(&release(link)).await.unwrap();
+    assert_eq!(id, ClientDownloadId::new(HASH));
+    let body = String::from_utf8_lossy(&fake.lock().unwrap().added[0]).into_owned();
+    assert!(body.contains(&magnet), "the magnet goes in `urls`: {body}");
+    assert!(
+        !body.contains("apikey"),
+        "the Indexer link stays here: {body}"
+    );
+}
+
+#[tokio::test]
 async fn a_torrent_held_outside_the_category_is_not_claimed() {
     let (fake, client, _secrets) = start().await;
     fake.lock().unwrap().foreign = true;

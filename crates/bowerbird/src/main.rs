@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use bowerbird_auth::Auth;
 use bowerbird_core::plugin::DownloadClient;
-use bowerbird_core::{EventBus, Profile, Registry};
+use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::HttpClient;
@@ -63,7 +63,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let libraries = config.kind::<bowerbird_core::Library>()?;
-    bowerbird_rules::register(&mut registry, &scripts, config.kind::<Profile>()?)?;
+    let profiles = config.kind_validated(bowerbird_rules::validate_profile(&scripts))?;
+    bowerbird_rules::register(&mut registry, &scripts, profiles)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
     bowerbird_library::register(&mut registry, &store, libraries.clone())?;

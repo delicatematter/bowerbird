@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
-use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -163,13 +162,22 @@ impl Config {
     /// left out, so a bad file never stops the process an agent would fix it through.
     /// Blocks on file I/O.
     pub fn kind<K: ConfigKind>(&mut self) -> Result<KindReceiver<K>, ConfigError> {
+        self.kind_validated(|_: &K| Vec::new())
+    }
+
+    /// [`Self::kind`], with `validate` run after `K::validate` on every item: for checks
+    /// that need what core cannot see, such as a Profile's Rules.
+    pub fn kind_validated<K: ConfigKind>(
+        &mut self,
+        validate: impl Fn(&K) -> Vec<ValidationError> + Send + Sync + 'static,
+    ) -> Result<KindReceiver<K>, ConfigError> {
         if self.kinds.contains_key(K::KEY) {
             return Err(ConfigError::Duplicate(K::KEY));
         }
         let (sender, receiver) = watch::channel(Arc::new(BTreeMap::new()));
         let kind: Arc<dyn AnyKind> = Arc::new(TypedKind::<K> {
             sender,
-            kind: PhantomData,
+            validate: Box::new(validate),
         });
         kind.publish(&read_folder(&self.dir.join(K::FOLDER))?);
         self.kinds.insert(K::KEY, kind);
@@ -375,13 +383,15 @@ trait AnyKind: Send + Sync {
     fn publish(&self, files: &[File]);
 }
 
+type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
+
 struct TypedKind<K: ConfigKind> {
     sender: watch::Sender<Arc<BTreeMap<K::Id, K>>>,
-    kind: PhantomData<fn() -> K>,
+    validate: Validate<K>,
 }
 
 impl<K: ConfigKind> TypedKind<K> {
-    fn parse(item: &Value) -> Result<K, Vec<ValidationError>> {
+    fn parse(&self, item: &Value) -> Result<K, Vec<ValidationError>> {
         let parsed: K = serde_path_to_error::deserialize(item).map_err(|error| {
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),
@@ -389,7 +399,11 @@ impl<K: ConfigKind> TypedKind<K> {
             };
             vec![ValidationError::new(field, error.into_inner().to_string())]
         })?;
-        let errors = parsed.validate();
+        let mut errors = parsed.validate();
+        // The extra check may assume the shape K::validate guarantees.
+        if errors.is_empty() {
+            errors = (self.validate)(&parsed);
+        }
         if errors.is_empty() {
             Ok(parsed)
         } else {
@@ -411,14 +425,14 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 
     fn check(&self, item: &Value) -> Vec<ValidationError> {
-        Self::parse(item).err().unwrap_or_default()
+        self.parse(item).err().unwrap_or_default()
     }
 
     fn publish(&self, files: &[File]) {
         let mut items = BTreeMap::new();
         for file in files {
             let parsed = match &file.content {
-                Ok(content) => Self::parse(content),
+                Ok(content) => self.parse(content),
                 Err(error) => Err(vec![error.clone()]),
             };
             match parsed {
@@ -657,6 +671,41 @@ mod tests {
             config.list("library").unwrap().is_empty(),
             "file left behind"
         );
+    }
+
+    #[test]
+    fn kind_validated_refuses_in_plan_and_skips_on_load() {
+        let dir = TempDir::new().unwrap();
+        let folder = dir.path().join("config/libraries");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("ok.yaml"), "path: /ok\n").unwrap();
+        fs::write(folder.join("pool.yaml"), "path: /pool\n").unwrap();
+        let store = Store::new(
+            StoreSettings {
+                path: dir.path().join("bowerbird.db"),
+            },
+            &[],
+        );
+        let settings = ConfigSettings {
+            dir: dir.path().join("config"),
+        };
+        let mut config = Config::new(settings, store, EventBus::default());
+        let libraries = config
+            .kind_validated(|library: &Library| {
+                if library.path.starts_with("/pool") {
+                    vec![ValidationError::new("path", "no pool")]
+                } else {
+                    Vec::new()
+                }
+            })
+            .unwrap();
+        let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
+        assert_eq!(loaded, vec!["ok"]);
+        let plan = config
+            .plan(vec![change("more", Some(json!({"path": "/pool/more"})))])
+            .unwrap();
+        assert_eq!(plan.errors.len(), 1, "{:?}", plan.errors);
+        assert_eq!(plan.errors[0].field, "path");
     }
 
     #[test]
