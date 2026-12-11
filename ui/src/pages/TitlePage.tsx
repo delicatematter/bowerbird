@@ -146,8 +146,8 @@ function Season({ group, filesByPart }: { group: PartGroup; filesByPart: Map<num
 }
 
 function ReleaseDate({ part }: { part: Part }) {
-  const { digital, physical, cinema } = part.release_dates;
-  const date = digital ?? physical ?? cinema;
+  const { air, digital, physical, cinema } = part.release_dates;
+  const date = air ?? digital ?? physical ?? cinema;
   if (!date || part.state === "available") return null;
   return <span className="muted"> {part.state === "unreleased" ? "Out" : "Out since"} {date}</span>;
 }

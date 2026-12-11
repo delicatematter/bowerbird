@@ -23,7 +23,12 @@ export type PartState =
   | "needs_help"
   | "skipped";
 
-export type ReleaseDates = { cinema?: string | null; digital?: string | null; physical?: string | null };
+export type ReleaseDates = {
+  cinema?: string | null;
+  digital?: string | null;
+  physical?: string | null;
+  air?: string | null;
+};
 
 export type Part = {
   id: number;
