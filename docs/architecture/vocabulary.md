@@ -22,7 +22,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Announced | `Announced` | | When a Part became known: `Before` (at match or the last re-scope; the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped`, `plan`, `applied` | Set a Want's Scope: Parts move between `skipped` and their real state; media files, Jobs and history stay. Plan, apply in one operation: `plan: true` returns the moves and changes nothing. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4k-preferred`. Defined in config. |
-| Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. |
+| Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. Its `kinds` (default: every Kind) are the Kinds of Title `want_add` lets in. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
 | Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
 | Release | `Release`, `ReleaseId` | `release`, `release_id` | One offering found by an Indexer; may contain several Parts. `Release` is as found; it gets a `ReleaseId` once stored. |
@@ -64,7 +64,7 @@ Pausing, resuming or cancelling twice changes nothing.
 
 **Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
 
-**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`. The worker refreshes each matched show every `engine.refresh_interval_hours`.
+**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`. The worker refreshes each matched show every `engine.refresh_interval_hours`, an ended one every `engine.ended_refresh_interval_hours`.
 
 ## Part states
 
@@ -166,8 +166,9 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | External ids | `ExternalIds` | `ids` | A Title's ids in outside databases: `tmdb_id`, `imdb_id`, `tvdb_id`. |
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
+| Show status | `ShowStatus` | `status` | Whether a show is `continuing` or `ended` (cancelled too), on `TitleMetadata`. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
-| Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, or air date for a daily show. |
+| Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, air date for a daily show, or an anime's absolute number. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title and the Profile. |
 | Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
@@ -205,7 +206,7 @@ What the Parser reads from a Release name.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
-| Absolute number | | `absolute_numbers` | A Part's place counting across all seasons, as anime names it. |
+| Absolute number | | `absolute_numbers`, `absolute` | A Part's place counting across all seasons, as anime names it. `SearchQuery.absolute` carries an anime Part's. |
 | Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`; what its name gives instead of numbers. |
 | Season pack | | | A Release of whole seasons: seasons and no Part named, `ParsedRelease::is_season_pack()`. Not a partial season or a lone special. |
 | Season part | | `season_part` | The `2` of `S03 Part 2` or `S03 Vol.2`: a Release holding some of a season's Parts, not saying which. |

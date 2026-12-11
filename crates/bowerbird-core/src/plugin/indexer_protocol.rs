@@ -31,4 +31,7 @@ pub struct SearchQuery {
     /// A daily show's Part, `YYYY-MM-DD`, searched instead of its season and number.
     #[serde(default)]
     pub air_date: Option<String>,
+    /// An anime Part's number counting across seasons, as its releases are named.
+    #[serde(default)]
+    pub absolute: Option<u32>,
 }

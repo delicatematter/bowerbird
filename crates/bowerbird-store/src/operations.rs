@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bowerbird_core::id::{LibraryId, ProfileId, WantId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Operation,
@@ -82,7 +84,7 @@ impl WantAdd {
             });
         }
         let libraries = self.libraries.borrow();
-        if !libraries.contains_key(&input.library_id) {
+        let Some(library) = libraries.get(&input.library_id) else {
             let known: Vec<&str> = libraries.keys().map(LibraryId::as_str).collect();
             let hint = if known.is_empty() {
                 "no Library is configured; add one under config/libraries/".to_owned()
@@ -94,9 +96,40 @@ impl WantAdd {
                 format!("library_id: no Library named {}", input.library_id),
             )
             .with_hint(hint));
-        }
-        Ok(())
+        };
+        holds_kind(&libraries, &input.library_id, library, input.kind)
     }
+}
+
+/// Refuses a Kind the Library does not hold, naming the Libraries that do.
+fn holds_kind(
+    libraries: &BTreeMap<LibraryId, Library>,
+    library_id: &LibraryId,
+    library: &Library,
+    kind: Kind,
+) -> Result<(), OperationError> {
+    if library.holds(kind) {
+        return Ok(());
+    }
+    let fit: Vec<&str> = libraries
+        .iter()
+        .filter(|(_, library)| library.holds(kind))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let hint = if fit.is_empty() {
+        format!("no Library holds {kind}; add it to a Library's kinds")
+    } else {
+        format!("Libraries that hold {kind}: {}", fit.join(", "))
+    };
+    let kinds: Vec<&str> = library.kinds.iter().map(|kind| kind.as_str()).collect();
+    Err(OperationError::new(
+        ErrorKind::InvalidInput,
+        format!(
+            "library_id: Library {library_id} does not hold {kind}; its kinds are {}",
+            kinds.join(", ")
+        ),
+    )
+    .with_hint(hint))
 }
 
 impl Operation for WantAdd {
@@ -372,5 +405,45 @@ impl Operation for WantCancel {
 
     async fn call(&self, _: CallContext, input: WantStateInput) -> Result<Want, OperationError> {
         self.0.call(input.want_id, want::cancel).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn library(kinds: &[Kind]) -> Library {
+        Library {
+            path: "/media".into(),
+            kinds: kinds.to_vec(),
+            naming: Default::default(),
+            storage: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_kind_the_library_lacks_is_refused_naming_one_that_fits() {
+        let films = LibraryId::new("films");
+        let libraries = BTreeMap::from([
+            (films.clone(), library(&[Kind::Film])),
+            (LibraryId::new("shows"), library(&[Kind::Series])),
+        ]);
+        let check = |kind| holds_kind(&libraries, &films, &libraries[&films], kind);
+        let refusal = check(Kind::Series).unwrap_err();
+        assert_eq!(refusal.kind, ErrorKind::InvalidInput);
+        assert!(
+            refusal.message.contains("its kinds are film"),
+            "{}",
+            refusal.message
+        );
+        assert_eq!(
+            refusal.hint.as_deref(),
+            Some("Libraries that hold series: shows")
+        );
+        assert_eq!(
+            check(Kind::Anime).unwrap_err().hint.as_deref(),
+            Some("no Library holds anime; add it to a Library's kinds")
+        );
+        assert!(check(Kind::Film).is_ok());
     }
 }

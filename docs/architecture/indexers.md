@@ -23,3 +23,9 @@
 **Over:** their recorded test files verbatim.
 **Because:** their recordings carry real trackers' names and passkeys. Their test data is GPL (#1, unknown 3), as in parser.md.
 **Revisit if:** a bug shows only in a real response: record one, scrub the key, and add it.
+
+### Anime searches by absolute number in the name
+**Chose:** an anime Part with an absolute number is searched as `q="Name 03"`, without `season`, `ep` or ids.
+**Over:** `season`/`ep`, as for other shows; one request each way.
+**Because:** anime releases are named `Name - 03`, so Indexers matching on names find nothing by season and episode. The ids are dropped as whenever the name says the Part. Sonarr asks the same way.
+**Revisit if:** an Indexer maps anime season and episode numbers well enough to find more that way.

@@ -313,6 +313,7 @@ mod tests {
             season: None,
             number: None,
             air_date: None,
+            absolute: None,
         };
         let found = indexer.search(&query).await.unwrap();
         let id = download_client.add(&found[0]).await.unwrap();

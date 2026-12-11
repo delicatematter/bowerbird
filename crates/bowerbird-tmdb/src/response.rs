@@ -1,6 +1,6 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
@@ -53,6 +53,9 @@ pub struct Show {
     pub poster_path: Option<String>,
     #[serde(default)]
     pub external_ids: Option<ShowExternalIds>,
+    /// `Returning Series`, `In Production`, `Planned`, `Pilot`, `Ended` or `Canceled`.
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -204,6 +207,7 @@ impl ShowResult {
             },
             parts: Vec::new(),
             poster: poster(self.poster_path),
+            status: None,
         }
     }
 }
@@ -228,6 +232,7 @@ impl Show {
         parts.sort_by_key(|part| (part.season, part.number));
         parts.dedup_by_key(|part| (part.season, part.number));
         let external = self.external_ids;
+        let status = self.status.as_deref().and_then(show_status);
         TitleMetadata {
             kind,
             name: self.name,
@@ -239,6 +244,7 @@ impl Show {
             },
             parts,
             poster: poster(self.poster_path),
+            status,
         }
     }
 }
@@ -259,6 +265,15 @@ fn film(
             ..PartMetadata::default()
         }],
         poster,
+        status: None,
+    }
+}
+
+fn show_status(status: &str) -> Option<ShowStatus> {
+    match status {
+        "Ended" | "Canceled" => Some(ShowStatus::Ended),
+        "" => None,
+        _ => Some(ShowStatus::Continuing),
     }
 }
 
@@ -372,6 +387,20 @@ mod tests {
     }
 
     #[test]
+    fn tmdb_statuses_map_to_continuing_or_ended() {
+        let cases = [
+            ("Ended", Some(ShowStatus::Ended)),
+            ("Canceled", Some(ShowStatus::Ended)),
+            ("Returning Series", Some(ShowStatus::Continuing)),
+            ("Planned", Some(ShowStatus::Continuing)),
+            ("", None),
+        ];
+        for (tmdb, status) in cases {
+            assert_eq!(show_status(tmdb), status, "{tmdb:?}");
+        }
+    }
+
+    #[test]
     fn a_show_has_a_part_per_episode_dated_by_air_date() {
         let show = severance();
         assert_eq!((show.kind, show.name.as_str()), (Kind::Series, "Severance"));
@@ -385,6 +414,11 @@ mod tests {
             }
         );
         assert_eq!(show.parts.len(), 19);
+        assert_eq!(
+            show.status,
+            Some(ShowStatus::Continuing),
+            "Returning Series"
+        );
         let first = &show.parts[0];
         assert_eq!((first.season, first.number), (Some(1), Some(1)), "sorted");
         assert_eq!(first.name.as_deref(), Some("Good News About Hell"));

@@ -6,7 +6,9 @@ use std::time::Instant;
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
-use bowerbird_core::{CallContext, ErrorKind, Event, EventBus, Library, Operation, OperationError};
+use bowerbird_core::{
+    CallContext, ErrorKind, Event, EventBus, Kind, Library, Operation, OperationError,
+};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -63,6 +65,25 @@ impl Operation for LibraryScan {
             )
             .with_hint("config_list with kind library shows the Libraries and their errors"));
         };
+        // Only film folders are read so far; a show Library's would adopt nonsense.
+        if !library.holds(Kind::Film) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "library_id: Library {} holds no films; its kinds are {}",
+                    input.library_id,
+                    library
+                        .kinds
+                        .iter()
+                        .map(|kind| kind.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+            .with_hint(
+                "library_scan reads film folders only; add film to its kinds or scan a film Library",
+            ));
+        }
         let started = Instant::now();
         let root = library.path;
         // Off the store's lock: only the adoption below holds it.

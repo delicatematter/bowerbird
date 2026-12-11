@@ -66,6 +66,7 @@ fn indexers(releases: Vec<Release>) -> Arc<dyn Indexers> {
 fn metadata_source() -> Arc<dyn MetadataSource> {
     let film = |year: u16, tmdb_id: u64| TitleMetadata {
         kind: Kind::Film,
+        status: None,
         name: "Dune".into(),
         year: Some(year),
         ids: ExternalIds {
@@ -150,6 +151,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         LibraryId::new("films"),
         Library {
             path: PathBuf::from("/films"),
+            kinds: vec![Kind::Film],
             naming: Default::default(),
             storage: Storage::default(),
         },
@@ -405,6 +407,7 @@ async fn a_restart_resumes_a_download() {
             LibraryId::new("films"),
             Library {
                 path: PathBuf::from("/films"),
+                kinds: vec![Kind::Film],
                 naming: Default::default(),
                 storage: Storage::default(),
             },
@@ -670,6 +673,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
             LibraryId::new("films"),
             Library {
                 path: library.clone(),
+                kinds: vec![Kind::Film],
                 naming: Default::default(),
                 storage: Storage::default(),
             },
@@ -739,6 +743,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
             kind: Kind::Series,
+            status: None,
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds {
@@ -786,6 +791,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         };
         let library = Library {
             path: PathBuf::from("/shows"),
+            kinds: vec![Kind::Series],
             naming: Default::default(),
             storage: Storage::default(),
         };
@@ -900,6 +906,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             LibraryId::new("shows"),
             Library {
                 path: PathBuf::from("/shows"),
+                kinds: vec![Kind::Series],
                 naming: Default::default(),
                 storage: Storage::default(),
             },

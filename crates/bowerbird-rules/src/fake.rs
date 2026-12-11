@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::LibraryId;
-use bowerbird_core::{KindReceiver, Library};
+use bowerbird_core::{Kind, KindReceiver, Library};
 use bowerbird_script::ScriptHost;
 
 use crate::Profiles;
@@ -16,6 +16,7 @@ pub fn want_add_choices(library_ids: &[&str]) -> (Profiles, KindReceiver<Library
     let libraries = library_ids.iter().map(|id| {
         let library = Library {
             path: format!("/{id}").into(),
+            kinds: Kind::ALL.to_vec(),
             naming: Default::default(),
             storage: Default::default(),
         };

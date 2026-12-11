@@ -15,7 +15,8 @@ use bowerbird_core::fake::{FakeDownloadClient, FakeMetadataSource};
 use bowerbird_core::id::{IndexerId, LibraryId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, FilesystemPreset, Library, PartState, Registry, Storage,
+    CallContext, Caller, Event, EventBus, FilesystemPreset, Kind, Library, PartState, Registry,
+    Storage,
 };
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_http::{HttpClient, HttpSettings};
@@ -105,6 +106,7 @@ async fn a_film_want_is_matched_decided_fetched_and_placed() {
         LibraryId::new("films"),
         Library {
             path: library_root.clone(),
+            kinds: vec![Kind::Film],
             naming: Default::default(),
             // Hardlinks work on any test machine's temp dir.
             storage: Storage {

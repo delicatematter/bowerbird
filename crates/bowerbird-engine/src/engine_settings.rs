@@ -6,7 +6,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schedule::{Backoff, Pacer};
+use crate::schedule::{Backoff, Pacer, RefreshIntervals};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -47,6 +47,8 @@ pub struct EngineSettings {
     /// How often the worker asks the metadata source again about each matched show, for
     /// newly announced episodes and changed air dates. Paced with matches.
     pub refresh_interval_hours: u64,
+    /// The same for a show the metadata source says has ended: it rarely changes.
+    pub ended_refresh_interval_hours: u64,
 }
 
 impl Default for EngineSettings {
@@ -64,6 +66,7 @@ impl Default for EngineSettings {
             upgrade_interval_hours: 24,
             upgrade_max_interval_hours: 7 * 24,
             refresh_interval_hours: 24,
+            ended_refresh_interval_hours: 7 * 24,
         }
     }
 }
@@ -89,8 +92,12 @@ impl EngineSettings {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
     }
 
-    pub(crate) fn refresh_interval(&self) -> i64 {
-        seconds(self.refresh_interval_hours.saturating_mul(3600)).max(1)
+    pub(crate) fn refresh_intervals(&self) -> RefreshIntervals {
+        let hours = |h: u64| seconds(h.saturating_mul(3600)).max(1);
+        RefreshIntervals {
+            continuing: hours(self.refresh_interval_hours),
+            ended: hours(self.ended_refresh_interval_hours),
+        }
     }
 
     /// Spaced starts, as many per poll as the spacing allows.

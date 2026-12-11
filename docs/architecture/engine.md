@@ -97,7 +97,7 @@
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Library, path, Part) gets in a rescan's way.
 
 ### Show refresh times live in memory
-**Chose:** the worker remembers when it last refreshed each matched show in memory, refreshing each once per `engine.refresh_interval_hours` (24), paced with matches through the same spacing. After a restart every show is due once more.
-**Over:** a table of refresh times.
-**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. Ended shows are refreshed as often as running ones until the metadata says which is which (#119).
+**Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `engine.refresh_interval_hours` (24), or `engine.ended_refresh_interval_hours` (a week) once it has ended, paced with matches through the same spacing. After a restart every show is due once more.
+**Over:** a table of refresh times; storing the status on the Title.
+**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy the schedule nothing.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.

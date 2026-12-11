@@ -1146,6 +1146,7 @@ mod tests {
                 assert_ne!(undated.title.id, adopted);
                 let metadata = TitleMetadata {
                     kind: Kind::Film,
+                    status: None,
                     name: "Dune".into(),
                     year: Some(2021),
                     ids: ExternalIds {
@@ -1257,6 +1258,7 @@ mod tests {
         };
         TitleMetadata {
             kind: Kind::Series,
+            status: None,
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds::default(),

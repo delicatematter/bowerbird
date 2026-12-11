@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::date;
 use crate::operation::OperationError;
+use crate::text_enum;
 use crate::title::{ExternalIds, Kind};
 
 /// Title to Parts and release dates.
@@ -42,6 +43,18 @@ pub struct TitleMetadata {
     /// An image URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
+    /// A show's; `None` for a film or when the source does not say.
+    #[serde(default)]
+    pub status: Option<ShowStatus>,
+}
+
+text_enum! {
+    /// Whether a show may still announce episodes.
+    pub enum ShowStatus ("show status") {
+        Continuing = "continuing",
+        /// Ended or cancelled.
+        Ended = "ended",
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

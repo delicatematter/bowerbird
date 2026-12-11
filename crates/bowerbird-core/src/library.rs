@@ -7,6 +7,7 @@ use crate::config::{ConfigKind, ValidationError};
 use crate::id::LibraryId;
 use crate::storage::Storage;
 use crate::text_enum;
+use crate::title::Kind;
 
 /// A destination directory tree for placed files, defined in `config/libraries/<id>.yaml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -14,10 +15,23 @@ use crate::text_enum;
 pub struct Library {
     /// Absolute path of the tree's root.
     pub path: PathBuf,
+    /// The Kinds of Title it holds; `want_add` refuses any other. Default: every Kind.
+    #[serde(default = "every_kind")]
+    pub kinds: Vec<Kind>,
     #[serde(default)]
     pub naming: NamingScheme,
     #[serde(default)]
     pub storage: Storage,
+}
+
+fn every_kind() -> Vec<Kind> {
+    Kind::ALL.to_vec()
+}
+
+impl Library {
+    pub fn holds(&self, kind: Kind) -> bool {
+        self.kinds.contains(&kind)
+    }
 }
 
 impl ConfigKind for Library {
@@ -30,6 +44,15 @@ impl ConfigKind for Library {
         // Relative to what would depend on the working directory of whoever applied it.
         if !self.path.is_absolute() {
             errors.push(ValidationError::new("path", "must be absolute"));
+        }
+        if self.kinds.is_empty() {
+            errors.push(ValidationError::new(
+                "kinds",
+                "must name a Kind; leave it out for every Kind",
+            ));
+        }
+        if (1..self.kinds.len()).any(|i| self.kinds[..i].contains(&self.kinds[i])) {
+            errors.push(ValidationError::new("kinds", "names a Kind twice"));
         }
         let naming = &self.naming;
         // An episode file without its number would overwrite the season's other episodes.
@@ -146,6 +169,7 @@ mod tests {
     fn library(folder: &str, file: &str) -> Library {
         Library {
             path: "/films".into(),
+            kinds: vec![Kind::Film],
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),

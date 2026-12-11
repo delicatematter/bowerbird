@@ -2,7 +2,7 @@
 //! takes the clock as Unix seconds.
 
 use bowerbird_core::id::PartId;
-use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Title};
 use bowerbird_store::want;
 
@@ -61,9 +61,31 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts.saturating_sub(1)))
 }
 
+/// Seconds between two refreshes of a show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RefreshIntervals {
+    pub continuing: i64,
+    pub ended: i64,
+}
+
+/// This process's last refresh of a show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LastRefresh {
+    pub at: i64,
+    /// What that refresh, or an earlier one, learned; `None` until a lookup said.
+    pub status: Option<ShowStatus>,
+}
+
 /// When a matched show is due for a refresh; never refreshed by this process: at once.
-pub(crate) fn refresh_due_at(refreshed_at: Option<i64>, interval: i64) -> i64 {
-    refreshed_at.map_or(0, |at| at.saturating_add(interval))
+/// A show of unknown status counts as continuing.
+pub(crate) fn refresh_due_at(last: Option<LastRefresh>, intervals: RefreshIntervals) -> i64 {
+    last.map_or(0, |last| {
+        let interval = match last.status {
+            Some(ShowStatus::Ended) => intervals.ended,
+            Some(ShowStatus::Continuing) | None => intervals.continuing,
+        };
+        last.at.saturating_add(interval)
+    })
 }
 
 /// The due items, most overdue first.
@@ -342,14 +364,33 @@ mod tests {
 
     #[test]
     fn shows_refresh_once_per_interval_never_refreshed_first() {
-        let interval = 24 * HOUR;
+        let intervals = RefreshIntervals {
+            continuing: 24 * HOUR,
+            ended: 7 * 24 * HOUR,
+        };
+        let last = |at, status| Some(LastRefresh { at, status });
         let shows = [
-            ("yesterday", Some(refresh_due_at(Some(0), interval))),
-            ("never", Some(refresh_due_at(None, interval))),
-            ("just now", Some(refresh_due_at(Some(20 * HOUR), interval))),
+            ("yesterday", Some(refresh_due_at(last(0, None), intervals))),
+            ("never", Some(refresh_due_at(None, intervals))),
+            (
+                "just now",
+                Some(refresh_due_at(
+                    last(20 * HOUR, Some(ShowStatus::Continuing)),
+                    intervals,
+                )),
+            ),
+            (
+                "ended yesterday",
+                Some(refresh_due_at(last(0, Some(ShowStatus::Ended)), intervals)),
+            ),
         ];
         assert_eq!(due(24 * HOUR, shows), ["never", "yesterday"]);
         assert_eq!(due(HOUR, shows), ["never"]);
+        assert_eq!(
+            due(7 * 24 * HOUR, shows),
+            ["never", "yesterday", "just now", "ended yesterday"],
+            "an ended show waits a week"
+        );
     }
 
     #[test]
@@ -378,6 +419,7 @@ mod tests {
     fn found(name: &str, year: u16, tmdb_id: u64) -> TitleMetadata {
         TitleMetadata {
             kind: Kind::Film,
+            status: None,
             name: name.into(),
             year: Some(year),
             ids: ExternalIds {

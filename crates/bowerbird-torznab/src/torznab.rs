@@ -166,9 +166,14 @@ fn search_params(capabilities: &Capabilities, query: &SearchQuery) -> Vec<(&'sta
     {
         ids.push(("tvdbid", tvdb.to_string()));
     }
-    let numbered = supports("season") && supports("ep");
+    // Anime releases are named `Name - 03`, which `season` and `ep` do not find.
+    let numbered = query.absolute.is_none() && supports("season") && supports("ep");
     // Without `season` and `ep` the name must say which Part: ids alone find every episode.
-    let in_name = if numbered { None } else { part_in_name(query) };
+    let in_name = match query.absolute {
+        Some(absolute) => Some(format!("{absolute:02}")),
+        None if numbered => None,
+        None => part_in_name(query),
+    };
 
     let mut params = vec![("t", mode.to_owned())];
     if ids.is_empty() || in_name.is_some() {
@@ -258,6 +263,7 @@ mod tests {
             season: None,
             number: None,
             air_date: None,
+            absolute: None,
         }
     }
 
@@ -393,6 +399,27 @@ mod tests {
                     ("season", "2024"),
                     ("ep", "03/05"),
                     ("cat", "5000"),
+                ]),
+            ),
+            (
+                "anime episode: absolute number in the name, ids dropped",
+                &prowlarr,
+                SearchQuery {
+                    absolute: Some(3),
+                    ..episode(Kind::Anime, severance_ids(), 1, 3)
+                },
+                params(&[("t", "tvsearch"), ("q", "Severance 03"), ("cat", "5070")]),
+            ),
+            (
+                "anime episode without an absolute number: season and ep",
+                &prowlarr,
+                episode(Kind::Anime, ExternalIds::default(), 0, 1),
+                params(&[
+                    ("t", "tvsearch"),
+                    ("q", "Severance"),
+                    ("season", "0"),
+                    ("ep", "1"),
+                    ("cat", "5070"),
                 ]),
             ),
         ];

@@ -35,3 +35,9 @@
 **Over:** a `part_available` per adopted file, or progress Events during the walk.
 **Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress.
 **Revisit if:** a scan on a cold spinning-disk Library takes more than a few seconds, or a Sink needs the adopted paths.
+
+### A Library holds every Kind unless it says otherwise
+**Chose:** `kinds` on a Library, defaulting to every Kind; `want_add` refuses a Kind the Library lacks, and `library_scan` refuses a Library without `film` until shows can be scanned.
+**Over:** a required field, or inferring the Kinds from the naming scheme.
+**Because:** Config written before the field keeps loading. Every naming scheme has film and episode templates, so it says nothing about which one is used.
+**Revisit if:** mixed Libraries confuse agents more than a required field would cost.

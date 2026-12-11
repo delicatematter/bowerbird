@@ -244,6 +244,11 @@ fn season_places(parts: &[Part]) -> Vec<(u32, u32)> {
     places
 }
 
+/// `part`'s number counting across the seasons of `parts`; specials have none.
+pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
+    absolute(part, &season_places(parts))
+}
+
 /// A Part's place counting across seasons, as anime numbers it; specials have none.
 fn absolute(part: &Part, places: &[(u32, u32)]) -> Option<u32> {
     if part.season.is_none_or(|season| season == 0) {

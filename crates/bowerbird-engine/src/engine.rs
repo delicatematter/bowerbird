@@ -24,7 +24,7 @@ use crate::engine_settings::EngineSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
 use crate::plugins::Plugins;
-use crate::schedule::{self, Pacer, PastJob, Pick};
+use crate::schedule::{self, LastRefresh, Pacer, PastJob, Pick};
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -42,8 +42,8 @@ struct Inner {
     search_pacer: Mutex<Pacer>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
-    /// When this process last refreshed each show, Unix seconds.
-    refreshed: Mutex<HashMap<WantId, i64>>,
+    /// This process's last refresh of each show.
+    refreshed: Mutex<HashMap<WantId, LastRefresh>>,
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -246,14 +246,14 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
-        let interval = self.inner.settings.refresh_interval();
+        let intervals = self.inner.settings.refresh_intervals();
         let shows = self.inner.store.call(|c| want::matched_shows(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
         refreshed.retain(|id, _| shows.iter().any(|want| want.id == *id));
         let due = schedule::due(
             now,
             shows.into_iter().map(|want| {
-                let at = schedule::refresh_due_at(refreshed.get(&want.id).copied(), interval);
+                let at = schedule::refresh_due_at(refreshed.get(&want.id).copied(), intervals);
                 (want, Some(at))
             }),
         );
@@ -267,10 +267,19 @@ impl Engine {
     }
 
     /// A failed lookup waits a whole interval too, so a source that is down is not asked
-    /// at every spacing.
+    /// at every spacing, keeping the status it last learned.
     async fn refresh_show(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let want_id = want.id;
-        self.inner.refreshed.lock().await.insert(want_id, now);
+        self.inner
+            .refreshed
+            .lock()
+            .await
+            .entry(want_id)
+            .or_insert(LastRefresh {
+                at: now,
+                status: None,
+            })
+            .at = now;
         let metadata = match self
             .inner
             .plugins
@@ -278,7 +287,12 @@ impl Engine {
             .lookup(want.title.kind, &want.title.ids)
             .await
         {
-            Ok(metadata) => metadata,
+            Ok(metadata) => {
+                if let Some(last) = self.inner.refreshed.lock().await.get_mut(&want_id) {
+                    last.status = metadata.status;
+                }
+                metadata
+            }
             Err(error) => {
                 tracing::warn!(%want_id, %error, "refreshing a show");
                 return Ok(());
@@ -530,7 +544,7 @@ impl Engine {
     ) -> Transition {
         let plugins = &self.inner.plugins;
         let title = &want.title;
-        let query = search_query(title, held);
+        let query = search_query(title, held, &parts);
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let indexers = plugins.indexers.indexers();
@@ -1175,11 +1189,12 @@ impl Engine {
     }
 }
 
-/// A show's Part by its season and number, or a daily show's by its air date: what
-/// release names give for it. Several Parts are one season (`schedule::search_groups`),
-/// asked for whole.
-fn search_query(title: &Title, parts: &[Part]) -> SearchQuery {
-    let part = parts.first();
+/// A show's Part by its season and number, a daily show's by its air date, an anime's
+/// by its absolute number too: what release names give for it. Several `held` Parts are
+/// one season (`schedule::search_groups`), asked for whole. `parts` are all the Title's.
+fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
+    let part = held.first();
+    let single = part.filter(|_| held.len() == 1);
     let air = part.and_then(|part| part.release_dates.air.clone());
     let daily = title.kind == Kind::DailyShow && air.is_some();
     SearchQuery {
@@ -1188,10 +1203,11 @@ fn search_query(title: &Title, parts: &[Part]) -> SearchQuery {
         year: title.year,
         ids: title.ids.clone(),
         season: part.and_then(|part| part.season).filter(|_| !daily),
-        number: part
-            .and_then(|part| part.number)
-            .filter(|_| !daily && parts.len() == 1),
+        number: single.and_then(|part| part.number).filter(|_| !daily),
         air_date: air.filter(|_| daily),
+        absolute: single
+            .filter(|_| title.kind == Kind::Anime)
+            .and_then(|part| decide::absolute_number(part, parts)),
     }
 }
 
