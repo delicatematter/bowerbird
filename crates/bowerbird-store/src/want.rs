@@ -547,7 +547,7 @@ pub struct TitleSummary {
 
 /// One page of `title_list`.
 #[derive(Debug)]
-pub struct TitlePage {
+pub struct TitleListPage {
     pub titles: Vec<TitleSummary>,
     /// Titles matching the filter in all.
     pub total: u32,
@@ -565,7 +565,7 @@ const SORT_NAME: &str = "CASE
     END COLLATE NOCASE";
 
 /// One page of Titles by name, and how many match the filter in all.
-pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitlePage, StoreError> {
+pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleListPage, StoreError> {
     let kinds = if filter.kinds.is_empty() {
         None
     } else {
@@ -634,7 +634,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitlePage
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
     }
-    Ok(TitlePage {
+    Ok(TitleListPage {
         titles,
         total,
         available,

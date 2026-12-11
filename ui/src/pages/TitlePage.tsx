@@ -198,13 +198,13 @@ function Film({ parts, files }: { parts: Part[]; files: MediaFile[] }) {
         </p>
       )}
       {files.length === 0 ? <p className="muted">No file in the library.</p> : <Files files={files} />}
-      {files.length > 0 && <Skipped files={files} />}
+      {files.length > 0 && <ExtraVideos files={files} />}
     </section>
   );
 }
 
 /** Other videos the last scan found beside the film's file and left alone. */
-function Skipped({ files }: { files: MediaFile[] }) {
+function ExtraVideos({ files }: { files: MediaFile[] }) {
   const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
   if (loaded.status !== "ready") return null;
   const skipped = files.flatMap((file) => {
