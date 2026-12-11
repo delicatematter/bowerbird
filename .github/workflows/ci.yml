@@ -19,7 +19,6 @@ env:
   # .cargo/config.toml, so a native `cargo build` on a Mac keeps working.
   CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
   CC_x86_64_unknown_linux_musl: musl-gcc
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Fail the build instead of embedding the placeholder page when ui/dist is missing.
   BOWERBIRD_UI_REQUIRED: "1"
 
@@ -90,11 +89,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --locked --all-features
 
-      # The debug binaries are nearly free after the tests; release builds belong to the image.
+      # --all-targets reuses the test build (why: docs/architecture/build.md, "Small dev
+      # profile"), so these debug binaries carry tokio test-util and are not what ships; fine
+      # for a linkage check. Release builds belong to the image.
       - name: binaries are statically linked
         if: ${{ !cancelled() }}
         run: |
-          cargo build --locked --all-features
+          cargo build --locked --all-features --all-targets
           for bin in target/$CARGO_BUILD_TARGET/debug/{bowerbird,bowerbird-stubs}; do
             file -b "$bin"
             # Positive match, so a missing tool fails closed. static-pie keeps a PT_DYNAMIC

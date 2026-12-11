@@ -94,6 +94,14 @@ allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
 todo = "deny"
 
+# Why: docs/architecture/build.md, "Small dev profile".
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = true
 lto = "thin"

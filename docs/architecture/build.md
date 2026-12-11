@@ -29,3 +29,9 @@
 **Over:** a build script that runs pnpm, or committing the built assets.
 **Because:** most contributors touch only Rust and should not need node to build and test. Running pnpm from `build.rs` forces node on everyone and hides a network step inside cargo; committed assets go stale and bloat every diff. The UI step costs CI a few seconds.
 **Revisit if:** a release ever ships with the placeholder, i.e. some build path skips CI's env.
+
+### Small dev profile
+**Chose:** line tables only for workspace crates, no debug info for dependencies, incremental off (`[profile.dev]` in `Cargo.toml`). CI's static-link step runs `cargo build --all-targets`.
+**Over:** cargo's defaults: full debug info everywhere, incremental on, and a plain `cargo build` after `cargo test`.
+**Because:** every agent worktree has its own `target/`, and together they filled the disk. Full debug info and incremental data were over half of a `target/`; nobody here steps through a debugger, and line tables keep file and line in panics and backtraces of our code. sccache, which agents use, cannot cache an incremental crate, so incremental off lets it cache the workspace across worktrees. A plain `cargo build` resolves features without the tests' dev-dependencies (tokio `test-util`), so it recompiled the whole workspace a second time.
+**Revisit if:** someone needs a debugger (set `CARGO_PROFILE_DEV_DEBUG=full` for that build), or edit-rebuild loops without sccache get slow.
