@@ -8,7 +8,8 @@ use bowerbird_store::want;
 
 use crate::job::JobState;
 
-/// A wait that doubles with every fruitless try, up to `max`.
+/// A wait of `first` after up to one fruitless try, doubling with each one after, up to
+/// `max`: one miss says little, as a Release may be minutes away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Backoff {
     pub first: i64,
@@ -17,12 +18,21 @@ pub(crate) struct Backoff {
 
 impl Backoff {
     pub fn wait(self, fruitless: u32) -> i64 {
-        let doubled = 1_i64.checked_shl(fruitless.min(62)).unwrap_or(i64::MAX);
+        let doublings = fruitless.saturating_sub(1).min(62);
+        let doubled = 1_i64.checked_shl(doublings).unwrap_or(i64::MAX);
         self.first
             .saturating_mul(doubled)
             .min(self.max)
             .max(self.first)
     }
+}
+
+/// A Part just out is searched every `interval` until `until` (Unix seconds): Releases
+/// of a new episode or film appear over its first days. The back-off starts after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Fresh {
+    pub until: i64,
+    pub interval: i64,
 }
 
 /// One of a Part's Jobs, as the schedule reads it; Unix seconds.
@@ -42,8 +52,13 @@ impl PastJob {
 
 /// When a Part is due for a search, given its Jobs newest first; `None` while one runs.
 /// Never searched: due at once. A cancelled Job never searched to the end, so it does
-/// not count: a Part back in its Scope is searched at once.
-pub(crate) fn search_due_at(jobs: &[PastJob], backoff: Backoff) -> Option<i64> {
+/// not count: a Part back in its Scope is searched at once. While `fresh`, every
+/// `fresh.interval`; after, the misses inside the fresh window count as one.
+pub(crate) fn search_due_at(
+    jobs: &[PastJob],
+    backoff: Backoff,
+    fresh: Option<Fresh>,
+) -> Option<i64> {
     let searched = jobs.iter().filter(|job| job.state != JobState::Cancelled);
     let Some(last) = searched.clone().next() else {
         return Some(0);
@@ -51,14 +66,23 @@ pub(crate) fn search_due_at(jobs: &[PastJob], backoff: Backoff) -> Option<i64> {
     if last.state == JobState::Running {
         return None;
     }
-    let fruitless = searched.take_while(|job| job.fruitless()).count();
-    let fruitless = u32::try_from(fruitless).unwrap_or(u32::MAX);
+    if let Some(fresh) = fresh {
+        let next = last.updated_at.saturating_add(fresh.interval);
+        if next < fresh.until {
+            return Some(next);
+        }
+    }
+    let until = fresh.map_or(i64::MIN, |fresh| fresh.until);
+    let misses: Vec<&PastJob> = searched.take_while(|job| job.fruitless()).collect();
+    let after = misses.iter().filter(|job| job.updated_at >= until).count();
+    let during = usize::from(misses.len() > after);
+    let fruitless = u32::try_from(after + during).unwrap_or(u32::MAX);
     Some(last.updated_at.saturating_add(backoff.wait(fruitless)))
 }
 
 /// When a pending Want is due for another match, after `attempts` in a row.
 pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -> i64 {
-    attempted_at.saturating_add(backoff.wait(attempts.saturating_sub(1)))
+    attempted_at.saturating_add(backoff.wait(attempts))
 }
 
 /// Seconds between two refreshes of a show.
@@ -222,17 +246,57 @@ mod tests {
     }
 
     #[test]
-    fn backoff_doubles_up_to_max() {
-        let waits: Vec<i64> = (0..6).map(|n| BACKOFF.wait(n) / HOUR).collect();
-        assert_eq!(waits, [6, 12, 24, 48, 48, 48]);
+    fn backoff_doubles_from_the_second_miss_up_to_max() {
+        let waits: Vec<i64> = (0..7).map(|n| BACKOFF.wait(n) / HOUR).collect();
+        assert_eq!(waits, [6, 6, 12, 24, 48, 48, 48]);
         assert_eq!(BACKOFF.wait(u32::MAX), 48 * HOUR, "no overflow");
     }
 
     #[test]
     fn never_searched_is_due_at_once_and_running_is_not_due() {
-        assert_eq!(search_due_at(&[], BACKOFF), Some(0));
+        assert_eq!(search_due_at(&[], BACKOFF, None), Some(0));
         let running = [job(JobState::Running, 100)];
-        assert_eq!(search_due_at(&running, BACKOFF), None);
+        assert_eq!(search_due_at(&running, BACKOFF, None), None);
+    }
+
+    /// Searches a Part on a clock from `start`, each search finding nothing, and
+    /// returns the hours between them.
+    fn gaps(start: i64, fresh: Option<Fresh>, searches: usize) -> Vec<f64> {
+        let mut jobs: Vec<PastJob> = Vec::new();
+        let mut now = start;
+        let mut gaps = Vec::new();
+        for _ in 0..searches {
+            let due = search_due_at(&jobs, BACKOFF, fresh).unwrap().max(now);
+            #[allow(clippy::cast_precision_loss, reason = "a test's hours")]
+            gaps.push((due - now) as f64 / HOUR as f64);
+            now = due;
+            jobs.insert(0, job(JobState::Failed, now));
+        }
+        gaps
+    }
+
+    #[test]
+    fn a_film_with_no_release_is_retried_after_6_12_24_then_48_hours() {
+        assert_eq!(
+            gaps(1000, None, 7),
+            [0.0, 6.0, 12.0, 24.0, 48.0, 48.0, 48.0]
+        );
+    }
+
+    #[test]
+    fn a_fresh_part_is_retried_every_half_hour_then_backs_off() {
+        let fresh = Fresh {
+            until: 48 * HOUR,
+            interval: HOUR / 2,
+        };
+        let gaps = gaps(0, Some(fresh), 100);
+        assert_eq!(gaps[0], 0.0, "searched as soon as it is out");
+        assert!(gaps[1..96].iter().all(|gap| *gap == 0.5), "{gaps:?}");
+        assert_eq!(
+            gaps[96..],
+            [6.0, 12.0, 24.0, 48.0],
+            "two days of misses count as one"
+        );
     }
 
     #[test]
@@ -240,29 +304,28 @@ mod tests {
         let nothing = |at| job(JobState::Failed, at);
         let shadowed = |at| job(JobState::Shadowed, at);
         assert_eq!(
-            search_due_at(&[nothing(1000)], BACKOFF),
-            Some(1000 + 12 * HOUR),
-            "one miss"
+            search_due_at(&[nothing(1000)], BACKOFF, None),
+            Some(1000 + 6 * HOUR),
+            "one miss waits the base interval"
         );
         assert_eq!(
-            search_due_at(&[shadowed(1000), nothing(500), nothing(0)], BACKOFF),
-            Some(1000 + 48 * HOUR),
+            search_due_at(&[shadowed(1000), nothing(500), nothing(0)], BACKOFF, None),
+            Some(1000 + 24 * HOUR),
             "shadowed counts as a miss: the Part is still missing"
         );
         let download_failed = job(JobState::Failed, 2000);
         assert_eq!(
-            search_due_at(&[download_failed], BACKOFF),
-            Some(2000 + 12 * HOUR),
-            "a failed grab is a miss"
-        );
-        assert_eq!(
-            search_due_at(&[download_failed, nothing(1000), nothing(0)], BACKOFF),
+            search_due_at(
+                &[download_failed, nothing(1000), nothing(0), nothing(0)],
+                BACKOFF,
+                None
+            ),
             Some(2000 + 48 * HOUR),
             "a Release that keeps failing backs off too"
         );
         let found = job(JobState::Succeeded, 500);
         assert_eq!(
-            search_due_at(&[nothing(1000), found], BACKOFF),
+            search_due_at(&[nothing(1000), nothing(800), found], BACKOFF, None),
             Some(1000 + 12 * HOUR),
             "only misses in a row count"
         );
@@ -271,10 +334,14 @@ mod tests {
     #[test]
     fn a_cancelled_job_is_not_a_search() {
         let cancelled = |at| job(JobState::Cancelled, at);
-        assert_eq!(search_due_at(&[cancelled(1000)], BACKOFF), Some(0));
+        assert_eq!(search_due_at(&[cancelled(1000)], BACKOFF, None), Some(0));
         assert_eq!(
-            search_due_at(&[cancelled(2000), job(JobState::Failed, 1000)], BACKOFF),
-            Some(1000 + 12 * HOUR),
+            search_due_at(
+                &[cancelled(2000), job(JobState::Failed, 1000)],
+                BACKOFF,
+                None
+            ),
+            Some(1000 + 6 * HOUR),
             "the wait runs from the last search"
         );
     }
@@ -286,14 +353,23 @@ mod tests {
             max: 7 * 24 * HOUR,
         };
         let placed = job(JobState::Succeeded, 0);
-        assert_eq!(search_due_at(&[placed], upgrade), Some(24 * HOUR));
+        assert_eq!(search_due_at(&[placed], upgrade, None), Some(24 * HOUR));
         let no_better = job(JobState::Failed, 1000);
         assert_eq!(
-            search_due_at(&[no_better, no_better, no_better, placed], upgrade),
+            search_due_at(&[no_better, placed], upgrade, None),
+            Some(1000 + 24 * HOUR),
+            "the first empty search does not double"
+        );
+        assert_eq!(
+            search_due_at(&[no_better, no_better, placed], upgrade, None),
+            Some(1000 + 48 * HOUR)
+        );
+        assert_eq!(
+            search_due_at(&[no_better; 5], upgrade, None),
             Some(1000 + 7 * 24 * HOUR)
         );
         let every_time = Backoff { first: 0, max: 0 };
-        assert_eq!(search_due_at(&[placed], every_time), Some(0));
+        assert_eq!(search_due_at(&[placed], every_time, None), Some(0));
     }
 
     #[test]
@@ -414,6 +490,7 @@ mod tests {
             year,
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         }
     }
 
@@ -429,6 +506,7 @@ mod tests {
             },
             parts: Vec::new(),
             poster: None,
+            aliases: Vec::new(),
         }
     }
 

@@ -43,6 +43,9 @@ pub struct TitleMetadata {
     /// An image URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
+    /// See [`Title::aliases`](crate::Title::aliases).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// A show's; `None` for a film or when the source does not say.
     #[serde(default)]
     pub status: Option<ShowStatus>,
@@ -84,15 +87,29 @@ const CINEMA_ONLY_OUT_AFTER_DAYS: i64 = 90;
 impl ReleaseDates {
     /// Whether a Part is out on `today` (`YYYY-MM-DD`), so Releases can exist.
     pub fn is_out(&self, today: &str) -> bool {
-        let Some(today) = date::days(today) else {
-            return false;
-        };
+        let today = date::days(today);
+        self.out_day()
+            .zip(today)
+            .is_some_and(|(out, today)| out <= today)
+    }
+
+    /// The first UTC day, in days since 1970-01-01, on which the Part is out.
+    ///
+    /// An air date alone counts from the end of that day in UTC, the next day's start: it
+    /// is the broadcaster's local day with no time, and most broadcasts are in the
+    /// evening, so its start would search hours before anything exists. A metadata
+    /// source that gives an air time would replace that day here.
+    pub fn out_day(&self) -> Option<i64> {
         let day = |date: &Option<String>| date.as_deref().and_then(date::days);
-        let announced = [day(&self.digital), day(&self.physical), day(&self.air)];
-        if announced.iter().any(Option::is_some) {
-            return announced.into_iter().flatten().any(|day| day <= today);
+        let announced = [
+            day(&self.digital),
+            day(&self.physical),
+            day(&self.air).map(|day| day + 1),
+        ];
+        if let Some(first) = announced.into_iter().flatten().min() {
+            return Some(first);
         }
-        day(&self.cinema).is_some_and(|day| day + CINEMA_ONLY_OUT_AFTER_DAYS <= today)
+        day(&self.cinema).map(|day| day + CINEMA_ONLY_OUT_AFTER_DAYS)
     }
 }
 
@@ -133,13 +150,14 @@ mod tests {
     }
 
     #[test]
-    fn an_episode_is_out_the_day_it_airs() {
+    fn an_episode_is_out_the_day_after_it_airs() {
         let episode = ReleaseDates {
             air: Some("2025-01-17".to_owned()),
             ..ReleaseDates::default()
         };
-        assert!(!episode.is_out("2025-01-16"));
-        assert!(episode.is_out("2025-01-17"));
+        assert!(!episode.is_out("2025-01-17"), "airs this evening");
+        assert!(episode.is_out("2025-01-18"));
+        assert_eq!(episode.out_day(), date::days("2025-01-18"));
     }
 
     #[test]

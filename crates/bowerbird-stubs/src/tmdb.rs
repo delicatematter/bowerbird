@@ -172,6 +172,13 @@ async fn tv(
     for appended in appended(&params) {
         if appended == "external_ids" {
             fields.insert("external_ids".into(), external_ids(show));
+        } else if appended == "alternative_titles" {
+            let titles: Vec<Value> = show
+                .aliases
+                .iter()
+                .map(|title| json!({"iso_3166_1": "JP", "title": title, "type": "Romaji"}))
+                .collect();
+            fields.insert("alternative_titles".into(), json!({"results": titles}));
         } else if let Some(season) = appended
             .strip_prefix("season/")
             .and_then(|number| number.parse().ok())

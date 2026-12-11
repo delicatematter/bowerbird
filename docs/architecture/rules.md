@@ -6,6 +6,18 @@
 **Because:** an explanation must show every verdict, and the Decide stage and `release_explain` should give the same answer. The rejected Release's score still ranks it among the rejected, which shows how close it came.
 **Revisit if:** Script Rules make deciding a long Release list slow.
 
+### Size is judged per Part
+**Chose:** the `size` rule judges a Release's size per Part it holds, with separate `film` and `episode` bounds. The built-in numbers and the bitrates behind them are in the Profile files.
+**Over:** one bound on the whole Release; bounds per minute of running time.
+**Because:** one bound either refused 720p episodes or Blu-ray season packs. Neither TMDB data on hand nor the name gives a runtime, so an episode's floor fits a 22-minute episode and its ceiling a 45 to 60-minute remux.
+**Revisit if:** Parts carry a runtime: bounds in Mbps would then judge a 22-minute and a 60-minute episode alike.
+
+### External ids outrank the name
+**Chose:** `title_match` compares the Release's External ids with the Title's first: one id that differs refuses, one that agrees accepts with no name or year check. Without a shared id, the name must equal the Title's or an alias.
+**Over:** requiring the name as well; ignoring the ids.
+**Because:** an id is what the Indexer knows about the Release, which a name cannot say: it ties a romaji or foreign name to the Title and refuses a different show of the same name. A disagreement wins because a wrong grab costs a download.
+**Revisit if:** Indexers attach wrong ids often enough to refuse good Releases.
+
 ### Unlisted is rejected, unknown is configurable
 **Chose:** a resolution, source or codec score table rejects a value it does not list; a value the name does not give is rejected unless the table sets `unknown`. Size, seeders and year pass when unknown.
 **Over:** one rule for both.

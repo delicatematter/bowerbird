@@ -32,6 +32,10 @@ pub struct Title {
     /// An image URL from the metadata source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<String>,
+    /// Other names the metadata source knows it by: the original title and alternative
+    /// titles. A Release under any of them is the Title's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not

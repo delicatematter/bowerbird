@@ -157,6 +157,7 @@ mod tests {
             year: Some(1979),
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         };
         let parsed = FilmParser.parse(name);
         chain.decide(&Candidate {
@@ -164,6 +165,7 @@ mod tests {
             parsed: &parsed,
             title: &title,
             profile,
+            part_count: 1,
         })
     }
 
@@ -183,7 +185,7 @@ mod tests {
             { "rule": "title_match" },
             { "rule": "resolution", "arguments": { "scores": { "999p": 1 } } },
             { "rule": "nope" },
-            { "rule": "size", "arguments": { "min_gib": 5, "max_gib": 1 } },
+            { "rule": "size", "arguments": { "film": { "min_gib": 5, "max_gib": 1 } } },
         ]));
         let Err(errors) = RuleChain::new(&profile, &host()) else {
             panic!("the profile is invalid");

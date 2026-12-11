@@ -125,7 +125,7 @@ pub fn match_title(
     transaction.execute(
         "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = COALESCE(?4, tmdb_id),
          imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id),
-         poster = COALESCE(?7, poster) WHERE id = ?1",
+         poster = COALESCE(?7, poster), aliases = ?8 WHERE id = ?1",
         (
             want.title.id.get(),
             &metadata.name,
@@ -134,6 +134,7 @@ pub fn match_title(
             &metadata.ids.imdb_id,
             sql_id(metadata.ids.tvdb_id)?,
             &metadata.poster,
+            aliases_json(&metadata.aliases)?,
         ),
     )?;
     // A reused Title may hold Parts already: what a scan adopted, or a cancelled Want's
@@ -176,13 +177,15 @@ pub fn refresh_title(
     // Ids a source learns later, such as a new show's TVDB id, fill in; none is lost.
     transaction.execute(
         "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
-         tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster) WHERE id = ?1",
+         tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster),
+         aliases = ?6 WHERE id = ?1",
         (
             title_id.get(),
             sql_id(metadata.ids.tmdb_id)?,
             &metadata.ids.imdb_id,
             sql_id(metadata.ids.tvdb_id)?,
             &metadata.poster,
+            aliases_json(&metadata.aliases)?,
         ),
     )?;
     let refreshed = merge_parts(&transaction, &want, metadata, Announced::Later, today)?;
@@ -672,10 +675,10 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_wanted: row.get(8)?,
-                parts_available: row.get(9)?,
-                parts_unreleased: row.get(10)?,
-                want_count: row.get(11)?,
+                parts_wanted: row.get(9)?,
+                parts_available: row.get(10)?,
+                parts_unreleased: row.get(11)?,
+                want_count: row.get(12)?,
                 downloads: Vec::new(),
             })
         },
@@ -848,7 +851,7 @@ fn find_title(
     let show = named.kind.is_show();
     // Without an id only a Title of the same year can match: skip reading the others.
     let mut statement = connection.prepare(
-        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id, poster FROM title
+        "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id, poster, aliases FROM title
          WHERE (kind = ?1 OR (?5 AND kind != 'film'))
          AND (?2 OR year IS ?3 OR (?5 AND (year IS NULL OR ?3 IS NULL)))
          AND id IS NOT ?4
@@ -1172,7 +1175,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The eight `TITLE_COLUMNS` from `first` on.
+/// The nine `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: TitleId::new(row.get(first)?),
@@ -1193,16 +1196,30 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
                 .map_err(|e| invalid(first + 6, e))?,
         },
         poster: row.get(first + 7)?,
+        aliases: row
+            .get::<_, Option<String>>(first + 8)?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(|e| invalid(first + 8, e))?
+            .unwrap_or_default(),
     })
+}
+
+/// `NULL` for none, as on a Title never matched.
+fn aliases_json(aliases: &[String]) -> Result<Option<String>, StoreError> {
+    if aliases.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(aliases)?))
 }
 
 const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
-     title.poster";
+     title.poster, title.aliases";
 
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
         want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
-        title.imdb_id, title.tvdb_id, title.poster
+        title.imdb_id, title.tvdb_id, title.poster, title.aliases
     FROM want JOIN title ON title.id = want.title_id";
 
 /// A `want` row before its state is derived from the Parts.
@@ -1406,6 +1423,7 @@ mod tests {
             year,
             ids,
             poster: None,
+            aliases: Vec::new(),
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,
@@ -1501,6 +1519,7 @@ mod tests {
                         release_dates: ReleaseDates::default(),
                     }],
                     poster: None,
+                    aliases: Vec::new(),
                 };
                 let matched = match_title(connection, &bus, undated.id, &metadata, "2026-12-11")?;
                 assert_eq!(matched.title.id, adopted);
@@ -1610,6 +1629,7 @@ mod tests {
                 episode(3, 1, "2099-01-01"),
             ],
             poster: None,
+            aliases: Vec::new(),
         }
     }
 
@@ -1723,6 +1743,7 @@ mod tests {
             kind: Kind::Film,
             status: None,
             name: "Dune".into(),
+            aliases: Vec::new(),
             year: Some(2021),
             ids: ExternalIds::default(),
             parts: vec![PartMetadata {

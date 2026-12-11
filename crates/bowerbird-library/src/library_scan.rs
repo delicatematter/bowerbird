@@ -1098,6 +1098,7 @@ mod tests {
             },
             parts,
             poster: None,
+            aliases: Vec::new(),
             status: None,
         };
         let severance = metadata(

@@ -11,6 +11,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
 | Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts out and not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), those not out yet (`parts_unreleased`), its Wants not cancelled (`want_count`) and its Download progress (`downloads`). `title_list` sorts by name with a leading The, A or An aside, and counts the Titles with an `available` Part (`available`). |
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster` | An image URL for a Title from the metadata source, set at match and refresh. |
+| Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by: the metadata source's original and alternative titles in Latin script, set at match and refresh. A Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
 | Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` and `title_get` (`seasons[]`); a film's one group has no season. |
@@ -81,7 +82,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A Processor or the Matcher gave up. |
 | `skipped` | Outside the Want's Scope. A running Job is cancelled at its next Step boundary once every Part it holds is skipped; otherwise the skipped Part is not placed. |
 
-**Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital, physical or air date, or 90 days after cinema when none is known. Out decides `missing` over `unreleased`.
+**Out** (`ReleaseDates::is_out`, `out_day`): a Part is out once Releases can exist: at its digital or physical date, the day after its air date (UTC), or 90 days after cinema when none is known. **Fresh**: out for less than `engine.fresh_days`, so searched every `engine.fresh_interval_minutes`. Out decides `missing` over `unreleased`.
 
 ## Job states
 
@@ -170,14 +171,14 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| External ids | `ExternalIds` | `ids` | A Title's ids in outside databases: `tmdb_id`, `imdb_id`, `tvdb_id`. |
+| External ids | `ExternalIds` | `ids` | A Title's or Release's ids in outside databases: `tmdb_id`, `imdb_id`, `tvdb_id`. |
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
 | Show status | `ShowStatus` | `status` | Whether a show is `continuing` or `ended` (cancelled too), on `TitleMetadata`. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, air date for a daily show, or an anime's absolute number. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
-| Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title and the Profile. |
+| Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title, the Profile and how many Parts the Release holds (`part_count`). |
 | Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
 | Rule entry | `RuleEntry` | `rules[]` | One Rule in a Profile's chain: its name and `arguments`. |

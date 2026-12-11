@@ -16,8 +16,14 @@ rules:
     arguments:
       scores: { h265: 10, av1: 10, h264: 5 }
       unknown: 0
+  # Per Part. Floors sit near 2 Mbps, a small 1080p HEVC web encode; ceilings sit just
+  # above a UHD Blu-ray remux (about 90 Mbps, peaks past 100).
+  # film: 2 GiB is a 2-hour film at 2.4 Mbps; 120 GiB is 2.5 hours at 115 Mbps.
+  # episode: 0.3 GiB is a 22-minute episode at 2 Mbps; 40 GiB is 60 minutes at 95 Mbps.
   - rule: size
-    arguments: { min_gib: 2, max_gib: 120 }
+    arguments:
+      film: { min_gib: 2, max_gib: 120 }
+      episode: { min_gib: 0.3, max_gib: 40 }
   - rule: min_seeders
     arguments: { min: 3 }
   - rule: reject_dub_only

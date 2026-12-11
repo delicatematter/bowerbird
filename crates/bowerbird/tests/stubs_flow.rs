@@ -234,6 +234,18 @@ async fn an_anime_episode_is_searched_by_its_absolute_number() {
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].contains("S02E03"), "{files:?}");
+    // The BluRay under its romaji title carries no ids: the alias from TMDB ties it.
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    assert_eq!(
+        jobs["jobs"][0]["release_name"], "[KAZE] Shingeki no Kyojin - 28 (1080p BluRay x264)",
+        "{jobs:#}"
+    );
+    assert_eq!(
+        placed["want"]["title"]["aliases"],
+        json!(["Shingeki no Kyojin"])
+    );
 }
 
 #[tokio::test]

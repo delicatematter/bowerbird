@@ -148,6 +148,7 @@ mod tests {
             year,
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         }
     }
 

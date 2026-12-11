@@ -41,6 +41,10 @@ const ANIME_QUALITIES: &[(&str, &str, f64, u32)] = &[
     ("NESTLE", "1080p WEB-DL x264", 1.4, 300),
     ("PLUME", "1080p BluRay x264", 2.2, 120),
 ];
+/// The same for a show's first alias, without ids, as a tracker that names a show by its
+/// romaji title offers it: only the Title's aliases tie these to it. Listed first, so it
+/// wins a tie with PLUME.
+const ALIAS_QUALITY: (&str, &str, f64, u32) = ("KAZE", "1080p BluRay x264", 2.1, 80);
 const ANIME_CATEGORY: u32 = 5070;
 
 const CAPS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -281,27 +285,37 @@ fn show_releases(
     releases
 }
 
-/// One Release per quality for each aired episode, numbered across seasons; no packs.
+/// One Release per quality for each aired episode, numbered across seasons, and one under
+/// the show's alias; no packs.
 fn anime_releases(show: &Show, today: Date, absolute: Option<u32>) -> Vec<StubRelease> {
     let episodes = show.seasons.iter().flat_map(|season| &season.episodes);
-    (1..)
-        .zip(episodes)
-        .filter(|(number, episode)| episode.air <= today && absolute.is_none_or(|a| a == *number))
-        .flat_map(|(number, episode)| {
-            ANIME_QUALITIES
-                .iter()
-                .map(move |&(group, tags, gib, seeders)| StubRelease {
-                    name: format!("[{group}] {} - {number:02} ({tags})", show.name),
-                    bytes: (gib * GIB) as u64,
-                    seeders,
-                    category: ANIME_CATEGORY,
-                    published: episode.air,
-                    ids: show_ids(show),
-                    files: Vec::new(),
-                    pack: Pack::Loose,
-                })
-        })
-        .collect()
+    let alias = show
+        .aliases
+        .first()
+        .map(|alias| (*alias, ALIAS_QUALITY, Ids::default()));
+    let named = ANIME_QUALITIES
+        .iter()
+        .map(|quality| (show.name, *quality, show_ids(show)));
+    let offers: Vec<_> = alias.into_iter().chain(named).collect();
+    let mut releases = Vec::new();
+    for (number, episode) in (1..).zip(episodes) {
+        if episode.air > today || absolute.is_some_and(|a| a != number) {
+            continue;
+        }
+        for (name, (group, tags, gib, seeders), ids) in &offers {
+            releases.push(StubRelease {
+                name: format!("[{group}] {name} - {number:02} ({tags})"),
+                bytes: (gib * GIB) as u64,
+                seeders: *seeders,
+                category: ANIME_CATEGORY,
+                published: episode.air,
+                ids: ids.clone(),
+                files: Vec::new(),
+                pack: Pack::Loose,
+            });
+        }
+    }
+    releases
 }
 
 fn show_ids(show: &Show) -> Ids {
@@ -493,10 +507,12 @@ mod tests {
         assert_eq!(
             found,
             [
+                "[KAZE] Shingeki no Kyojin - 28 (1080p BluRay x264)",
                 "[NESTLE] Attack on Titan - 28 (1080p WEB-DL x264)",
                 "[PLUME] Attack on Titan - 28 (1080p BluRay x264)",
             ]
         );
+        assert_eq!(names("tvsearch", &[("q", "Shingeki no Kyojin 28")]), found);
         let by_season = [("tvdbid", "267440"), ("season", "2"), ("ep", "3")];
         assert!(names("tvsearch", &by_season).is_empty());
     }

@@ -126,6 +126,7 @@ mod tests {
             year: Some(2022),
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         }
     }
 

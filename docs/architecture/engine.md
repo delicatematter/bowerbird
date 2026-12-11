@@ -31,10 +31,16 @@
 **Revisit if:** many Wants sit in `match_attempt_list` with one obvious candidate.
 
 ### The job table is the search schedule
-**Chose:** a Part is due again `search_interval_minutes` after its last Job ended, doubling for each Job in a row that ended without the Part (failed or shadowed), up to `search_max_interval_minutes`. No schedule table.
+**Chose:** a Part is due again `search_interval_minutes` after its last Job ended, doubling from the second Job in a row that ended without the Part (failed or shadowed), up to `search_max_interval_minutes`: 6, 12, 24, then 48 hours. No schedule table.
 **Over:** a per-Part schedule row with its own next-search time.
 **Because:** the Jobs already say when each search happened and how it ended, and `want_search` Jobs count without extra writes. A failed grab counts too: nothing blocklists the Release, so the next search would grab it again. An Indexer outage also counts as a miss, pushing Parts toward the longest wait; acceptable for now.
 **Revisit if:** the window query over `job` gets slow, or a Part needs a schedule no Job explains.
+
+### A fresh Part is searched every half hour
+**Chose:** for `engine.fresh_days` (2) after a missing Part comes out, it is due `engine.fresh_interval_minutes` (30) after its last Job; after that the back-off counts that run of misses as one. Upgrades never get the short interval.
+**Over:** the back-off from the first day, where one early miss meant a 6-hour wait.
+**Because:** a new episode's Releases arrive in its first hours, from several groups. Counting the fresh misses as one keeps the first retry after the window at 6 hours instead of jumping to 48.
+**Revisit if:** Indexers rate-limit a library with many episodes out the same day.
 
 ### A shadowed Job counts as a search that found nothing
 **Chose:** in shadow mode, one shadowed Job per due Part, or due season, per interval, and the interval grows as if nothing acceptable turned up.

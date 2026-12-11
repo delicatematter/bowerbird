@@ -94,6 +94,7 @@ fn judge(
         parsed: &parsed,
         title: wanted.title,
         profile,
+        part_count: u32::try_from(held.len()).unwrap_or(u32::MAX),
     };
     let (outcome, reason, decision) = match chain.decide(&candidate) {
         Ok(decision) if decision.verdict == Verdict::Accept => {
@@ -282,6 +283,7 @@ mod tests {
             year: Some(2021),
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         }
     }
 

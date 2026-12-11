@@ -522,6 +522,11 @@ export type ReleaseDates = {
 export type ReleaseInput = {
   bytes?: number | null;
   name: string;
+  /**
+   * How many episodes it holds, which the size rule divides by. Absent: the episodes
+   * the name lists, or 1, so give it for a season pack.
+   */
+  part_count?: number | null;
   seeders?: number | null;
 };
 
@@ -641,6 +646,11 @@ export type StepResult = {
 };
 
 export type Title = {
+  /**
+   * Other names the metadata source knows it by: the original title and alternative
+   * titles. A Release under any of them is the Title's.
+   */
+  aliases?: string[];
   id: number;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
@@ -653,6 +663,8 @@ export type Title = {
 
 /** What a metadata source knows about a Title. */
 export type TitleMetadata = {
+  /** See [`Title::aliases`](crate::Title::aliases). */
+  aliases?: string[];
   ids: ExternalIds;
   kind: Kind;
   name: string;

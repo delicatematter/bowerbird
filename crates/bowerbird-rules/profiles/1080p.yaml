@@ -15,8 +15,14 @@ rules:
     arguments:
       scores: { h264: 10, h265: 10, av1: 5 }
       unknown: 0
+  # Per Part. Floors sit near 1 Mbps, where 720p stops being watchable and only samples
+  # and fakes are smaller; ceilings sit just above a 1080p Blu-ray remux (about 30 Mbps).
+  # film: 1 GiB is a 2-hour film at 1.2 Mbps; 40 GiB is 2 hours at 48 Mbps.
+  # episode: 0.15 GiB is a 22-minute episode at 1 Mbps; 10 GiB is 45 minutes at 32 Mbps.
   - rule: size
-    arguments: { min_gib: 1, max_gib: 40 }
+    arguments:
+      film: { min_gib: 1, max_gib: 40 }
+      episode: { min_gib: 0.15, max_gib: 10 }
   - rule: min_seeders
     arguments: { min: 3 }
   - rule: reject_dub_only

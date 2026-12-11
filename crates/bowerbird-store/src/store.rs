@@ -29,6 +29,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0004_series.sql"),
         include_str!("../migrations/0005_poster.sql"),
         include_str!("../migrations/0006_part_name_and_download.sql"),
+        include_str!("../migrations/0007_title_aliases.sql"),
     ],
 };
 

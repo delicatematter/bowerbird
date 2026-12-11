@@ -360,6 +360,7 @@ mod tests {
             year: Some(2021),
             ids: ExternalIds::default(),
             poster: None,
+            aliases: Vec::new(),
         };
         let part = Part {
             id: PartId::new(1),

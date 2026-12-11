@@ -6,7 +6,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schedule::{Backoff, Pacer, RefreshIntervals};
+use crate::schedule::{Backoff, Fresh, Pacer, RefreshIntervals};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -29,6 +29,11 @@ pub struct EngineSettings {
     pub search_interval_minutes: u64,
     /// The most that wait grows to.
     pub search_max_interval_minutes: u64,
+    /// For this many days after a Part comes out, it is searched every
+    /// `fresh_interval_minutes` instead, as that is when its Releases appear.
+    pub fresh_days: u64,
+    /// Zero: as often as the pacer allows.
+    pub fresh_interval_minutes: u64,
     /// How long after a failed try the worker matches a pending Want again; doubles with
     /// every try.
     pub match_interval_minutes: u64,
@@ -60,6 +65,8 @@ impl Default for EngineSettings {
             workspace_storage: Storage::default(),
             search_interval_minutes: 6 * 60,
             search_max_interval_minutes: 2 * 24 * 60,
+            fresh_days: 2,
+            fresh_interval_minutes: 30,
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
@@ -77,6 +84,19 @@ impl EngineSettings {
             self.search_interval_minutes,
             self.search_max_interval_minutes,
         )
+    }
+
+    /// For a Part first out on `out_day` (days since 1970-01-01); `None` with
+    /// `fresh_days: 0`.
+    pub(crate) fn fresh(&self, out_day: Option<i64>) -> Option<Fresh> {
+        if self.fresh_days == 0 {
+            return None;
+        }
+        let window = seconds(self.fresh_days.saturating_mul(86_400));
+        Some(Fresh {
+            until: out_day?.saturating_mul(86_400).saturating_add(window),
+            interval: seconds(self.fresh_interval_minutes.saturating_mul(60)).max(1),
+        })
     }
 
     /// Zero is allowed: a Part then gets an upgrade search at every chance the pacer gives.

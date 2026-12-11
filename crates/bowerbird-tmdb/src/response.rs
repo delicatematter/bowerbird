@@ -2,6 +2,7 @@
 
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind};
+use bowerbird_store::want;
 use serde::Deserialize;
 
 /// `GET /search/movie` with [`SearchResult`], `GET /search/tv` with [`ShowResult`].
@@ -15,6 +16,8 @@ pub struct SearchResult {
     pub id: u64,
     pub title: String,
     #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
     pub release_date: Option<String>,
     #[serde(default)]
     pub poster_path: Option<String>,
@@ -24,6 +27,8 @@ pub struct SearchResult {
 pub struct ShowResult {
     pub id: u64,
     pub name: String,
+    #[serde(default)]
+    pub original_name: Option<String>,
     #[serde(default)]
     pub first_air_date: Option<String>,
     #[serde(default)]
@@ -46,6 +51,10 @@ pub struct Show {
     pub id: u64,
     pub name: String,
     #[serde(default)]
+    pub original_name: Option<String>,
+    #[serde(default)]
+    pub alternative_titles: Option<AlternativeTitles>,
+    #[serde(default)]
     pub first_air_date: Option<String>,
     #[serde(default)]
     pub seasons: Vec<SeasonSummary>,
@@ -56,6 +65,24 @@ pub struct Show {
     /// `Returning Series`, `In Production`, `Planned`, `Pilot`, `Ended` or `Canceled`.
     #[serde(default)]
     pub status: Option<String>,
+}
+
+/// `alternative_titles` appended: the list is `titles` for a film, `results` for a show.
+#[derive(Debug, Default, Deserialize)]
+pub struct AlternativeTitles {
+    #[serde(default, alias = "results")]
+    pub titles: Vec<AlternativeTitle>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AlternativeTitle {
+    pub title: String,
+}
+
+impl AlternativeTitles {
+    fn names(self) -> impl Iterator<Item = String> {
+        self.titles.into_iter().map(|t| t.title)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -93,6 +120,10 @@ pub struct Episode {
 pub struct Movie {
     pub id: u64,
     pub title: String,
+    #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub alternative_titles: Option<AlternativeTitles>,
     #[serde(default)]
     pub release_date: Option<String>,
     #[serde(default)]
@@ -141,8 +172,10 @@ impl SearchResult {
     /// [`Movie::into_metadata`] has them all.
     pub fn into_metadata(self) -> TitleMetadata {
         let release_date = non_empty(self.release_date);
+        let aliases = aliases(&self.title, self.original_title);
         film(
             self.title,
+            aliases,
             ExternalIds {
                 tmdb_id: Some(self.id),
                 ..ExternalIds::default()
@@ -181,8 +214,11 @@ impl Movie {
             .external_ids
             .and_then(|ids| non_empty(ids.imdb_id))
             .or_else(|| non_empty(self.imdb_id));
+        let others = self.alternative_titles.unwrap_or_default().names();
+        let aliases = aliases(&self.title, self.original_title.into_iter().chain(others));
         film(
             self.title,
+            aliases,
             ExternalIds {
                 tmdb_id: Some(self.id),
                 imdb_id,
@@ -199,6 +235,7 @@ impl ShowResult {
     pub fn into_metadata(self, kind: Kind) -> TitleMetadata {
         TitleMetadata {
             kind,
+            aliases: aliases(&self.name, self.original_name),
             name: self.name,
             year: year(non_empty(self.first_air_date).as_deref()),
             ids: ExternalIds {
@@ -233,8 +270,10 @@ impl Show {
         parts.dedup_by_key(|part| (part.season, part.number));
         let external = self.external_ids;
         let status = self.status.as_deref().and_then(show_status);
+        let others = self.alternative_titles.unwrap_or_default().names();
         TitleMetadata {
             kind,
+            aliases: aliases(&self.name, self.original_name.into_iter().chain(others)),
             name: self.name,
             year: year(non_empty(self.first_air_date).as_deref()),
             ids: ExternalIds {
@@ -251,6 +290,7 @@ impl Show {
 
 fn film(
     name: String,
+    aliases: Vec<String>,
     ids: ExternalIds,
     release_dates: ReleaseDates,
     poster: Option<String>,
@@ -258,6 +298,7 @@ fn film(
     TitleMetadata {
         kind: Kind::Film,
         name,
+        aliases,
         year: year(release_dates.cinema.as_deref()),
         ids,
         parts: vec![PartMetadata {
@@ -267,6 +308,29 @@ fn film(
         poster,
         status: None,
     }
+}
+
+/// The names besides `name` a release could carry: Latin script only, as release names
+/// are, and one per spelling the title match tells apart. TMDB lists dozens per film,
+/// mostly other scripts and spellings that differ only in punctuation.
+fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = vec![want::comparable(name)];
+    let mut aliases = Vec::new();
+    for other in others {
+        let other = other.trim().to_owned();
+        let key = want::comparable(&other);
+        if key.is_empty() || seen.contains(&key) || !other.chars().all(latin) {
+            continue;
+        }
+        seen.push(key);
+        aliases.push(other);
+    }
+    aliases
+}
+
+/// Below U+0250: Latin letters with their accents.
+fn latin(c: char) -> bool {
+    !c.is_alphanumeric() || u32::from(c) < 0x250
 }
 
 fn show_status(status: &str) -> Option<ShowStatus> {
@@ -337,6 +401,35 @@ mod tests {
         let dates = &old.parts[0].release_dates;
         assert_eq!(dates.cinema.as_deref(), Some("1950-05-01"));
         assert_eq!((&dates.digital, &dates.physical), (&None, &None));
+    }
+
+    #[test]
+    fn aliases_are_the_original_and_alternative_titles_in_latin_script() {
+        let movie: Movie = serde_json::from_value(serde_json::json!({
+            "id": 129, "title": "Spirited Away", "original_title": "千と千尋の神隠し",
+            "alternative_titles": {"titles": [
+                {"iso_3166_1": "JP", "title": "Sen to Chihiro no Kamikakushi", "type": "romaji"},
+                {"iso_3166_1": "US", "title": "Spirited away", "type": ""},
+                {"iso_3166_1": "FR", "title": "Le Voyage de Chihiro", "type": ""},
+                {"iso_3166_1": "FR", "title": "Le voyage de Chihiro", "type": ""},
+            ]}
+        }))
+        .unwrap();
+        assert_eq!(
+            movie.into_metadata().aliases,
+            ["Sen to Chihiro no Kamikakushi", "Le Voyage de Chihiro"]
+        );
+        let show: Show = serde_json::from_value(serde_json::json!({
+            "id": 1429, "name": "Attack on Titan", "original_name": "進撃の巨人",
+            "alternative_titles": {"results": [
+                {"iso_3166_1": "JP", "title": "Shingeki no Kyojin", "type": "Romaji"},
+            ]}
+        }))
+        .unwrap();
+        assert_eq!(
+            show.into_metadata(Kind::Anime, Vec::new()).aliases,
+            ["Shingeki no Kyojin"]
+        );
     }
 
     #[test]

@@ -85,7 +85,7 @@ impl Tmdb {
         }
         let params = [(
             "append_to_response",
-            "release_dates,external_ids".to_owned(),
+            "release_dates,external_ids,alternative_titles".to_owned(),
         )];
         let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &params).await?;
         Ok(movie.into_metadata())
@@ -96,7 +96,13 @@ impl Tmdb {
     async fn show(&self, kind: Kind, tmdb_id: u64) -> Result<TitleMetadata, OperationError> {
         let path = format!("/tv/{tmdb_id}");
         let show: Show = self
-            .get(&path, &[("append_to_response", "external_ids".to_owned())])
+            .get(
+                &path,
+                &[(
+                    "append_to_response",
+                    "external_ids,alternative_titles".to_owned(),
+                )],
+            )
             .await?;
         let numbers: Vec<u32> = show.seasons.iter().map(|s| s.season_number).collect();
         let mut seasons = Vec::with_capacity(numbers.len());

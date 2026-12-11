@@ -326,7 +326,8 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
-        let backoff = self.inner.settings.search_backoff();
+        let settings = &self.inner.settings;
+        let backoff = settings.search_backoff();
         let (missing, available, history, titles) = self
             .inner
             .store
@@ -356,7 +357,8 @@ impl Engine {
         let due = schedule::search_queue(
             now,
             missing.into_iter().map(|wanted| {
-                let at = schedule::search_due_at(jobs(wanted.part.id), backoff);
+                let fresh = settings.fresh(wanted.part.release_dates.out_day());
+                let at = schedule::search_due_at(jobs(wanted.part.id), backoff, fresh);
                 (wanted, at)
             }),
             available.into_iter().map(|(on_disk, wanted)| {
@@ -403,7 +405,7 @@ impl Engine {
         let below = on_disk.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, file));
         let backoff = self.inner.settings.upgrade_backoff();
         below
-            .then(|| schedule::search_due_at(jobs, backoff))
+            .then(|| schedule::search_due_at(jobs, backoff, None))
             .flatten()
     }
 

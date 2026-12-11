@@ -39,6 +39,10 @@ pub struct ReleaseInput {
     pub bytes: Option<u64>,
     #[serde(default)]
     pub seeders: Option<u32>,
+    /// How many episodes it holds, which the size rule divides by. Absent: the episodes
+    /// the name lists, or 1, so give it for a season pack.
+    #[serde(default)]
+    pub part_count: Option<u32>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -117,6 +121,7 @@ fn explain(
         year: input.year,
         ids: ExternalIds::default(),
         poster: None,
+        aliases: Vec::new(),
     };
     let on_disk = input.on_disk_name.as_deref().map(|name| {
         let parsed = parser.parse(name);
@@ -140,11 +145,18 @@ fn explain(
             info_url: None,
         };
         let parsed = parser.parse(&release.name);
+        // Decide counts the Parts it holds; explain has no stored Parts, so it trusts the name.
+        let named = parsed.numbers.len().max(parsed.absolute_numbers.len());
+        let part_count = given
+            .part_count
+            .unwrap_or_else(|| u32::try_from(named).unwrap_or(u32::MAX))
+            .max(1);
         let decision = chain.decide(&Candidate {
             release: &release,
             parsed: &parsed,
             title: &title,
             profile,
+            part_count,
         })?;
         let upgrade = on_disk
             .as_ref()
@@ -240,6 +252,7 @@ mod tests {
                     name: (*name).to_owned(),
                     bytes: Some(20 * 1024 * 1024 * 1024),
                     seeders: Some(50),
+                    part_count: None,
                 })
                 .collect(),
             on_disk_name: on_disk.map(str::to_owned),

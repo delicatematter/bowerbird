@@ -32,10 +32,22 @@ The worker's automatic match is stricter; see engine.md, "The worker matches onl
 **Revisit if:** TMDB issues a key of a third shape.
 
 ### Shows from TMDB, numbered as TMDB numbers them
-**Chose:** one Part per TMDB episode, keyed by season and number; specials are season 0; an episode is out on its air date; seasons are appended to the show request.
+**Chose:** one Part per TMDB episode, keyed by season and number; specials are season 0; seasons are appended to the show request.
 **Over:** TheTVDB, whose numbering indexers and scene groups follow more closely; one request per season.
 **Because:** TMDB is already configured and cached, and its numbering matches TheTVDB's for most scripted shows. Appending keeps a 30-season show to three requests under the per-host interval.
 **Revisit if:** releases for a show stop matching its Parts. Daily shows (numbered by air date), anime absolute numbers and scene numbering maps (design unknown 10) plug in between the source and the store: a mapping from TMDB's season and number to the numbering a Kind's releases use, applied where `PartMetadata` is built or at Decide, never as a second Part row.
+
+### An episode is out the day after its air date, in UTC
+**Chose:** an air date alone makes a Part out at the start of the next UTC day (`ReleaseDates::out_day`).
+**Over:** the start of the air date in UTC.
+**Because:** TMDB gives the broadcaster's local day with no time, and most broadcasts are in the evening, so the day's start searched hours before anything existed and then waited out the back-off. The end of the day is still early for an evening broadcast in the Americas; the fresh interval (engine.md) covers those hours.
+**Revisit if:** the metadata gives an air time: it would replace the day in `out_day`.
+
+### Aliases are Latin-script names only
+**Chose:** a Title's aliases are TMDB's original title and alternative titles (appended to the lookup), keeping names in Latin script and one per spelling the title match tells apart.
+**Over:** every alternative title.
+**Because:** TMDB lists dozens per film, mostly other scripts and case variants; release names are Latin, so the rest never match and only swell every Title in `title_list`.
+**Revisit if:** Indexers for other scripts are added.
 
 ### A refresh adds and redates, never changes a state
 **Chose:** `refresh_title` adds Parts it has not seen through `want::add_part` as `Announced::Later`, so the Want's Scope decides whether they are wanted; it rewrites release dates of known ones and leaves their states and any Part TMDB dropped alone.

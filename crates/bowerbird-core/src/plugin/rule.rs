@@ -23,6 +23,9 @@ pub struct Candidate<'a> {
     /// The Title the Release is wanted for.
     pub title: &'a Title,
     pub profile: &'a Profile,
+    /// How many of the Title's Parts the Release holds: 1 for a film or a single episode,
+    /// the episodes of a pack. Size is judged per Part.
+    pub part_count: u32,
 }
 
 /// One Rule's verdict on one Release, with a reason a person can read later.

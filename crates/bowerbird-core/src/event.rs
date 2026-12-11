@@ -124,6 +124,7 @@ mod tests {
                     year: None,
                     ids: Default::default(),
                     poster: None,
+                    aliases: Vec::new(),
                 },
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),

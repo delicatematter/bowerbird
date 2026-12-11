@@ -142,6 +142,9 @@ const ANIME: &[ShowRow] = &[(
     false,
 )];
 
+/// A show's alternative titles, as TMDB lists them and some trackers name Releases.
+const ALIASES: &[(&str, &[&str])] = &[("Attack on Titan", &["Shingeki no Kyojin"])];
+
 /// How far before the stubs started the airing season's first episode aired. With
 /// weekly episodes, four of eight are out.
 const AIRING_STARTED_DAYS_AGO: i64 = 24;
@@ -171,6 +174,7 @@ pub struct Show {
     pub tvdb_id: u64,
     pub imdb_id: &'static str,
     pub name: &'static str,
+    pub aliases: &'static [&'static str],
     pub first_air: Date,
     pub airing: bool,
     /// Its Releases carry absolute numbers, not `S01E01`.
@@ -252,11 +256,16 @@ impl Catalogue {
                             season(name, number as u32, count, start)
                         })
                         .collect();
+                    let aliases = ALIASES
+                        .iter()
+                        .find(|(show, _)| *show == name)
+                        .map_or(&[][..], |(_, aliases)| *aliases);
                     Show {
                         tmdb_id,
                         tvdb_id,
                         imdb_id,
                         name,
+                        aliases,
                         first_air,
                         airing,
                         anime,
@@ -308,11 +317,12 @@ impl Catalogue {
             .iter()
             .filter(|film| contains(film.title))
             .map(|film| (film.title.len(), Entry::Film(film)));
-        let shows = self
-            .shows
-            .iter()
-            .filter(|show| contains(show.name))
-            .map(|show| (show.name.len(), Entry::Show(show)));
+        let shows = self.shows.iter().flat_map(|show| {
+            let names = std::iter::once(&show.name).chain(show.aliases);
+            names
+                .filter(|name| contains(name))
+                .map(move |name| (name.len(), Entry::Show(show)))
+        });
         films
             .chain(shows)
             .max_by_key(|(length, _)| *length)
