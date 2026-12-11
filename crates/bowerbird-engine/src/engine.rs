@@ -1,10 +1,10 @@
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bowerbird_core::id::{JobId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
@@ -22,11 +22,13 @@ use tokio::sync::{Mutex, Notify};
 use crate::decide::{self, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
+use crate::feed;
+use crate::indexer_settings::IndexerSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
-use crate::schedule::{self, LastRefresh, Pacer, PastJob, Pick};
+use crate::schedule::{self, Comb, LastRefresh, Pacer, Pick, Searched};
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
@@ -34,19 +36,21 @@ use crate::verify;
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
 pub struct Engine {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     settings: EngineSettings,
     downloads: DownloadSettings,
     wants: WantSettings,
-    store: Store,
-    bus: EventBus,
-    plugins: Plugins,
+    pub(crate) indexer_settings: IndexerSettings,
+    pub(crate) store: Store,
+    pub(crate) bus: EventBus,
+    pub(crate) plugins: Plugins,
     libraries: KindReceiver<Library>,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
+    comb: Mutex<Comb>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
     /// This process's last refresh of each show.
@@ -94,10 +98,15 @@ enum Placing {
 }
 
 impl Engine {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one per settings section and service; main.rs calls it once"
+    )]
     pub fn new(
         settings: EngineSettings,
         downloads: DownloadSettings,
         wants: WantSettings,
+        indexer_settings: IndexerSettings,
         store: Store,
         bus: EventBus,
         plugins: Plugins,
@@ -106,6 +115,8 @@ impl Engine {
         Self {
             inner: Arc::new(Inner {
                 search_pacer: Mutex::new(settings.pacer()),
+                comb: Mutex::default(),
+                indexer_settings,
                 match_pacer: Mutex::new(settings.pacer()),
                 refreshed: Mutex::default(),
                 watches: Mutex::default(),
@@ -124,8 +135,16 @@ impl Engine {
     /// The worker, for the life of the process. Only `serve` starts it; a Job started by a
     /// CLI process waits for the next poll.
     pub fn start(&self) {
-        let engine = self.clone();
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
+        // Apart from Jobs: a slow Indexer, or its rate limit, never holds them up.
+        let follower = self.clone();
+        tokio::spawn(async move {
+            loop {
+                follower.follow(bowerbird_core::date::now_seconds()).await;
+                tokio::time::sleep(poll).await;
+            }
+        });
+        let engine = self.clone();
         tokio::spawn(async move {
             loop {
                 engine.schedule().await;
@@ -279,11 +298,14 @@ impl Engine {
         }
     }
 
-    /// What the worker does unasked: match pending Wants and start Jobs for missing Parts
-    /// and upgrades that are due, as far as the pacers allow. Errors are logged; the next
-    /// run retries.
+    /// What the worker does unasked: match pending Wants, search Parts that are due and
+    /// comb, as far as the pacers allow. Errors are logged; the next run retries.
     pub async fn schedule(&self) {
-        let now = bowerbird_core::date::now_seconds();
+        self.schedule_at(bowerbird_core::date::now_seconds()).await;
+    }
+
+    /// `schedule` at `now`, Unix seconds, so tests can run the clock.
+    pub async fn schedule_at(&self, now: i64) {
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
@@ -292,6 +314,9 @@ impl Engine {
         }
         if let Err(error) = self.search_due(now).await {
             tracing::error!(%error, "searching due Parts");
+        }
+        if let Err(error) = self.comb(now).await {
+            tracing::error!(%error, "combing");
         }
     }
 
@@ -468,62 +493,141 @@ impl Engine {
         }
     }
 
+    /// Parts never searched, and while an Indexer has no usable Feed, every missing Part
+    /// once per `indexers.search_interval_hours`.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.search_pacer.lock().await;
         if !pacer.ready(now) {
             return Ok(());
         }
-        let settings = &self.inner.settings;
-        let backoff = settings.search_backoff();
-        let (missing, available, history, titles) = self
+        let fallback = self
+            .without_feed()
+            .await?
+            .then(|| self.inner.indexer_settings.search_interval());
+        let (missing, history, titles) = self
             .inner
             .store
             .call(|c| {
                 let missing = want::missing(c)?;
-                let mut available = Vec::new();
-                for wanted in want::available(c)? {
-                    available.push((on_disk(c, &wanted.part.id)?, wanted));
-                }
-                let parts: Vec<PartId> = missing
-                    .iter()
-                    .chain(available.iter().map(|(_, wanted)| wanted))
-                    .map(|w| w.part.id.clone())
-                    .collect();
-                let mut titles = HashMap::new();
-                for wanted in &missing {
-                    let title_id = &wanted.part.title_id;
-                    if let Entry::Vacant(entry) = titles.entry(title_id.clone()) {
-                        let kind = want::title(c, title_id)?.kind;
-                        entry.insert((kind, want::parts(c, title_id)?));
-                    }
-                }
-                Ok((missing, available, job::history(c, &parts)?, titles))
+                let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
+                let titles = kinds_and_parts(c, &missing)?;
+                Ok((missing, job::history(c, &parts)?, titles))
             })
             .await?;
-        let jobs = |id: &PartId| history.get(id).map_or(&[][..], Vec::as_slice);
-        let due = schedule::search_queue(
+        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let due = schedule::due(
             now,
             missing.into_iter().map(|wanted| {
-                let fresh = settings.fresh(wanted.part.release_dates.out_day());
-                let at = schedule::search_due_at(jobs(&wanted.part.id), backoff, fresh);
-                (wanted, at)
-            }),
-            available.into_iter().map(|(on_disk, wanted)| {
-                let at = self.upgrade_due_at(
-                    &wanted.profile_id,
-                    on_disk.as_ref(),
-                    jobs(&wanted.part.id),
-                );
+                let at = schedule::search_due_at(searched(&wanted.part.id), fallback);
                 (wanted, at)
             }),
         );
         let starts = job_starts(&due, &titles);
         let taken = pacer.take(now, starts.len());
         drop(pacer);
-        if taken == 0 {
+        let starts: Vec<(TitleId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
+        let started = self.start_jobs(starts, Vec::new()).await?;
+        if started > 0 {
+            tracing::info!(jobs = started, "searching due Parts");
+        }
+        Ok(())
+    }
+
+    /// One search per comb spacing over what is missing or below its cutoff, oldest
+    /// searched first; faster while a gap is open.
+    async fn comb(&self, now: i64) -> Result<(), StoreError> {
+        let settings = &self.inner.indexer_settings;
+        let catch_up = self.catch_up(now).await?;
+        let spacing = settings.comb_spacing(catch_up.is_some());
+        let mut comb = self.inner.comb.lock().await;
+        if catch_up.is_some() {
+            comb.hurry(now, spacing);
+        }
+        if !comb.ready(now) || self.inner.plugins.indexers.indexers().is_empty() {
             return Ok(());
         }
-        let starts: Vec<(TitleId, Vec<PartId>)> = starts.into_iter().take(taken).collect();
+        let profiles = self.inner.plugins.profiles.clone();
+        let (wanted, history, titles) = self
+            .inner
+            .store
+            .call(move |c| {
+                let wanted = missing_or_below_cutoff(c, &profiles)?;
+                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
+                let titles = kinds_and_parts(c, &wanted)?;
+                Ok((wanted, job::history(c, &parts)?, titles))
+            })
+            .await?;
+        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let queue = schedule::comb_queue(
+            now,
+            wanted.iter().map(|w| (w, searched(&w.part.id))),
+            settings.comb_min_interval(),
+            catch_up,
+        );
+        let Some(first) = queue.first() else {
+            return Ok(());
+        };
+        // With the rest of its Title in the queue, so a whole missing season is one search.
+        let same: Vec<WantedPart> = queue
+            .iter()
+            .filter(|w| w.part.title_id == first.part.title_id)
+            .map(|w| (*w).clone())
+            .collect();
+        let Some(start) = job_starts(&same, &titles).into_iter().next() else {
+            return Ok(());
+        };
+        if !comb.take(now, spacing) {
+            return Ok(());
+        }
+        drop(comb);
+        tracing::info!(title_id = %start.0, parts = start.1.len(), "combing");
+        self.start_jobs(vec![start], Vec::new()).await?;
+        Ok(())
+    }
+
+    /// Whether some Indexer is searched instead of followed: it has no Feed, or its last
+    /// poll failed.
+    async fn without_feed(&self) -> Result<bool, StoreError> {
+        let indexers = self.inner.plugins.indexers.indexers();
+        let followed: Vec<IndexerId> = indexers
+            .iter()
+            .filter(|(_, indexer)| indexer.has_feed())
+            .map(|(id, _)| id.clone())
+            .collect();
+        if followed.len() < indexers.len() {
+            return Ok(true);
+        }
+        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
+        Ok(followed.iter().any(|id| {
+            feeds
+                .iter()
+                .any(|feed| feed.indexer_id == *id && feed.row.error.is_some())
+        }))
+    }
+
+    /// While a gap is open, when the comb catches up from: the gap's opening, since a Part
+    /// searched any time before it may have missed what the Feed skipped.
+    async fn catch_up(&self, now: i64) -> Result<Option<i64>, StoreError> {
+        let window = self.inner.indexer_settings.catch_up();
+        let feeds = self.inner.store.call(|c| feed::all(c)).await?;
+        Ok(feeds
+            .iter()
+            .filter_map(|feed| {
+                let opened = feed.row.gap_opened_at?;
+                (opened.saturating_add(window) > now).then_some(opened)
+            })
+            .min())
+    }
+
+    /// One Job per entry; returns how many started.
+    pub(crate) async fn start_jobs(
+        &self,
+        starts: Vec<(TitleId, Vec<PartId>)>,
+        offered: Vec<Release>,
+    ) -> Result<usize, StoreError> {
+        if starts.is_empty() {
+            return Ok(0);
+        }
         let shadow = self.inner.settings.shadow;
         let started = self
             .inner
@@ -531,32 +635,15 @@ impl Engine {
             .call(move |c| {
                 let mut started = 0;
                 for (title_id, parts) in starts {
-                    started += job::start(c, &title_id, &[parts], shadow)?.len();
+                    started += job::start(c, &title_id, &[parts], shadow, &offered)?.len();
                 }
                 Ok(started)
             })
             .await?;
         if started > 0 {
-            tracing::info!(jobs = started, "searching due Parts");
+            self.inner.wake.notify_one();
         }
-        Ok(())
-    }
-
-    /// When an available Part is due for an upgrade search; `None` unless its Profile
-    /// upgrades and its file is below the cutoff. A Profile that is gone only stops
-    /// upgrades.
-    fn upgrade_due_at(
-        &self,
-        profile_id: &ProfileId,
-        on_disk: Option<&OnDisk>,
-        jobs: &[PastJob],
-    ) -> Option<i64> {
-        let profile = self.inner.plugins.profiles.get(profile_id).ok()?;
-        let below = on_disk.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, file));
-        let backoff = self.inner.settings.upgrade_backoff();
-        below
-            .then(|| schedule::search_due_at(jobs, backoff, None))
-            .flatten()
+        Ok(started)
     }
 
     /// [`Engine::search_title`] for a matched Want's Title.
@@ -619,7 +706,7 @@ impl Engine {
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, &title_id, &groups, shadow))
+            .call(move |connection| job::start(connection, &title_id, &groups, shadow, &[]))
             .await?;
         if !jobs.is_empty() {
             self.inner.wake.notify_one();
@@ -643,9 +730,10 @@ impl Engine {
         let stop = stop_reason(&held);
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
-            (_, Stage::Search | Stage::Decide, _, _) => {
-                Some(self.search_and_decide(job, &title, &held, parts).await)
-            }
+            (_, Stage::Search | Stage::Decide, _, _) => Some(
+                self.search_and_decide(job, &running.offered, &title, &held, parts)
+                    .await,
+            ),
             (_, Stage::Fetch, Some(release), None) => self.fetch(job, &title, &held, release).await,
             (_, Stage::Fetch, release, Some(id)) => {
                 self.watch(job, &title, &held, release.as_ref(), id).await
@@ -688,6 +776,7 @@ impl Engine {
     async fn search_and_decide(
         &self,
         job: &Job,
+        offered: &[Release],
         title: &Title,
         held: &[Part],
         parts: Vec<Part>,
@@ -696,7 +785,23 @@ impl Engine {
         let query = search_query(title, held, &parts);
         let mut steps = Vec::new();
         let mut releases = Vec::new();
-        let indexers = plugins.indexers.indexers();
+        let indexers = if offered.is_empty() {
+            plugins.indexers.indexers()
+        } else {
+            let mut from: Vec<String> = offered
+                .iter()
+                .map(|release| release.indexer_id.to_string())
+                .collect();
+            from.dedup();
+            steps.push(NewStepResult::new(
+                Stage::Search,
+                format!("feed {}", from.join(", ")),
+                StepOutcome::Ok,
+                format!("{} Releases from the Feed", offered.len()),
+            ));
+            releases.extend(offered.iter().cloned());
+            BTreeMap::new()
+        };
         for (id, indexer) in &indexers {
             let step = format!("indexer {id}");
             match indexer.search(&query).await {
@@ -718,7 +823,7 @@ impl Engine {
                 )),
             }
         }
-        if indexers.is_empty() {
+        if indexers.is_empty() && offered.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Search,
                 "indexers",
@@ -747,36 +852,12 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        let available: Vec<PartId> = parts
-            .iter()
-            .filter(|part| part.state == PartState::Available)
-            .map(|part| part.id.clone())
-            .collect();
-        let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
         let read = self
             .inner
             .store
-            .call(move |c| {
-                let refused = refusal::refused(c, &every_part)?;
-                let mut files = HashMap::new();
-                let mut sharing = HashMap::new();
-                for part_id in available {
-                    let Some(file) = media_file::live(c, &part_id)?.into_iter().next() else {
-                        continue;
-                    };
-                    let others = media_file::sharing(c, &file)?;
-                    if !others.is_empty() {
-                        sharing.insert(part_id.clone(), others);
-                    }
-                    files.insert(
-                        part_id,
-                        OnDisk {
-                            quality: file.quality,
-                            revision: file.revision,
-                        },
-                    );
-                }
-                Ok((files, sharing, refused))
+            .call({
+                let parts = parts.clone();
+                move |c| decide_inputs(c, &parts)
             })
             .await;
         let (on_disk, sharing, refused) = match read {
@@ -1052,7 +1133,7 @@ impl Engine {
     /// Records the Refusal, removes the Download when nothing was placed from it, and
     /// sends the Job back to Search at once for the Parts still worth a try. A Part
     /// refused `max_failures` times in a row goes `needs_help` instead. With `placed`
-    /// the Job ends: what it placed stays, and the normal back-off searches the rest.
+    /// the Job ends: what it placed stays, and the comb searches the rest.
     async fn refuse(
         &self,
         job: &Job,
@@ -1887,6 +1968,79 @@ fn job_starts(
         }
     }
     starts
+}
+
+/// What Decide reads besides the Releases: each `available` Part's file, the Parts a
+/// multi-episode file shares, and the Refusals of every Part.
+type DecideInputs = (
+    HashMap<PartId, OnDisk>,
+    HashMap<PartId, Vec<PartId>>,
+    HashMap<PartId, Vec<Refused>>,
+);
+
+pub(crate) fn decide_inputs(
+    connection: &rusqlite::Connection,
+    parts: &[Part],
+) -> Result<DecideInputs, StoreError> {
+    let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+    let refused = refusal::refused(connection, &every_part)?;
+    let mut files = HashMap::new();
+    let mut sharing = HashMap::new();
+    let available = parts
+        .iter()
+        .filter(|part| part.state == PartState::Available);
+    for part in available {
+        let Some(file) = media_file::live(connection, &part.id)?.into_iter().next() else {
+            continue;
+        };
+        let others = media_file::sharing(connection, &file)?;
+        if !others.is_empty() {
+            sharing.insert(part.id.clone(), others);
+        }
+        files.insert(
+            part.id.clone(),
+            OnDisk {
+                quality: file.quality,
+                revision: file.revision,
+            },
+        );
+    }
+    Ok((files, sharing, refused))
+}
+
+/// Each Title's Kind and Parts, for grouping a season into one search.
+fn kinds_and_parts(
+    connection: &rusqlite::Connection,
+    wanted: &[WantedPart],
+) -> Result<HashMap<TitleId, (Kind, Vec<Part>)>, StoreError> {
+    let mut titles = HashMap::new();
+    for wanted in wanted {
+        let title_id = &wanted.part.title_id;
+        if let Entry::Vacant(entry) = titles.entry(title_id.clone()) {
+            let kind = want::title(connection, title_id)?.kind;
+            entry.insert((kind, want::parts(connection, title_id)?));
+        }
+    }
+    Ok(titles)
+}
+
+/// Every missing Part, and every available Part whose file is below its Profile's cutoff:
+/// what the comb and the Feed work over.
+pub(crate) fn missing_or_below_cutoff(
+    connection: &rusqlite::Connection,
+    profiles: &bowerbird_rules::Profiles,
+) -> Result<Vec<WantedPart>, StoreError> {
+    let mut wanted = want::missing(connection)?;
+    for part in want::available(connection)? {
+        let file = on_disk(connection, &part.part.id)?;
+        let below = profiles.get(&part.profile_id).ok().is_some_and(|profile| {
+            file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file))
+        });
+        if below {
+            wanted.push(part);
+        }
+    }
+    Ok(wanted)
 }
 
 /// The Part's newest live media file, as an upgrade is measured against it.

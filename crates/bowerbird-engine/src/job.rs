@@ -133,6 +133,8 @@ impl NewStepResult {
 pub(crate) struct JobRow {
     pub job: Job,
     pub release: Option<Release>,
+    /// What a Feed offered it; Search asks the Indexers when empty.
+    pub offered: Vec<Release>,
 }
 
 /// Where one advance leaves the Job, its Parts and the event log, written together.
@@ -172,13 +174,18 @@ pub(crate) struct Applied {
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
-/// other state, are left out of their group.
+/// other state, are left out of their group. `offered` is what a Feed found for them,
+/// judged instead of a search.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
     groups: &[Vec<PartId>],
     shadow: bool,
+    offered: &[Release],
 ) -> Result<Vec<Job>, StoreError> {
+    let offered = (!offered.is_empty())
+        .then(|| serde_json::to_string(offered))
+        .transpose()?;
     let transaction = connection.transaction()?;
     let want_id = want::of_title(&transaction, title_id)?.map(|want| want.id);
     let mut ids = Vec::new();
@@ -197,8 +204,8 @@ pub(crate) fn start(
         }
         let id = JobId::generate();
         transaction.execute(
-            "INSERT INTO job (id, title_id, want_id, stage, state, shadow)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO job (id, title_id, want_id, stage, state, shadow, offered)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (
                 &id,
                 title_id,
@@ -206,6 +213,7 @@ pub(crate) fn start(
                 Stage::Search.as_str(),
                 JobState::Running.as_str(),
                 shadow,
+                &offered,
             ),
         )?;
         for (part_id, state) in parts {
@@ -273,6 +281,7 @@ pub(crate) fn apply(
     // still be removed later.
     transaction.execute(
         "UPDATE job SET stage = ?2, state = ?3, release = coalesce(?4, release),
+             offered = CASE WHEN ?4 IS NULL THEN offered END,
              client_download_id = CASE WHEN ?6 AND NOT ?7 THEN NULL
                  ELSE coalesce(?5, client_download_id) END,
              seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -462,7 +471,8 @@ pub(crate) fn download_shared(
 
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
-        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id
+        (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
+        offered
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -595,6 +605,12 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
     let parts: String = row.get(9)?;
     let mut part_ids: Vec<PartId> = serde_json::from_str(&parts).map_err(|e| invalid(9, e))?;
     part_ids.sort_unstable();
+    let offered: Option<String> = row.get(11)?;
+    let offered = offered
+        .map(|text| serde_json::from_str::<Vec<Release>>(&text))
+        .transpose()
+        .map_err(|e| invalid(10, e))?
+        .unwrap_or_default();
     Ok(JobRow {
         job: Job {
             id: row.get(0)?,
@@ -612,6 +628,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
             updated_at: row.get(8)?,
         },
         release,
+        offered,
     })
 }
 

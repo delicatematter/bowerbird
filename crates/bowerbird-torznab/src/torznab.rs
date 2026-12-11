@@ -11,8 +11,8 @@ use tokio::sync::OnceCell;
 use url::Url;
 
 use crate::capabilities::{Capabilities, parse_capabilities};
-use crate::feed::{imdb_id, parse_feed};
 use crate::indexer::Indexer;
+use crate::response::{imdb_id, parse_releases};
 use crate::torznab_error::TorznabError;
 
 /// The page size we ask for when the Indexer does not say.
@@ -78,7 +78,7 @@ impl Torznab {
             let mut page_params = params.clone();
             page_params.push(("offset", (page * page_size).to_string()));
             let body = self.get(&page_params).await?;
-            let found = parse_feed(&body, &self.indexer_id, &self.indexer.categories)?;
+            let found = parse_releases(&body, &self.indexer_id, &self.indexer.categories)?;
             let full = found.len() >= page_size as usize;
             let before = releases.len();
             for release in found {
@@ -91,6 +91,26 @@ impl Torznab {
             }
         }
         Ok(releases)
+    }
+
+    /// One page of the Feed: a search with no query over every Kind's categories, which
+    /// Indexers answer newest first.
+    pub async fn feed(&self, page: u32) -> Result<Vec<Release>, TorznabError> {
+        let capabilities = self.capabilities().await?;
+        let page_size = capabilities
+            .limit_max
+            .unwrap_or(DEFAULT_PAGE_SIZE)
+            .clamp(1, DEFAULT_PAGE_SIZE);
+        let mut params = vec![("t", "search".to_owned())];
+        let categories = offered_categories(capabilities, &[Kind::Film, Kind::Series, Kind::Anime]);
+        if !categories.is_empty() {
+            params.push(("cat", categories));
+        }
+        params.push(("limit", page_size.to_string()));
+        params.push(("offset", page.saturating_mul(page_size).to_string()));
+        params.push(("extended", "1".to_owned()));
+        let body = self.get(&params).await?;
+        parse_releases(&body, &self.indexer_id, &self.indexer.categories)
     }
 
     async fn get(&self, params: &[(&str, String)]) -> Result<String, TorznabError> {
@@ -130,6 +150,34 @@ impl IndexerProtocol for Torznab {
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         async move { Ok(self.releases(query).await?) }.boxed()
     }
+
+    fn has_feed(&self) -> bool {
+        self.indexer.feed
+    }
+
+    fn feed_interval_minutes(&self) -> Option<f64> {
+        self.indexer.feed_interval_minutes
+    }
+
+    fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
+        async move { Ok(self.feed(page).await?) }.boxed()
+    }
+}
+
+/// The standard categories of `kinds` the Indexer lists, comma-separated; all of them when
+/// its caps list none.
+fn offered_categories(capabilities: &Capabilities, kinds: &[Kind]) -> String {
+    let offered: Vec<u32> = capabilities.categories.iter().map(|c| c.id).collect();
+    let mut categories: Vec<String> = Vec::new();
+    for kind in kinds {
+        for id in standard_categories(*kind) {
+            let text = id.to_string();
+            if (offered.is_empty() || offered.contains(id)) && !categories.contains(&text) {
+                categories.push(text);
+            }
+        }
+    }
+    categories.join(",")
 }
 
 /// The standard categories for a Kind. An indexer manager maps them onto each
@@ -208,14 +256,9 @@ fn search_params(capabilities: &Capabilities, query: &SearchQuery) -> Vec<(&'sta
         params.extend(ep.map(|ep| ("ep", ep)));
     }
 
-    let offered: Vec<u32> = capabilities.categories.iter().map(|c| c.id).collect();
-    let categories: Vec<String> = standard_categories(query.kind)
-        .iter()
-        .filter(|id| offered.is_empty() || offered.contains(id))
-        .map(u32::to_string)
-        .collect();
+    let categories = offered_categories(capabilities, &[query.kind]);
     if !categories.is_empty() {
-        params.push(("cat", categories.join(",")));
+        params.push(("cat", categories));
     }
     params
 }
@@ -464,6 +507,8 @@ mod tests {
                 categories: BTreeMap::new(),
                 max_pages: 1,
                 rate_limit: None,
+                feed: true,
+                feed_interval_minutes: None,
             };
             let torznab = Torznab::new(IndexerId::new("x"), indexer, http.clone()).unwrap();
             assert_eq!(torznab.api_url.as_str(), expected, "{url}");
@@ -493,6 +538,8 @@ mod tests {
             categories: BTreeMap::new(),
             max_pages: 1,
             rate_limit: None,
+            feed: true,
+            feed_interval_minutes: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let error = torznab.capabilities().await.unwrap_err();
@@ -539,6 +586,8 @@ mod tests {
             categories: BTreeMap::from([(100001, 2040)]),
             max_pages: 5,
             rate_limit: None,
+            feed: true,
+            feed_interval_minutes: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let query = query(Kind::Film, "The Matrix", Some(1999), matrix_ids());

@@ -1,16 +1,21 @@
 //! A Torznab Indexer at `/api`: caps, search, movie and tvsearch. Every catalogue Title
 //! has the same handful of made-up Releases, so Profiles and Rules have choices to make.
 //! `/busy/<seconds>/api` answers its first call 429 with that Retry-After, then as `/api`.
+//! A search with no query is the Feed, which gains a Release every `feed_every`.
+//! `/quiet/api` answers every search with nothing but has the same Feed, so a Want can
+//! only be found through it.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use jiff::Timestamp;
 use jiff::civil::Date;
 
 use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, fold};
@@ -70,22 +75,33 @@ static SEASON_EPISODE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"(?i)\bS(\d{1,3})(?:E(\d{1,4}))?\b").expect("valid regex")
 });
 
-pub fn router(catalogue: Arc<Catalogue>) -> Router {
+/// The group a Feed Release has; a later round through the catalogue adds its number, so
+/// each is a new Release.
+const FEED_GROUP: &str = "FEED";
+const FEED_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 150);
+
+pub fn router(catalogue: Arc<Catalogue>, feed_every: Duration) -> Router {
+    let stub = Arc::new(TorznabStub {
+        catalogue,
+        started: Timestamp::now(),
+        feed_every: feed_every.max(Duration::from_millis(1)),
+    });
     let busy = Router::new()
         .route("/busy/{seconds}/api", get(busy))
         .with_state(Arc::new(Busy {
-            catalogue: Arc::clone(&catalogue),
+            stub: Arc::clone(&stub),
             answered: Mutex::default(),
         }));
     Router::new()
         .route("/api", get(api))
+        .route("/quiet/api", get(quiet))
         .fallback(not_found)
-        .with_state(catalogue)
+        .with_state(stub)
         .merge(busy)
 }
 
 struct Busy {
-    catalogue: Arc<Catalogue>,
+    stub: Arc<TorznabStub>,
     /// The `seconds` already answered 429.
     answered: Mutex<HashSet<u64>>,
 }
@@ -93,7 +109,7 @@ struct Busy {
 async fn busy(
     State(busy): State<Arc<Busy>>,
     Path(seconds): Path<u64>,
-    query: Query<HashMap<String, String>>,
+    Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     let first = busy
         .answered
@@ -107,7 +123,80 @@ async fn busy(
         )
             .into_response();
     }
-    api(State(Arc::clone(&busy.catalogue)), query).await
+    answer(&busy.stub, &params, false)
+}
+
+struct TorznabStub {
+    catalogue: Arc<Catalogue>,
+    started: Timestamp,
+    feed_every: Duration,
+}
+
+impl TorznabStub {
+    /// The Feed newest first from `offset`: one Release per Feed entry, the first at start
+    /// and one more every `feed_every`, cycling through the catalogue.
+    fn feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
+        let entries = feed_entries(&self.catalogue);
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let elapsed = now.duration_since(self.started).unsigned_abs();
+        let every = self.feed_every.as_nanos().max(1);
+        let published = usize::try_from(elapsed.as_nanos() / every)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1);
+        let newest = published.saturating_sub(1);
+        let mut page = Vec::new();
+        for k in (0..published).rev().skip(offset).take(limit) {
+            let mut release = entries[k % entries.len()].clone();
+            let round = k / entries.len();
+            if round > 0 {
+                release.name = format!("{}{round}", release.name);
+            }
+            let at = u32::try_from(newest - k).unwrap_or(u32::MAX);
+            release.published_at = Some(now - self.feed_every * at);
+            page.push(release);
+        }
+        page
+    }
+}
+
+/// Every film, then each show's latest aired episode, at one quality.
+fn feed_entries(catalogue: &Catalogue) -> Vec<StubRelease> {
+    let (tag, gib, seeders) = FEED_QUALITY;
+    // Each search lists a film's Releases with its pack and ids; the Feed's shares them.
+    let films = catalogue
+        .films
+        .iter()
+        .flat_map(|film| film_releases(film).into_iter().next().map(|r| (film, r)));
+    let mut entries: Vec<StubRelease> = Vec::new();
+    for (film, mut release) in films {
+        release.name = format!("{}.{}.{tag}-{FEED_GROUP}", dotted(film.title), film.year());
+        release.bytes = (gib * GIB) as u64;
+        release.seeders = seeders;
+        entries.push(release);
+    }
+    for show in catalogue.shows.iter().filter(|show| !show.anime) {
+        let aired = show
+            .seasons
+            .iter()
+            .flat_map(|season| &season.episodes)
+            .rfind(|episode| episode.air <= catalogue.today);
+        let Some(episode) = aired else {
+            continue;
+        };
+        if let Some(mut release) = episode_releases(show, episode).into_iter().next() {
+            release.name = format!(
+                "{}.S{:02}E{:02}.{tag}-{FEED_GROUP}",
+                dotted(show.name),
+                episode.season,
+                episode.number
+            );
+            release.bytes = (gib * GIB / 10.0) as u64;
+            entries.push(release);
+        }
+    }
+    entries
 }
 
 /// One made-up offering, before it becomes an `<item>`.
@@ -118,6 +207,8 @@ pub struct StubRelease {
     pub seeders: u32,
     pub category: u32,
     pub published: Date,
+    /// To the second, for the Feed; `published` at noon otherwise.
+    pub published_at: Option<Timestamp>,
     pub ids: Ids,
     /// One per episode for a season pack; empty for a single video.
     pub files: Vec<String>,
@@ -132,9 +223,30 @@ pub struct Ids {
 }
 
 async fn api(
-    State(catalogue): State<Arc<Catalogue>>,
+    State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
+    answer(&stub, &params, false)
+}
+
+async fn quiet(
+    State(stub): State<Arc<TorznabStub>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    answer(&stub, &params, true)
+}
+
+/// No query, no ids: what an Indexer's Feed is asked.
+fn is_feed(mode: &str, params: &HashMap<String, String>) -> bool {
+    let asked = |key: &str| {
+        params
+            .get(key)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    mode == "search" && !["q", "imdbid", "tmdbid", "tvdbid"].into_iter().any(asked)
+}
+
+fn answer(stub: &TorznabStub, params: &HashMap<String, String>, quiet: bool) -> Response {
     let mode = params.get("t").map_or("search", String::as_str);
     if mode == "caps" {
         return xml(CAPS.to_owned());
@@ -147,7 +259,6 @@ async fn api(
         );
         return (StatusCode::BAD_REQUEST, xml(body)).into_response();
     }
-    let releases = search(&catalogue, mode, &params);
     let offset: usize = params
         .get("offset")
         .and_then(|o| o.parse().ok())
@@ -157,8 +268,17 @@ async fn api(
         .and_then(|l| l.parse().ok())
         .unwrap_or(PAGE)
         .min(PAGE);
+    if is_feed(mode, params) {
+        let page = stub.feed(Timestamp::now(), offset, limit);
+        return xml(rss(&page.iter().collect::<Vec<_>>()));
+    }
+    let releases = if quiet {
+        Vec::new()
+    } else {
+        search(&stub.catalogue, mode, params)
+    };
     let page: Vec<&StubRelease> = releases.iter().skip(offset).take(limit).collect();
-    xml(feed(&page))
+    xml(rss(&page))
 }
 
 fn xml(body: String) -> Response {
@@ -290,6 +410,7 @@ fn film_releases(film: &Film) -> Vec<StubRelease> {
             seeders,
             category: FILM_CATEGORY,
             published: film.digital(),
+            published_at: None,
             ids: Ids {
                 imdb: Some(film.imdb_id),
                 tmdb: Some(film.tmdb_id),
@@ -352,6 +473,7 @@ fn anime_releases(show: &Show, today: Date, absolute: Option<u32>) -> Vec<StubRe
                 seeders: *seeders,
                 category: ANIME_CATEGORY,
                 published: episode.air,
+                published_at: None,
                 ids: ids.clone(),
                 files: Vec::new(),
                 pack: Pack::Loose,
@@ -384,6 +506,7 @@ fn episode_releases(show: &Show, episode: &Episode) -> Vec<StubRelease> {
             seeders: seeders / 3,
             category: TV_CATEGORY,
             published: episode.air,
+            published_at: None,
             ids: show_ids(show),
             files: Vec::new(),
             pack: Pack::Loose,
@@ -410,6 +533,7 @@ fn pack(show: &Show, season: &Season) -> StubRelease {
         seeders: 120,
         category: TV_CATEGORY,
         published: season.episodes.last().map_or(show.first_air, |e| e.air),
+        published_at: None,
         ids: show_ids(show),
         files,
         pack: Pack::Loose,
@@ -432,7 +556,7 @@ fn dotted(title: &str) -> String {
     out.trim_matches('.').to_owned()
 }
 
-fn feed(releases: &[&StubRelease]) -> String {
+fn rss(releases: &[&StubRelease]) -> String {
     let mut body = String::from(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
@@ -448,7 +572,13 @@ fn feed(releases: &[&StubRelease]) -> String {
             release.pack,
         );
         let link = escape(&magnet.link());
-        let date = release.published.strftime("%a, %d %b %Y 12:00:00 +0000");
+        let date = match release.published_at {
+            Some(at) => at.strftime("%a, %d %b %Y %H:%M:%S +0000").to_string(),
+            None => release
+                .published
+                .strftime("%a, %d %b %Y 12:00:00 +0000")
+                .to_string(),
+        };
         let name = escape(&release.name);
         let _ = write!(
             body,
@@ -582,5 +712,42 @@ mod tests {
             &[("tvdbid", "371980"), ("season", "3"), ("ep", "7")],
         );
         assert!(unreleased.is_empty(), "{unreleased:?}");
+    }
+
+    #[test]
+    fn the_feed_gains_a_release_every_interval_and_comes_round_renamed() {
+        let stub = TorznabStub {
+            catalogue: Arc::new(catalogue()),
+            started: Timestamp::from_second(1_000_000).unwrap(),
+            feed_every: Duration::from_secs(20),
+        };
+        let at = |seconds: i64| Timestamp::from_second(1_000_000 + seconds).unwrap();
+        let names = |page: Vec<StubRelease>| -> Vec<String> {
+            page.into_iter().map(|release| release.name).collect()
+        };
+        assert_eq!(
+            names(stub.feed(at(45), 0, 100)),
+            [
+                "Arrival.2016.1080p.BluRay.x264-FEED",
+                "Amelie.2001.1080p.BluRay.x264-FEED",
+                "Alien.1979.1080p.BluRay.x264-FEED",
+            ],
+            "newest first"
+        );
+        assert_eq!(
+            names(stub.feed(at(45), 1, 1)),
+            ["Amelie.2001.1080p.BluRay.x264-FEED"]
+        );
+        let entries = feed_entries(&stub.catalogue).len();
+        let round = i64::try_from(entries).unwrap() * 20;
+        assert_eq!(
+            names(stub.feed(at(round), 0, 1)),
+            ["Alien.1979.1080p.BluRay.x264-FEED1"],
+            "a new Release each round"
+        );
+        let params = HashMap::from([("cat".to_owned(), "2000,5000".to_owned())]);
+        assert!(is_feed("search", &params));
+        let params = HashMap::from([("q".to_owned(), "Dune".to_owned())]);
+        assert!(!is_feed("search", &params));
     }
 }

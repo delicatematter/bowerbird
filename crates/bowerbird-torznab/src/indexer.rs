@@ -27,6 +27,17 @@ pub struct Indexer {
     /// Unset is the settings' `http.indexer_rate_limit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
+    /// Follow the Indexer's Feed of newest Releases. Off for one whose empty query
+    /// returns nothing useful; it is then searched about daily instead.
+    #[serde(default = "default_feed")]
+    pub feed: bool,
+    /// How often to poll the Feed, over `indexers.feed_interval_minutes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_interval_minutes: Option<f64>,
+}
+
+fn default_feed() -> bool {
+    true
 }
 
 /// Also keeps `page * page_size` far from overflowing.
@@ -59,6 +70,15 @@ impl ConfigKind for Indexer {
             errors.push(ValidationError::new(
                 "max_pages",
                 format!("must be from 1 to {MAX_PAGES}"),
+            ));
+        }
+        if self
+            .feed_interval_minutes
+            .is_some_and(|minutes| !(minutes.is_finite() && minutes > 0.0))
+        {
+            errors.push(ValidationError::new(
+                "feed_interval_minutes",
+                "must be a number above 0",
             ));
         }
         errors

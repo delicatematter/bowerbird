@@ -27,14 +27,6 @@ impl Backoff {
     }
 }
 
-/// A Part just out is searched every `interval` until `until` (Unix seconds): Releases
-/// of a new episode or film appear over its first days. The back-off starts after.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Fresh {
-    pub until: i64,
-    pub interval: i64,
-}
-
 /// One of a Part's Jobs, as the schedule reads it; Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PastJob {
@@ -42,41 +34,85 @@ pub(crate) struct PastJob {
     pub updated_at: i64,
 }
 
-impl PastJob {
-    /// Ended without the Part: nothing acceptable, shadowed, or a grab that failed.
-    fn fruitless(&self) -> bool {
-        matches!(self.state, JobState::Failed | JobState::Shadowed)
+/// When a Part was last searched, from its Jobs newest first. A cancelled Job never
+/// searched to the end, so it does not count: a Part back in its Scope is searched again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Searched {
+    Never,
+    Running,
+    At(i64),
+}
+
+impl Searched {
+    pub fn of(jobs: &[PastJob]) -> Self {
+        match jobs.iter().find(|job| job.state != JobState::Cancelled) {
+            None => Self::Never,
+            Some(job) if job.state == JobState::Running => Self::Running,
+            Some(job) => Self::At(job.updated_at),
+        }
     }
 }
 
-/// When a Part is due for a search, given its Jobs newest first; `None` while one runs.
-/// Never searched: due at once. A cancelled Job never searched to the end, so it does
-/// not count: a Part back in its Scope is searched at once. While `fresh`, every
-/// `fresh.interval`; after, the misses inside the fresh window count as one.
-pub(crate) fn search_due_at(
-    jobs: &[PastJob],
-    backoff: Backoff,
-    fresh: Option<Fresh>,
-) -> Option<i64> {
-    let searched = jobs.iter().filter(|job| job.state != JobState::Cancelled);
-    let Some(last) = searched.clone().next() else {
-        return Some(0);
-    };
-    if last.state == JobState::Running {
-        return None;
+/// When the worker searches a missing Part outside the comb: at once if never searched (a
+/// new Want, or a Part just out), and `fallback` after its last search while an Indexer
+/// has no usable Feed. Release dates play no part: nobody knows when a Release appears.
+pub(crate) fn search_due_at(searched: Searched, fallback: Option<i64>) -> Option<i64> {
+    match searched {
+        Searched::Never => Some(0),
+        Searched::Running => None,
+        Searched::At(at) => fallback.map(|interval| at.saturating_add(interval)),
     }
-    if let Some(fresh) = fresh {
-        let next = last.updated_at.saturating_add(fresh.interval);
-        if next < fresh.until {
-            return Some(next);
+}
+
+/// What the comb searches next: Parts last searched `min_interval` ago or longer, or before
+/// `gap_opened_at` while catching up after a gap; never searched first, then oldest searched.
+pub(crate) fn comb_queue<T>(
+    now: i64,
+    items: impl IntoIterator<Item = (T, Searched)>,
+    min_interval: i64,
+    gap_opened_at: Option<i64>,
+) -> Vec<T> {
+    let mut queue: Vec<(i64, T)> = items
+        .into_iter()
+        .filter_map(|(item, searched)| match searched {
+            Searched::Never => Some((i64::MIN, item)),
+            Searched::Running => None,
+            Searched::At(at) => {
+                let rested = at.saturating_add(min_interval) <= now;
+                let before_gap = gap_opened_at.is_some_and(|opened| at < opened);
+                (rested || before_gap).then_some((at, item))
+            }
+        })
+        .collect();
+    queue.sort_by_key(|(at, _)| *at);
+    queue.into_iter().map(|(_, item)| item).collect()
+}
+
+/// The comb's clock: one search per `spacing`, the spacing read at each start so a gap
+/// speeds it up at once. Idle time is not saved up.
+#[derive(Debug, Default)]
+pub(crate) struct Comb {
+    next: i64,
+}
+
+impl Comb {
+    pub fn ready(&self, now: i64) -> bool {
+        now >= self.next
+    }
+
+    /// Whether one search may start at `now`; if so, the next waits `spacing`.
+    pub fn take(&mut self, now: i64, spacing: i64) -> bool {
+        if now < self.next {
+            return false;
         }
+        self.next = now.saturating_add(spacing);
+        true
     }
-    let until = fresh.map_or(i64::MIN, |fresh| fresh.until);
-    let misses: Vec<&PastJob> = searched.take_while(|job| job.fruitless()).collect();
-    let after = misses.iter().filter(|job| job.updated_at >= until).count();
-    let during = usize::from(misses.len() > after);
-    let fruitless = u32::try_from(after + during).unwrap_or(u32::MAX);
-    Some(last.updated_at.saturating_add(backoff.wait(fruitless)))
+
+    /// A faster rate takes effect now rather than after the slow wait already owed.
+    pub fn hurry(&mut self, now: i64, spacing: i64) {
+        self.next = self.next.min(now.saturating_add(spacing));
+    }
 }
 
 /// When a pending Want is due for another match, after `attempts` in a row.
@@ -119,18 +155,6 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
         .collect();
     due.sort_by_key(|(at, _)| *at);
     due.into_iter().map(|(_, item)| item).collect()
-}
-
-/// The searches to start, missing Parts before any upgrade however overdue: a Part
-/// without a file matters more than a better copy of one.
-pub(crate) fn search_queue<T>(
-    now: i64,
-    missing: impl IntoIterator<Item = (T, Option<i64>)>,
-    upgrades: impl IntoIterator<Item = (T, Option<i64>)>,
-) -> Vec<T> {
-    let mut queue = due(now, missing);
-    queue.extend(due(now, upgrades));
-    queue
 }
 
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
@@ -258,136 +282,73 @@ mod tests {
 
     #[test]
     fn never_searched_is_due_at_once_and_running_is_not_due() {
-        assert_eq!(search_due_at(&[], BACKOFF, None), Some(0));
+        assert_eq!(search_due_at(Searched::of(&[]), None), Some(0));
         let running = [job(JobState::Running, 100)];
-        assert_eq!(search_due_at(&running, BACKOFF, None), None);
-    }
-
-    /// Searches a Part on a clock from `start`, each search finding nothing, and
-    /// returns the hours between them.
-    fn gaps(start: i64, fresh: Option<Fresh>, searches: usize) -> Vec<f64> {
-        let mut jobs: Vec<PastJob> = Vec::new();
-        let mut now = start;
-        let mut gaps = Vec::new();
-        for _ in 0..searches {
-            let due = search_due_at(&jobs, BACKOFF, fresh).unwrap().max(now);
-            #[allow(clippy::cast_precision_loss, reason = "a test's hours")]
-            gaps.push((due - now) as f64 / HOUR as f64);
-            now = due;
-            jobs.insert(0, job(JobState::Failed, now));
-        }
-        gaps
+        assert_eq!(search_due_at(Searched::of(&running), Some(HOUR)), None);
     }
 
     #[test]
-    fn a_film_with_no_release_is_retried_after_6_12_24_then_48_hours() {
+    fn with_feeds_a_searched_part_waits_for_the_feed_and_the_comb() {
+        let failed = [job(JobState::Failed, 1000)];
+        assert_eq!(search_due_at(Searched::of(&failed), None), None);
         assert_eq!(
-            gaps(1000, None, 7),
-            [0.0, 6.0, 12.0, 24.0, 48.0, 48.0, 48.0]
-        );
-    }
-
-    #[test]
-    fn a_fresh_part_is_retried_every_half_hour_then_backs_off() {
-        let fresh = Fresh {
-            until: 48 * HOUR,
-            interval: HOUR / 2,
-        };
-        let gaps = gaps(0, Some(fresh), 100);
-        assert_eq!(gaps[0], 0.0, "searched as soon as it is out");
-        assert!(gaps[1..96].iter().all(|gap| *gap == 0.5), "{gaps:?}");
-        assert_eq!(
-            gaps[96..],
-            [6.0, 12.0, 24.0, 48.0],
-            "two days of misses count as one"
-        );
-    }
-
-    #[test]
-    fn fruitless_searches_in_a_row_grow_the_wait() {
-        let nothing = |at| job(JobState::Failed, at);
-        let shadowed = |at| job(JobState::Shadowed, at);
-        assert_eq!(
-            search_due_at(&[nothing(1000)], BACKOFF, None),
-            Some(1000 + 6 * HOUR),
-            "one miss waits the base interval"
-        );
-        assert_eq!(
-            search_due_at(&[shadowed(1000), nothing(500), nothing(0)], BACKOFF, None),
+            search_due_at(Searched::of(&failed), Some(24 * HOUR)),
             Some(1000 + 24 * HOUR),
-            "shadowed counts as a miss: the Part is still missing"
-        );
-        let download_failed = job(JobState::Failed, 2000);
-        assert_eq!(
-            search_due_at(
-                &[download_failed, nothing(1000), nothing(0), nothing(0)],
-                BACKOFF,
-                None
-            ),
-            Some(2000 + 48 * HOUR),
-            "a Release that keeps failing backs off too"
-        );
-        let found = job(JobState::Succeeded, 500);
-        assert_eq!(
-            search_due_at(&[nothing(1000), nothing(800), found], BACKOFF, None),
-            Some(1000 + 12 * HOUR),
-            "only misses in a row count"
+            "without a usable Feed: daily"
         );
     }
 
     #[test]
     fn a_cancelled_job_is_not_a_search() {
         let cancelled = |at| job(JobState::Cancelled, at);
-        assert_eq!(search_due_at(&[cancelled(1000)], BACKOFF, None), Some(0));
+        assert_eq!(Searched::of(&[cancelled(1000)]), Searched::Never);
         assert_eq!(
-            search_due_at(
-                &[cancelled(2000), job(JobState::Failed, 1000)],
-                BACKOFF,
-                None
-            ),
-            Some(1000 + 6 * HOUR),
-            "the wait runs from the last search"
+            Searched::of(&[cancelled(2000), job(JobState::Failed, 1000)]),
+            Searched::At(1000),
+            "the last search counts"
         );
     }
 
     #[test]
-    fn upgrades_wait_longer_and_back_off_on_their_own() {
-        let upgrade = Backoff {
-            first: 24 * HOUR,
-            max: 7 * 24 * HOUR,
-        };
-        let placed = job(JobState::Succeeded, 0);
-        assert_eq!(search_due_at(&[placed], upgrade, None), Some(24 * HOUR));
-        let no_better = job(JobState::Failed, 1000);
-        assert_eq!(
-            search_due_at(&[no_better, placed], upgrade, None),
-            Some(1000 + 24 * HOUR),
-            "the first empty search does not double"
-        );
-        assert_eq!(
-            search_due_at(&[no_better, no_better, placed], upgrade, None),
-            Some(1000 + 48 * HOUR)
-        );
-        assert_eq!(
-            search_due_at(&[no_better; 5], upgrade, None),
-            Some(1000 + 7 * 24 * HOUR)
-        );
-        let every_time = Backoff { first: 0, max: 0 };
-        assert_eq!(search_due_at(&[placed], every_time, None), Some(0));
-    }
-
-    #[test]
-    fn missing_parts_go_before_any_upgrade() {
-        let missing = [("missing late", Some(90)), ("missing", Some(50))];
-        let upgrades = [
-            ("upgrade", Some(0)),
-            ("not due", Some(200)),
-            ("running", None),
+    fn the_comb_takes_the_oldest_searched_first_and_rests_the_rest() {
+        let parts = [
+            ("yesterday", Searched::At(0)),
+            ("never", Searched::Never),
+            ("running", Searched::Running),
+            ("last week", Searched::At(-6 * 24 * HOUR)),
+            ("an hour ago", Searched::At(23 * HOUR)),
         ];
+        let now = 24 * HOUR;
         assert_eq!(
-            search_queue(100, missing, upgrades),
-            ["missing", "missing late", "upgrade"]
+            comb_queue(now, parts, 24 * HOUR, None),
+            ["never", "last week", "yesterday"]
         );
+        assert_eq!(
+            comb_queue(now, parts, 24 * HOUR, Some(23 * HOUR + 1)),
+            ["never", "last week", "yesterday", "an hour ago"],
+            "searched before the gap opened: due again"
+        );
+    }
+
+    #[test]
+    fn the_comb_runs_at_its_rate_and_hurries_after_a_gap() {
+        let slow = 15 * 60;
+        let fast = 2 * 60;
+        let mut comb = Comb::default();
+        let mut started = Vec::new();
+        for now in (0..2 * HOUR).step_by(30) {
+            if now == HOUR {
+                comb.hurry(now, fast);
+            }
+            let spacing = if now < HOUR { slow } else { fast };
+            if comb.take(now, spacing) {
+                started.push(now);
+            }
+        }
+        let first_hour = started.iter().filter(|at| **at < HOUR).count();
+        assert_eq!(first_hour, 4, "four an hour: {started:?}");
+        assert_eq!(started.len() - first_hour, 30, "thirty an hour catching up");
+        assert!(started.contains(&HOUR), "the gap is felt at once");
     }
 
     #[test]

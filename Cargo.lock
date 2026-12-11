@@ -430,6 +430,7 @@ dependencies = [
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
+ "futures",
  "rusqlite",
  "schemars",
  "serde",

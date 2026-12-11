@@ -24,6 +24,7 @@ async fn an_indexer_answering_429_is_left_alone_for_its_retry_after() {
             min_duration: Duration::ZERO,
             max_duration: Duration::ZERO,
         },
+        feed_every: Duration::from_secs(20),
     })
     .await
     .unwrap();
@@ -52,4 +53,45 @@ async fn an_indexer_answering_429_is_left_alone_for_its_retry_after() {
             error.message
         );
     }
+}
+
+/// The Feed through the real client: an empty search, newest first, a page at a time.
+#[tokio::test]
+async fn the_feed_is_read_newest_first_a_page_at_a_time() {
+    let downloads = tempfile::tempdir().unwrap();
+    let stubs = Stubs::start(StubSettings {
+        host: [127, 0, 0, 1].into(),
+        tmdb_port: 0,
+        torznab_port: 0,
+        qbittorrent_port: 0,
+        qbittorrent: QbittorrentStubSettings {
+            downloads: downloads.path().to_owned(),
+            min_duration: Duration::ZERO,
+            max_duration: Duration::ZERO,
+        },
+        feed_every: Duration::from_millis(1),
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let http = HttpClient::new(&HttpSettings {
+        per_host_interval_ms: 0,
+        ..HttpSettings::default()
+    })
+    .unwrap();
+    let indexer: Indexer = serde_json::from_value(
+        serde_json::json!({"url": format!("{}quiet/", stubs.torznab_url())}),
+    )
+    .unwrap();
+    let torznab = Torznab::new(IndexerId::new("stubs"), indexer, http).unwrap();
+    let first = torznab.feed(0).await.unwrap();
+    let second = torznab.feed(1).await.unwrap();
+    assert_eq!((first.len(), second.len()), (100, 100), "full pages");
+    let dates = |page: &[bowerbird_core::Release]| -> Vec<String> {
+        page.iter().filter_map(|r| r.published_at.clone()).collect()
+    };
+    assert!(
+        dates(&first).last() >= dates(&second).first(),
+        "newest first"
+    );
 }

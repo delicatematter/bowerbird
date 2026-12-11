@@ -10,6 +10,9 @@ CREATE TABLE job (
     shadow INTEGER NOT NULL,
     -- The chosen Release as JSON. Its link can hold an Indexer's API key: never return it.
     release TEXT,
+    -- Releases a Feed offered, as a JSON array: Search judges these instead of asking the
+    -- Indexers. Cleared once a Release is chosen, so a Refusal searches for real.
+    offered TEXT,
     client_download_id TEXT,
     -- Set when the Job ends with files placed from a Download left in the client; cleared
     -- once Bowerbird removes it or the client no longer has it.
@@ -73,3 +76,28 @@ CREATE TABLE refusal (
 ) STRICT;
 
 CREATE INDEX refusal_part_id ON refusal (part_id);
+
+-- Where each Indexer's Feed was left off.
+CREATE TABLE feed (
+    indexer_id TEXT PRIMARY KEY,
+    -- The newest Release the last complete poll processed, and when it was published.
+    cursor TEXT,
+    cursor_published_at TEXT,
+    -- The last poll, whether it worked, and the last one that did.
+    polled_at TEXT,
+    error TEXT,
+    succeeded_at TEXT,
+    -- What the last poll read: Releases not seen before, and those that started a Job.
+    seen INTEGER NOT NULL DEFAULT 0,
+    matched INTEGER NOT NULL DEFAULT 0,
+    -- Set when a poll did not reach the Cursor.
+    gap_opened_at TEXT
+) STRICT;
+
+-- Every Release a Feed showed, so none is judged twice.
+CREATE TABLE release_seen (
+    release_id TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX release_seen_seen_at ON release_seen (seen_at);

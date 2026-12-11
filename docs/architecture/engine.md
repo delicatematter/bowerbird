@@ -30,26 +30,26 @@
 **Because:** nobody checks an automatic match before Jobs grab for it, so a wrong film costs a download. An agent asked to pick is cheap.
 **Revisit if:** many Wants sit in `match_attempt_list` with one obvious candidate.
 
-### The job table is the search schedule
-**Chose:** a Part is due again `search_interval_minutes` after its last Job ended, doubling from the second Job in a row that ended without the Part (failed or shadowed), up to `search_max_interval_minutes`: 6, 12, 24, then 48 hours. No schedule table.
-**Over:** a per-Part schedule row with its own next-search time.
-**Because:** the Jobs already say when each search happened and how it ended, and `want_search` Jobs count without extra writes. A Job that ran out of Releases after Refusals counts too. An Indexer outage also counts as a miss, pushing Parts toward the longest wait; acceptable for now.
-**Revisit if:** the window query over `job` gets slow, or a Part needs a schedule no Job explains.
+### Follow Feeds; search on add, without a Feed, and in the comb
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part is also searched `indexers.search_interval_hours` after its last search. Release dates no longer schedule anything. The job table still says when each Part was last searched.
+**Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
+**Because:** invariant 8: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
+**Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
 
-### A fresh Part is searched every half hour
-**Chose:** for `engine.fresh_days` (2) after a missing Part comes out, it is due `engine.fresh_interval_minutes` (30) after its last Job; after that the back-off counts that run of misses as one. Upgrades never get the short interval.
-**Over:** the back-off from the first day, where one early miss meant a 6-hour wait.
-**Because:** a new episode's Releases arrive in its first hours, from several groups. Counting the fresh misses as one keeps the first retry after the window at 6 hours instead of jumping to 48.
-**Revisit if:** Indexers rate-limit a library with many episodes out the same day.
+### A Feed match is a Job that judges what the Feed offered
+**Chose:** a poll judges each new Release against every Title it names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real.
+**Over:** grabbing at the poll, outside a Job; a search per match.
+**Because:** one path, Decide in a Job, picks and explains every grab, and a Feed's Release is already in hand. Judging at the poll keeps a Feed full of rejects from starting a Job each.
+**Revisit if:** offered Releases go stale before the Job reaches Fetch, e.g. while the Job waits on the Rate limit.
 
-### A shadowed Job counts as a search that found nothing
-**Chose:** in shadow mode, one shadowed Job per due Part, or due season, per interval, and the interval grows as if nothing acceptable turned up.
-**Over:** recording a new shadowed Job only when the best Release changes.
-**Because:** its Parts stay `missing`, so the next search most likely says the same. Only recording a change would still search every interval and need per-Part state for a mode that is temporary. Each shadowed Job is also the honest record of a search the Indexers answered.
-**Revisit if:** shadow runs need to notice a better Release soon after it appears.
+### The comb's clock lives in memory and hurries after a gap
+**Chose:** one comb search per `3600 / comb_per_hour` seconds, or `comb_catch_up_per_hour` for `comb_catch_up_hours` after a gap opens; during catch-up a Part last searched before the gap opened is due whatever its rest. The next start time is in memory; a gap is in the `feed` table.
+**Over:** a stored comb schedule.
+**Because:** after a restart the comb starts at once, then at its rate, which is what a restart wants; the gap that drives catch-up survives the restart because it is found by the first poll after it.
+**Revisit if:** restarts are frequent enough that their first comb search adds up.
 
 ### Paced starts, not per-host limits
-**Chose:** the worker starts at most one search, and one match, per `start_spacing_seconds`, most overdue first. The HttpClient's per-host interval stays as the backstop; for Indexers and TMDB the Rate limit is.
+**Chose:** the worker starts at most one search for a Part never searched or for the no-Feed fallback, and one match, per `start_spacing_seconds`, most overdue first. The comb has its own rate. The HttpClient's per-host interval stays as the backstop; for Indexers and TMDB the Rate limit is.
 **Over:** starting every due Part at once and letting the per-host limit queue them.
 **Because:** a library of hundreds of Wants would otherwise burst at every Indexer after a restart or an import, and queued requests hold Jobs in `searching`.
 **Revisit if:** one spacing is wrong for both Indexers and the metadata source.
@@ -84,14 +84,8 @@
 **Because:** a crash leaves at worst an orphan file, never a Part without one. A Profile without upgrades keeps both files, since the old one may be one the scan adopted. Every other live file of the Part is retired, a second adopted edition included.
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
-### Upgrades share the search schedule, behind missing Parts
-**Chose:** an available Part below its Profile's cutoff is due on the same job-table back-off as a missing one, with its own `upgrade_interval_hours` (24) and `upgrade_max_interval_hours` (a week), through the same pacer. Every due missing Part starts before any upgrade. `want_search` starts an upgrade at once: the interval throttles only what the worker starts unasked.
-**Over:** a scheduler of its own, or one queue ordered by how overdue each Part is.
-**Because:** one pacer keeps upgrades and missing Parts from bursting at an Indexer together. A Part without a file matters more than a better copy, so a long-overdue upgrade still waits. A library of files below the cutoff backs off to weekly instead of searching daily forever.
-**Revisit if:** upgrades never get a turn because missing Parts always fill the pacer.
-
 ### Cancel at a Step boundary, and remove what only the Job used
-**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count in the search back-off.
+**Chose:** before each advance, a Job whose Want is cancelled or whose every Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count as a search.
 **Over:** stopping Jobs inside `want_rescope` or `want_cancel`; keeping the Download for seeding.
 **Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
@@ -115,7 +109,7 @@
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
 
 ### A refused Release sends the Job back to Search
-**Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed` and the search back-off applies.
+**Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.
 **Because:** one path, Decide, picks Releases, so a Refusal needs no second ranking that could disagree with it, and no Releases (with links holding API keys) stored per Job. The cost is one more search per Refusal.
 **Revisit if:** Indexers rate-limit hard enough that the extra search matters.
@@ -145,7 +139,7 @@
 **Revisit if:** many seeding Downloads make the per-poll status calls (only made with `remove_at_ratio`) a load on the client.
 
 ### Refuse only what the Release is to blame for
-**Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the back-off searches the rest.
+**Chose:** a Release the download client would not add (or already holds outside the category), a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the comb searches the rest.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a broken naming template or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
 **Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.

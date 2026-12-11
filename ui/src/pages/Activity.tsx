@@ -257,6 +257,13 @@ function describe(event: LoggedEvent) {
       );
     case "config_applied":
       return <>Config changed</>;
+    case "feed_gap":
+      return (
+        <>
+          The feed of indexer <b>{event.indexer_id}</b> moved past where it was left off; searching
+          everything missing sooner for a while
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

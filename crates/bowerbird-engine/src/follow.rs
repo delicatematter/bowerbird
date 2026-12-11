@@ -1,0 +1,339 @@
+//! Following Feeds: each new Release is parsed once and judged against every Title that
+//! could use it, and a match becomes a Job that judges the Releases the Feed offered.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::title::comparable;
+use bowerbird_core::{Event, Kind, Part, Release, Title};
+use bowerbird_store::{StoreError, event_log, want};
+
+use crate::decide::{self, Wanted};
+use crate::engine::{Engine, decide_inputs, missing_or_below_cutoff};
+use crate::feed::{self, Cursor, Feed, Read};
+use crate::job::StepOutcome;
+
+/// A Title with something a Release could bring: missing Parts, or files below the cutoff.
+struct Target {
+    profile_id: ProfileId,
+    title: Title,
+    parts: Vec<Part>,
+    /// The Parts a Release is judged for.
+    wanted: Vec<PartId>,
+}
+
+/// Every Target by each of its names as `comparable` writes them, so a poll looks each
+/// Release up instead of comparing it with thousands of Titles.
+struct Targets {
+    targets: Vec<Target>,
+    by_name: HashMap<String, Vec<usize>>,
+}
+
+impl Targets {
+    fn new(targets: Vec<Target>) -> Self {
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, target) in targets.iter().enumerate() {
+            let names = std::iter::once(&target.title.name).chain(&target.title.aliases);
+            for name in names {
+                let indices = by_name.entry(comparable(name)).or_default();
+                if !indices.contains(&index) {
+                    indices.push(index);
+                }
+            }
+        }
+        Self { targets, by_name }
+    }
+
+    /// The Targets whose name the Release gives, parsed once per Parser a Target needs.
+    fn named_in(&self, release: &Release) -> Vec<usize> {
+        let mut found = Vec::new();
+        for show in [false, true] {
+            if !self.targets.iter().any(|t| t.title.kind.is_show() == show) {
+                continue;
+            }
+            let kind = if show { Kind::Series } else { Kind::Film };
+            let parsed = bowerbird_parser::for_kind(kind).parse(&release.name);
+            for name in &parsed.titles {
+                let indices = self.by_name.get(&comparable(name)).into_iter().flatten();
+                for index in indices {
+                    if self.targets[*index].title.kind.is_show() == show && !found.contains(index) {
+                        found.push(*index);
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+impl Engine {
+    /// Polls every Feed that is due at `now`, Unix seconds. Errors are logged; the next
+    /// poll retries.
+    pub async fn follow(&self, now: i64) {
+        let indexers = self.inner.plugins.indexers.indexers();
+        for (id, indexer) in indexers {
+            if !indexer.has_feed() {
+                continue;
+            }
+            if let Err(error) = self.follow_one(&id, indexer, now).await {
+                tracing::error!(indexer_id = %id, %error, "following a Feed");
+            }
+        }
+    }
+
+    async fn follow_one(
+        &self,
+        id: &IndexerId,
+        indexer: Arc<dyn IndexerProtocol>,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let settings = &self.inner.indexer_settings;
+        let interval = settings.feed_interval(indexer.feed_interval_minutes());
+        let read_id = id.clone();
+        let stored = self
+            .inner
+            .store
+            .call(move |c| feed::get(c, &read_id))
+            .await?;
+        let mut row = stored.row;
+        if row
+            .polled_at
+            .is_some_and(|at| at.saturating_add(interval) > now)
+        {
+            return Ok(());
+        }
+        // A first poll has nothing to page back to.
+        let max_pages = if row.cursor.is_some() {
+            settings.feed_max_pages
+        } else {
+            1
+        };
+        let mut read = Read::default();
+        let mut pages = 0;
+        let mut failed = None;
+        while pages < max_pages {
+            match indexer.feed_page(pages).await {
+                Ok(page) => {
+                    pages += 1;
+                    if !read.page(page, row.cursor.as_ref()) {
+                        break;
+                    }
+                }
+                Err(error) => {
+                    failed = Some(error.to_string());
+                    break;
+                }
+            }
+        }
+        row.polled_at = Some(now);
+        if let Some(error) = failed {
+            tracing::warn!(indexer_id = %id, %error, "polling a Feed");
+            row.error = Some(error);
+            let id = id.clone();
+            return self
+                .inner
+                .store
+                .call(move |c| feed::put(c, &id, &row))
+                .await;
+        }
+        let gap = row.cursor.is_some() && !read.reached;
+        if let Some(newest) = read.releases.first() {
+            row.cursor = Some(Cursor {
+                release_id: newest.id.clone(),
+                published_at: newest.published_at.clone(),
+            });
+        }
+        let releases = read.releases;
+        let unseen = self
+            .inner
+            .store
+            .call(move |c| feed::unseen(c, releases))
+            .await?;
+        let seen: Vec<ReleaseId> = unseen.iter().map(|r| r.id.clone()).collect();
+        row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
+        // Marked seen only once judged, so a failed judgement leaves them for the next poll.
+        row.matched = self.judge(unseen).await?;
+        row.error = None;
+        row.succeeded_at = Some(now);
+        let mut gap_event = None;
+        if gap {
+            tracing::warn!(indexer_id = %id, pages, "the Feed moved past its Cursor");
+            row.gap_opened_at = Some(now);
+            gap_event = Some(Event::FeedGap {
+                indexer_id: id.clone(),
+                since: stored.succeeded_at,
+                pages,
+            });
+        }
+        let forget_before = now.saturating_sub(settings.seen_for());
+        let id = id.clone();
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                feed::see(&transaction, &seen, now, forget_before)?;
+                feed::put(&transaction, &id, &row)?;
+                let logged = gap_event
+                    .map(|event| event_log::append(&transaction, &event))
+                    .transpose()?;
+                transaction.commit()?;
+                Ok(logged)
+            })
+            .await?;
+        if let Some(logged) = logged {
+            self.inner.bus.publish(logged);
+        }
+        Ok(())
+    }
+
+    /// Starts a Job for each Title the Releases bring something to, with the Releases its
+    /// Profile accepts; returns how many Releases went to a Job.
+    async fn judge(&self, releases: Vec<Release>) -> Result<u32, StoreError> {
+        if releases.is_empty() {
+            return Ok(0);
+        }
+        let targets = Targets::new(self.targets().await?);
+        let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
+        for release in releases {
+            for index in targets.named_in(&release) {
+                found.entry(index).or_default().push(release.clone());
+            }
+        }
+        let mut matched = HashSet::new();
+        for (index, releases) in found {
+            let target = &targets.targets[index];
+            let accepted = self.accepted(target, releases).await?;
+            let Some((held, offered)) = accepted else {
+                continue;
+            };
+            let ids: Vec<_> = offered.iter().map(|r| r.id.clone()).collect();
+            let start = vec![(target.title.id.clone(), held)];
+            if self.start_jobs(start, offered).await? > 0 {
+                tracing::info!(title_id = %target.title.id, title = %target.title.name,
+                    "a Feed offered something wanted");
+                matched.extend(ids);
+            }
+        }
+        Ok(u32::try_from(matched.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Decide over the Releases for the Target: the Parts the best holds and every
+    /// accepted Release, which the Job judges again with its step results.
+    async fn accepted(
+        &self,
+        target: &Target,
+        releases: Vec<Release>,
+    ) -> Result<Option<(Vec<PartId>, Vec<Release>)>, StoreError> {
+        let (profile, chain) = match self.inner.plugins.profiles.rule_chain(&target.profile_id) {
+            Ok(found) => found,
+            Err(error) => {
+                tracing::warn!(profile_id = %target.profile_id, %error,
+                    "a Feed's Releases skipped: no Profile to judge them");
+                return Ok(None);
+            }
+        };
+        let parts = target.parts.clone();
+        let (on_disk, sharing, refused) = self
+            .inner
+            .store
+            .call(move |c| decide_inputs(c, &parts))
+            .await?;
+        let title = target.title.clone();
+        let parts = target.parts.clone();
+        let wanted = target.wanted.clone();
+        // Script Rules are CPU-bound up to their wall-time limit.
+        let decided = tokio::task::spawn_blocking(move || {
+            let wanted = Wanted {
+                title: &title,
+                job_parts: &wanted,
+                parts: &parts,
+                on_disk: &on_disk,
+                sharing: &sharing,
+                refused: &refused,
+            };
+            let parser = bowerbird_parser::for_kind(title.kind);
+            decide::decide(parser, &profile, &chain, &wanted, releases)
+        })
+        .await;
+        let (judged, best) = match decided {
+            Ok(decided) => decided,
+            Err(error) => {
+                tracing::warn!(title = %target.title.name, %error,
+                    "a Feed's Releases skipped: judging them failed");
+                return Ok(None);
+            }
+        };
+        let Some(best) = best else {
+            return Ok(None);
+        };
+        let held = judged[best].held.clone();
+        let offered = judged
+            .into_iter()
+            .filter(|judged| judged.outcome == StepOutcome::Accepted)
+            .map(|judged| judged.release)
+            .collect();
+        Ok(Some((held, offered)))
+    }
+
+    /// Every Title with missing Parts or files below their Profile's cutoff.
+    async fn targets(&self) -> Result<Vec<Target>, StoreError> {
+        let profiles = self.inner.plugins.profiles.clone();
+        self.inner
+            .store
+            .call(move |c| {
+                let wanted = missing_or_below_cutoff(c, &profiles)?;
+                let mut by_title: Vec<(TitleId, Target)> = Vec::new();
+                for part in wanted {
+                    let title_id = part.part.title_id.clone();
+                    if let Some((_, target)) = by_title.iter_mut().find(|(id, _)| *id == title_id) {
+                        target.wanted.push(part.part.id);
+                        continue;
+                    }
+                    let target = Target {
+                        profile_id: part.profile_id,
+                        title: want::title(c, &title_id)?,
+                        parts: want::parts(c, &title_id)?,
+                        wanted: vec![part.part.id],
+                    };
+                    by_title.push((title_id, target));
+                }
+                Ok(by_title.into_iter().map(|(_, target)| target).collect())
+            })
+            .await
+    }
+
+    /// Every Indexer's Feed, as the worker last left it.
+    pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
+        let indexers = self.inner.plugins.indexers.indexers();
+        let rows = self.inner.store.call(|c| feed::all(c)).await?;
+        let now = bowerbird_core::date::now_seconds();
+        let window = self.inner.indexer_settings.catch_up();
+        let mut feeds = Vec::new();
+        for (id, indexer) in indexers {
+            let stored = rows.iter().find(|stored| stored.indexer_id == id);
+            let row = stored.map(|stored| stored.row.clone()).unwrap_or_default();
+            let has_feed = indexer.has_feed();
+            feeds.push(Feed {
+                indexer_id: id,
+                has_feed,
+                interval_minutes: has_feed.then(|| {
+                    indexer
+                        .feed_interval_minutes()
+                        .unwrap_or(self.inner.indexer_settings.feed_interval_minutes)
+                }),
+                polled_at: stored.and_then(|stored| stored.polled_at.clone()),
+                error: row.error,
+                seen: row.seen,
+                matched: row.matched,
+                gap_open: row
+                    .gap_opened_at
+                    .is_some_and(|at| at.saturating_add(window) > now),
+                gap_opened_at: stored.and_then(|stored| stored.gap_opened_at.clone()),
+            });
+        }
+        Ok(feeds)
+    }
+}

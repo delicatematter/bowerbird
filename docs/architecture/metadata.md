@@ -40,7 +40,7 @@ The worker's automatic match is stricter; see engine.md, "The worker matches onl
 ### An episode is out the day after its air date, in UTC
 **Chose:** an air date alone makes a Part out at the start of the next UTC day (`ReleaseDates::out_day`).
 **Over:** the start of the air date in UTC.
-**Because:** TMDB gives the broadcaster's local day with no time, and most broadcasts are in the evening, so the day's start searched hours before anything existed and then waited out the back-off. The end of the day is still early for an evening broadcast in the Americas; the fresh interval (engine.md) covers those hours.
+**Because:** TMDB gives the broadcaster's local day with no time, and most broadcasts are in the evening, so the day's start searched hours before anything existed. Out is also the one date guard left: a Release for an episode not out is not taken. The end of the day is still early for an evening broadcast in the Americas; the Feed brings those Releases when they appear.
 **Revisit if:** the metadata gives an air time: it would replace the day in `out_day`.
 
 ### Aliases are Latin-script names only

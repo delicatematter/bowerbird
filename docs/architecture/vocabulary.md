@@ -29,7 +29,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences, e.g. `4k-preferred`, set on a Title (`title_set`) and used by its Want and upgrades. Defined in config. |
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. Its `kinds` (default: every Kind) are the Kinds of Title `want_add` lets in. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
-| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases. Defined in config. |
+| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases, and usually has a Feed. Defined in config. |
 | Release | `Release` | `release` | One offering found by an Indexer; may contain several Parts. |
 | Release id | `ReleaseId` | `release_id` | A Release's stable id, `release_<17 letters and digits>`, hashed from the Indexer's name and the Release's file name: the same Release has it wherever it is seen (Search results, Jobs, Refusals, Events). |
 | Download | | `download` | A Release grabbed and handed to a download client; the client names it by its Client download id. |
@@ -83,7 +83,7 @@ Rust `PartState`, column `state`.
 | `needs_help` | A Processor, naming or the Placer failed, or `engine.max_failures` Releases in a row were refused for it. Not searched until `refusal_clear`. |
 | `skipped` | Outside the Want's Scope. A running Job is cancelled at its next Step boundary once every Part it holds is skipped; otherwise the skipped Part is not placed. |
 
-**Out** (`ReleaseDates::is_out`, `out_day`): a Part is out once Releases can exist: at its digital or physical date, the day after its air date (UTC), or 90 days after cinema when none is known. **Fresh**: out for less than `engine.fresh_days`, so searched every `engine.fresh_interval_minutes`. Out decides `missing` over `unreleased`.
+**Out** (`ReleaseDates::is_out`, `out_day`): a Part is out once Releases can exist: at its digital or physical date, the day after its air date (UTC), or 90 days after cinema when none is known. Out decides `missing` over `unreleased`, and a Release holding a Part not out is not taken. Dates schedule no search.
 
 ## Job states
 
@@ -114,7 +114,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Engine | `Engine`, `EngineSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings section `engine`. |
+| Engine | `Engine`, `EngineSettings`, `IndexerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings sections `engine`, `downloads` and `indexers` (when the worker polls Feeds, searches and combs). |
 | Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
 | Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; Torznab's `bowerbird_torznab::Indexers` fills it. |
 | Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | What happens to a Download the client says is downloading that makes no progress for that long, whether it never got data (no seeders) or stopped: it is removed and its Release refused. Time queued or paused in the client does not count. Settings section `downloads`. |
@@ -210,6 +210,11 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 |---|---|---|---|
 | Torznab | `Torznab` | `torznab` | The Indexer protocol Prowlarr and Jackett speak; one `Torznab` value per Indexer. Crate `bowerbird-torznab`. |
 | Capabilities | `Capabilities` | `capabilities` | What an Indexer's `t=caps` says: search modes and their parameters, page limit, categories. |
+| Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `indexers.feed_interval_minutes` | An Indexer's list of its newest Releases (Torznab: a search with no query). The worker polls each Indexer's Feed on an interval, judges every Release it has not seen against everything missing or below its cutoff, and starts a Job for a match. An Indexer with `feed: false`, or whose last poll failed, has no usable Feed and is searched about daily instead (`indexers.search_interval_hours`). `feed_list` shows each one's last poll. |
+| Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. The next poll pages back until it reaches it. |
+| Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within `indexers.feed_max_pages`: Releases may have been missed, so the comb catches up. |
+| Comb | | `indexers.comb_per_hour` | The worker's slow, steady search over everything missing or below its cutoff, oldest searched first, faster for a while after a Gap. |
+| Seen | | `release_seen` | A Release id a Feed showed: never judged again. |
 | Category | `Category` | `categories` | A Newznab category number, e.g. `2000` films. `Category` is a caps entry (number and name); `Release.categories` holds bare numbers, and an Indexer's `categories` maps its own numbers to standard ones. |
 
 ## Parsing
@@ -278,7 +283,7 @@ What the Parser reads from a Release name.
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. `Settings` is the loader that sections are claimed from. |
-| Settings section | `SettingsSection`, `<Area>Settings` | | One crate's part of the Settings, under its own top-level key, e.g. `ServeSettings` at `serve`. |
+| Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key, e.g. `ServeSettings` at `serve`. A crate claims one or more. |
 | Data dir | `PathsSettings::data_dir` | `paths.data_dir` | The directory every relative path in the Settings starts from. |
 | Secret | `Secret`, `SecretRef` | `secret` | A setting or Config field given by reference (`env` or `file`), resolved when it loads and never printed. |
 | Secret input | | `writeOnly` | An Operation input the CLI never takes as a flag, marked `writeOnly: true` in its schema. |

@@ -11,9 +11,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::capabilities::Capabilities;
-use crate::feed::parse_feed;
 use crate::fixture::Fixture;
 use crate::indexer::Indexer;
+use crate::response::parse_releases;
 use crate::torznab::Torznab;
 
 pub fn register(
@@ -65,7 +65,7 @@ impl Operation for IndexerTest {
     ) -> Result<IndexerTestOutput, OperationError> {
         match (input.indexer_id, input.fixture, input.query) {
             (None, Some(fixture), _) => {
-                let releases = parse_feed(
+                let releases = parse_releases(
                     fixture.body(),
                     &IndexerId::new(fixture.as_str()),
                     &BTreeMap::new(),

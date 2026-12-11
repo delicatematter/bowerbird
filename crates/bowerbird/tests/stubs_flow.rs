@@ -15,6 +15,17 @@ use serde_json::{Value, json};
 const PLACED_WITHIN: Duration = Duration::from_secs(20);
 const QUICK: Range<Duration> = Duration::from_millis(10)..Duration::from_millis(50);
 
+/// A round of the Stub's Feed through its catalogue takes about four seconds.
+const FEED_EVERY: Duration = Duration::from_millis(100);
+
+/// How Bowerbird is to reach the Torznab Stub.
+enum Indexer {
+    /// Searched, Feed off.
+    Searched,
+    /// `/quiet/`: every search finds nothing, so only its Feed can bring a Release.
+    QuietFeed,
+}
+
 struct Bowerbird {
     child: Child,
     url: String,
@@ -35,11 +46,17 @@ impl Bowerbird {
     }
 
     /// The qBittorrent Stub takes between `takes.start` and `takes.end` for each Download.
+    /// The Indexer is searched, not followed, so no Feed Release races a search.
     async fn start_downloading_for(dir: &Path, takes: Range<Duration>) -> Self {
-        Self::start_with(dir, takes, AfterPlacing::Keep).await
+        Self::start_with(dir, takes, Indexer::Searched, AfterPlacing::Keep).await
     }
 
-    async fn start_with(dir: &Path, takes: Range<Duration>, after_placing: AfterPlacing) -> Self {
+    async fn start_with(
+        dir: &Path,
+        takes: Range<Duration>,
+        indexer: Indexer,
+        after_placing: AfterPlacing,
+    ) -> Self {
         let stubs = Stubs::start(StubSettings {
             host: [127, 0, 0, 1].into(),
             tmdb_port: 0,
@@ -50,6 +67,7 @@ impl Bowerbird {
                 min_duration: takes.start,
                 max_duration: takes.end,
             },
+            feed_every: FEED_EVERY,
         })
         .await
         .unwrap();
@@ -77,16 +95,18 @@ tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
+indexers: {{feed_interval_minutes: 0.01}}
 ",
                 tmdb = stubs.tmdb_url(),
                 qbittorrent = stubs.qbittorrent_url(),
                 after_placing = after_placing.as_str(),
             ),
         );
-        write(
-            "config/indexers/stubs.yaml",
-            &format!("url: '{}'\n", stubs.torznab_url()),
-        );
+        let indexer = match indexer {
+            Indexer::Searched => format!("url: '{}'\nfeed: false\n", stubs.torznab_url()),
+            Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
+        };
+        write("config/indexers/stubs.yaml", &indexer);
         for library in ["films", "shows"] {
             write(
                 &format!("config/libraries/{library}.yaml"),
@@ -579,7 +599,8 @@ async fn a_placed_download_is_kept_to_seed_by_default() {
 #[tokio::test]
 async fn a_placed_download_is_removed_when_set_to_remove() {
     let dir = tempfile::tempdir().unwrap();
-    let bowerbird = Bowerbird::start_with(dir.path(), QUICK, AfterPlacing::Remove).await;
+    let bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, Indexer::Searched, AfterPlacing::Remove).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p", "library_id": "films"});
     let want = bowerbird.call("want_add", add).await;
@@ -613,4 +634,47 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
             .ends_with("downloads.after_placing is remove"),
         "{job:#}"
     );
+}
+
+#[tokio::test]
+async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let takes = Duration::from_millis(10)..Duration::from_millis(50);
+    let bowerbird =
+        Bowerbird::start_with(dir.path(), takes, Indexer::QuietFeed, AfterPlacing::Keep).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "1080p", "library_id": "films"});
+    let want = bowerbird.call("want_add", add).await;
+
+    let placed = bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files, ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"]);
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let placed_by = jobs["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["state"] == "succeeded")
+        .unwrap();
+    assert!(
+        placed_by["release_name"]
+            .as_str()
+            .unwrap()
+            .starts_with("Dune.2021.1080p.BluRay.x264-FEED"),
+        "{jobs:#}"
+    );
+    let job = bowerbird
+        .call("job_get", json!({"job_id": placed_by["id"]}))
+        .await;
+    assert_eq!(job["steps"][0]["step"], "feed stubs", "{job:#}");
+    let feeds = bowerbird.call("feed_list", json!({})).await;
+    let feed = &feeds["feeds"][0];
+    assert_eq!(
+        (feed["indexer_id"].as_str(), feed["has_feed"].as_bool()),
+        (Some("stubs"), Some(true)),
+        "{feeds:#}"
+    );
+    assert!(feed["polled_at"].is_string(), "{feeds:#}");
 }

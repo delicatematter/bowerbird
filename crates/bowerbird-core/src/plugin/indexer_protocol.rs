@@ -1,4 +1,5 @@
-use futures::future::BoxFuture;
+use futures::FutureExt as _;
+use futures::future::{self, BoxFuture};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,23 @@ pub trait IndexerProtocol: Send + Sync {
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>>;
+
+    /// Whether the worker follows this Indexer's Feed. One without is searched daily.
+    fn has_feed(&self) -> bool {
+        false
+    }
+
+    /// This Indexer's own poll interval, over `indexers.feed_interval_minutes`.
+    fn feed_interval_minutes(&self) -> Option<f64> {
+        None
+    }
+
+    /// One page of the Feed, newest Release first; page 0 is the newest. An empty page
+    /// means there is no more.
+    fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
+        let _ = page;
+        future::ready(Ok(Vec::new())).boxed()
+    }
 }
 
 /// What the Search stage asks every Indexer. A protocol uses the ids when its Indexer

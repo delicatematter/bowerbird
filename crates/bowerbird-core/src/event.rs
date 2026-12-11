@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{JobId, LibraryId, ReleaseId, WantId};
+use crate::id::{IndexerId, JobId, LibraryId, ReleaseId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::title::Title;
@@ -135,6 +135,15 @@ pub enum Event {
         #[serde(default)]
         gone: u32,
     },
+    /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
+    /// been missed, so the comb runs faster for a while.
+    FeedGap {
+        indexer_id: IndexerId,
+        /// RFC 3339, UTC: the last poll that read the Feed up to its Cursor.
+        since: Option<String>,
+        /// Pages read without reaching the Cursor.
+        pages: u32,
+    },
 }
 
 impl Event {
@@ -160,6 +169,7 @@ impl Event {
             Self::PartNeedsHelp { .. } => "part_needs_help",
             Self::PartAvailable { .. } => "part_available",
             Self::LibraryScanned { .. } => "library_scanned",
+            Self::FeedGap { .. } => "feed_gap",
         }
     }
 }

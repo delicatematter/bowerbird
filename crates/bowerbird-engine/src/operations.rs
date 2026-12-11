@@ -11,6 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Engine;
+use crate::feed::Feed;
 use crate::job::{self, Job, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::refusal::{self, Refusal};
@@ -24,6 +25,9 @@ pub fn register(
 ) -> Result<(), RegistryError> {
     registry
         .register(WantSearch {
+            engine: engine.clone(),
+        })?
+        .register(FeedList {
             engine: engine.clone(),
         })?
         .register(JobList {
@@ -181,6 +185,31 @@ impl Operation for MatchAttemptList {
     ) -> Result<MatchAttemptListOutput, OperationError> {
         let match_attempts = self.store.call(|c| match_attempt::list(c)).await?;
         Ok(MatchAttemptListOutput { match_attempts })
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FeedListOutput {
+    /// One per Indexer in Config, by id.
+    pub feeds: Vec<Feed>,
+}
+
+pub struct FeedList {
+    engine: Engine,
+}
+
+impl Operation for FeedList {
+    const NAME: &'static str = "feed_list";
+    const DESCRIPTION: &'static str = "List each Indexer's Feed: whether the worker follows \
+        it, when it last polled, how many new Releases that poll saw and matched, and whether \
+        a gap is open (Releases may have been missed, so the comb is catching up).";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = FeedListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<FeedListOutput, OperationError> {
+        let feeds = self.engine.feeds().await?;
+        Ok(FeedListOutput { feeds })
     }
 }
 

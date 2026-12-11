@@ -1,5 +1,6 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use tokio::net::TcpListener;
@@ -15,6 +16,8 @@ pub struct StubSettings {
     pub torznab_port: u16,
     pub qbittorrent_port: u16,
     pub qbittorrent: QbittorrentStubSettings,
+    /// How often the Torznab stub's Feed gains a Release.
+    pub feed_every: Duration,
 }
 
 /// The running stubs, each on its own port.
@@ -50,7 +53,7 @@ impl Stubs {
             torznab: serve(
                 "torznab",
                 (host, settings.torznab_port).into(),
-                crate::torznab::router(catalogue),
+                crate::torznab::router(catalogue, settings.feed_every),
             )
             .await?,
             qbittorrent: serve(

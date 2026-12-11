@@ -176,6 +176,25 @@ export type Fallback = {
   method: PlacementMethod;
 };
 
+/** An Indexer's Feed in `feed_list`. */
+export type Feed = {
+  /** Why the last poll failed; the Indexer counts as having no usable Feed meanwhile. */
+  error: string | null;
+  /** Whether a poll missed Releases recently, so the comb is catching up. */
+  gap_open: boolean;
+  /** RFC 3339, UTC. */
+  gap_opened_at: string | null;
+  /** Whether the worker follows it; an Indexer without one is searched daily. */
+  has_feed: boolean;
+  indexer_id: string;
+  interval_minutes: number | null;
+  matched: number;
+  /** RFC 3339, UTC. */
+  polled_at: string | null;
+  /** New Releases the last poll read, and how many of those started a Job. */
+  seen: number;
+};
+
 /** One field that differs. Objects are compared key by key; arrays and scalars whole. */
 export type FieldDiff = {
   /** Null when the field is removed. */
@@ -382,6 +401,13 @@ export type LoggedEvent = {
   /** Titles that got a newly adopted media file. */
   titles: number;
   unmatched: number;
+} | {
+  indexer_id: string;
+  name: "feed_gap";
+  /** Pages read without reaching the Cursor. */
+  pages: number;
+  /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
+  since: string | null;
 });
 
 export type MatchAttempt = {
@@ -931,6 +957,11 @@ export type EventListOutput = {
   events: LoggedEvent[];
 };
 
+export type FeedListOutput = {
+  /** One per Indexer in Config, by id. */
+  feeds: Feed[];
+};
+
 export type IndexerTestOutput = {
   /** Only from a live Indexer. */
   capabilities?: Capabilities | null;
@@ -1321,6 +1352,8 @@ export type EventListInput = {
   /** Only Events with this name, e.g. `want_added`. */
   name?: string | null;
 };
+
+export type FeedListInput = Record<string, never>;
 
 export type IndexerTestInput = {
   /** A recorded response, parsed as it would be from an Indexer; `query` is ignored. */

@@ -10,9 +10,10 @@ use crate::torznab_error::TorznabError;
 
 static DATE_PARSER: DateTimeParser = DateTimeParser::new();
 
-/// The Releases in one search response. `categories` maps the Indexer's category numbers
-/// to Newznab ones. An item with no title or no link is skipped.
-pub fn parse_feed(
+/// The Releases in one Torznab response, a search's or a Feed page's. `categories` maps
+/// the Indexer's category numbers to Newznab ones. An item with no title or no link is
+/// skipped.
+pub fn parse_releases(
     xml: &str,
     indexer_id: &IndexerId,
     categories: &BTreeMap<u32, u32>,
@@ -119,14 +120,14 @@ pub(crate) fn imdb_id(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn feed(xml: &str, categories: &BTreeMap<u32, u32>) -> Vec<Release> {
-        parse_feed(xml, &IndexerId::new("test"), categories).unwrap()
+    fn releases(xml: &str, categories: &BTreeMap<u32, u32>) -> Vec<Release> {
+        parse_releases(xml, &IndexerId::new("test"), categories).unwrap()
     }
 
     #[test]
     fn prowlarr_search() {
         let remap = BTreeMap::from([(100001, 2040)]);
-        let releases = feed(include_str!("../fixtures/prowlarr_search.xml"), &remap);
+        let releases = releases(include_str!("../fixtures/prowlarr_search.xml"), &remap);
         assert_eq!(releases.len(), 3);
 
         let first = &releases[0];
@@ -168,7 +169,7 @@ mod tests {
 
     #[test]
     fn jackett_search() {
-        let releases = feed(
+        let releases = releases(
             include_str!("../fixtures/jackett_search.xml"),
             &BTreeMap::new(),
         );
@@ -205,7 +206,7 @@ mod tests {
             <item><link>http://x/1</link></item>
             <item><title>Kept</title><link>http://x/2</link></item>
         </channel></rss>"#;
-        let names: Vec<String> = feed(xml, &BTreeMap::new())
+        let names: Vec<String> = releases(xml, &BTreeMap::new())
             .into_iter()
             .map(|release| release.name)
             .collect();
@@ -220,16 +221,16 @@ mod tests {
             <item><title>A</title><link>http://x/1</link>
             <newznab:attr name="seeders" value="5"/><newznab:attr name="category" value="2030"/>
             </item></channel></rss>"#;
-        let releases = feed(xml, &BTreeMap::new());
+        let releases = releases(xml, &BTreeMap::new());
         assert_eq!(releases[0].seeders, Some(5));
         assert_eq!(releases[0].categories, [2030]);
     }
 
     #[test]
-    fn empty_feed() {
+    fn empty_response() {
         let xml = "<rss><channel><title>Prowlarr</title></channel></rss>";
         assert!(
-            feed(xml, &BTreeMap::new()).is_empty(),
+            releases(xml, &BTreeMap::new()).is_empty(),
             "no items, no Releases"
         );
     }

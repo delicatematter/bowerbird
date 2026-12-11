@@ -36,6 +36,9 @@ struct Args {
         default_value_t = 600.0
     )]
     download_max_seconds: f64,
+    /// How often the Torznab stub's Feed gains a Release.
+    #[arg(long, env = "BOWERBIRD_STUBS_FEED_SECONDS", default_value_t = 20.0)]
+    feed_seconds: f64,
 }
 
 #[tokio::main]
@@ -66,6 +69,7 @@ async fn main() -> anyhow::Result<()> {
             min_duration,
             max_duration,
         },
+        feed_every: seconds(args.feed_seconds, "feed-seconds")?,
     })
     .await?;
     tracing::info!(

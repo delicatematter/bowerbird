@@ -24,8 +24,8 @@ use bowerbird_core::{
     PartState, Profile, Release, Scope, Storage, Want,
 };
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage,
-    StepOutcome, StepResult,
+    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Named,
+    Plugins, Stage, StepOutcome, StepResult,
 };
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
@@ -174,6 +174,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         settings,
         DownloadSettings::default(),
         WantSettings::default(),
+        IndexerSettings::default(),
         store.clone(),
         bus.clone(),
         plugins,
@@ -428,6 +429,7 @@ async fn a_restart_resumes_a_download() {
         },
         DownloadSettings::default(),
         WantSettings::default(),
+        IndexerSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -504,6 +506,7 @@ async fn a_failed_processor_needs_help() {
         },
         DownloadSettings::default(),
         WantSettings::default(),
+        IndexerSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -710,6 +713,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
         },
         DownloadSettings::default(),
         WantSettings::default(),
+        IndexerSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {
@@ -860,6 +864,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             settings,
             DownloadSettings::default(),
             WantSettings::default(),
+            IndexerSettings::default(),
             h.store.clone(),
             h.bus.clone(),
             plugins,
@@ -955,6 +960,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         },
         DownloadSettings::default(),
         WantSettings::default(),
+        IndexerSettings::default(),
         h.store.clone(),
         h.bus.clone(),
         Plugins {

@@ -80,9 +80,11 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_config::register(&mut registry, &config)?;
     let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
-    // Caught here rather than at the first Workspace or Download.
+    let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
+    // Caught here rather than at the first Workspace, Download or poll.
     let mut invalid = engine_settings.validate();
     invalid.extend(download_settings.validate());
+    invalid.extend(indexer_settings.validate());
     if let Some(error) = invalid.first() {
         anyhow::bail!("{}: {}", error.field, error.message);
     }
@@ -90,6 +92,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         engine_settings,
         download_settings,
         settings.section()?,
+        indexer_settings,
         store.clone(),
         bus.clone(),
         plugins(Arc::new(tmdb), indexers, profiles, download_client),
