@@ -1,6 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -113,12 +113,7 @@ impl Store {
         }
     }
 
-    pub fn path(&self) -> &Path {
-        &self.inner.settings.path
-    }
-
-    /// Opens and migrates if nothing has yet, then checks the connection answers. `serve`
-    /// calls it before binding and for `/health`.
+    /// Opens and migrates if nothing has yet, then checks the connection answers.
     pub async fn check(&self) -> Result<(), StoreError> {
         self.call(|connection| Ok(connection.query_row("SELECT 1", [], |_| Ok(()))?))
             .await
