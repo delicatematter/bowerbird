@@ -10,6 +10,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
+use crate::PathsSettings;
+
 /// Read when no file is named and it exists; a named file must exist.
 pub const DEFAULT_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
@@ -22,6 +24,10 @@ const ENV_SEPARATOR: &str = "__";
 pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
     const KEY: &'static str;
+
+    /// Join each relative path onto `data_dir` (`Path::join` keeps absolute ones), so a
+    /// deployment sets one directory instead of every path.
+    fn resolve_paths(&mut self, _data_dir: &Path) {}
 }
 
 /// Where a value came from, so an error points at what to fix.
@@ -73,13 +79,14 @@ struct Override {
 }
 
 /// The merged sources, before and while sections are claimed; [`Effective`] is the result.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Settings {
     file: Map<String, Value>,
     file_origin: Option<Origin>,
     overrides: Vec<Override>,
     generator: SchemaGenerator,
     claimed: BTreeMap<&'static str, (Value, Value)>,
+    data_dir: PathBuf,
 }
 
 impl Settings {
@@ -113,7 +120,14 @@ impl Settings {
         environment: impl IntoIterator<Item = (String, String)>,
         flags: &[String],
     ) -> Result<Self, SettingsError> {
-        let mut settings = Self::default();
+        let mut settings = Self {
+            file: Map::new(),
+            file_origin: None,
+            overrides: Vec::new(),
+            generator: SchemaGenerator::default(),
+            claimed: BTreeMap::new(),
+            data_dir: PathBuf::new(),
+        };
         if let Some((path, text)) = file {
             let syntax = |message: String| SettingsError::Syntax {
                 path: path.to_owned(),
@@ -160,7 +174,16 @@ impl Settings {
                 origin: Origin::Flag(key.to_owned()),
             });
         }
+        // First, so every later section resolves its paths against it.
+        let paths: PathsSettings = settings.section()?;
+        settings.data_dir = paths.data_dir;
         Ok(settings)
+    }
+
+    /// No file, environment or flags: every section at its defaults, with `data_dir` `.`.
+    /// For the schema only; nothing here reflects the deployment.
+    pub fn defaults() -> Result<Self, SettingsError> {
+        Self::from_sources(None, [], &[])
     }
 
     /// Claims section `S`: its merged, typed value. Call once per section, before
@@ -187,7 +210,7 @@ impl Settings {
             };
             set(&mut tree, path, value);
         }
-        let section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
+        let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
             for segment in error.path().iter() {
                 if !matches!(segment, serde_path_to_error::Segment::Unknown) {
@@ -200,6 +223,7 @@ impl Settings {
                 key,
             }
         })?;
+        section.resolve_paths(&self.data_dir);
         let effective = serde_json::to_value(&section).map_err(|error| SettingsError::Invalid {
             key: S::KEY.to_owned(),
             origin: Origin::Default,
@@ -487,6 +511,34 @@ mod tests {
         s.section::<ServeSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
         assert!(message.starts_with("store (from file s.yaml)"), "{message}");
+    }
+
+    #[test]
+    fn relative_paths_resolve_against_data_dir() {
+        #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+        #[serde(default, deny_unknown_fields)]
+        struct StoreSettings {
+            path: PathBuf,
+            absolute: PathBuf,
+        }
+        impl SettingsSection for StoreSettings {
+            const KEY: &'static str = "store";
+            fn resolve_paths(&mut self, data_dir: &Path) {
+                self.path = data_dir.join(&self.path);
+                self.absolute = data_dir.join(&self.absolute);
+            }
+        }
+        let mut s = settings(
+            "store:\n  path: s.db\n  absolute: /elsewhere/s.db\n",
+            &[("BOWERBIRD_PATHS__DATA_DIR", "/data")],
+            &[],
+        );
+        let store: StoreSettings = s.section().unwrap();
+        assert_eq!(store.path, PathBuf::from("/data/s.db"));
+        assert_eq!(store.absolute, PathBuf::from("/elsewhere/s.db"));
+        let effective = s.finish().unwrap();
+        assert_eq!(effective.settings["paths"]["data_dir"], json!("/data"));
+        assert_eq!(effective.settings["store"]["path"], json!("/data/s.db"));
     }
 
     #[test]

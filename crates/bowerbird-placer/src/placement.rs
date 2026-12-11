@@ -1,5 +1,4 @@
 use std::ffi::{OsStr, OsString};
-use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,30 +8,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// How a file reaches its destination.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PlacementMethod {
-    /// `copy_file_range` in record-aligned rounds. Whether blocks were actually shared is
-    /// the filesystem's call: ext4 copies in the kernel, ZFS shares only with block
-    /// cloning enabled. Only the pool's clone counters or the elapsed time tell.
-    BlockShare,
-    Hardlink,
-    /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
-    Copy,
+bowerbird_core::text_enum! {
+    /// How a file reaches its destination.
+    pub enum PlacementMethod ("placement method") {
+        /// `copy_file_range` in record-aligned rounds. Whether blocks were actually shared is
+        /// the filesystem's call: ext4 copies in the kernel, ZFS shares only with block
+        /// cloning enabled. Only the pool's clone counters or the elapsed time tell.
+        BlockShare = "block_share",
+        Hardlink = "hardlink",
+        /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
+        Copy = "copy",
+    }
 }
 
 impl PlacementMethod {
     /// Independent files first: a hardlinked Library file is the seeding file.
     pub const PREFERRED: [Self; 3] = [Self::BlockShare, Self::Hardlink, Self::Copy];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::BlockShare => "block_share",
-            Self::Hardlink => "hardlink",
-            Self::Copy => "copy",
-        }
-    }
 
     /// Whether `error` means "not possible here, try the next method" rather than a real
     /// failure the next method would hit too.
@@ -55,12 +46,6 @@ impl PlacementMethod {
             }
             Self::Copy => false,
         }
-    }
-}
-
-impl fmt::Display for PlacementMethod {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 

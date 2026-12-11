@@ -1,5 +1,6 @@
 use std::fmt;
 
+use bowerbird_core::text_enum;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -36,46 +37,43 @@ pub struct Quality {
     pub modifier: Option<Modifier>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Source {
-    Cam,
-    Telesync,
-    Telecine,
-    Workprint,
-    Dvd,
-    Tv,
-    WebDl,
-    WebRip,
-    BluRay,
+text_enum! {
+    pub enum Source ("source") {
+        Cam = "cam",
+        Telesync = "telesync",
+        Telecine = "telecine",
+        Workprint = "workprint",
+        Dvd = "dvd",
+        Tv = "tv",
+        WebDl = "web_dl",
+        WebRip = "web_rip",
+        BluRay = "blu_ray",
+    }
 }
 
-/// Standard-definition heights below 576 (360, 480, 540) all count as 480p.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
-pub enum Resolution {
-    #[serde(rename = "480p")]
-    P480,
-    #[serde(rename = "576p")]
-    P576,
-    #[serde(rename = "720p")]
-    P720,
-    #[serde(rename = "1080p")]
-    P1080,
-    #[serde(rename = "2160p")]
-    P2160,
+text_enum! {
+    /// Standard-definition heights below 576 (360, 480, 540) all count as 480p.
+    #[derive(PartialOrd, Ord)]
+    pub enum Resolution ("resolution") {
+        P480 = "480p",
+        P576 = "576p",
+        P720 = "720p",
+        P1080 = "1080p",
+        P2160 = "2160p",
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Modifier {
-    /// The disc's streams in a new container, untouched.
-    Remux,
-    /// A full disc image or folder: Blu-ray, HD DVD or DVD-R.
-    Disc,
-    /// An untouched broadcast capture (MPEG-2 transport stream).
-    Raw,
-    Screener,
-    Regional,
+text_enum! {
+    pub enum Modifier ("modifier") {
+        /// The disc's streams in a new container, untouched.
+        Remux = "remux",
+        /// A full disc image or folder: Blu-ray, HD DVD or DVD-R.
+        Disc = "disc",
+        /// An untouched broadcast capture (MPEG-2 transport stream).
+        Raw = "raw",
+        Screener = "screener",
+        Regional = "regional",
+    }
 }
 
 /// Version 1 is the first release; each PROPER, REPACK or `v2` tag raises it.
@@ -95,17 +93,17 @@ impl Default for Revision {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Codec {
-    Xvid,
-    Divx,
-    Mpeg2,
-    Vc1,
-    H264,
-    H265,
-    H266,
-    Av1,
+text_enum! {
+    pub enum Codec ("codec") {
+        Xvid = "xvid",
+        Divx = "divx",
+        Mpeg2 = "mpeg2",
+        Vc1 = "vc1",
+        H264 = "h264",
+        H265 = "h265",
+        H266 = "h266",
+        Av1 = "av1",
+    }
 }
 
 /// Subtitles burned into the picture.
@@ -116,61 +114,6 @@ pub enum HardcodedSubs {
     Generic,
     /// A language tag as written, e.g. `KORSUB`.
     Tagged(String),
-}
-
-impl fmt::Display for Source {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Cam => "cam",
-            Self::Telesync => "telesync",
-            Self::Telecine => "telecine",
-            Self::Workprint => "workprint",
-            Self::Dvd => "dvd",
-            Self::Tv => "tv",
-            Self::WebDl => "web_dl",
-            Self::WebRip => "web_rip",
-            Self::BluRay => "blu_ray",
-        })
-    }
-}
-
-impl fmt::Display for Resolution {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::P480 => "480p",
-            Self::P576 => "576p",
-            Self::P720 => "720p",
-            Self::P1080 => "1080p",
-            Self::P2160 => "2160p",
-        })
-    }
-}
-
-impl fmt::Display for Modifier {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Remux => "remux",
-            Self::Disc => "disc",
-            Self::Raw => "raw",
-            Self::Screener => "screener",
-            Self::Regional => "regional",
-        })
-    }
-}
-
-impl fmt::Display for Codec {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Xvid => "xvid",
-            Self::Divx => "divx",
-            Self::Mpeg2 => "mpeg2",
-            Self::Vc1 => "vc1",
-            Self::H264 => "h264",
-            Self::H265 => "h265",
-            Self::H266 => "h266",
-            Self::Av1 => "av1",
-        })
-    }
 }
 
 impl fmt::Display for HardcodedSubs {

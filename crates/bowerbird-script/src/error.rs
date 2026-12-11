@@ -5,21 +5,21 @@ use rhai::{EvalAltResult, ParseError, Position};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ScriptErrorKind {
-    /// The source does not compile.
-    Syntax,
-    /// The script failed while running: a type error, a missing variable, a thrown value.
-    Runtime,
-    /// The script hit one of the limits in `ScriptSettings`.
-    Limit,
-    /// The entry function does not exist with that number of parameters.
-    MissingFunction,
-    /// The host's input could not be turned into Rhai values.
-    Input,
-    /// The script returned a value of the wrong shape.
-    Output,
+bowerbird_core::text_enum! {
+    pub enum ScriptErrorKind ("script error kind") {
+        /// The source does not compile.
+        Syntax = "syntax",
+        /// The script failed while running: a type error, a missing variable, a thrown value.
+        Runtime = "runtime",
+        /// The script hit one of the limits in `ScriptSettings`.
+        Limit = "limit",
+        /// The entry function does not exist with that number of parameters.
+        MissingFunction = "missing_function",
+        /// The host's input could not be turned into Rhai values.
+        Input = "input",
+        /// The script returned a value of the wrong shape.
+        Output = "output",
+    }
 }
 
 /// A script failure, located in the source where Rhai knows the spot.

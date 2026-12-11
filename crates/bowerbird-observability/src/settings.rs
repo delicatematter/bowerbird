@@ -27,12 +27,13 @@ impl SettingsSection for ObservabilitySettings {
     const KEY: &'static str = "observability";
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum LogFormat {
-    /// Text when stderr is a terminal, JSON otherwise.
-    #[default]
-    Auto,
-    Text,
-    Json,
+bowerbird_core::text_enum! {
+    #[derive(Default)]
+    pub enum LogFormat ("log format") {
+        /// Text when stderr is a terminal, JSON otherwise.
+        #[default]
+        Auto = "auto",
+        Text = "text",
+        Json = "json",
+    }
 }

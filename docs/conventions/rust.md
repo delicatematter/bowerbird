@@ -43,6 +43,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 - `enum` instead of a `bool` parameter whose meaning isn't obvious at the call site.
 - Take `&str`, `&[T]`, `Option<&T>`; never `&String`, `&Vec<T>`, `&Option<T>`.
 - Implement std traits (`FromStr`, `Display`, `From`, `Default`) rather than look-alike methods; `#[derive]` when possible.
+- A unit-variant enum that is stored or sent as one word uses `bowerbird_core::text_enum!`: serde, `as_str`, `Display` and `FromStr` share one spelling.
 - A trait only for generics or `dyn`; not to group methods. Extension traits end in `Ext`.
 - Prefer ownership and borrows over `Rc`/`Arc`; `Arc` for state shared across tasks is fine.
 - Names: `new`/`try_new`; getters `foo()`, `foo_mut()`, `set_foo()`, no `get_`; `as_`/`to_`/`into_` by cost; no abbreviations outsiders would not know.

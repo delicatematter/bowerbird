@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{LibraryId, PartId, ProfileId, WantId};
 use crate::part::{Part, PartState};
-use crate::text_enum::text_enum;
+use crate::text_enum;
 use crate::title::Title;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

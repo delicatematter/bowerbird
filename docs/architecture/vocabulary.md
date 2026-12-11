@@ -144,6 +144,7 @@ What the Parser reads from a Release name.
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. `Settings` is the loader that sections are claimed from. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | One crate's part of the Settings, under its own top-level key, e.g. `ServeSettings` at `serve`. |
+| Data dir | `PathsSettings::data_dir` | `paths.data_dir` | The directory every relative path in the Settings starts from. |
 | Secret | `Secret`, `SecretRef` | `secret` | A setting given by reference (`env` or `file`), resolved at startup and never printed. |
 | Effective settings | `Effective` | `settings_effective` | The Settings after every section is claimed: merged values with defaults, the Origin of each, and the composed schema. |
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |

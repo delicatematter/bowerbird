@@ -3,9 +3,11 @@
 //! [`SettingsSection`] and claims it with [`Settings::section`].
 
 mod operations;
+mod paths;
 mod secret;
 mod settings;
 
 pub use operations::register;
+pub use paths::PathsSettings;
 pub use secret::{Secret, SecretRef};
 pub use settings::{DEFAULT_FILE, Effective, Origin, Settings, SettingsError, SettingsSection};

@@ -21,6 +21,7 @@ const SERVER: &str = "server";
 const SETTINGS: &str = "settings";
 const SET: &str = "set";
 const SETTINGS_ENV: &str = "BOWERBIRD_SETTINGS";
+const SETTINGS_SCHEMA: &str = "settings-schema";
 /// Flags every operation subcommand already has, so no input property may become one.
 const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];
 const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
@@ -31,16 +32,35 @@ pub async fn run() -> anyhow::Result<()> {
         .collect();
     let (file, flags) = settings_args(&args);
     // Claiming a section resolves its secrets, which reads files: all of it is blocking.
-    let (observability_settings, serve_settings, registry) =
-        tokio::task::spawn_blocking(move || {
-            let mut settings = Settings::load(file.as_deref(), &flags)?;
-            let observability: ObservabilitySettings = settings.section()?;
-            let serve: ServeSettings = settings.section()?;
-            anyhow::Ok((observability, serve, crate::registry(settings)?))
-        })
-        .await??;
+    let loaded =
+        tokio::task::spawn_blocking(move || Loaded::new(Settings::load(file.as_deref(), &flags)?))
+            .await?;
+    let Loaded {
+        observability,
+        serve: serve_settings,
+        registry,
+    } = match loaded {
+        Ok(loaded) => loaded,
+        // The schema depends only on types, so defaults serve it: an agent needs it to
+        // repair the file that just failed.
+        Err(error) => {
+            let Ok(Ok(defaults)) =
+                tokio::task::spawn_blocking(|| Loaded::new(Settings::defaults()?)).await
+            else {
+                return Err(error);
+            };
+            let wanted = command(&defaults.registry)
+                .ok()
+                .and_then(|command| command.try_get_matches_from(&args).ok())
+                .and_then(|matches| matches.subcommand_name().map(str::to_owned));
+            if wanted.as_deref() != Some(SETTINGS_SCHEMA) {
+                return Err(error);
+            }
+            defaults
+        }
+    };
     // Lives until `run` returns: dropping it flushes pending error reports.
-    let observability = Observability::init(&observability_settings)?;
+    let observability = Observability::init(&observability)?;
     let matches = command(&registry)?.get_matches_from(args);
     let registry = Arc::new(registry);
     let Some((subcommand, sub)) = matches.subcommand() else {
@@ -73,6 +93,22 @@ pub async fn run() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&output)?);
             Ok(())
         }
+    }
+}
+
+struct Loaded {
+    observability: ObservabilitySettings,
+    serve: ServeSettings,
+    registry: Registry,
+}
+
+impl Loaded {
+    fn new(mut settings: Settings) -> anyhow::Result<Self> {
+        Ok(Self {
+            observability: settings.section()?,
+            serve: settings.section()?,
+            registry: crate::registry(settings)?,
+        })
     }
 }
 
@@ -260,7 +296,7 @@ mod tests {
 
     #[test]
     fn every_operation_is_a_subcommand() {
-        let registry = crate::registry(Settings::default()).unwrap();
+        let registry = crate::registry(Settings::defaults().unwrap()).unwrap();
         command(&registry).unwrap().debug_assert();
         let matches = command(&registry).unwrap().get_matches_from([
             "bowerbird",

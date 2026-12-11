@@ -3,8 +3,12 @@
 ### Each crate claims its own section
 **Chose:** a crate defines `<Area>Settings: SettingsSection` and the binary passes `settings.section()?` to its `register`; `Settings::finish` rejects top-level keys nobody claimed and composes the schema.
 **Over:** one `Settings` struct with a field per crate.
-**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built, so a broken settings file also breaks `settings_schema` in-process (`--server` still works).
-**Revisit if:** an agent needs the schema to repair a file it cannot load.
+**Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: the schema exists only after the registry is built. When the file fails to load, the CLI builds the registry from defaults for `settings-schema` alone, since the schema depends only on types and an agent needs it to repair the file.
+
+### One data dir, applied while a section is claimed
+**Chose:** `paths.data_dir`, claimed first; `SettingsSection::resolve_paths` joins each relative path onto it, so effective settings show the real paths.
+**Over:** each crate resolving paths itself at startup, or one setting per path with no shared root.
+**Because:** a deployment mounts one volume (`/data` in the image) and sets one value; the working directory there is `/`. Secret files are the exception: they are read while the file deserializes, before `data_dir` is known, so a relative one starts from the working directory.
 
 ### Settings load before the CLI is built
 **Chose:** read `--settings` and `--set` by hand from argv, load settings, build the registry, then let clap parse everything.

@@ -10,6 +10,9 @@ pub struct UnknownVariant {
     pub value: String,
 }
 
+/// The one way to write such an enum, in any crate. The calling crate depends on `serde`
+/// and `schemars`; extra derives (`PartialOrd`) go in the attributes.
+#[macro_export]
 macro_rules! text_enum {
     (
         $(#[$meta:meta])*
@@ -43,12 +46,12 @@ macro_rules! text_enum {
         }
 
         impl std::str::FromStr for $name {
-            type Err = $crate::text_enum::UnknownVariant;
+            type Err = $crate::UnknownVariant;
 
             fn from_str(text: &str) -> Result<Self, Self::Err> {
                 match text {
                     $($text => Ok(Self::$variant),)+
-                    _ => Err($crate::text_enum::UnknownVariant {
+                    _ => Err($crate::UnknownVariant {
                         what: $what,
                         value: text.to_owned(),
                     }),
@@ -57,5 +60,3 @@ macro_rules! text_enum {
         }
     };
 }
-
-pub(crate) use text_enum;

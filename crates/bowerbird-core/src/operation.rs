@@ -32,35 +32,15 @@ pub struct CallContext {
     pub caller: Caller,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ErrorKind {
-    InvalidInput,
-    NotFound,
-    Unauthenticated,
-    Forbidden,
-    Conflict,
-    Unavailable,
-    Internal,
-}
-
-impl ErrorKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::InvalidInput => "invalid_input",
-            Self::NotFound => "not_found",
-            Self::Unauthenticated => "unauthenticated",
-            Self::Forbidden => "forbidden",
-            Self::Conflict => "conflict",
-            Self::Unavailable => "unavailable",
-            Self::Internal => "internal",
-        }
-    }
-}
-
-impl fmt::Display for ErrorKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+crate::text_enum! {
+    pub enum ErrorKind ("error kind") {
+        InvalidInput = "invalid_input",
+        NotFound = "not_found",
+        Unauthenticated = "unauthenticated",
+        Forbidden = "forbidden",
+        Conflict = "conflict",
+        Unavailable = "unavailable",
+        Internal = "internal",
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::hash::Hash;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use crate::memory_cache::MemoryCache;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CacheSettings {
-    /// Each File cache is a directory under this one.
+    /// Each File cache is a directory under this one. Relative to paths.data_dir.
     pub dir: PathBuf,
     /// Cap per File cache. Enforced by the sweep, oldest files first, so a cache can
     /// overshoot until the next one.
@@ -37,13 +37,17 @@ impl Default for CacheSettings {
 
 impl bowerbird_settings::SettingsSection for CacheSettings {
     const KEY: &'static str = "cache";
+
+    fn resolve_paths(&mut self, data_dir: &Path) {
+        self.dir = data_dir.join(&self.dir);
+    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum CacheKind {
-    Memory,
-    File,
+bowerbird_core::text_enum! {
+    pub enum CacheKind ("cache kind") {
+        Memory = "memory",
+        File = "file",
+    }
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]

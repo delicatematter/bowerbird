@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::TitleId;
-use crate::text_enum::text_enum;
+use crate::text_enum;
 
 text_enum! {
     pub enum Kind ("kind") {
