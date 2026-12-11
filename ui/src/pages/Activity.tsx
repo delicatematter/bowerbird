@@ -132,24 +132,24 @@ function Steps({ job }: { job: JobSummary }) {
             {STAGE_LABEL[step.stage]} <span className="muted">· {step.step}</span>
           </span>
           {step.release_name && <code className="step-release">{step.release_name}</code>}
-          {refusals(step) ?? <span>{step.reason}</span>}
+          {ruleRejections(step) ?? <span>{step.reason}</span>}
         </li>
       ))}
     </ol>
   );
 }
 
-/** Which Rules refused a Release and why, from the Decide step's per-Rule decisions. */
-function refusals(step: StepResult) {
+/** Which Rules rejected a Release and why, from the Decide step's per-Rule decisions. */
+function ruleRejections(step: StepResult) {
   // `detail` is per-Step JSON with no schema; Decide's is the list of RuleDecisions.
   if (step.outcome !== "rejected" || !Array.isArray(step.detail)) return null;
-  const refused = (step.detail as RuleDecision[]).filter((rule) => rule.verdict === "reject");
-  if (refused.length === 0) return null;
+  const rejected = (step.detail as RuleDecision[]).filter((rule) => rule.verdict === "reject");
+  if (rejected.length === 0) return null;
   return (
-    <ul className="refusals">
-      {refused.map((rule) => (
+    <ul className="rule-rejections">
+      {rejected.map((rule) => (
         <li key={rule.rule}>
-          Refused by the <b>{rule.rule}</b> rule: {rule.reason}
+          Rejected by the <b>{rule.rule}</b> rule: {rule.reason}
         </li>
       ))}
     </ul>

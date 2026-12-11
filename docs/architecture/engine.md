@@ -133,7 +133,7 @@
 **Revisit if:** restarts are frequent enough that stalled Downloads are never given up.
 
 ### Refuse only what the Release is to blame for
-**Chose:** a Download that failed, stalled or vanished, came out under a quarter of the Release's size, or held no video the Matcher took for a Part refuses the Release. Naming, Placer and Processor failures still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the back-off searches the rest.
+**Chose:** a Download that failed, stalled or vanished, came out under a quarter of the Release's size, held no video the Matcher took for a Part, or that a Processor or Verify refused, refuses the Release. Naming, Placer and Processor errors still send the Part `needs_help`. A Download is removed only when nothing was placed from it; a Release placed for some Parts ends the Job, and the back-off searches the rest.
 **Over:** refusing on every failure after Fetch.
 **Because:** another Release cannot fix a broken naming template or a full disk, and refusing on those would burn through every Release before anyone looks. A placed file may share blocks with the Download, which keeps seeding.
-**Revisit if:** Processors learn to say a Release is bad (#146).
+**Revisit if:** a failure that goes `needs_help` turns out to be the Release's fault often enough to refuse.

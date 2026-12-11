@@ -18,7 +18,7 @@ engine:
   shadow: false
   poll_interval_seconds: 5
   start_spacing_seconds: 0
-  # Arrival's best Release stalls in the Stubs; give up on it soon.
+  # Gladiator's best Release stalls in the Stubs; give up on it soon.
   stall_unstarted_minutes: 2
   workspace_storage:
     filesystem: plain
