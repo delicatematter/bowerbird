@@ -1,6 +1,7 @@
 //! The path from issue #37: adding a Want sends `want_added` to a webhook sink and shows
-//! it in `event_list`; an inbound Webhook can add the Want.
+//! it in `event_list`; an inbound Webhook added after startup can add the Want.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,13 +9,14 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::http::HeaderMap;
 use axum::routing::post;
+use bowerbird_core::id::{WebhookId, WebhookSinkId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
-use bowerbird_events::{Events, EventsSettings, signature};
+use bowerbird_events::{Events, Webhook, WebhookSink, signature};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_store::{Store, StoreSettings};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 const SECRET: &str = "s3cret";
 
@@ -44,19 +46,13 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     );
     let receiver_url = listen(receiver).await.unwrap();
 
-    let settings: EventsSettings = serde_json::from_value(json!({
-        "webhook_sinks": {
-            "test": { "url": format!("{receiver_url}/hook"), "secret": { "file": secret_file } }
-        },
-        "webhooks": {
-            "add": {
-                "operation": "want_add",
-                "secret": { "file": secret_file },
-                "arguments": { "profile_id": "hd", "library_id": "films" }
-            }
-        }
+    let sinks: BTreeMap<WebhookSinkId, WebhookSink> = serde_json::from_value(json!({
+        "test": { "url": format!("{receiver_url}/hook"), "secret": { "file": secret_file } }
     }))
     .unwrap();
+    let (_sinks, sinks) = watch::channel(Arc::new(sinks));
+    // Starts empty: the Webhook arrives as an apply would bring it, after the router is built.
+    let (webhooks, webhooks_receiver) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::new(
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
@@ -73,11 +69,16 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     bowerbird_store::register(&mut registry, &store, &bus).unwrap();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
-    let events = Events::new(settings, store, bus, http);
+    let events = Events::new(webhooks_receiver, sinks, store, bus, http);
     events.start_sinks().await.unwrap();
-    let webhooks_url = listen(events.router(Arc::clone(&registry)).unwrap())
-        .await
-        .unwrap();
+    let webhooks_url = listen(events.router(Arc::clone(&registry))).await.unwrap();
+    let webhook: Webhook = serde_json::from_value(json!({
+        "operation": "want_add",
+        "secret": { "file": secret_file },
+        "arguments": { "profile_id": "hd", "library_id": "films" }
+    }))
+    .unwrap();
+    webhooks.send_replace(Arc::new(BTreeMap::from([(WebhookId::new("add"), webhook)])));
 
     // In through the inbound Webhook; the body's fields merge with its fixed arguments.
     let client = bowerbird_http::client_builder().unwrap().build().unwrap();

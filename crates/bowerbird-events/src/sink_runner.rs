@@ -64,14 +64,14 @@ pub(crate) async fn run(
 }
 
 /// A Sink seen for the first time starts at the newest Event, not at the whole history.
-pub(crate) async fn cursor(store: &Store, name: &str) -> Result<EventId, StoreError> {
-    let name = name.to_owned();
+pub(crate) async fn cursor(store: &Store, id: &str) -> Result<EventId, StoreError> {
+    let id = id.to_owned();
     store
         .call(move |connection| {
             let saved: Option<i64> = connection
                 .query_row(
                     "SELECT event_id FROM sink_cursor WHERE sink = ?1",
-                    [&name],
+                    [&id],
                     |row| row.get(0),
                 )
                 .optional()?;
@@ -81,20 +81,32 @@ pub(crate) async fn cursor(store: &Store, name: &str) -> Result<EventId, StoreEr
             let newest = event_log::last_id(connection)?.unwrap_or(EventId::new(0));
             connection.execute(
                 "INSERT INTO sink_cursor (sink, event_id) VALUES (?1, ?2)",
-                (&name, newest.get()),
+                (&id, newest.get()),
             )?;
             Ok(newest)
         })
         .await
 }
 
-async fn save(store: &Store, name: &str, cursor: EventId) -> Result<(), StoreError> {
-    let name = name.to_owned();
+/// So a Sink added again under the same id starts at the newest Event, not where the old
+/// one stopped.
+pub(crate) async fn forget(store: &Store, id: &str) -> Result<(), StoreError> {
+    let id = id.to_owned();
+    store
+        .call(move |connection| {
+            connection.execute("DELETE FROM sink_cursor WHERE sink = ?1", [&id])?;
+            Ok(())
+        })
+        .await
+}
+
+async fn save(store: &Store, id: &str, cursor: EventId) -> Result<(), StoreError> {
+    let id = id.to_owned();
     store
         .call(move |connection| {
             connection.execute(
                 "UPDATE sink_cursor SET event_id = ?2 WHERE sink = ?1",
-                (&name, cursor.get()),
+                (&id, cursor.get()),
             )?;
             Ok(())
         })

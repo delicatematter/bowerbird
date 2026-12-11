@@ -67,6 +67,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
     bowerbird_library::register(&mut registry, &store, libraries.clone())?;
+    let webhooks = config.kind::<bowerbird_events::Webhook>()?;
+    let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
     let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     // Settings sections have no validate hook; caught here rather than at the first Workspace.
@@ -85,7 +87,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         libraries,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
-    let events = Events::new(settings.section()?, store.clone(), bus, http);
+    let events = Events::new(webhooks, webhook_sinks, store.clone(), bus, http);
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     bowerbird_settings::register(&mut registry, settings.finish()?)?;

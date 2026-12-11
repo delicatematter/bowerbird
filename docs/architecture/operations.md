@@ -29,3 +29,8 @@
 **Over:** everything as `isError` results.
 **Because:** the model reads tool results and can react to bad input or a missing Want; it cannot fix our bugs.
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
+
+### Secret inputs are `writeOnly` in the schema
+**Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`; the CLI turns it into `--<input>-stdin` or `BOWERBIRD_<INPUT>` and refuses it in `--json`.
+**Over:** a core newtype for secret strings, or a list of names in the CLI.
+**Because:** `writeOnly` is standard JSON Schema, so agents reading REST and MCP schemas see the same mark the CLI acts on, with no new type. A flag would put the value in `ps` and shell history.

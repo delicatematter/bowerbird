@@ -56,6 +56,7 @@ struct Inner {
     store: Store,
     session_days: u32,
     secure_cookies: bool,
+    public_host: Option<String>,
     oidc: Option<Oidc>,
     allow_anonymous: bool,
     // Only ever goes from false to true: removing the last user must not reopen the server.
@@ -99,7 +100,10 @@ impl Auth {
             inner: Arc::new(Inner {
                 store,
                 session_days: settings.session_days,
-                secure_cookies: public_url.is_some_and(|url| url.scheme() == "https"),
+                secure_cookies: public_url
+                    .as_ref()
+                    .is_some_and(|url| url.scheme() == "https"),
+                public_host: public_url.and_then(|url| url.host_str().map(str::to_owned)),
                 configured: AtomicBool::new(oidc.is_some()),
                 oidc,
                 allow_anonymous: settings.allow_anonymous,
@@ -127,6 +131,11 @@ impl Auth {
     /// `auth.allow_anonymous`: `serve` may bind any address while nobody can sign in.
     pub fn allow_anonymous(&self) -> bool {
         self.inner.allow_anonymous
+    }
+
+    /// The host of `public_url`.
+    pub fn public_host(&self) -> Option<&str> {
+        self.inner.public_host.as_deref()
     }
 
     /// Whether anyone can sign in: a user exists or OIDC is set. Until then HTTP callers

@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
@@ -7,55 +6,64 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
+use bowerbird_config::KindReceiver;
+use bowerbird_core::id::WebhookId;
+use bowerbird_core::operation::JsonObject;
+use bowerbird_core::{CallContext, Caller, ConfigKind, ErrorKind, OperationError, Registry};
 use bowerbird_rest::ApiError;
+use bowerbird_settings::Secret;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::events_settings::WebhookSettings;
 use crate::signature;
 
 pub const WEBHOOKS_PATH: &str = "/api/v1/webhooks";
 
-#[derive(Debug, thiserror::Error)]
-#[error("webhook {webhook} calls {operation}, which is not an Operation")]
-pub struct UnknownOperation {
-    pub webhook: String,
+/// An inbound HTTP trigger at `POST /api/v1/webhooks/<id>` that calls an Operation,
+/// defined in `config/webhooks/<id>.yaml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Webhook {
+    /// The Operation a request calls, e.g. `want_add`.
     pub operation: String,
+    /// A request proves it knows this with `Authorization: Bearer <secret>` or an
+    /// `X-Bowerbird-Signature` over the body.
+    pub secret: Secret,
+    /// Fixed arguments, merged over the request body's JSON object; these win.
+    #[serde(default)]
+    pub arguments: JsonObject,
 }
 
-struct Webhooks {
+impl ConfigKind for Webhook {
+    const KEY: &'static str = "webhook";
+    const FOLDER: &'static str = "webhooks";
+    type Id = WebhookId;
+}
+
+struct Inbound {
     registry: Arc<Registry>,
-    webhooks: BTreeMap<String, WebhookSettings>,
+    webhooks: KindReceiver<Webhook>,
 }
 
 /// Authenticates by the Webhook's own secret, so mount it outside the server's auth layer.
-pub(crate) fn router(
-    registry: Arc<Registry>,
-    webhooks: BTreeMap<String, WebhookSettings>,
-) -> Result<Router, UnknownOperation> {
-    for (name, webhook) in &webhooks {
-        if registry.get(&webhook.operation).is_none() {
-            return Err(UnknownOperation {
-                webhook: name.clone(),
-                operation: webhook.operation.clone(),
-            });
-        }
-    }
-    Ok(Router::new()
-        .route(&format!("{WEBHOOKS_PATH}/{{name}}"), post(receive))
-        .with_state(Arc::new(Webhooks { registry, webhooks })))
+/// Reads `webhooks` on every request, so an apply takes effect at once.
+pub(crate) fn router(registry: Arc<Registry>, webhooks: KindReceiver<Webhook>) -> Router {
+    Router::new()
+        .route(&format!("{WEBHOOKS_PATH}/{{id}}"), post(receive))
+        .with_state(Arc::new(Inbound { registry, webhooks }))
 }
 
 async fn receive(
-    State(state): State<Arc<Webhooks>>,
-    Path(name): Path<String>,
+    State(state): State<Arc<Inbound>>,
+    Path(id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    // One answer for an unknown name and a wrong secret, so names cannot be probed.
-    let webhook = state
-        .webhooks
-        .get(&name)
+    let webhooks = Arc::clone(&state.webhooks.borrow());
+    // One answer for an unknown id and a wrong secret, so ids cannot be probed.
+    let webhook = webhooks
+        .get(&WebhookId::new(id.as_str()))
         .filter(|webhook| authenticated(webhook.secret.expose(), &headers, &body))
         .ok_or_else(|| {
             OperationError::new(
@@ -82,7 +90,7 @@ async fn receive(
     };
     args.extend(webhook.arguments.clone());
     let context = CallContext {
-        caller: Caller::Webhook { name },
+        caller: Caller::Webhook { name: id },
     };
     let output = state
         .registry

@@ -25,12 +25,16 @@ use tokio::signal::{self, unix::SignalKind};
 pub struct ServeSettings {
     /// Address REST and MCP listen on.
     pub listen: SocketAddr,
+    /// `Host` headers MCP over HTTP accepts besides loopback and the host of
+    /// `auth.public_url`, e.g. `server` or `server:7979`. REST takes any.
+    pub mcp_allowed_hosts: Vec<String>,
 }
 
 impl Default for ServeSettings {
     fn default() -> Self {
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
+            mcp_allowed_hosts: Vec::new(),
         }
     }
 }
@@ -57,7 +61,7 @@ pub async fn serve(
             bail!(
                 "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
                  could call every operation. Add a user first (bowerbird user-add --name <name> \
-                 --password <password>), configure auth.oidc, listen on a loopback address, or, \
+                 --password-stdin), configure auth.oidc, listen on a loopback address, or, \
                  behind a proxy that authenticates, set auth.allow_anonymous"
             );
         }
@@ -67,10 +71,12 @@ pub async fn serve(
              call every operation. Only safe behind a proxy that authenticates"
         );
     }
-    let webhooks = events.router(Arc::clone(&registry))?;
+    let webhooks = events.router(Arc::clone(&registry));
+    let mut mcp_hosts = settings.mcp_allowed_hosts;
+    mcp_hosts.extend(auth.public_host().map(str::to_owned));
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
-        .nest_service("/mcp", McpServer::new(registry).http_service())
+        .nest_service("/mcp", McpServer::new(registry).http_service(&mcp_hosts))
         .fallback(bowerbird_ui::serve)
         .layer(middleware::from_fn_with_state(
             auth.clone(),

@@ -127,6 +127,8 @@ config_id! {
     IndexerId,
     ProfileId,
     LibraryId,
+    WebhookId,
+    WebhookSinkId,
 }
 
 #[cfg(test)]

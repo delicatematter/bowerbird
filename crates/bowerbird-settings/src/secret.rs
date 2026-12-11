@@ -17,9 +17,10 @@ pub enum SecretRef {
     File(PathBuf),
 }
 
-/// A secret resolved while its section loads, so a missing one fails at startup and names
-/// its key. Serializes as its reference and debug-prints without the value.
-#[derive(Clone)]
+/// A secret resolved as it deserializes, in a settings section or a Config item, so a
+/// missing one fails at load and names its key. Serializes as its reference and
+/// debug-prints without the value.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Secret {
     reference: SecretRef,
     value: String,

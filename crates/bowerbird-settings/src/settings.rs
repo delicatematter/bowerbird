@@ -418,12 +418,6 @@ mod tests {
         password: Option<Secret>,
     }
 
-    impl PartialEq for Secret {
-        fn eq(&self, other: &Self) -> bool {
-            self.reference() == other.reference()
-        }
-    }
-
     impl Default for ServeSettings {
         fn default() -> Self {
             Self {

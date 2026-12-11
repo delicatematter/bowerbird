@@ -1,6 +1,8 @@
 //! The CLI surface. Besides `serve` and `mcp`, every registered operation is a subcommand,
 //! generated from its input schema: top-level properties become `--flags`, anything
-//! nested goes through `--json`.
+//! nested goes through `--json`. A secret input (`writeOnly` in the schema) is never a
+//! flag, which `ps` and shell history would show: it comes from `--<input>-stdin` or
+//! `BOWERBIRD_<INPUT>`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +29,8 @@ const TOKEN_ENV: &str = "BOWERBIRD_TOKEN";
 /// Flags every operation subcommand already has, so no input property may become one.
 const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];
 const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
+const RESERVED_ENV: [&str; 3] = [SETTINGS_ENV, SERVER_ENV, TOKEN_ENV];
+const SERVER_ENV: &str = "BOWERBIRD_SERVER";
 
 pub async fn run() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args_os()
@@ -96,7 +100,7 @@ pub async fn run() -> anyhow::Result<()> {
             let spec = registry
                 .get(&name)
                 .with_context(|| format!("no operation named {name}"))?;
-            let args = arguments(spec, sub)?;
+            let args = arguments(spec, sub).await?;
             let output = match sub.get_one::<String>(SERVER) {
                 Some(server) => call_remote(server, &name, &args).await?,
                 None => {
@@ -214,7 +218,7 @@ fn operation_command(spec: &OperationSpec) -> anyhow::Result<Command> {
         .arg(
             Arg::new(SERVER)
                 .long(SERVER)
-                .env("BOWERBIRD_SERVER")
+                .env(SERVER_ENV)
                 .help("Call the operation on a running server (base URL) instead of in-process"),
         );
     for (name, schema) in properties(spec) {
@@ -228,9 +232,24 @@ fn operation_command(spec: &OperationSpec) -> anyhow::Result<Command> {
         let help = schema
             .get("description")
             .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        command = command.arg(Arg::new(name.clone()).long(flag).help(help));
+            .unwrap_or_default();
+        if is_secret(schema) {
+            let env = secret_env(name);
+            if RESERVED_ENV.contains(&env.as_str()) {
+                bail!(
+                    "operation {}: secret input {name} collides with the CLI's {env}; rename the input",
+                    spec.name
+                );
+            }
+            command = command.arg(
+                Arg::new(name.clone())
+                    .long(format!("{flag}-stdin"))
+                    .action(ArgAction::SetTrue)
+                    .help(format!("Read {name} from stdin, or set {env}. {help}")),
+            );
+        } else {
+            command = command.arg(Arg::new(name.clone()).long(flag).help(help.to_owned()));
+        }
     }
     Ok(command)
 }
@@ -243,7 +262,15 @@ fn properties(spec: &OperationSpec) -> impl Iterator<Item = (&String, &Value)> {
         .flatten()
 }
 
-fn arguments(spec: &OperationSpec, matches: &ArgMatches) -> anyhow::Result<Value> {
+fn is_secret(schema: &Value) -> bool {
+    schema.get("writeOnly") == Some(&Value::Bool(true))
+}
+
+fn secret_env(name: &str) -> String {
+    format!("BOWERBIRD_{}", name.to_ascii_uppercase())
+}
+
+async fn arguments(spec: &OperationSpec, matches: &ArgMatches) -> anyhow::Result<Value> {
     let mut object = match matches.get_one::<String>("json") {
         Some(json) => match serde_json::from_str(json).context("--json")? {
             Value::Object(object) => object,
@@ -252,11 +279,38 @@ fn arguments(spec: &OperationSpec, matches: &ArgMatches) -> anyhow::Result<Value
         None => Map::new(),
     };
     for (name, schema) in properties(spec) {
-        if let Some(raw) = matches.get_one::<String>(name) {
+        if is_secret(schema) {
+            if object.contains_key(name) {
+                bail!(
+                    "{name} is secret: pass it with --{}-stdin or {}, not --json",
+                    name.replace('_', "-"),
+                    secret_env(name)
+                );
+            }
+            let value = if matches.get_flag(name) {
+                Some(read_stdin_line().await?)
+            } else {
+                std::env::var(secret_env(name)).ok()
+            };
+            if let Some(value) = value {
+                object.insert(name.clone(), Value::String(value));
+            }
+        } else if let Some(raw) = matches.get_one::<String>(name) {
             object.insert(name.clone(), flag_value(schema, raw));
         }
     }
     Ok(Value::Object(object))
+}
+
+/// One line, without its line ending, so `echo secret |` works.
+async fn read_stdin_line() -> anyhow::Result<String> {
+    let line = tokio::task::spawn_blocking(|| {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).map(|_| line)
+    })
+    .await?
+    .context("reading stdin")?;
+    Ok(line.trim_end_matches(['\n', '\r']).to_owned())
 }
 
 /// A flag is a string unless its schema says otherwise, so `--name 5` stays `"5"`.
@@ -365,5 +419,44 @@ mod tests {
         registry.register(Shadow).unwrap();
         let error = command(&registry).unwrap_err().to_string();
         assert!(error.contains("--json"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_secret_input_is_refused_in_json() {
+        use bowerbird_core::{Operation, OperationError};
+
+        #[derive(serde::Deserialize, schemars::JsonSchema)]
+        struct Input {
+            #[expect(dead_code, reason = "only its schema matters")]
+            #[schemars(extend("writeOnly" = true))]
+            api_key: String,
+        }
+        struct Login;
+        impl Operation for Login {
+            const NAME: &'static str = "login";
+            const DESCRIPTION: &'static str = "";
+            type Input = Input;
+            type Output = ();
+            async fn call(&self, _: CallContext, _: Input) -> Result<(), OperationError> {
+                Ok(())
+            }
+        }
+        let mut registry = Registry::default();
+        registry.register(Login).unwrap();
+        let command = command(&registry).unwrap();
+        assert!(
+            command
+                .clone()
+                .try_get_matches_from(["bowerbird", "login", "--api-key", "x"])
+                .is_err()
+        );
+        let matches =
+            command.get_matches_from(["bowerbird", "login", "--json", r#"{"api_key": "x"}"#]);
+        let spec = registry.get("login").unwrap();
+        let error = arguments(spec, matches.subcommand_matches("login").unwrap())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("--api-key-stdin"), "{error}");
     }
 }

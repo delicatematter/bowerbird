@@ -223,9 +223,9 @@ What the Parser reads from a Release name.
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
 | Sink cursor | | `sink_cursor` | The last Event a Sink is done with, delivered or skipped. |
-| Webhook | `WebhookSettings` | `webhook` | An inbound HTTP trigger that calls an Operation. |
-| Events | `Events`, `EventsSettings` | `events` | What `serve` runs beside the registry: the Sinks and inbound Webhooks; settings section `events`. Not a list of Events. |
-| Webhook sink | `WebhookSink` | `webhook_sink` | A Sink that POSTs Events to a URL. |
+| Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
+| Events | `Events` | | What `serve` runs beside the registry: the Sinks and inbound Webhooks. Not a list of Events. |
+| Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink` | A Sink that POSTs Events to a URL. Defined in config. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
@@ -233,12 +233,13 @@ What the Parser reads from a Release name.
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. `Settings` is the loader that sections are claimed from. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | One crate's part of the Settings, under its own top-level key, e.g. `ServeSettings` at `serve`. |
 | Data dir | `PathsSettings::data_dir` | `paths.data_dir` | The directory every relative path in the Settings starts from. |
-| Secret | `Secret`, `SecretRef` | `secret` | A setting given by reference (`env` or `file`), resolved at startup and never printed. |
+| Secret | `Secret`, `SecretRef` | `secret` | A setting or Config field given by reference (`env` or `file`), resolved when it loads and never printed. |
+| Secret input | | `writeOnly` | An Operation input the CLI never takes as a flag, marked `writeOnly: true` in its schema. |
 | Effective settings | `Effective` | `settings_effective` | The Settings after every section is claimed: merged values with defaults, the Origin of each, and the composed schema. |
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
-| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. Crate `bowerbird-config`. |
+| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, Libraries, Webhooks, Webhook sinks), changed by plan and apply. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name without `.yaml`. |
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |

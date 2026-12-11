@@ -53,6 +53,7 @@ pub struct UserAddInput {
     pub name: String,
     /// At least 8 characters. A user needs a password, an OIDC subject, or both.
     #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
     /// The `sub` claim your OIDC provider issues for this person; the sign-in page shows
     /// it to anyone not linked yet.
