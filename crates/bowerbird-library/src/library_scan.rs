@@ -1,21 +1,29 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
+use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, Kind, Library, Operation, OperationError,
+    ParsedRelease,
 };
+use bowerbird_parser::SeriesParser;
 use bowerbird_store::{Store, StoreError, event_log};
+use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::film_matcher::{FilmMatcher, Unmatchable, is_disc_folder, is_video};
-use crate::media_file::{self, Adopted, Adoption, Found, LibraryPath};
+use crate::episode_matcher::EpisodeMatcher;
+use crate::film_matcher::{
+    FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
+};
+use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +33,7 @@ pub struct LibraryScanInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryScanOutput {
+    /// One per Part: a multi-episode file is listed once for each episode it holds.
     pub adopted: Vec<Adopted>,
     /// Files already recorded by an earlier scan or placement.
     pub known: u32,
@@ -45,10 +54,12 @@ pub struct LibraryScan {
 
 impl Operation for LibraryScan {
     const NAME: &'static str = "library_scan";
-    const DESCRIPTION: &'static str = "Adopt the films already in a Library: match each film \
-        folder to a Title (creating it if none matches), record its video file as a media \
-        file and mark the Part available. Reads the Library, never changes it. Safe to rerun; \
-        files recorded before are counted as known. Lists what it could not match and why.";
+    const DESCRIPTION: &'static str = "Adopt the films and episodes already in a Library: \
+        match each film or show folder to a Title (creating it if none matches), record its \
+        video files as media files and mark their Parts available. An episode's season and \
+        number come from its file name or season folder. Reads the Library, never changes \
+        it. Safe to rerun; files recorded before are counted as known. Lists what it could \
+        not match and why.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -65,29 +76,12 @@ impl Operation for LibraryScan {
             )
             .with_hint("config_list with kind library shows the Libraries and their errors"));
         };
-        // Only film folders are read so far; a show Library's would adopt nonsense.
-        if !library.holds(Kind::Film) {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "library_id: Library {} holds no films; its kinds are {}",
-                    input.library_id,
-                    library
-                        .kinds
-                        .iter()
-                        .map(|kind| kind.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            )
-            .with_hint(
-                "library_scan reads film folders only; add film to its kinds or scan a film Library",
-            ));
-        }
         let started = Instant::now();
-        let root = library.path;
+        let Library {
+            path: root, kinds, ..
+        } = library;
         // Off the store's lock: only the adoption below holds it.
-        let walked = tokio::task::spawn_blocking(move || walk(&root, FilmMatcher))
+        let walked = tokio::task::spawn_blocking(move || walk(&root, &kinds))
             .await
             .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
         let walk_ms = started.elapsed().as_millis();
@@ -97,7 +91,14 @@ impl Operation for LibraryScan {
         let adoption = self
             .store
             .call(move |connection| {
-                record_scan(connection, &bus, &library_id, walked.found, unmatched)
+                record_scan(
+                    connection,
+                    &bus,
+                    &library_id,
+                    walked.films,
+                    walked.shows,
+                    unmatched,
+                )
             })
             .await?;
         tracing::info!(
@@ -123,11 +124,12 @@ fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
     library_id: &LibraryId,
-    found: Vec<Found>,
+    films: Vec<FoundFilm>,
+    shows: Vec<FoundShow>,
     unmatched: u32,
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
-    let adoption = media_file::adopt(&transaction, library_id, found)?;
+    let adoption = media_file::adopt(&transaction, library_id, films, shows)?;
     let titles: BTreeSet<_> = adoption.adopted.iter().map(|a| a.title_id).collect();
     let event = Event::LibraryScanned {
         library_id: library_id.clone(),
@@ -163,59 +165,111 @@ impl From<WalkError> for OperationError {
 
 #[derive(Debug, Default)]
 struct Walked {
-    found: Vec<Found>,
+    films: Vec<FoundFilm>,
+    shows: Vec<FoundShow>,
     unmatched: Vec<Unmatched>,
 }
 
-/// One level of film folders under the root, plus films loose at the root. Subfolders of
-/// a film folder hold extras, so they are not entered.
-fn walk(root: &Path, matcher: FilmMatcher) -> Result<Walked, WalkError> {
+impl Walked {
+    fn unmatched(&mut self, path: impl Into<String>, reason: Unmatchable) {
+        let path = LibraryPath::new(path);
+        self.unmatched.push(Unmatched { path, reason });
+    }
+}
+
+/// `Season 01`, `Season 1`, `S01`, `Specials`: the season a show's subfolder holds.
+static SEASON_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"(?i)^(?:(?:season|series|s)[ ._-]*(?P<season>\d{1,4})|(?P<specials>specials?))$")
+});
+
+/// `S01E02`, `1x02` or an air date: a file names an episode, so its folder is a show's.
+static EPISODE_MARK: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?i)(?:^|[^a-z0-9])(?:s\d{1,4}e\d{1,4}|\d{1,2}x\d{2,3}|(?:19|20)\d\d[-._]\d\d[-._]\d\d)(?:[^0-9]|$)",
+    )
+});
+
+fn season_folder(name: &str) -> Option<u32> {
+    let found = SEASON_FOLDER.captures(name)?;
+    if found.name("specials").is_some() {
+        return Some(0);
+    }
+    found["season"].parse().ok()
+}
+
+/// One level of film or show folders under the root, plus films loose at the root. The
+/// Library's Kinds decide: with films and shows both, a folder holding a season folder or
+/// a file named like an episode is a show's. A film folder's subfolders hold extras, as
+/// do a show folder's other than its season folders, so they are not entered.
+fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
+    let films = kinds.contains(&Kind::Film);
+    let shows: Vec<Kind> = kinds.iter().copied().filter(|k| k.is_show()).collect();
     let mut walked = Walked::default();
     for entry in entries(root).map_err(|source| WalkError {
         path: root.to_owned(),
         source,
     })? {
         let Some(name) = entry.name.to_str() else {
-            walked.unmatched.push(Unmatched {
-                path: LibraryPath::new(entry.name.to_string_lossy()),
-                reason: Unmatchable::NotUtf8,
-            });
+            walked.unmatched(entry.name.to_string_lossy(), Unmatchable::NotUtf8);
             continue;
         };
         if entry.is_dir {
-            folder(root, name, matcher, &mut walked);
+            let Ok(inside) = entries(&root.join(name)) else {
+                walked.unmatched(name, Unmatchable::Unreadable);
+                continue;
+            };
+            if !shows.is_empty() && (!films || looks_like_show(&inside)) {
+                show_folder(root, name, inside, &shows, &mut walked);
+            } else {
+                film_folder(name, inside, &mut walked);
+            }
         } else if is_video(Path::new(name)) {
-            let path = LibraryPath::new(name);
-            match matcher.identify(None, name) {
-                Ok(film) => walked.found.push(Found {
-                    path,
+            if !films || (!shows.is_empty() && EPISODE_MARK.is_match(name)) {
+                walked.unmatched(name, Unmatchable::NoShowFolder);
+                continue;
+            }
+            match FilmMatcher.identify(None, name) {
+                Ok(film) => walked.films.push(FoundFilm {
+                    path: LibraryPath::new(name),
                     bytes: entry.bytes,
                     film,
                 }),
-                Err(reason) => walked.unmatched.push(Unmatched { path, reason }),
+                Err(reason) => walked.unmatched(name, reason),
             }
         }
     }
     Ok(walked)
 }
 
-fn folder(root: &Path, name: &str, matcher: FilmMatcher, walked: &mut Walked) {
-    let unmatched = |reason| Unmatched {
-        path: LibraryPath::new(name),
-        reason,
-    };
-    let Ok(entries) = entries(&root.join(name)) else {
-        walked.unmatched.push(unmatched(Unmatchable::Unreadable));
-        return;
-    };
-    let disc = entries
-        .iter()
-        .any(|entry| entry.is_dir && entry.name.to_str().is_some_and(is_disc_folder));
+fn looks_like_show(inside: &[Entry]) -> bool {
+    inside.iter().any(|entry| {
+        let Some(name) = entry.name.to_str() else {
+            return false;
+        };
+        if entry.is_dir {
+            season_folder(name).is_some()
+        } else {
+            is_video(Path::new(name)) && EPISODE_MARK.is_match(name)
+        }
+    })
+}
+
+fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
+    let disc = entries.iter().any(|entry| {
+        let Some(entry_name) = entry.name.to_str() else {
+            return false;
+        };
+        if entry.is_dir {
+            is_disc_folder(entry_name)
+        } else {
+            is_disc_file(entry_name)
+        }
+    });
     let mut videos: Vec<Entry> = entries
         .into_iter()
         .filter(|entry| {
             let path = Path::new(&entry.name);
-            !entry.is_dir && is_video(path)
+            !entry.is_dir && is_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
         })
         .collect();
     // Largest first: that one is the film, any other is a second cut or a stray.
@@ -227,33 +281,142 @@ fn folder(root: &Path, name: &str, matcher: FilmMatcher, walked: &mut Walked) {
         } else {
             Unmatchable::NoVideo
         };
-        walked.unmatched.push(unmatched(reason));
+        walked.unmatched(name, reason);
         return;
     };
     for extra in videos {
-        let path = LibraryPath::new(format!("{name}/{}", extra.name.to_string_lossy()));
-        walked.unmatched.push(Unmatched {
-            path,
-            reason: Unmatchable::ExtraVideo,
-        });
+        let path = format!("{name}/{}", extra.name.to_string_lossy());
+        walked.unmatched(path, Unmatchable::ExtraVideo);
     }
     let Some(file) = film.name.to_str() else {
         let path = format!("{name}/{}", film.name.to_string_lossy());
-        walked.unmatched.push(Unmatched {
-            path: LibraryPath::new(path),
-            reason: Unmatchable::NotUtf8,
-        });
+        walked.unmatched(path, Unmatchable::NotUtf8);
         return;
     };
-    let path = LibraryPath::new(format!("{name}/{file}"));
-    match matcher.identify(Some(name), file) {
-        Ok(identified) => walked.found.push(Found {
-            path,
+    let path = format!("{name}/{file}");
+    match FilmMatcher.identify(Some(name), file) {
+        Ok(identified) => walked.films.push(FoundFilm {
+            path: LibraryPath::new(path),
             bytes: film.bytes,
             film: identified,
         }),
-        Err(reason) => walked.unmatched.push(Unmatched { path, reason }),
+        Err(reason) => walked.unmatched(path, reason),
     }
+}
+
+/// A video in a show folder as walked, before the Episode matcher names its Parts; one
+/// that it names becomes a `FoundEpisode`.
+struct EpisodeFile {
+    path: String,
+    bytes: u64,
+    season: Option<u32>,
+    parsed: ParsedRelease,
+}
+
+/// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
+/// in season folders or loose in the show's.
+fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walked: &mut Walked) {
+    let mut files = Vec::new();
+    let mut add = |folder: &str, entry: Entry, season, walked: &mut Walked| {
+        let Some(file) = entry.name.to_str() else {
+            let path = format!("{folder}/{}", entry.name.to_string_lossy());
+            walked.unmatched(path, Unmatchable::NotUtf8);
+            return;
+        };
+        if entry.is_dir || !is_video(Path::new(file)) {
+            return;
+        }
+        files.push(EpisodeFile {
+            path: format!("{folder}/{file}"),
+            bytes: entry.bytes,
+            season,
+            parsed: SeriesParser.parse(file),
+        });
+    };
+    for entry in inside {
+        let season = entry
+            .is_dir
+            .then(|| entry.name.to_str().and_then(season_folder))
+            .flatten();
+        let Some(season) = season else {
+            add(name, entry, None, walked);
+            continue;
+        };
+        let folder = format!("{name}/{}", entry.name.to_string_lossy());
+        let Ok(season_files) = entries(&root.join(&folder)) else {
+            walked.unmatched(folder, Unmatchable::Unreadable);
+            continue;
+        };
+        for file in season_files {
+            add(&folder, file, Some(season), walked);
+        }
+    }
+    if files.is_empty() {
+        walked.unmatched(name, Unmatchable::NoVideo);
+        return;
+    }
+    let kind = show_kind(shows, &files);
+    // Largest first: of two files for one episode, the larger is the episode.
+    files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
+    let mut taken = HashSet::new();
+    let mut episodes = Vec::new();
+    for file in files {
+        match EpisodeMatcher.identify(kind, file.season, &file.parsed) {
+            Ok(mut parts) => {
+                // A multi-episode file still holds the episodes no larger file took.
+                parts.retain(|part| !taken.contains(part));
+                if parts.is_empty() {
+                    walked.unmatched(file.path, Unmatchable::ExtraVideo);
+                    continue;
+                }
+                taken.extend(parts.iter().cloned());
+                episodes.push(FoundEpisode {
+                    path: LibraryPath::new(file.path),
+                    bytes: file.bytes,
+                    parts,
+                    quality: file.parsed.quality,
+                    revision: file.parsed.revision,
+                });
+            }
+            Err(reason) => walked.unmatched(file.path, reason),
+        }
+    }
+    if episodes.is_empty() {
+        return;
+    }
+    episodes.sort_by(|a, b| a.path.cmp(&b.path));
+    let (show, year) = match named_folder(name) {
+        Some((show, year)) => (show, Some(year)),
+        None => (name.trim().to_owned(), None),
+    };
+    walked.shows.push(FoundShow {
+        folder: LibraryPath::new(name),
+        kind,
+        name: show,
+        year,
+        episodes,
+    });
+}
+
+/// Which show Kind a new Title gets: the Library's only one, else what the names say. A
+/// wrong guess costs little: the Want and the match set the Kind.
+fn show_kind(shows: &[Kind], files: &[EpisodeFile]) -> Kind {
+    let holds = |kind| shows.contains(&kind);
+    let numbered = |file: &&EpisodeFile| !file.parsed.numbers.is_empty();
+    if let [only] = shows {
+        return *only;
+    }
+    let mut unnumbered = files.iter().filter(|file| !numbered(file));
+    if holds(Kind::DailyShow) && unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
+        return Kind::DailyShow;
+    }
+    if holds(Kind::Anime) && unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
+        return Kind::Anime;
+    }
+    if holds(Kind::Series) {
+        return Kind::Series;
+    }
+    shows.first().copied().unwrap_or(Kind::Series)
 }
 
 struct Entry {
@@ -287,8 +450,10 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::ProfileId;
-    use bowerbird_core::{EventBus, Kind, PartState, Scope};
+    use bowerbird_core::FileNumbering;
+    use bowerbird_core::id::{ProfileId, TitleId};
+    use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
+    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope};
     use bowerbird_store::StoreSettings;
     use bowerbird_store::want::{self, NewWant};
 
@@ -302,13 +467,29 @@ mod tests {
     }
 
     async fn scan(store: &Store, bus: &EventBus, root: &Path) -> (Adoption, Vec<Unmatched>) {
-        let walked = walk(root, FilmMatcher).unwrap();
+        scan_kinds(store, bus, root, Kind::ALL).await
+    }
+
+    async fn scan_kinds(
+        store: &Store,
+        bus: &EventBus,
+        root: &Path,
+        kinds: &[Kind],
+    ) -> (Adoption, Vec<Unmatched>) {
+        let walked = walk(root, kinds).unwrap();
         let library_id = LibraryId::new("films");
         let bus = bus.clone();
         let unmatched = u32::try_from(walked.unmatched.len()).unwrap();
         let adoption = store
             .call(move |connection| {
-                record_scan(connection, &bus, &library_id, walked.found, unmatched)
+                record_scan(
+                    connection,
+                    &bus,
+                    &library_id,
+                    walked.films,
+                    walked.shows,
+                    unmatched,
+                )
             })
             .await
             .unwrap();
@@ -335,6 +516,9 @@ mod tests {
         touch(&root, "Home Videos/birthday.mp4", 100);
         touch(&root, "Silver Tide (2009)/Silver Tide (2009).ISO", 2500);
         touch(&root, "Brazil (1985)/VIDEO_TS/VTS_01_1.VOB", 1000);
+        touch(&root, "Fight Club (1999)/VIDEO_TS.VOB", 10);
+        touch(&root, "Fight Club (1999)/VTS_01_1.VOB", 1000);
+        touch(&root, "Fight Club (1999)/vts_01_2.vob", 900);
         touch(&root, ".DS_Store", 1);
 
         let settings = StoreSettings {
@@ -391,6 +575,7 @@ mod tests {
             vec![
                 ("Brazil (1985)", Unmatchable::DiscFolder),
                 ("Empty (2020)", Unmatchable::NoVideo),
+                ("Fight Club (1999)", Unmatchable::DiscFolder),
                 ("Heat (1995)/Heat (1995) [DVD].avi", Unmatchable::ExtraVideo),
                 ("Home Videos/birthday.mp4", Unmatchable::NoYear),
             ]
@@ -409,7 +594,7 @@ mod tests {
             titles: adopted,
             adopted,
             known,
-            unmatched: 4,
+            unmatched: 5,
         };
         assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 
@@ -433,5 +618,412 @@ mod tests {
             .iter()
             .filter(|e| e.event.name() == "library_scanned");
         assert_eq!(scans.count(), 2, "one Event per scan, in the log too");
+    }
+
+    fn numbered(season: u32, number: u32) -> FileNumbering {
+        FileNumbering::Numbered(PartNumber { season, number })
+    }
+
+    /// Paths as a Sonarr Library holds them, in a Library of every Kind.
+    #[test]
+    fn reads_show_folders() {
+        type Show = (&'static str, Option<u16>, Vec<FileNumbering>);
+        let cases: Vec<(&str, Result<Show, Unmatchable>)> = vec![
+            (
+                "Severance (2022)/Season 01/Severance (2022) - S01E01 - Good News About Hell [WEBDL-2160p].mkv",
+                Ok(("Severance", Some(2022), vec![numbered(1, 1)])),
+            ),
+            (
+                "Severance (2022)/Season 1/Severance - S01E02 - Half Loop.mkv",
+                Ok(("Severance", Some(2022), vec![numbered(1, 2)])),
+            ),
+            (
+                "Severance (2022)/Specials/Severance - S00E01 - Main Title.mkv",
+                Ok(("Severance", Some(2022), vec![numbered(0, 1)])),
+            ),
+            (
+                "Severance (2022)/Season 1/Severance.S01E02.720p.avi",
+                Err(Unmatchable::ExtraVideo),
+            ),
+            (
+                "The Office (US)/Season 02/The.Office.US.S02E03E04.720p.mkv",
+                Ok((
+                    "The Office (US)",
+                    None,
+                    vec![numbered(2, 3), numbered(2, 4)],
+                )),
+            ),
+            (
+                "The Office (US)/Season 00/The Office (US) - S00E05.mkv",
+                Ok(("The Office (US)", None, vec![numbered(0, 5)])),
+            ),
+            // No season folders: the names say it is a show.
+            (
+                "Fargo/Fargo.S01E02.1080p.BluRay.x264-GROUP.mkv",
+                Ok(("Fargo", None, vec![numbered(1, 2)])),
+            ),
+            (
+                "Fargo/Fargo - 2x05 - Fear and Trembling.mkv",
+                Ok(("Fargo", None, vec![numbered(2, 5)])),
+            ),
+            (
+                "The Daily Show (1996)/Season 2024/The Daily Show - 2024-03-05 - Guest [WEBDL-720p].mkv",
+                Ok((
+                    "The Daily Show",
+                    Some(1996),
+                    vec![FileNumbering::Aired("2024-03-05".into())],
+                )),
+            ),
+            (
+                "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 05 (1080p) [ABCD1234].mkv",
+                Ok(("Frieren", Some(2023), vec![FileNumbering::Absolute(5)])),
+            ),
+            (
+                "Frieren (2023)/Season 01/Frieren - S01E06 - 006 - Title [HDTV-1080p].mkv",
+                Ok(("Frieren", Some(2023), vec![numbered(1, 6)])),
+            ),
+            (
+                "Lost (2004)/Season 01/Lost Behind the Scenes.mkv",
+                Err(Unmatchable::NoEpisode),
+            ),
+            ("Loose.Show.S01E01.720p.mkv", Err(Unmatchable::NoShowFolder)),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        for (i, (path, _)) in cases.iter().enumerate() {
+            let bytes = if path.ends_with(".avi") {
+                10
+            } else {
+                100 + i as u64
+            };
+            touch(dir.path(), path, bytes);
+        }
+        touch(
+            dir.path(),
+            "Lost (2004)/Season 01/lost.s01e01-sample.mkv",
+            1,
+        );
+        touch(dir.path(), "Empty (2020)/Season 01/notes.nfo", 1);
+        touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 100);
+
+        let walked = walk(dir.path(), Kind::ALL).unwrap();
+        for (path, expected) in &cases {
+            let found = walked.shows.iter().find_map(|show| {
+                let episode = show.episodes.iter().find(|e| e.path.as_str() == *path)?;
+                Some((show.name.as_str(), show.year, episode.parts.clone()))
+            });
+            let unmatched = walked.unmatched.iter().find(|u| u.path.as_str() == *path);
+            match expected {
+                Ok(show) => assert_eq!(found.as_ref(), Some(show), "{path}"),
+                Err(reason) => assert_eq!(unmatched.map(|u| u.reason), Some(*reason), "{path}"),
+            }
+        }
+        let kinds: Vec<(&str, Kind)> = walked
+            .shows
+            .iter()
+            .map(|show| (show.name.as_str(), show.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("Fargo", Kind::Series),
+                ("Frieren", Kind::Anime),
+                ("Severance", Kind::Series),
+                ("The Daily Show", Kind::DailyShow),
+                ("The Office (US)", Kind::Series),
+            ]
+        );
+        let lost = walked
+            .unmatched
+            .iter()
+            .filter(|u| u.path.as_str().starts_with("Lost"));
+        assert_eq!(lost.count(), 1, "the sample is skipped");
+        assert!(
+            walked.unmatched.contains(&Unmatched {
+                path: LibraryPath::new("Empty (2020)"),
+                reason: Unmatchable::NoVideo,
+            }),
+            "{:?}",
+            walked.unmatched
+        );
+        assert_eq!(walked.films.len(), 1, "Dune stays a film");
+    }
+
+    fn episode(season: u32, number: u32, air: &str) -> PartMetadata {
+        PartMetadata {
+            season: Some(season),
+            number: Some(number),
+            name: None,
+            release_dates: ReleaseDates {
+                air: Some(air.into()),
+                ..ReleaseDates::default()
+            },
+        }
+    }
+
+    fn show_want(kind: Kind, name: &str, year: u16) -> NewWant {
+        NewWant {
+            kind,
+            name: name.into(),
+            year: Some(year),
+            ids: bowerbird_core::ExternalIds::default(),
+            scope: Scope::default(),
+            profile_id: ProfileId::new("hd"),
+            library_id: LibraryId::new("films"),
+        }
+    }
+
+    /// The match adds what the scan did not find and keeps every adopted Part, with its
+    /// media file, instead of adding a second one.
+    #[tokio::test]
+    async fn a_match_merges_with_the_episodes_a_scan_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("shows");
+        touch(
+            &root,
+            "Severance (2022)/Season 01/Severance - S01E01.mkv",
+            100,
+        );
+        touch(
+            &root,
+            "Severance (2022)/Season 01/Severance - S01E02E03.mkv",
+            200,
+        );
+        touch(
+            &root,
+            "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 04 (1080p).mkv",
+            100,
+        );
+        touch(
+            &root,
+            "The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv",
+            100,
+        );
+        let settings = StoreSettings {
+            path: dir.path().join("bowerbird.db"),
+        };
+        let store = Store::new(settings, &[MIGRATIONS]);
+        let bus = EventBus::default();
+        let shows = [Kind::Series, Kind::DailyShow, Kind::Anime];
+        let (adoption, unmatched) = scan_kinds(&store, &bus, &root, &shows).await;
+        assert_eq!(unmatched, []);
+        assert_eq!(
+            adoption.adopted.len(),
+            5,
+            "S01E02E03 is one file for two Parts"
+        );
+
+        let day = "2026-12-11";
+        let metadata = |kind, name: &str, year, parts| TitleMetadata {
+            kind,
+            name: name.into(),
+            year: Some(year),
+            // A match sets the TMDB id: Absolute numbers count only on a matched Title.
+            ids: bowerbird_core::ExternalIds {
+                tmdb_id: Some(u64::from(year)),
+                ..Default::default()
+            },
+            parts,
+            poster: None,
+            status: None,
+        };
+        let severance = metadata(
+            Kind::Series,
+            "Severance",
+            2022,
+            (1..=4).map(|n| episode(1, n, "2022-02-18")).collect(),
+        );
+        // Season 1 has three: absolute 4 is S02E01.
+        let frieren = metadata(
+            Kind::Anime,
+            "Frieren: Beyond Journey's End",
+            2023,
+            vec![
+                episode(0, 1, "2023-09-01"),
+                episode(1, 1, "2023-09-29"),
+                episode(1, 2, "2023-09-29"),
+                episode(1, 3, "2023-10-06"),
+                episode(2, 1, "2023-10-13"),
+                episode(2, 2, "2023-10-20"),
+            ],
+        );
+        let daily = metadata(
+            Kind::DailyShow,
+            "The Daily Show",
+            1996,
+            vec![
+                episode(2024, 40, "2024-03-04"),
+                episode(2024, 41, "2024-03-05"),
+            ],
+        );
+        let adopted: Vec<TitleId> = adoption.adopted.iter().map(|a| a.title_id).collect();
+        let parts = store
+            .call(move |connection| {
+                let mut found = Vec::new();
+                for (want, metadata) in [
+                    (show_want(Kind::Series, "Severance", 2022), severance),
+                    (show_want(Kind::Anime, "Frieren", 2023), frieren),
+                    (show_want(Kind::DailyShow, "The Daily Show", 1996), daily),
+                ] {
+                    let want = want::add(connection, &EventBus::default(), want)?;
+                    assert!(
+                        adopted.contains(&want.title.id),
+                        "{} reuses",
+                        want.title.name
+                    );
+                    let bus = EventBus::default();
+                    let want = want::match_title(connection, &bus, want.id, &metadata, day)?;
+                    assert_eq!(want.title.kind, metadata.kind);
+                    for part in want::parts(connection, want.title.id)? {
+                        let files = media_file::live(connection, part.id)?;
+                        let paths: Vec<String> =
+                            files.into_iter().map(|f| f.path.to_string()).collect();
+                        found.push((
+                            want.title.name.clone(),
+                            part.season,
+                            part.number,
+                            part.state,
+                            paths,
+                        ));
+                    }
+                }
+                Ok(found)
+            })
+            .await
+            .unwrap();
+        let s = |text: &str| text.to_owned();
+        let on_disk = |path: &str| vec![path.to_owned()];
+        use PartState::{Available, Missing};
+        assert_eq!(
+            parts,
+            vec![
+                (
+                    s("Severance"),
+                    Some(1),
+                    Some(1),
+                    Available,
+                    on_disk("Severance (2022)/Season 01/Severance - S01E01.mkv")
+                ),
+                (
+                    s("Severance"),
+                    Some(1),
+                    Some(2),
+                    Available,
+                    on_disk("Severance (2022)/Season 01/Severance - S01E02E03.mkv")
+                ),
+                (
+                    s("Severance"),
+                    Some(1),
+                    Some(3),
+                    Available,
+                    on_disk("Severance (2022)/Season 01/Severance - S01E02E03.mkv")
+                ),
+                (s("Severance"), Some(1), Some(4), Missing, vec![]),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(0),
+                    Some(1),
+                    Missing,
+                    vec![]
+                ),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(1),
+                    Some(1),
+                    Missing,
+                    vec![]
+                ),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(1),
+                    Some(2),
+                    Missing,
+                    vec![]
+                ),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(1),
+                    Some(3),
+                    Missing,
+                    vec![]
+                ),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(2),
+                    Some(1),
+                    Available,
+                    on_disk(
+                        "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 04 (1080p).mkv"
+                    )
+                ),
+                (
+                    s("Frieren: Beyond Journey's End"),
+                    Some(2),
+                    Some(2),
+                    Missing,
+                    vec![]
+                ),
+                (s("The Daily Show"), Some(2024), Some(40), Missing, vec![]),
+                (
+                    s("The Daily Show"),
+                    Some(2024),
+                    Some(41),
+                    Available,
+                    on_disk("The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv")
+                ),
+            ]
+        );
+
+        // A rescan finds every file known and adds no Part.
+        let (again, _) = scan_kinds(&store, &bus, &root, &shows).await;
+        assert_eq!((again.adopted.len(), again.known), (0, 4));
+        let count = store
+            .call(|connection| {
+                Ok(connection
+                    .query_row("SELECT count(*) FROM part", [], |row| row.get::<_, i64>(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(count, 12);
+
+        // A new episode in a matched show's folder joins its Title, though the match
+        // renamed it away from the folder's name.
+        touch(
+            &root,
+            "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv",
+            100,
+        );
+        let (late, _) = scan_kinds(&store, &bus, &root, &shows).await;
+        let [new] = late.adopted.as_slice() else {
+            panic!("{:?}", late.adopted);
+        };
+        assert!(!new.title_created);
+        let (name, season, number, state, titles) = store
+            .call({
+                let (title_id, part_id) = (new.title_id, new.part_id);
+                move |connection| {
+                    let part = want::part(connection, part_id)?;
+                    let titles = connection
+                        .query_row("SELECT count(*) FROM title", [], |row| row.get::<_, i64>(0))?;
+                    Ok((
+                        want::title(connection, title_id)?.name,
+                        part.season,
+                        part.number,
+                        part.state,
+                        titles,
+                    ))
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (name.as_str(), season, number, state, titles),
+            (
+                "Frieren: Beyond Journey's End",
+                Some(2),
+                Some(2),
+                Available,
+                3
+            )
+        );
     }
 }

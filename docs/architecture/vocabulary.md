@@ -14,7 +14,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
 | Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` and `title_get` (`seasons[]`); a film's one group has no season. |
-| Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. |
+| Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. A seasonless show Part holds its Absolute number here until a match gives it a season. |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04. How a Selection names a Part, so it can be chosen before the Parts exist. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection and `future`. Default `"all"`, future on. Parts outside are `skipped`. |
 | Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons and Part numbers combined. A chosen season also takes its later Parts. |
@@ -136,8 +136,10 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retire` | `replaced_by` | A media file is live until an upgrade replaces it; the replaced row stays, its file is removed. |
 | Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
-| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
-| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `not_utf8`, `unreadable`. |
+| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films and episodes found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
+| Season folder | | `season_folder` | A show folder's subfolder holding one season: `Season 01`, `Season 1`, `S01`, `Specials` (season 0). The Naming scheme's `season_folder` template writes one. |
+| File numbering | `FileNumbering` | | Which Part of a show a file in a Library names: a Part number, an Air date or an Absolute number. A Part known only by the last two is seasonless until a match gives it the metadata's season and number. |
+| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `no_episode`, `no_show_folder`, `not_utf8`, `unreadable`. |
 
 ## Plugin points
 
@@ -206,7 +208,7 @@ What the Parser reads from a Release name.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
-| Absolute number | | `absolute_numbers`, `absolute` | A Part's place counting across all seasons, as anime names it. `SearchQuery.absolute` carries an anime Part's. |
+| Absolute number | `AbsoluteNumbers` | `absolute_numbers`, `absolute` | A Part's position counting across all seasons outside specials, as anime names it. `AbsoluteNumbers` is the one count, used by Decide, the match and the scan. `SearchQuery.absolute` carries an anime Part's. |
 | Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`; what its name gives instead of numbers. |
 | Season pack | | | A Release of whole seasons: seasons and no Part named, `ParsedRelease::is_season_pack()`. Not a partial season or a lone special. |
 | Season part | | `season_part` | The `2` of `S03 Part 2` or `S03 Vol.2`: a Release holding some of a season's Parts, not saying which. |

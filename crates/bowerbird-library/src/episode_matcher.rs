@@ -1,16 +1,43 @@
 //! Episodes: each Part of a show is one video file.
 
+use bowerbird_core::FileNumbering;
 use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher, Parser};
-use bowerbird_core::{Kind, ParsedRelease, Part, Title};
+use bowerbird_core::{Kind, ParsedRelease, Part, PartNumber, Title};
 use bowerbird_parser::SeriesParser;
 
-use crate::film_matcher::{FilmMatcher, is_video};
+use crate::film_matcher::{FilmMatcher, Unmatchable, is_video};
 
 /// Gives each Part the largest video whose name holds its season and number, or its air
 /// date. A lone video for a lone Part is taken whatever its name says: a single-episode
 /// download often names only the show.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EpisodeMatcher;
+
+impl EpisodeMatcher {
+    /// The Parts a file in a show's Library folder holds, from its parsed name. `season`
+    /// is the season folder it sits in; the name's own season wins. Absolute numbers count
+    /// only for anime: elsewhere a bare number is too often something else.
+    pub fn identify(
+        &self,
+        kind: Kind,
+        season: Option<u32>,
+        parsed: &ParsedRelease,
+    ) -> Result<Vec<FileNumbering>, Unmatchable> {
+        let season = parsed.seasons.first().copied().or(season);
+        if let (Some(season), false) = (season, parsed.numbers.is_empty()) {
+            let numbered = |number| FileNumbering::Numbered(PartNumber { season, number });
+            return Ok(parsed.numbers.iter().copied().map(numbered).collect());
+        }
+        if let Some(date) = &parsed.air_date {
+            return Ok(vec![FileNumbering::Aired(date.clone())]);
+        }
+        if kind == Kind::Anime && !parsed.absolute_numbers.is_empty() {
+            let absolute = parsed.absolute_numbers.iter().copied();
+            return Ok(absolute.map(FileNumbering::Absolute).collect());
+        }
+        Err(Unmatchable::NoEpisode)
+    }
+}
 
 impl Matcher for EpisodeMatcher {
     fn match_files(&self, _: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {

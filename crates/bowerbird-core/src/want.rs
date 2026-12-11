@@ -111,6 +111,16 @@ pub struct PartNumber {
     pub number: u32,
 }
 
+/// Which Part of a show a file's name holds.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FileNumbering {
+    Numbered(PartNumber),
+    /// A daily show's air date.
+    Aired(String),
+    /// An anime's Absolute number.
+    Absolute(u32),
+}
+
 /// When a Part became known, relative to the Want's Scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Announced {

@@ -19,6 +19,9 @@ const VIDEO_EXTENSIONS: &[&str] = &[
 /// A Blu-ray or DVD copied file by file: the film is many files, not one.
 const DISC_FOLDERS: &[&str] = &["BDMV", "VIDEO_TS"];
 
+/// A DVD's files copied without their `VIDEO_TS` folder.
+static DISC_FILE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^(?:VTS_\d+_\d+|VIDEO_TS)\.VOB$"));
+
 /// What the name of an extra beside a film ends in; `-sample` also covers release samples.
 const EXTRA_SUFFIXES: &[&str] = &[
     "-sample",
@@ -41,7 +44,7 @@ static RADARR_FOLDER: LazyLock<Regex> =
 static SAMPLE_WORD: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)(?:^|[ ._\-\[(])sample(?:[ ._\-\])]|$)"));
 
-fn regex(pattern: &str) -> Regex {
+pub(crate) fn regex(pattern: &str) -> Regex {
     #[allow(
         clippy::expect_used,
         reason = "every pattern is a literal, and the tests run each one"
@@ -55,13 +58,18 @@ text_enum! {
         NoTitle = "no_title",
         /// A film without a year is too easy to confuse with a remake.
         NoYear = "no_year",
-        /// A film folder with no video file in it.
+        /// A film or show folder with no video file in it.
         NoVideo = "no_video",
-        /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`) folder instead of
-        /// a video file.
+        /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`, or its loose
+        /// `VTS_*.VOB` files) instead of a video file.
         DiscFolder = "disc_folder",
-        /// A film folder already matched to a larger video file.
+        /// A film folder, or an episode, already matched to a larger video file.
         ExtraVideo = "extra_video",
+        /// A video in a show folder whose name gives no season and number, no air date
+        /// and, for anime, no absolute number.
+        NoEpisode = "no_episode",
+        /// An episode loose at the Library's root: only the show's folder names the show.
+        NoShowFolder = "no_show_folder",
         /// The path is not UTF-8, so it cannot be stored.
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
@@ -90,9 +98,8 @@ impl FilmMatcher {
         let parsed = FilmParser.parse(file);
         let from_file = parsed.title().map(|name| (name.to_owned(), parsed.year));
         let from_folder = folder.and_then(|folder| {
-            if let Some(found) = RADARR_FOLDER.captures(folder) {
-                let year: Option<u16> = found["year"].parse().ok();
-                return Some((found["name"].trim().to_owned(), year));
+            if let Some((name, year)) = named_folder(folder) {
+                return Some((name, Some(year)));
             }
             let parsed = FilmParser.parse(folder);
             parsed.title().map(|name| (name.to_owned(), parsed.year))
@@ -118,6 +125,17 @@ pub fn is_video(path: &Path) -> bool {
     let video =
         extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
     video && !is_extra(path)
+}
+
+/// Title and year of a folder named `Title (Year)`, as Radarr and Sonarr name them.
+pub(crate) fn named_folder(folder: &str) -> Option<(String, u16)> {
+    let found = RADARR_FOLDER.captures(folder)?;
+    let year = found["year"].parse().ok()?;
+    Some((found["name"].trim().to_owned(), year))
+}
+
+pub fn is_disc_file(name: &str) -> bool {
+    DISC_FILE.is_match(name)
 }
 
 pub fn is_disc_folder(name: &str) -> bool {

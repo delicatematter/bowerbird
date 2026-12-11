@@ -35,7 +35,7 @@ pub use operation::{
 pub use parsed_release::{
     Codec, HardcodedSubs, Modifier, ParsedRelease, Quality, Resolution, Revision, Source,
 };
-pub use part::{Part, PartState};
+pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Profile, RuleEntry, UpgradePolicy};
 pub use quality_ladder::{BUILTIN_LADDER, QualityLadder};
 pub use release::{DownloadLink, Release};
@@ -43,5 +43,6 @@ pub use storage::{FilesystemPreset, Storage};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{
-    Announced, PartChange, PartNumber, Scope, Selection, StoredWantState, Want, WantState,
+    Announced, FileNumbering, PartChange, PartNumber, Scope, Selection, StoredWantState, Want,
+    WantState,
 };

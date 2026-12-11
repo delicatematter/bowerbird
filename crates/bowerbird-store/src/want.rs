@@ -6,8 +6,8 @@ use std::str::FromStr;
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
-    Announced, Event, EventBus, ExternalIds, Kind, Part, PartChange, PartState, Scope, Selection,
-    StoredWantState, Title, Want, WantState,
+    AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, Part,
+    PartChange, PartState, Scope, Selection, StoredWantState, Title, Want, WantState,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -45,9 +45,11 @@ pub fn add(
         year: input.year,
         ids: &input.ids,
     };
-    let title_id = match find_title(&transaction, &named, None)? {
+    let title_id = match find_title(&transaction, &named, None, Reuse::ForWant)? {
         Some(id) => {
             set_missing_ids(&transaction, id, &input.ids)?;
+            // A scan guessed the show Kind; the person adding the Want knows it.
+            set_kind(&transaction, id, input.kind)?;
             id
         }
         None => insert_title(&transaction, &named)?,
@@ -102,7 +104,7 @@ pub fn match_title(
         year: metadata.year,
         ids: &metadata.ids,
     };
-    if let Some(same) = find_title(&transaction, &named, Some(want.title.id))? {
+    if let Some(same) = find_title(&transaction, &named, Some(want.title.id), Reuse::ForWant)? {
         let own = want.title.id;
         transaction.execute(
             "UPDATE want SET title_id = ?2 WHERE id = ?1",
@@ -114,6 +116,7 @@ pub fn match_title(
              AND NOT EXISTS (SELECT 1 FROM part WHERE title_id = ?1)",
             [own.get()],
         )?;
+        set_kind(&transaction, same, metadata.kind)?;
         want = get(&transaction, id)?;
     }
     transaction.execute(
@@ -130,16 +133,8 @@ pub fn match_title(
             &metadata.poster,
         ),
     )?;
-    // A reused Title may hold Parts already, e.g. the film a scan adopted.
-    let known: HashSet<(Option<u32>, Option<u32>)> = parts(&transaction, want.title.id)?
-        .iter()
-        .map(|part| (part.season, part.number))
-        .collect();
-    for part in &metadata.parts {
-        if !known.contains(&(part.season, part.number)) {
-            add_part(&transaction, &want, part, Announced::Before, today)?;
-        }
-    }
+    // A reused Title may hold Parts already: the film or episodes a scan adopted.
+    merge_parts(&transaction, &want, metadata, Announced::Before, today)?;
     transaction.execute("UPDATE want SET state = NULL WHERE id = ?1", [id.get()])?;
     let want = get(&transaction, id)?;
     let event = event_log::append(&transaction, &Event::WantMatched { want: want.clone() })?;
@@ -185,39 +180,73 @@ pub fn refresh_title(
             &metadata.poster,
         ),
     )?;
-    let existing = parts(&transaction, title_id)?;
+    let refreshed = merge_parts(&transaction, &want, metadata, Announced::Later, today)?;
+    transaction.commit()?;
+    Ok(refreshed)
+}
+
+/// Adds the metadata's Parts the Title lacks and brings the release dates of those it has
+/// up to date, never their state: a Part may be mid-Job or in the Library. A seasonless
+/// Part a scan adopted by air date or Absolute number gets the metadata's season and
+/// number, so its media file stays with it. `redated` lists those too.
+fn merge_parts(
+    connection: &Connection,
+    want: &Want,
+    metadata: &TitleMetadata,
+    announced: Announced,
+    today: &str,
+) -> Result<Refreshed, StoreError> {
+    let existing = parts(connection, want.title.id)?;
+    let absolutes = AbsoluteNumbers::new(metadata.parts.iter().map(|p| (p.season, p.number)));
+    let mut taken = HashSet::new();
     let mut refreshed = Refreshed::default();
     for part in &metadata.parts {
+        let absolute = absolutes.of(part.season, part.number);
+        let same_number = |p: &&Part| (p.season, p.number) == (part.season, part.number);
+        let seasonless = |p: &&Part| {
+            p.season.is_none()
+                && match p.number {
+                    Some(number) => Some(number) == absolute,
+                    None => {
+                        p.release_dates.air.is_some()
+                            && p.release_dates.air == part.release_dates.air
+                    }
+                }
+        };
+        let free = |p: &&Part| !taken.contains(&p.id);
         let same = existing
             .iter()
-            .find(|p| (p.season, p.number) == (part.season, part.number));
-        match same {
-            None => refreshed.added.push(add_part(
-                &transaction,
-                &want,
-                part,
-                Announced::Later,
-                today,
-            )?),
-            Some(known) if known.release_dates != part.release_dates => {
-                let dates = &part.release_dates;
-                transaction.execute(
-                    "UPDATE part SET cinema = ?2, digital = ?3, physical = ?4, air = ?5
-                     WHERE id = ?1",
-                    (
-                        known.id.get(),
-                        &dates.cinema,
-                        &dates.digital,
-                        &dates.physical,
-                        &dates.air,
-                    ),
-                )?;
-                refreshed.redated.push(known.id);
-            }
-            Some(_) => {}
+            .filter(free)
+            .find(same_number)
+            .or_else(|| existing.iter().filter(free).find(seasonless));
+        let Some(known) = same else {
+            refreshed
+                .added
+                .push(add_part(connection, want, part, announced, today)?);
+            continue;
+        };
+        taken.insert(known.id);
+        if (known.season, known.number) == (part.season, part.number)
+            && known.release_dates == part.release_dates
+        {
+            continue;
         }
+        let dates = &part.release_dates;
+        connection.execute(
+            "UPDATE part SET season = ?2, number = ?3, cinema = ?4, digital = ?5, physical = ?6,
+             air = ?7 WHERE id = ?1",
+            (
+                known.id.get(),
+                part.season,
+                part.number,
+                &dates.cinema,
+                &dates.digital,
+                &dates.physical,
+                &dates.air,
+            ),
+        )?;
+        refreshed.redated.push(known.id);
     }
-    transaction.commit()?;
     Ok(refreshed)
 }
 
@@ -671,7 +700,7 @@ pub fn film_title(
         year: Some(year),
         ids: &ExternalIds::default(),
     };
-    match find_title(connection, &named, None)? {
+    match find_title(connection, &named, None, Reuse::Any)? {
         Some(id) => Ok((id, false)),
         None => Ok((insert_title(connection, &named)?, true)),
     }
@@ -687,9 +716,11 @@ struct Named<'a> {
 
 /// Whether `existing` is the Title `named` names. An external id both sides carry decides
 /// alone, so a translated or retitled name still matches; otherwise the year must agree
-/// (remakes) and the names compare equal.
+/// (remakes) and the names compare equal. Show Kinds count as one, since a scan can only
+/// guess which a show is; a show's year counts only when both sides have one, since
+/// Sonarr's default folder name has none.
 fn is_same(existing: &Title, named: &Named<'_>) -> bool {
-    if existing.kind != named.kind {
+    if existing.kind.is_show() != named.kind.is_show() {
         return false;
     }
     if let (Some(a), Some(b)) = (existing.ids.tmdb_id, named.ids.tmdb_id) {
@@ -703,26 +734,38 @@ fn is_same(existing: &Title, named: &Named<'_>) -> bool {
     }
     let wanted = comparable(named.name);
     // A name with no letters or digits would match every other such name.
-    !wanted.is_empty() && existing.year == named.year && comparable(&existing.name) == wanted
+    let years = existing.year == named.year
+        || (named.kind.is_show() && (existing.year.is_none() || named.year.is_none()));
+    !wanted.is_empty() && years && comparable(&existing.name) == wanted
 }
 
-/// The oldest Title [`is_same`] as `named`, other than `except`. Only films: Part state
-/// lives on the Title, so a show's second Want would inherit the first one's `skipped`
-/// Parts.
+/// Which Titles [`find_title`] may return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reuse {
+    Any,
+    /// A film, or a show no Want holds: Part state lives on the Title, so a show's second
+    /// Want would inherit the first one's `skipped` Parts.
+    ForWant,
+}
+
+/// The oldest Title [`is_same`] as `named`, other than `except`.
 fn find_title(
     connection: &Connection,
     named: &Named<'_>,
     except: Option<TitleId>,
+    reuse: Reuse,
 ) -> Result<Option<TitleId>, StoreError> {
-    if named.kind != Kind::Film {
-        return Ok(None);
-    }
     let ids = named.ids;
     let by_id = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
+    let show = named.kind.is_show();
     // Without an id only a Title of the same year can match: skip reading the others.
     let mut statement = connection.prepare(
         "SELECT id, kind, name, year, tmdb_id, imdb_id, tvdb_id, poster FROM title
-         WHERE kind = ?1 AND (?2 OR year IS ?3) AND id IS NOT ?4 ORDER BY id",
+         WHERE (kind = ?1 OR (?5 AND kind != 'film'))
+         AND (?2 OR year IS ?3 OR (?5 AND (year IS NULL OR ?3 IS NULL)))
+         AND id IS NOT ?4
+         AND (NOT ?6 OR NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id))
+         ORDER BY id",
     )?;
     let rows = statement.query_map(
         (
@@ -730,6 +773,8 @@ fn find_title(
             by_id,
             named.year,
             except.map(TitleId::get),
+            show,
+            show && reuse == Reuse::ForWant,
         ),
         |row| read_title(row, 0),
     )?;
@@ -794,6 +839,103 @@ pub fn film_part(connection: &Connection, title_id: TitleId) -> Result<PartId, S
         (title_id.get(), PartState::Missing.as_str()),
     )?;
     Ok(PartId::new(connection.last_insert_rowid()))
+}
+
+/// The show Title with a name that compares equal and no other year, or a new one of
+/// `kind`; `true` when it was created. A matched Title counts: its new episodes are adopted
+/// into it.
+pub fn show_title(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+) -> Result<(TitleId, bool), StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids: &ExternalIds::default(),
+    };
+    match find_title(connection, &named, None, Reuse::Any)? {
+        Some(id) => Ok((id, false)),
+        None => Ok((insert_title(connection, &named)?, true)),
+    }
+}
+
+/// The show's Part the file names; created `missing` if the Title has none. A Part known
+/// only by air date or Absolute number is seasonless until a match gives it the metadata's
+/// season and number; until then an absolute one holds its Absolute number in `number`.
+pub fn show_part(
+    connection: &Connection,
+    title_id: TitleId,
+    numbering: &FileNumbering,
+) -> Result<PartId, StoreError> {
+    let title = title_id.get();
+    let existing: Option<i64> = match numbering {
+        FileNumbering::Numbered(at) => connection
+            .query_row(
+                "SELECT id FROM part WHERE title_id = ?1 AND season = ?2 AND number = ?3",
+                (title, at.season, at.number),
+                |row| row.get(0),
+            )
+            .optional()?,
+        FileNumbering::Aired(date) => connection
+            .query_row(
+                "SELECT id FROM part WHERE title_id = ?1 AND air = ?2
+                 ORDER BY season IS NULL, id LIMIT 1",
+                (title, date),
+                |row| row.get(0),
+            )
+            .optional()?,
+        // Counting is only sound once a match has brought every Part; before that, the
+        // seasonless Part holding the number.
+        FileNumbering::Absolute(absolute) => {
+            let matched: bool = connection.query_row(
+                "SELECT tmdb_id IS NOT NULL FROM title WHERE id = ?1",
+                [title],
+                |row| row.get(0),
+            )?;
+            let all = parts(connection, title_id)?;
+            let found = if matched {
+                AbsoluteNumbers::new(all.iter().map(|p| (p.season, p.number)))
+                    .part_number(*absolute)
+                    .and_then(|at| {
+                        all.iter()
+                            .find(|p| (p.season, p.number) == (Some(at.season), Some(at.number)))
+                    })
+            } else {
+                None
+            };
+            found
+                .or_else(|| {
+                    all.iter()
+                        .find(|p| p.season.is_none() && p.number == Some(*absolute))
+                })
+                .map(|p| p.id.get())
+        }
+    };
+    if let Some(id) = existing {
+        return Ok(PartId::new(id));
+    }
+    let (season, number, air) = match numbering {
+        FileNumbering::Numbered(at) => (Some(at.season), Some(at.number), None),
+        FileNumbering::Aired(date) => (None, None, Some(date.as_str())),
+        FileNumbering::Absolute(absolute) => (None, Some(*absolute), None),
+    };
+    connection.execute(
+        "INSERT INTO part (title_id, state, season, number, air) VALUES (?1, ?2, ?3, ?4, ?5)",
+        (title, PartState::Missing.as_str(), season, number, air),
+    )?;
+    Ok(PartId::new(connection.last_insert_rowid()))
+}
+
+/// Show Kinds are one to a scan; the Want's or the match's Kind is the real one.
+fn set_kind(connection: &Connection, id: TitleId, kind: Kind) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE title SET kind = ?2 WHERE id = ?1",
+        (id.get(), kind.as_str()),
+    )?;
+    Ok(())
 }
 
 pub fn set_part_state(
@@ -1118,6 +1260,19 @@ mod tests {
         let mut show = existing("Dune", Some(2021), none.clone());
         show.kind = Kind::Series;
         assert!(!is_same(&show, &named("Dune", Some(2021), &none)));
+        let anime = |name, year| Named {
+            kind: Kind::Anime,
+            name,
+            year,
+            ids: &none,
+        };
+        assert!(is_same(&show, &anime("Dune", None)), "show Kinds are one");
+        show.year = None;
+        assert!(
+            is_same(&show, &anime("Dune", Some(2021))),
+            "a folder without a year"
+        );
+        assert!(!is_same(&show, &anime("Dune Prophecy", Some(2024))));
         assert!(!is_same(
             &existing("!!", None, none.clone()),
             &named("?", None, &none)

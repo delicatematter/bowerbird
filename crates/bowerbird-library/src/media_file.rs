@@ -2,9 +2,11 @@
 
 use std::fmt;
 
+use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{LibraryId, MediaFileId, PartId, TitleId};
-use bowerbird_core::{PartState, Quality, Revision};
-use bowerbird_store::{Migrations, StoreError, want};
+use bowerbird_core::{Kind, PartState, Quality, Revision};
+use bowerbird_store::want;
+use bowerbird_store::{Migrations, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,10 +47,34 @@ impl fmt::Display for LibraryPath {
 
 /// A film file found on disk and named.
 #[derive(Debug, Clone)]
-pub struct Found {
+pub struct FoundFilm {
     pub path: LibraryPath,
     pub bytes: u64,
     pub film: Identified,
+}
+
+/// A show folder and the episode files found in it.
+#[derive(Debug, Clone)]
+pub struct FoundShow {
+    /// The show folder. Its adopted files lead to its Title, whose name a match may have
+    /// changed from the folder's.
+    pub folder: LibraryPath,
+    /// Used only when the scan creates the Title.
+    pub kind: Kind,
+    pub name: String,
+    pub year: Option<u16>,
+    pub episodes: Vec<FoundEpisode>,
+}
+
+/// A video in a show folder the Episode matcher named, ready to adopt.
+#[derive(Debug, Clone)]
+pub struct FoundEpisode {
+    pub path: LibraryPath,
+    pub bytes: u64,
+    /// More than one for a multi-episode file.
+    pub parts: Vec<FileNumbering>,
+    pub quality: Quality,
+    pub revision: Revision,
 }
 
 /// A file the scan recorded as a media file.
@@ -69,23 +95,18 @@ pub struct Adoption {
     pub known: u32,
 }
 
-/// Records each file as a media file of an existing or new film Title, and marks its Part
-/// `available`. Runs in the caller's transaction: a failed scan must leave nothing half adopted.
+/// Records each file as a media file of an existing or new Title, and marks its Parts
+/// `available`; a multi-episode file is recorded once for each Part it holds. Runs in the
+/// caller's transaction: a failed scan must leave nothing half adopted.
 pub fn adopt(
     connection: &Connection,
     library_id: &LibraryId,
-    found: Vec<Found>,
+    films: Vec<FoundFilm>,
+    shows: Vec<FoundShow>,
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
-    for file in found {
-        let known = connection
-            .query_row(
-                "SELECT 1 FROM media_file WHERE library_id = ?1 AND path = ?2",
-                (library_id.as_str(), file.path.as_str()),
-                |_| Ok(()),
-            )
-            .optional()?;
-        if known.is_some() {
+    for file in films {
+        if is_known(connection, library_id, &file.path)? {
             adoption.known += 1;
             continue;
         }
@@ -112,7 +133,75 @@ pub fn adopt(
             title_created,
         });
     }
+    for show in shows {
+        // Looked up at the first new episode: a rescan finds every file known.
+        let mut title = None;
+        for episode in show.episodes {
+            if is_known(connection, library_id, &episode.path)? {
+                adoption.known += 1;
+                continue;
+            }
+            let (title_id, title_created) = match title {
+                Some(title) => title,
+                None => *title.insert(match folder_title(connection, library_id, &show.folder)? {
+                    Some(id) => (id, false),
+                    None => want::show_title(connection, show.kind, &show.name, show.year)?,
+                }),
+            };
+            for numbering in &episode.parts {
+                let part_id = want::show_part(connection, title_id, numbering)?;
+                want::set_part_state(connection, part_id, PartState::Available)?;
+                let media_file_id = record(
+                    connection,
+                    &NewMediaFile {
+                        part_id,
+                        library_id: library_id.clone(),
+                        path: episode.path.clone(),
+                        bytes: episode.bytes,
+                        quality: episode.quality,
+                        revision: episode.revision,
+                    },
+                )?;
+                adoption.adopted.push(Adopted {
+                    path: episode.path.clone(),
+                    media_file_id,
+                    title_id,
+                    part_id,
+                    title_created,
+                });
+            }
+        }
+    }
     Ok(adoption)
+}
+
+/// The Title of a file already adopted from `folder`.
+fn folder_title(
+    connection: &Connection,
+    library_id: &LibraryId,
+    folder: &LibraryPath,
+) -> Result<Option<TitleId>, StoreError> {
+    let prefix = format!("{folder}/");
+    Ok(connection
+        .query_row(
+            "SELECT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
+             WHERE media_file.library_id = ?1 AND substr(media_file.path, 1, length(?2)) = ?2
+             LIMIT 1",
+            (library_id.as_str(), &prefix),
+            |row| row.get(0),
+        )
+        .optional()?
+        .map(TitleId::new))
+}
+
+fn is_known(
+    connection: &Connection,
+    library_id: &LibraryId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT 1 FROM media_file WHERE library_id = ?1 AND path = ?2")?;
+    Ok(statement.exists((library_id.as_str(), path.as_str()))?)
 }
 
 /// A file just put in a Library.

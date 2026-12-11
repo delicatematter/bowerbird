@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
-use bowerbird_core::{ParsedRelease, Part, PartState, Profile, Release, Title};
+use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Profile, Release, Title};
 use bowerbird_rules::{ChainDecision, OnDisk, RuleChain};
 
 use crate::job::StepOutcome;
@@ -187,7 +187,7 @@ pub(crate) fn held(
     if !named {
         return Err("names no episode".into());
     }
-    let places = season_places(parts);
+    let absolutes = absolute_numbers(parts);
     let holds = |other: &&Part| -> bool {
         if pack {
             return other.season.is_some_and(|s| parsed.seasons.contains(&s));
@@ -199,7 +199,9 @@ pub(crate) fn held(
             return other.season.is_some_and(|s| parsed.seasons.contains(&s))
                 && other.number.is_some_and(|n| parsed.numbers.contains(&n));
         }
-        absolute(other, &places).is_some_and(|n| parsed.absolute_numbers.contains(&n))
+        absolutes
+            .of(other.season, other.number)
+            .is_some_and(|n| parsed.absolute_numbers.contains(&n))
     };
     let held: Vec<&Part> = parts.iter().filter(holds).collect();
     if !held.iter().any(|part| job_parts.contains(&part.id)) {
@@ -228,34 +230,13 @@ pub(crate) fn held(
     Ok(held.iter().map(|part| part.id).collect())
 }
 
-fn place(part: &Part) -> (u32, u32) {
-    (part.season.unwrap_or(0), part.number.unwrap_or(0))
+fn absolute_numbers(parts: &[Part]) -> AbsoluteNumbers {
+    AbsoluteNumbers::new(parts.iter().map(|p| (p.season, p.number)))
 }
 
-/// Sorted places of every Part outside specials, so `absolute` is a binary search
-/// rather than a scan per Part.
-fn season_places(parts: &[Part]) -> Vec<(u32, u32)> {
-    let mut places: Vec<_> = parts
-        .iter()
-        .filter(|p| p.season.is_some_and(|season| season > 0))
-        .map(place)
-        .collect();
-    places.sort_unstable();
-    places
-}
-
-/// `part`'s number counting across the seasons of `parts`; specials have none.
+/// `part`'s Absolute number among `parts`.
 pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
-    absolute(part, &season_places(parts))
-}
-
-/// A Part's place counting across seasons, as anime numbers it; specials have none.
-fn absolute(part: &Part, places: &[(u32, u32)]) -> Option<u32> {
-    if part.season.is_none_or(|season| season == 0) {
-        return None;
-    }
-    let before = places.partition_point(|p| *p < place(part));
-    u32::try_from(before + 1).ok()
+    absolute_numbers(parts).of(part.season, part.number)
 }
 
 pub(crate) fn label(part: &Part) -> String {

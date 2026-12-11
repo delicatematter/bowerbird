@@ -18,6 +18,18 @@
 **Because:** a library of hundreds of films at TMDB's rate limit is minutes for one scan, and no credentials exist yet. Matching the Title to TMDB is the Metadata source's job later, as for `want_add`.
 **Revisit if:** off-by-one years (cinema versus digital release) leave duplicate Titles, or a Want added without a year (never reused, since its year is NULL) gets downloaded again over the adopted file.
 
+### The folder decides film or show
+**Chose:** in a Library holding films and shows, a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date; the folder names the show (`Show (Year)` or `Show`), the season folder fills in a season the file name lacks. A show's Kind is the Library's only show Kind, else a guess from the names (air dates: daily show; bare numbers: anime).
+**Over:** a separate scan per Kind, or asking TMDB.
+**Because:** Sonarr and Radarr layouts differ in exactly this, and a mixed Library is the default (every Kind). A wrong Kind costs nothing: the Want and the match set it.
+**Revisit if:** films ship with `S01E01`-like names, or show folders without season folders hold films' extras.
+
+### Episodes adopt before any match, seasonless when the name lacks a season
+**Chose:** a scanned episode becomes a Part by season and number when its name has them; an air date or an anime's Absolute number makes a seasonless Part, holding the air date, or the Absolute number in `number`. The match gives such a Part the metadata's season and number (air date equal, or `AbsoluteNumbers` equal) instead of adding another. A later scan finds a show's Title through the files already adopted from its folder, since the match renames it.
+**Over:** guessing season 1; leaving such files unadopted until a match; a separate `absolute` column.
+**Because:** the file is on disk now and must not be fetched again; only the metadata knows where a daily episode or Absolute number sits. Keeping the Part's id keeps its media file. `number` holds the Absolute number only while `season` is NULL, which avoids a migration for a state that a match ends.
+**Revisit if:** a seasonless Part outlives its match (the metadata lacks it) and confuses Search or upgrades.
+
 ### Media file paths are relative to the Library
 **Chose:** `media_file.path` relative to the Library's root.
 **Over:** absolute paths.
@@ -33,11 +45,11 @@
 ### A scan is one Event, with counts
 **Chose:** one `library_scanned` per scan carrying the Library id and counts, appended in the adoption's transaction; no progress reporting.
 **Over:** a `part_available` per adopted file, or progress Events during the walk.
-**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress.
+**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms.
 **Revisit if:** a scan on a cold spinning-disk Library takes more than a few seconds, or a Sink needs the adopted paths.
 
 ### A Library holds every Kind unless it says otherwise
-**Chose:** `kinds` on a Library, defaulting to every Kind; `want_add` refuses a Kind the Library lacks, and `library_scan` refuses a Library without `film` until shows can be scanned.
+**Chose:** `kinds` on a Library, defaulting to every Kind; `want_add` refuses a Kind the Library lacks, and `library_scan` reads folders only as the Kinds the Library holds.
 **Over:** a required field, or inferring the Kinds from the naming scheme.
 **Because:** Config written before the field keeps loading. Every naming scheme has film and episode templates, so it says nothing about which one is used.
 **Revisit if:** mixed Libraries confuse agents more than a required field would cost.
