@@ -56,8 +56,16 @@ pub async fn serve(
     // Before binding, so a bad path or a failed migration fails the process, not a request
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
-    if !listen.ip().is_loopback() && !auth.configured().await? {
-        if !auth.allow_anonymous() {
+    if !listen.ip().is_loopback() {
+        if auth.allow_anonymous() {
+            tracing::warn!(
+                %listen,
+                "auth.allow_anonymous: anyone who reaches this address without credentials can \
+                 call every operation but user and API token management, whether or not users \
+                 exist. Only safe where everyone who can reach it is trusted, or behind a proxy that \
+                 authenticates"
+            );
+        } else if !auth.configured().await? {
             bail!(
                 "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
                  could call every operation. Add a user first (bowerbird user-add --name <name> \
@@ -65,11 +73,6 @@ pub async fn serve(
                  behind a proxy that authenticates, set auth.allow_anonymous"
             );
         }
-        tracing::warn!(
-            %listen,
-            "auth.allow_anonymous: nobody can sign in, so anyone who reaches this address can \
-             call every operation. Only safe behind a proxy that authenticates"
-        );
     }
     let webhooks = events.router(Arc::clone(&registry));
     let mut mcp_hosts = settings.mcp_allowed_hosts;

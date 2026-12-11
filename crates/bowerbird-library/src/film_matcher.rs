@@ -8,9 +8,16 @@ use bowerbird_core::{ParsedRelease, Part, Title, text_enum};
 use bowerbird_parser::FilmParser;
 use regex::Regex;
 
+/// Disc images and legacy containers are in, so a Library built by another program adopts
+/// in full.
 const VIDEO_EXTENSIONS: &[&str] = &[
-    "mkv", "mp4", "m4v", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "webm",
+    "mkv", "mp4", "m4v", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "webm", "iso", "img",
+    "vob", "divx", "xvid", "flv", "f4v", "3gp", "3g2", "ogm", "ogv", "asf", "rm", "rmvb", "mk3d",
+    "m2v", "wtv", "dvr-ms",
 ];
+
+/// A Blu-ray or DVD copied file by file: the film is many files, not one.
+const DISC_FOLDERS: &[&str] = &["BDMV", "VIDEO_TS"];
 
 /// What the name of an extra beside a film ends in; `-sample` also covers release samples.
 const EXTRA_SUFFIXES: &[&str] = &[
@@ -50,6 +57,9 @@ text_enum! {
         NoYear = "no_year",
         /// A film folder with no video file in it.
         NoVideo = "no_video",
+        /// A film folder holding a Blu-ray (`BDMV`) or DVD (`VIDEO_TS`) folder instead of
+        /// a video file.
+        DiscFolder = "disc_folder",
         /// A film folder already matched to a larger video file.
         ExtraVideo = "extra_video",
         /// The path is not UTF-8, so it cannot be stored.
@@ -108,6 +118,12 @@ pub fn is_film_video(path: &Path) -> bool {
     let video =
         extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
     video && !is_extra(path)
+}
+
+pub fn is_disc_folder(name: &str) -> bool {
+    DISC_FOLDERS
+        .iter()
+        .any(|folder| name.eq_ignore_ascii_case(folder))
 }
 
 fn is_extra(path: &Path) -> bool {
@@ -331,7 +347,7 @@ mod tests {
             file("/dl/Dune/Dune.2021.nfo", 9_000_000_000_000),
             file("/dl/Dune/extra.mkv", 1_000_000),
         ];
-        let matches = FilmMatcher.match_files(&title, &[part], &files);
+        let matches = FilmMatcher.match_files(&title, std::slice::from_ref(&part), &files);
         assert_eq!(
             matches,
             vec![FileMatch {
@@ -339,5 +355,10 @@ mod tests {
                 part_id: PartId::new(7),
             }]
         );
+
+        // A disc image is the film.
+        let iso = [file("/dl/Dune/Dune.2021.iso", 40_000_000_000)];
+        let matches = FilmMatcher.match_files(&title, &[part], &iso);
+        assert_eq!(matches[0].path, PathBuf::from("/dl/Dune/Dune.2021.iso"));
     }
 }

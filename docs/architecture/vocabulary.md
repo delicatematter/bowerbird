@@ -127,7 +127,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
 | Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
 | Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. Ends with one Event `library_scanned` (`Event::LibraryScanned`) carrying the counts, never one per file. |
-| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `extra_video`, `not_utf8`, `unreadable`. |
+| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `disc_folder`, `extra_video`, `not_utf8`, `unreadable`. |
 
 ## Plugin points
 
@@ -213,7 +213,7 @@ What the Parser reads from a Release name.
 | Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
-| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: HTTP without credentials, only while no auth is configured. `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or an API token. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: HTTP without credentials, while not Configured or under `auth.allow_anonymous`. `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or an API token. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
@@ -228,7 +228,7 @@ What the Parser reads from a Release name.
 | Token | `Token`, `TokenHash` | `token`, `token_hash` | The random secret behind a Session or an API token. |
 | Credential | `Credential` | | A Token as presented on a request, before it is verified. |
 | OIDC subject | | `oidc_subject` | The provider's `sub` claim, linked to one User. |
-| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers are `Anonymous`, and `serve` binds loopback only unless `auth.allow_anonymous` is set. |
+| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers without credentials are `Anonymous`, and `serve` binds loopback only. `auth.allow_anonymous` keeps them `Anonymous` after too, and lets `serve` bind any address. |
 
 ## Cross-cutting
 

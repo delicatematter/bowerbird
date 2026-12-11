@@ -68,7 +68,7 @@ pub struct UserAdd {
 impl Operation for UserAdd {
     const NAME: &'static str = "user_add";
     const DESCRIPTION: &'static str = "Add a user who can sign in to the UI and own API tokens. \
-        Once one exists, every HTTP caller must sign in.";
+        Once one exists, every HTTP caller must sign in, unless auth.allow_anonymous is set.";
     type Input = UserAddInput;
     type Output = User;
 

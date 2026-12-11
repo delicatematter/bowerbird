@@ -28,6 +28,8 @@ jobs:
     name: static binary and image
     runs-on: server
     timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     # Same job container as ci.yml: no Docker daemon, so crane assembles and pushes the image.
     container:
       image: ghcr.io/actions/actions-runner:latest
@@ -89,6 +91,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: push image
+        id: push
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -97,19 +100,26 @@ jobs:
           mkdir -p "$root"
           install -m 0755 "target/$CARGO_BUILD_TARGET/release/bowerbird" "$root/bowerbird"
           tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/layer.tar" -C "$root" bowerbird
-          ref="$IMAGE:$GITHUB_SHA"
+          # Assemble untagged and tag once at the end: consumers pin <sha>@<digest>, so the
+          # commit tag must only ever name the final image.
           # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
-          crane append --oci-empty-base -f "$RUNNER_TEMP/layer.tar" -t "$ref"
-          crane mutate "$ref" -t "$ref" \
+          crane append --oci-empty-base -f "$RUNNER_TEMP/layer.tar" -t "$IMAGE" -o "$RUNNER_TEMP/base.tar"
+          base="$IMAGE@$(crane digest --tarball "$RUNNER_TEMP/base.tar")"
+          crane push "$RUNNER_TEMP/base.tar" "$base"
+          # Without -t, mutate pushes by digest and prints the new reference.
+          final=$(crane mutate "$base" \
             --set-platform linux/amd64 \
             --entrypoint /bowerbird --cmd serve \
             --user 65534:65534 \
             --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979 \
             --env BOWERBIRD_PATHS__DATA_DIR=/data \
             -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
-            -l org.opencontainers.image.revision="$GITHUB_SHA"
+            -l org.opencontainers.image.revision="$GITHUB_SHA")
+          crane tag "$final" "$GITHUB_SHA"
           # A re-run or dispatch from an older or other ref must not move :main backwards.
           if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
-            crane tag "$ref" main
+            crane tag "$final" main
           fi
-          crane config "$ref"
+          digest="${final#*@}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Image: $IMAGE:$GITHUB_SHA@$digest" | tee -a "$GITHUB_STEP_SUMMARY"

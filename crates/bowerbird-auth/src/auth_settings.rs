@@ -12,8 +12,10 @@ pub struct AuthSettings {
     pub public_url: Option<String>,
     /// Sign in through an OpenID Connect provider as well as with a password.
     pub oidc: Option<OidcSettings>,
-    /// Serve a non-loopback address while nobody can sign in, so every caller there is
-    /// anonymous. Only behind something else that authenticates, such as an SSO proxy.
+    /// Callers without credentials are anonymous and may call every operation except
+    /// managing users and API tokens, even after a user exists; `serve` may bind any
+    /// address. Only where everyone who can reach it is trusted, or behind something else
+    /// that authenticates, such as an SSO proxy.
     pub allow_anonymous: bool,
 }
 

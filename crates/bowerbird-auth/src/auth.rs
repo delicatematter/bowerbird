@@ -128,7 +128,8 @@ impl Auth {
         self.inner.secure_cookies
     }
 
-    /// `auth.allow_anonymous`: `serve` may bind any address while nobody can sign in.
+    /// `auth.allow_anonymous`: HTTP callers without credentials are `Anonymous` even once
+    /// auth is configured, and `serve` may bind any address.
     pub fn allow_anonymous(&self) -> bool {
         self.inner.allow_anonymous
     }
@@ -139,7 +140,8 @@ impl Auth {
     }
 
     /// Whether anyone can sign in: a user exists or OIDC is set. Until then HTTP callers
-    /// are `Anonymous`, and `serve` binds loopback only unless `allow_anonymous`.
+    /// without credentials are `Anonymous`, and `serve` binds loopback only unless
+    /// `allow_anonymous`.
     pub async fn configured(&self) -> Result<bool, StoreError> {
         if self.inner.configured.load(Ordering::Relaxed) {
             return Ok(true);

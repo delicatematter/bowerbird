@@ -6,10 +6,10 @@
 **Because:** a homelab has one operator and their agents. Roles need a policy model nobody has asked for yet.
 **Revisit if:** a second person or a less trusted agent needs access.
 
-### No credentials means Anonymous until anyone can sign in
-**Chose:** while no user exists and OIDC is off, HTTP callers without credentials are `Anonymous` and `serve` refuses a non-loopback address unless `auth.allow_anonymous` is set, which it then warns about at start. Once a user is seen, a process never goes back, even if the last user is removed.
-**Over:** requiring sign-in from the first start; trusting a proxy's identity headers.
-**Because:** a fresh install on loopback has the same reach as the CLI, and the first user comes from the CLI anyway. The one-way latch means removing users can never reopen a running server. The opt-out, off by default, covers a deployment behind an SSO proxy before its users or OIDC exist; it says nothing about who the caller is, so the proxy must not be bypassable.
+### No credentials means Anonymous until anyone can sign in, or under auth.allow_anonymous
+**Chose:** while no user exists and OIDC is off, HTTP callers without credentials are `Anonymous` and `serve` refuses a non-loopback address. Once a user is seen, a process never goes back, even if the last user is removed. `auth.allow_anonymous`, off by default, makes callers without credentials `Anonymous` whether or not users exist, lets `serve` bind any address, and warns at start.
+**Over:** requiring sign-in from the first start; trusting a proxy's identity headers; the setting lasting only until the first user.
+**Because:** a fresh install on loopback has the same reach as the CLI, and the first user comes from the CLI anyway. The one-way latch means removing users can never reopen a running server. The opt-out covers a deployment behind an SSO proxy, or agents on a trusted host calling without a token. Creating the first user is the only way to mint an API token, so a setting that ended there would lock those agents out the moment someone did. It says nothing about who the caller is, so the proxy must not be bypassable; user and API token operations still refuse `Anonymous`.
 **Revisit if:** a proxy's identity should become the Caller instead of `Anonymous`.
 
 ### API tokens and sessions stored as SHA-256

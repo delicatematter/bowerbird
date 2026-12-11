@@ -15,7 +15,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::film_matcher::{FilmMatcher, Unmatchable, is_film_video};
+use crate::film_matcher::{FilmMatcher, Unmatchable, is_disc_folder, is_film_video};
 use crate::media_file::{self, Adopted, Adoption, Found, LibraryPath};
 
 pub fn register(
@@ -204,6 +204,9 @@ fn folder(root: &Path, name: &str, matcher: FilmMatcher, walked: &mut Walked) {
         walked.unmatched.push(unmatched(Unmatchable::Unreadable));
         return;
     };
+    let disc = entries
+        .iter()
+        .any(|entry| entry.is_dir && entry.name.to_str().is_some_and(is_disc_folder));
     let mut videos: Vec<Entry> = entries
         .into_iter()
         .filter(|entry| {
@@ -215,7 +218,12 @@ fn folder(root: &Path, name: &str, matcher: FilmMatcher, walked: &mut Walked) {
     videos.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
     let mut videos = videos.into_iter();
     let Some(film) = videos.next() else {
-        walked.unmatched.push(unmatched(Unmatchable::NoVideo));
+        let reason = if disc {
+            Unmatchable::DiscFolder
+        } else {
+            Unmatchable::NoVideo
+        };
+        walked.unmatched.push(unmatched(reason));
         return;
     };
     for extra in videos {
@@ -321,6 +329,8 @@ mod tests {
         touch(&root, "Alien (1979) [Bluray-1080p].mkv", 1200);
         touch(&root, "Empty (2020)/Empty (2020).nfo", 1);
         touch(&root, "Home Videos/birthday.mp4", 100);
+        touch(&root, "Silver Tide (2009)/Silver Tide (2009).ISO", 2500);
+        touch(&root, "Brazil (1985)/VIDEO_TS/VTS_01_1.VOB", 1000);
         touch(&root, ".DS_Store", 1);
 
         let settings = StoreSettings {
@@ -360,6 +370,7 @@ mod tests {
                 ),
                 ("Dune (2021)/Dune (2021) [Bluray-1080p].mkv", false),
                 ("Heat (1995)/Heat (1995) [Remux-2160p].mkv", true),
+                ("Silver Tide (2009)/Silver Tide (2009).ISO", true),
             ]
         );
         assert_eq!(
@@ -373,6 +384,7 @@ mod tests {
         assert_eq!(
             unmatched,
             vec![
+                ("Brazil (1985)", Unmatchable::DiscFolder),
                 ("Empty (2020)", Unmatchable::NoVideo),
                 ("Heat (1995)/Heat (1995) [DVD].avi", Unmatchable::ExtraVideo),
                 ("Home Videos/birthday.mp4", Unmatchable::NoYear),
@@ -392,14 +404,14 @@ mod tests {
             titles: adopted,
             adopted,
             known,
-            unmatched: 3,
+            unmatched: 4,
         };
-        assert_eq!(events.try_recv().unwrap().event, summary(4, 0));
+        assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 
         let (again, _) = scan(&store, &bus, &root).await;
         assert_eq!(again.adopted, Vec::new());
-        assert_eq!(again.known, 4);
-        assert_eq!(events.try_recv().unwrap().event, summary(0, 4));
+        assert_eq!(again.known, 5);
+        assert_eq!(events.try_recv().unwrap().event, summary(0, 5));
         let logged = store
             .call(|connection| {
                 event_log::recent(

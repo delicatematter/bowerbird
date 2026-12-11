@@ -36,8 +36,9 @@ pub fn router(auth: Auth) -> Router {
 }
 
 /// Puts the [`Caller`] in the request extensions. A bearer API token or a session cookie
-/// signs in; without either the caller is `Anonymous` until auth is configured, and refused
-/// after. A credential that fails is refused outright, never downgraded to `Anonymous`.
+/// signs in; without either the caller is `Anonymous` until auth is configured, or always
+/// under `auth.allow_anonymous`, and refused otherwise. A credential that fails is refused
+/// outright, never downgraded to `Anonymous`.
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     let caller = match credential(request.headers()) {
@@ -46,6 +47,7 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
             Ok(None) => return refuse(&path, "the credential is unknown, revoked or expired"),
             Err(error) => return failure(error.into()),
         },
+        None if auth.allow_anonymous() => Caller::Anonymous,
         None => match auth.configured().await {
             Ok(false) => Caller::Anonymous,
             Ok(true) => return refuse(&path, "sign in first"),
@@ -483,5 +485,80 @@ mod tests {
             signed_in,
             (StatusCode::OK, format!("{:?}", Caller::User(ada)))
         );
+    }
+
+    #[tokio::test]
+    async fn caller_resolution_table() {
+        let anonymous = || (StatusCode::OK, "Anonymous".to_owned());
+        let refused = || (StatusCode::UNAUTHORIZED, String::new());
+        for allow_anonymous in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::new(
+                StoreSettings {
+                    path: dir.path().join("test.db"),
+                },
+                &[crate::MIGRATIONS],
+            );
+            let settings = AuthSettings {
+                allow_anonymous,
+                ..AuthSettings::default()
+            };
+            let auth = Auth::new(settings, store).unwrap();
+            let app = Router::new()
+                .route("/api/x", get(whoami))
+                .layer(middleware::from_fn_with_state(auth.clone(), authenticate));
+            // The error body is not part of the table.
+            let call = |authorization: Option<String>| {
+                let app = app.clone();
+                async move {
+                    let (status, body) = send(&app, "/api/x", authorization.as_deref()).await;
+                    let body = if status == StatusCode::OK {
+                        body
+                    } else {
+                        String::new()
+                    };
+                    (status, body)
+                }
+            };
+            let wrong = || Some("Bearer bbt_forged".to_owned());
+            let case = format!("allow_anonymous {allow_anonymous}");
+
+            assert_eq!(call(None).await, anonymous(), "{case}, no users, none");
+            assert_eq!(call(wrong()).await, refused(), "{case}, no users, wrong");
+
+            let token = Token::api_token().unwrap();
+            let hash = token.hash();
+            let ada = auth
+                .store()
+                .call(move |connection| {
+                    let ada = user::add(
+                        connection,
+                        NewUser {
+                            name: "ada".into(),
+                            password_hash: None,
+                            oidc_subject: Some("ada".into()),
+                        },
+                    )?;
+                    crate::api_token::add(connection, ada.id, "agent", &hash)?;
+                    Ok(ada.id)
+                })
+                .await
+                .unwrap();
+            assert!(auth.configured().await.unwrap());
+
+            let absent = if allow_anonymous {
+                anonymous()
+            } else {
+                refused()
+            };
+            assert_eq!(call(None).await, absent, "{case}, users, none");
+            assert_eq!(call(wrong()).await, refused(), "{case}, users, wrong");
+            let valid = Some(format!("Bearer {}", token.expose()));
+            assert_eq!(
+                call(valid).await,
+                (StatusCode::OK, format!("{:?}", Caller::User(ada))),
+                "{case}, users, valid"
+            );
+        }
     }
 }
