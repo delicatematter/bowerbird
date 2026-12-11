@@ -11,3 +11,15 @@
 **Over:** host-target clippy and tests plus a separate musl build.
 **Because:** the C code (SQLite, crypto) compiles once, and the static check inspects the debug binary the tests already built. The target is set only in CI so `cargo` on a Mac stays native.
 **Revisit if:** CI time is dominated by something a split job would parallelise.
+
+### TLS roots compiled in
+**Chose:** the image carries no CA file, so TLS roots must be compiled into the binary (`webpki-roots`, tracked in #11).
+**Over:** a CA bundle copied into the image.
+**Because:** the image is `FROM scratch` and hard rule 1 allows no runtime dependency; a CA file is one more thing the binary needs from outside.
+**Revisit if:** an operator needs a private CA; then add a settings path for extra roots, not a system store.
+
+### Images assembled by crane, not Docker
+**Chose:** `crane` in `image.yml`, onto an empty base.
+**Over:** `docker build`/buildx, or Nix `streamLayeredImage` plus skopeo.
+**Because:** the server runner pods have no Docker daemon, and the image is a single file, so a Dockerfile or Nix adds nothing. crane is one checksummed static download.
+**Revisit if:** the image needs more than the binary.

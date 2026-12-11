@@ -1,0 +1,100 @@
+name: image
+
+# Every merge to main publishes ghcr.io/delicatematter/bowerbird:<commit sha> and :main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+  CC_x86_64_unknown_linux_musl: musl-gcc
+  IMAGE: ghcr.io/delicatematter/bowerbird
+  CRANE_VERSION: v0.22.1
+  CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+
+jobs:
+  image:
+    name: static binary and image
+    runs-on: server
+    timeout-minutes: 30
+    # Same job container as ci.yml: no Docker daemon, so crane assembles and pushes the image.
+    container:
+      image: ghcr.io/actions/actions-runner:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: C toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc libc6-dev musl-tools file
+
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+            | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+
+      # Saves on every run: this workflow only runs for main, matching ci.yml's save policy.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: cargo build --release
+        run: cargo build --locked --release --all-features
+
+      - name: binary is statically linked and runs
+        run: |
+          bin="target/$CARGO_BUILD_TARGET/release/bowerbird"
+          file -b "$bin"
+          # Same check as ci.yml, against the binary that ships.
+          file -b "$bin" | grep -Eq 'static(-pie)? linked'
+          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+            echo "::error::$bin links a shared library"; exit 1
+          fi
+          "$bin" system-info
+
+      - name: crane
+        run: |
+          curl -fsSL -o crane.tgz \
+            "https://github.com/google/go-containerregistry/releases/download/$CRANE_VERSION/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "$CRANE_SHA256  crane.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf crane.tgz -C "$RUNNER_TEMP/bin" crane
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: push image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          root="$RUNNER_TEMP/rootfs"
+          mkdir -p "$root"
+          install -m 0755 "target/$CARGO_BUILD_TARGET/release/bowerbird" "$root/bowerbird"
+          tar --owner=0 --group=0 --numeric-owner -cf "$RUNNER_TEMP/layer.tar" -C "$root" bowerbird
+          ref="$IMAGE:$GITHUB_SHA"
+          # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
+          crane append --oci-empty-base -f "$RUNNER_TEMP/layer.tar" -t "$ref"
+          crane mutate "$ref" -t "$ref" \
+            --set-platform linux/amd64 \
+            --entrypoint /bowerbird --cmd serve \
+            --user 65534:65534 \
+            --env BOWERBIRD_LISTEN=0.0.0.0:7979 \
+            -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            -l org.opencontainers.image.revision="$GITHUB_SHA"
+          # A re-run or dispatch from an older or other ref must not move :main backwards.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_SHA" = "$(git ls-remote origin refs/heads/main | cut -f1)" ]; then
+            crane tag "$ref" main
+          fi
+          crane config "$ref"
