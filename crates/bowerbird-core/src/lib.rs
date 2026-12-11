@@ -40,4 +40,6 @@ pub use release::{DownloadLink, Release};
 pub use storage::{FilesystemPreset, Storage};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
-pub use want::{Scope, StoredWantState, Want, WantState};
+pub use want::{
+    Announced, PartChange, PartNumber, Scope, Selection, StoredWantState, Want, WantState,
+};

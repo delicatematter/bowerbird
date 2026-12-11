@@ -5,7 +5,7 @@ use crate::config::ConfigChange;
 use crate::id::LibraryId;
 use crate::part::Part;
 use crate::title::Title;
-use crate::want::Want;
+use crate::want::{PartChange, Want};
 
 /// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
 /// log never has to look the row up again (it may have changed since).
@@ -18,6 +18,12 @@ pub enum Event {
     /// A metadata source filled in the Title and its Parts; the Want left `pending`.
     WantMatched {
         want: Want,
+    },
+    /// The Want's Scope changed and Parts moved into or out of `skipped`.
+    WantRescoped {
+        want: Want,
+        unskipped: Vec<PartChange>,
+        skipped: Vec<PartChange>,
     },
     ConfigApplied {
         changes: Vec<ConfigChange>,
@@ -47,6 +53,7 @@ impl Event {
         match self {
             Self::WantAdded { .. } => "want_added",
             Self::WantMatched { .. } => "want_matched",
+            Self::WantRescoped { .. } => "want_rescoped",
             Self::ConfigApplied { .. } => "config_applied",
             Self::PartAvailable { .. } => "part_available",
             Self::LibraryScanned { .. } => "library_scanned",
@@ -73,7 +80,7 @@ mod tests {
                     year: None,
                     ids: Default::default(),
                 },
-                scope: Scope::All,
+                scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
                 library_id: LibraryId::new("films"),
                 state: WantState::Pending,

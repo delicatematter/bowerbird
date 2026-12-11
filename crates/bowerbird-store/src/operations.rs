@@ -1,7 +1,7 @@
 use bowerbird_core::id::{LibraryId, ProfileId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Part, Registry,
-    RegistryError, Scope, Want, WantState,
+    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Part, PartChange, Registry,
+    RegistryError, Scope, Want, WantState, date,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,10 @@ pub fn register(
         })?
         .register(WantGet {
             store: store.clone(),
+        })?
+        .register(WantRescope {
+            store: store.clone(),
+            bus: bus.clone(),
         })?;
     Ok(())
 }
@@ -37,9 +41,8 @@ pub struct WantAddInput {
     /// Release year; tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
-    /// Which Parts to get: "all" (the default, including Parts announced later),
-    /// "future" or {"seasons": [1, 2]}. {"parts": [...]} is refused here: the new Title
-    /// has no Parts until a metadata source matches it.
+    /// Which Parts to get. Default: all, and Parts announced later too. A film takes
+    /// only "all".
     #[serde(default)]
     pub scope: Scope,
     pub profile_id: ProfileId,
@@ -64,13 +67,6 @@ impl Operation for WantAdd {
                 ErrorKind::InvalidInput,
                 "name is empty",
             ));
-        }
-        if matches!(input.scope, Scope::Parts(_)) {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "a new Want has no Parts to pick yet",
-            )
-            .with_hint("use \"all\", \"future\" or {\"seasons\": [...]}"));
         }
         let new = want::NewWant {
             kind: input.kind,
@@ -135,8 +131,30 @@ pub struct WantGetInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantGetOutput {
     pub want: Want,
-    /// Every Part of the Title, including those outside the Want's scope.
+    /// Every Part of the Title by season, `skipped` ones too. A film's one group has no
+    /// season.
+    pub seasons: Vec<PartGroup>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PartGroup {
+    pub season: Option<u32>,
     pub parts: Vec<Part>,
+}
+
+/// `parts` must be sorted by season.
+fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
+    let mut groups: Vec<PartGroup> = Vec::new();
+    for part in parts {
+        match groups.last_mut() {
+            Some(group) if group.season == part.season => group.parts.push(part),
+            _ => groups.push(PartGroup {
+                season: part.season,
+                parts: vec![part],
+            }),
+        }
+    }
+    groups
 }
 
 pub struct WantGet {
@@ -160,9 +178,73 @@ impl Operation for WantGet {
             .call(move |connection| {
                 let want = want::get(connection, input.want_id)?;
                 let parts = want::parts(connection, want.title.id)?;
-                Ok(WantGetOutput { want, parts })
+                Ok(WantGetOutput {
+                    want,
+                    seasons: by_season(parts),
+                })
             })
             .await?;
         Ok(output)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantRescopeInput {
+    pub want_id: WantId,
+    pub scope: Scope,
+    /// Report what would change, change nothing.
+    #[serde(default)]
+    pub plan: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WantRescopeOutput {
+    pub want: Want,
+    /// Parts leaving `skipped`, with the state each takes.
+    pub unskipped: Vec<PartChange>,
+    /// Parts becoming `skipped`, with the state each had.
+    pub skipped: Vec<PartChange>,
+    /// False for a plan.
+    pub applied: bool,
+}
+
+pub struct WantRescope {
+    store: Store,
+    bus: EventBus,
+}
+
+impl Operation for WantRescope {
+    const NAME: &'static str = "want_rescope";
+    const DESCRIPTION: &'static str = "Change which Parts a Want covers. Parts outside become \
+        skipped, Parts back inside take their real state; media files, Jobs and history stay. \
+        Use plan to see which Parts would move.";
+    type Input = WantRescopeInput;
+    type Output = WantRescopeOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WantRescopeInput,
+    ) -> Result<WantRescopeOutput, OperationError> {
+        let bus = self.bus.clone();
+        let today = date::today();
+        let commit = if input.plan {
+            want::Commit::Plan
+        } else {
+            want::Commit::Apply
+        };
+        let rescoped = self
+            .store
+            .call(move |connection| {
+                want::rescope(connection, &bus, input.want_id, input.scope, &today, commit)
+            })
+            .await?;
+        Ok(WantRescopeOutput {
+            want: rescoped.want,
+            unskipped: rescoped.unskipped,
+            skipped: rescoped.skipped,
+            applied: commit == want::Commit::Apply,
+        })
     }
 }

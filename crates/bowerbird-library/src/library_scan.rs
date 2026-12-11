@@ -333,7 +333,7 @@ mod tests {
                     kind: Kind::Film,
                     name: "Dune".into(),
                     year: Some(2021),
-                    scope: Scope::All,
+                    scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                     library_id: LibraryId::new("films"),
                 };

@@ -12,7 +12,13 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Title | `Title`, `TitleId` | `title`, `title_id` | The film or show a Want points at. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
-| Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: all, future only, chosen seasons, chosen Parts. |
+| Season | `PartGroup` | `seasons[]`, `season` | A show's Parts grouped by season number in `want_get`; a film's one group has no season. |
+| Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04. How a Selection names a Part, so it can be chosen before the Parts exist. |
+| Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection and `future`. Default `"all"`, future on. Parts outside are `skipped`. |
+| Selection | `Selection` | `selection` | The Parts known now that a Scope takes: `"all"`, or chosen seasons and Part numbers combined. A chosen season also takes its later Parts. |
+| Future | `Scope::future` | `future` | Whether Parts announced later join a Scope. An empty Selection with future on is "future only". |
+| Announced | `Announced` | | When a Part became known: `Before` (at match or the last re-scope; the Selection decides) or `Later` (future decides). |
+| Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped`, `plan`, `applied` | Set a Want's Scope: Parts move between `skipped` and their real state; media files, Jobs and history stay. Plan, apply in one operation: `plan: true` returns the moves and changes nothing. |
 | Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences a Want uses, e.g. `4k-preferred`. Defined in config. |
 | Library | `Library`, `LibraryId` | `library`, `library_id` | A destination directory tree for placed files. Defined in config. |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Library that stores a Part. |
@@ -65,7 +71,7 @@ Rust `PartState`, column `state`.
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
 | `needs_help` | A Processor or the Matcher gave up. |
-| `skipped` | Outside the Want's scope. |
+| `skipped` | Outside the Want's Scope. A Job already running finishes, but the Part stays `skipped`. |
 
 **Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital or physical date, or 90 days after cinema when neither is known. Out decides `missing` over `unreleased`.
 
@@ -247,7 +253,7 @@ What the Parser reads from a Release name.
 | Config kind | `ConfigKind` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name without `.yaml`. |
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |
-| Plan, apply | `Plan`, `Applied`, `Change`, `PlannedChange`, `ConfigChange` | `plan`, `apply`, `changes` | A dry run that returns a diff and validation errors, then the change. `Change` is requested, `PlannedChange` adds the field diff, `ConfigChange` is what the `config_applied` Event records. |
+| Plan, apply | `Plan`, `Applied`, `Change`, `PlannedChange`, `ConfigChange`, `Commit` | `plan`, `apply`, `changes` | A dry run that returns a diff and validation errors, then the change. `Commit::Plan`/`Apply` picks one in a store call. `Change` is requested, `PlannedChange` adds the field diff, `ConfigChange` is what the `config_applied` Event records. |
 | Config action | `ConfigAction` | `action` | What a change does to an item: `create`, `update` or `delete`. |
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |

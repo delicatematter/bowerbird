@@ -172,7 +172,7 @@ impl Harness {
                     kind: Kind::Film,
                     name: "Dune".into(),
                     year: Some(2021),
-                    scope: Scope::All,
+                    scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                     library_id: LibraryId::new("films"),
                 };
@@ -469,7 +469,7 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
                     kind: Kind::Film,
                     name: "Other".into(),
                     year: None,
-                    scope: Scope::All,
+                    scope: Scope::default(),
                     profile_id: ProfileId::new("unknown"),
                     library_id: LibraryId::new("films"),
                 },
@@ -532,7 +532,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
                     kind: Kind::Film,
                     name: "dune".into(),
                     year,
-                    scope: Scope::All,
+                    scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                     library_id: LibraryId::new("films"),
                 };

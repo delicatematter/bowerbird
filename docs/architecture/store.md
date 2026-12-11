@@ -28,3 +28,9 @@
 **Over:** a `bowerbird-want` crate from the start.
 **Because:** today they are thin reads and writes of the store's own tables; a crate for them would be glue.
 **Revisit if:** Wants gain logic beyond rows (matching, scheduling); then move them to their own area crate.
+
+### Re-scoping reads the library's `media_file`
+**Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
+**Over:** passing the answer in, or a column on `part`.
+**Because:** one `EXISTS` beats plumbing; the binary always migrates the library area. The cost: store tests that re-scope create the table themselves.
+**Revisit if:** the store must run without the library area.

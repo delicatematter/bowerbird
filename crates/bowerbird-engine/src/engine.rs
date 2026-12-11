@@ -277,7 +277,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Starts a Job for each `missing` Part in the Want's scope.
+    /// Starts a Job for each `missing` Part; Parts outside the Scope are `skipped`.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
         let (want, parts) = self
@@ -306,7 +306,7 @@ impl Engine {
         }
         let missing: Vec<_> = parts
             .iter()
-            .filter(|part| want.scope.covers(part) && part.state == PartState::Missing)
+            .filter(|part| part.state == PartState::Missing)
             .map(|part| part.id)
             .collect();
         let jobs = self

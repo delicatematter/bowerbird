@@ -211,7 +211,10 @@ pub(crate) fn apply(
                 .map(ClientDownloadId::as_str),
         ),
     )?;
-    want::set_part_state(&transaction, job.part_id, transition.part_state)?;
+    // A Part skipped mid-Job stays skipped; a placed file is still recorded below.
+    if want::part(&transaction, job.part_id)?.state != PartState::Skipped {
+        want::set_part_state(&transaction, job.part_id, transition.part_state)?;
+    }
     if let Some(file) = &transition.media_file {
         media_file::record(&transaction, file)?;
     }

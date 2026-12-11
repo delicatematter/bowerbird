@@ -17,3 +17,15 @@
 **Over:** a nullable `want.title_id` with the request text on the Want.
 **Because:** one join path and no nullable Title anywhere; matching only fills in or merges the Title.
 **Revisit if:** two Wants for the same film leave duplicate Titles that merging cannot clean up.
+
+### Scope is stored as Part states
+**Chose:** Parts outside a Want's Scope are `skipped` in `part.state`; `Announced` only matters when a Part is added or the Scope changes, so it is never stored. Re-scoping recomputes the real state of a Part leaving `skipped` (a media file, else its release dates).
+**Over:** keeping the real state and filtering by Scope wherever Parts are read.
+**Because:** every reader (Want state, Search, upgrades) already ignores `skipped`; a filter has to be remembered in each. The cost: a Part's state before it was skipped is lost, so `needs_help` comes back as `missing`.
+**Revisit if:** two Wants share one Title, since Part state is per Title.
+
+### A Selection names Parts by season and number
+**Chose:** `PartNumber {season, number}` in a Selection.
+**Over:** `PartId`s.
+**Because:** a Want can be scoped when it is added, before any Part exists, and agents speak S01E04.
+**Revisit if:** a Kind without season numbering (anime, daily shows) needs choosing single Parts.
