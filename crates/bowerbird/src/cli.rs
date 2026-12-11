@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
 use bowerbird_core::{CallContext, Caller, OperationSpec, Registry};
+use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_settings::{DEFAULT_FILE, Settings};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde_json::{Map, Value, json};
@@ -30,19 +31,23 @@ pub async fn run() -> anyhow::Result<()> {
         .collect();
     let (file, flags) = settings_args(&args);
     // Claiming a section resolves its secrets, which reads files: all of it is blocking.
-    let (serve_settings, registry) = tokio::task::spawn_blocking(move || {
-        let mut settings = Settings::load(file.as_deref(), &flags)?;
-        let serve: ServeSettings = settings.section()?;
-        anyhow::Ok((serve, crate::registry(settings)?))
-    })
-    .await??;
+    let (observability_settings, serve_settings, registry) =
+        tokio::task::spawn_blocking(move || {
+            let mut settings = Settings::load(file.as_deref(), &flags)?;
+            let observability: ObservabilitySettings = settings.section()?;
+            let serve: ServeSettings = settings.section()?;
+            anyhow::Ok((observability, serve, crate::registry(settings)?))
+        })
+        .await??;
+    // Lives until `run` returns: dropping it flushes pending error reports.
+    let observability = Observability::init(&observability_settings)?;
     let matches = command(&registry)?.get_matches_from(args);
     let registry = Arc::new(registry);
     let Some((subcommand, sub)) = matches.subcommand() else {
         bail!("no subcommand");
     };
     match subcommand {
-        SERVE => crate::serve::serve(registry, serve_settings).await,
+        SERVE => crate::serve::serve(registry, serve_settings, &observability).await,
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),

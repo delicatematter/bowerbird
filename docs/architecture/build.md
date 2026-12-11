@@ -13,8 +13,8 @@
 **Revisit if:** CI time is dominated by something a split job would parallelise.
 
 ### TLS roots compiled in
-**Chose:** Mozilla's roots from `webpki-root-certs`, set with reqwest's `tls_certs_only` in `bowerbird_http::client_builder`.
-**Over:** reqwest's default platform verifier, which reads `/etc/ssl/certs` on Linux.
+**Chose:** Mozilla's roots from `webpki-root-certs`, set with reqwest's `tls_certs_only` in `bowerbird_http::client_builder`. Every reqwest client starts from that builder; it is the workspace's one roots crate.
+**Over:** reqwest's default platform verifier, which reads `/etc/ssl/certs` on Linux; and `webpki-roots`, whose parsed trust anchors reqwest's `Certificate::from_der` cannot take.
 **Because:** the image is `FROM scratch` with no CA store, and hard rule 1 allows no runtime dependency. The verifier stays linked (reqwest's `rustls` feature pulls it in) but is never called. Roots update when the crate does, not with the host.
 **Revisit if:** someone needs a private CA; add a setting that merges extra roots.
 

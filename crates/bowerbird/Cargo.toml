@@ -12,6 +12,7 @@ bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-http.workspace = true
 bowerbird-mcp.workspace = true
+bowerbird-observability.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true
 bowerbird-rest.workspace = true
@@ -25,7 +26,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -8,6 +8,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use bowerbird_core::{Caller, Registry};
 use bowerbird_mcp::McpServer;
+use bowerbird_observability::{Observability, track_requests};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,13 +34,20 @@ impl SettingsSection for ServeSettings {
     const KEY: &'static str = "serve";
 }
 
-pub async fn serve(registry: Arc<Registry>, settings: ServeSettings) -> anyhow::Result<()> {
+pub async fn serve(
+    registry: Arc<Registry>,
+    settings: ServeSettings,
+    observability: &Observability,
+) -> anyhow::Result<()> {
     let listen = settings.listen;
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .nest_service("/mcp", McpServer::new(registry).http_service())
         .fallback(bowerbird_ui::serve)
-        .layer(middleware::from_fn(authenticate));
+        .layer(middleware::from_fn(authenticate))
+        // Outside auth, so a scraper needs no credentials once #14 lands.
+        .merge(observability.router())
+        .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;

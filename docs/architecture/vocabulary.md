@@ -151,6 +151,7 @@ What the Parser reads from a Release name.
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
 | Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
 | Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
+| Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
 | Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |

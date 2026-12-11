@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
@@ -12,6 +13,7 @@ use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use tracing::Instrument as _;
 
 pub type JsonObject = Map<String, Value>;
 
@@ -206,8 +208,37 @@ impl Registry {
         } else {
             args
         };
-        (spec.handler)(context, args).await
+        let span =
+            tracing::info_span!("operation", operation = spec.name, caller = ?context.caller);
+        let started = Instant::now();
+        let result = (spec.handler)(context, args).instrument(span.clone()).await;
+        record(spec.name, &result, started.elapsed());
+        if let Err(error) = &result {
+            let _entered = span.enter();
+            // Error level becomes an error report, so only faults of ours use it, not caller
+            // mistakes. The message is the report's title: one issue per operation.
+            match error.kind {
+                ErrorKind::Internal | ErrorKind::Unavailable => {
+                    tracing::error!(%error, "{} failed", spec.name);
+                }
+                _ => tracing::warn!(%error, "{} failed", spec.name),
+            }
+        }
+        result
     }
+}
+
+// Measured here, once, so every surface is counted alike. Labels are the registered name
+// and the error kind only: both bounded sets.
+fn record(operation: &'static str, result: &Result<Value, OperationError>, elapsed: Duration) {
+    let outcome = match result {
+        Ok(_) => "ok",
+        Err(error) => error.kind.as_str(),
+    };
+    metrics::counter!("bowerbird_operation_calls_total", "operation" => operation, "outcome" => outcome)
+        .increment(1);
+    metrics::histogram!("bowerbird_operation_duration_seconds", "operation" => operation)
+        .record(elapsed);
 }
 
 // Draft 2020-12, as MCP requires. The top-level title and description are the Rust type's
