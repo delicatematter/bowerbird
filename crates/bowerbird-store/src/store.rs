@@ -1,0 +1,207 @@
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use bowerbird_core::{ErrorKind, OperationError};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+
+use crate::store_settings::StoreSettings;
+
+/// One area's tables: migrations in order, embedded with `include_str!`. A crate with
+/// tables exports one and the binary passes it to [`Store::new`]; never edit another
+/// area's migrations once merged, append a new one.
+#[derive(Debug)]
+pub struct Migrations {
+    /// Key in `migration_version`; never rename it.
+    pub area: &'static str,
+    pub steps: &'static [&'static str],
+}
+
+/// Want, Title, Part and the event log. Applied before every other area's.
+pub const MIGRATIONS: Migrations = Migrations {
+    area: "store",
+    steps: &[include_str!("../migrations/0001_model.sql")],
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("opening {path}: {source}")]
+    Open { path: PathBuf, source: OpenError },
+    #[error("area {area} is at migration {found}, newer than this binary knows ({known})")]
+    NewerMigrations {
+        area: &'static str,
+        found: u32,
+        known: u32,
+    },
+    #[error("area {area} migration {version}: {source}")]
+    Migration {
+        area: &'static str,
+        version: u32,
+        source: rusqlite::Error,
+    },
+    #[error("{0} not found")]
+    NotFound(String),
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    /// A database call panicked earlier; the connection may be mid-transaction.
+    #[error("the store is unusable after an earlier failure; restart")]
+    Poisoned,
+    #[error("store task: {0}")]
+    Task(#[from] tokio::task::JoinError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+}
+
+impl From<StoreError> for OperationError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
+            StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
+                .with_hint("check the store path in settings and that it is writable"),
+            StoreError::NewerMigrations { .. } => {
+                Self::new(ErrorKind::Unavailable, error.to_string())
+                    .with_hint("run the newer Bowerbird binary that wrote this database")
+            }
+            StoreError::Poisoned => Self::new(ErrorKind::Unavailable, error.to_string()),
+            _ => Self::new(ErrorKind::Internal, error.to_string()),
+        }
+    }
+}
+
+/// The SQLite file holding state. Cheap to clone. Opens and migrates on first use, so
+/// commands that never touch it (`--help`, `--server`) create no file.
+#[derive(Debug, Clone)]
+pub struct Store {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    settings: StoreSettings,
+    migrations: &'static [Migrations],
+    // One connection: SQLite has one writer anyway, and reads are fast enough to share it.
+    connection: Mutex<Option<Connection>>,
+}
+
+impl Store {
+    /// `migrations` are the other areas' tables, applied after [`MIGRATIONS`] in this order.
+    pub fn new(settings: StoreSettings, migrations: &'static [Migrations]) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                settings,
+                migrations,
+                connection: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// Runs `f` on the connection on tokio's blocking pool, never on the async runtime.
+    /// Wrap writes that belong together in `connection.transaction()`.
+    pub async fn call<T, F>(&self, f: F) -> Result<T, StoreError>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
+        T: Send + 'static,
+    {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            let mut slot = inner.connection.lock().map_err(|_| StoreError::Poisoned)?;
+            let mut connection = match slot.take() {
+                Some(connection) => connection,
+                None => open(&inner.settings, inner.migrations)?,
+            };
+            let result = f(&mut connection);
+            *slot = Some(connection);
+            result
+        })
+        .await?
+    }
+}
+
+fn open(settings: &StoreSettings, migrations: &[Migrations]) -> Result<Connection, StoreError> {
+    let path = &settings.path;
+    let wrap = |source: OpenError| StoreError::Open {
+        path: path.clone(),
+        source,
+    };
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|e| wrap(e.into()))?;
+    }
+    let mut connection = Connection::open(path).map_err(|e| wrap(e.into()))?;
+    // WAL lets the CLI read while `serve` writes; the timeout covers the brief overlap
+    // of two writers in two processes.
+    connection.busy_timeout(Duration::from_secs(5))?;
+    let journal_mode: String =
+        connection.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        tracing::warn!(
+            path = %path.display(),
+            journal_mode,
+            "SQLite refused WAL; CLI reads will block while serve writes"
+        );
+    }
+    connection.pragma_update(None, "synchronous", "NORMAL")?;
+    connection.pragma_update(None, "foreign_keys", "ON")?;
+    migrate(&mut connection, &MIGRATIONS)?;
+    for area in migrations {
+        migrate(&mut connection, area)?;
+    }
+    Ok(connection)
+}
+
+/// Applies the area's pending migrations in one transaction. `IMMEDIATE` takes the write
+/// lock before reading the version, so two processes starting at once cannot both apply.
+fn migrate(connection: &mut Connection, migrations: &Migrations) -> Result<(), StoreError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS migration_version (
+            area TEXT PRIMARY KEY,
+            version INTEGER NOT NULL
+        ) STRICT",
+    )?;
+    let applied: u32 = transaction
+        .query_row(
+            "SELECT version FROM migration_version WHERE area = ?1",
+            [migrations.area],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let known = migrations.steps.len() as u32;
+    if applied > known {
+        return Err(StoreError::NewerMigrations {
+            area: migrations.area,
+            found: applied,
+            known,
+        });
+    }
+    if applied == known {
+        return Ok(());
+    }
+    let pending = migrations.steps.iter().zip(1..).skip(applied as usize);
+    for (sql, version) in pending {
+        transaction
+            .execute_batch(sql)
+            .map_err(|source| StoreError::Migration {
+                area: migrations.area,
+                version,
+                source,
+            })?;
+    }
+    transaction.execute(
+        "INSERT INTO migration_version (area, version) VALUES (?1, ?2)
+         ON CONFLICT (area) DO UPDATE SET version = excluded.version",
+        (migrations.area, known),
+    )?;
+    transaction.commit()?;
+    Ok(())
+}

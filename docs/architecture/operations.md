@@ -1,7 +1,7 @@
 # Operations
 
 ### Explicit registration, one line per crate
-**Chose:** each crate exposes `register(&mut Registry)`; the binary calls each one.
+**Chose:** each crate exposes `register(&mut Registry, <handles>)`; the binary calls each one.
 **Over:** link-time collection (`linkme`, `inventory`), which needs no line at all.
 **Because:** a new crate already needs a dependency line in the binary's `Cargo.toml`, so link-time magic saves one line and costs a hidden mechanism plus a check that it works in the static musl binary. Adding an operation inside an existing crate touches no shared file either way.
 **Revisit if:** registration lines become a regular merge conflict.

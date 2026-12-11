@@ -36,7 +36,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 ## Want states
 
-Rust `WantState`, column `state`.
+Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are stored (Rust `StoredWantState`); a `NULL` column means derive the state from the Parts.
 
 | State | Meaning |
 |---|---|
@@ -134,7 +134,8 @@ What the Parser reads from a Release name.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Event | `Event` | `event` | Something that happened, on the internal bus and in the event log. |
+| Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
+| Event log | | `event_log` | The append-only `event` table. |
 | Webhook | `Webhook` | `webhook` | An inbound HTTP trigger that calls an Operation. |
 | Webhook sink | `WebhookSink` | `webhook_sink` | A Sink that POSTs Events to a URL. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
@@ -146,6 +147,8 @@ What the Parser reads from a Release name.
 | Secret | `Secret`, `SecretRef` | `secret` | A setting given by reference (`env` or `file`), resolved at startup and never printed. |
 | Effective settings | `Effective` | `settings_effective` | The Settings after every section is claimed: merged values with defaults, the Origin of each, and the composed schema. |
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
+| Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
+| Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
 | Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
 | Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |

@@ -1,0 +1,51 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::want::Want;
+
+/// Something that happened. Variants carry a snapshot, so a Sink or a reader of the event
+/// log never has to look the row up again (it may have changed since).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "name", rename_all = "snake_case")]
+pub enum Event {
+    WantAdded { want: Want },
+}
+
+impl Event {
+    /// The serde tag, also the event log's `name` column, so the log can be filtered
+    /// without parsing the payload.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::WantAdded { .. } => "want_added",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::id::{LibraryId, ProfileId, TitleId, WantId};
+    use crate::title::{Kind, Title};
+    use crate::want::{Scope, WantState};
+
+    #[test]
+    fn name_is_the_serde_tag() {
+        let event = Event::WantAdded {
+            want: Want {
+                id: WantId::new(1),
+                title: Title {
+                    id: TitleId::new(1),
+                    kind: Kind::Film,
+                    name: "Dune".into(),
+                    year: None,
+                },
+                scope: Scope::All,
+                profile_id: ProfileId::new("hd"),
+                library_id: LibraryId::new("films"),
+                state: WantState::Pending,
+                added_at: "2026-12-11T00:00:00Z".into(),
+            },
+        };
+        assert_eq!(serde_json::json!(event)["name"], event.name());
+    }
+}

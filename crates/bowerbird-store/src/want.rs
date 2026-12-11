@@ -1,0 +1,256 @@
+//! Want, Title and Part rows.
+
+use std::str::FromStr;
+
+use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::{Event, Kind, Part, Scope, StoredWantState, Title, Want, WantState};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension, Row};
+
+use crate::event_log;
+use crate::store::StoreError;
+
+/// A Want to add, with the Title as the user named it.
+#[derive(Debug, Clone)]
+pub struct NewWant {
+    pub kind: Kind,
+    pub name: String,
+    pub year: Option<u16>,
+    pub scope: Scope,
+    pub profile_id: ProfileId,
+    pub library_id: LibraryId,
+}
+
+/// Adds the Want with a new Title, `pending` until a metadata source matches it.
+pub fn add(connection: &mut Connection, input: NewWant) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    transaction.execute(
+        "INSERT INTO title (kind, name, year) VALUES (?1, ?2, ?3)",
+        (input.kind.as_str(), &input.name, input.year),
+    )?;
+    let title_id = transaction.last_insert_rowid();
+    transaction.execute(
+        "INSERT INTO want (title_id, scope, profile_id, library_id, state)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        (
+            title_id,
+            serde_json::to_string(&input.scope)?,
+            input.profile_id.as_str(),
+            input.library_id.as_str(),
+            StoredWantState::Pending.as_str(),
+        ),
+    )?;
+    let want = get(&transaction, WantId::new(transaction.last_insert_rowid()))?;
+    event_log::append(&transaction, &Event::WantAdded { want: want.clone() })?;
+    transaction.commit()?;
+    Ok(want)
+}
+
+pub fn get(connection: &Connection, id: WantId) -> Result<Want, StoreError> {
+    let row = connection
+        .query_row(
+            &format!("{SELECT} WHERE want.id = ?1"),
+            [id.get()],
+            WantRow::read,
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("want {id}")))?;
+    row.into_want(connection)
+}
+
+/// Oldest first.
+pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    let mut statement = connection.prepare(&format!("{SELECT} ORDER BY want.id"))?;
+    let rows = statement.query_map([], WantRow::read)?;
+    let mut wants = Vec::new();
+    for row in rows {
+        wants.push(row?.into_want(connection)?);
+    }
+    Ok(wants)
+}
+
+/// Every Part of the Title, in scope or not.
+pub fn parts(connection: &Connection, title_id: TitleId) -> Result<Vec<Part>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, title_id, state, season, number FROM part
+         WHERE title_id = ?1 ORDER BY season, number, id",
+    )?;
+    let rows = statement.query_map([title_id.get()], |row| {
+        Ok(Part {
+            id: PartId::new(row.get(0)?),
+            title_id: TitleId::new(row.get(1)?),
+            state: parsed(row, 2)?,
+            season: row.get(3)?,
+            number: row.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<Part>, rusqlite::Error>>()?)
+}
+
+const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
+        want.added_at, title.id, title.kind, title.name, title.year
+    FROM want JOIN title ON title.id = want.title_id";
+
+/// A `want` row before its state is derived from the Parts.
+struct WantRow {
+    id: WantId,
+    scope: Scope,
+    profile_id: ProfileId,
+    library_id: LibraryId,
+    stored: Option<StoredWantState>,
+    added_at: String,
+    title: Title,
+}
+
+impl WantRow {
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        let scope: String = row.get(1)?;
+        let stored: Option<String> = row.get(4)?;
+        Ok(Self {
+            id: WantId::new(row.get(0)?),
+            scope: serde_json::from_str(&scope).map_err(|e| invalid(1, e))?,
+            profile_id: ProfileId::new(row.get::<_, String>(2)?),
+            library_id: LibraryId::new(row.get::<_, String>(3)?),
+            stored: stored
+                .map(|text| text.parse::<StoredWantState>())
+                .transpose()
+                .map_err(|e| invalid(4, e))?,
+            added_at: row.get(5)?,
+            title: Title {
+                id: TitleId::new(row.get(6)?),
+                kind: parsed(row, 7)?,
+                name: row.get(8)?,
+                year: row.get(9)?,
+            },
+        })
+    }
+
+    fn into_want(self, connection: &Connection) -> Result<Want, StoreError> {
+        let state = match self.stored {
+            Some(stored) => stored.into(),
+            None => {
+                let parts = parts(connection, self.title.id)?;
+                let in_scope = parts
+                    .iter()
+                    .filter(|part| self.scope.covers(part))
+                    .map(|part| part.state);
+                WantState::derive(None, in_scope)
+            }
+        };
+        Ok(Want {
+            id: self.id,
+            title: self.title,
+            scope: self.scope,
+            profile_id: self.profile_id,
+            library_id: self.library_id,
+            state,
+            added_at: self.added_at,
+        })
+    }
+}
+
+fn parsed<T>(row: &Row<'_>, index: usize) -> rusqlite::Result<T>
+where
+    T: FromStr,
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    let text: String = row.get(index)?;
+    text.parse().map_err(|e| invalid(index, e))
+}
+
+fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::{Store, StoreSettings};
+
+    fn temp_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bowerbird-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("bowerbird.db")
+    }
+
+    fn input() -> NewWant {
+        NewWant {
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+            scope: Scope::All,
+            profile_id: ProfileId::new("hd"),
+            library_id: LibraryId::new("films"),
+        }
+    }
+
+    #[tokio::test]
+    async fn wants_and_events_survive_a_restart() {
+        let path = temp_path("restart");
+        let settings = StoreSettings { path: path.clone() };
+        let added = Store::new(settings.clone(), &[])
+            .call(|connection| add(connection, input()))
+            .await
+            .unwrap();
+        assert_eq!(added.state, WantState::Pending);
+        assert_eq!(added.title.kind, Kind::Film);
+
+        let store = Store::new(settings, &[]);
+        let wants = store.call(|connection| list(connection)).await.unwrap();
+        assert_eq!(wants, vec![added.clone()]);
+        let (name, payload): (String, String) = store
+            .call(|connection| {
+                Ok(
+                    connection.query_row("SELECT name, payload FROM event", [], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?,
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(name, "want_added");
+        let event: Event = serde_json::from_str(&payload).unwrap();
+        assert_eq!(event, Event::WantAdded { want: added });
+
+        let tampered = store
+            .call(|connection| Ok(connection.execute("DELETE FROM event", [])?))
+            .await;
+        assert!(tampered.is_err(), "the event log accepted a delete");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn state_is_derived_from_parts_in_scope() {
+        let path = temp_path("derive");
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let want = store
+            .call(|connection| {
+                let mut input = input();
+                input.scope = Scope::Seasons(vec![1]);
+                let want = add(connection, input)?;
+                connection.execute(
+                    "UPDATE want SET state = NULL WHERE id = ?1",
+                    [want.id.get()],
+                )?;
+                connection.execute(
+                    "INSERT INTO part (title_id, state, season, number) VALUES
+                     (?1, 'available', 1, 1), (?1, 'needs_help', 2, 1)",
+                    [want.title.id.get()],
+                )?;
+                get(connection, want.id)
+            })
+            .await
+            .unwrap();
+        assert_eq!(want.state, WantState::Fulfilled, "season 2 is out of scope");
+        let missing = store
+            .call(|connection| get(connection, WantId::new(99)))
+            .await;
+        assert!(
+            matches!(missing, Err(StoreError::NotFound(_))),
+            "{missing:?}"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}

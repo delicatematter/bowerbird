@@ -69,6 +69,7 @@ row_id! {
     ReleaseId,
     DownloadId,
     JobId,
+    EventId,
 }
 
 config_id! {
