@@ -40,15 +40,17 @@ impl PastJob {
 }
 
 /// When a Part is due for a search, given its Jobs newest first; `None` while one runs.
-/// Never searched: due at once.
+/// Never searched: due at once. A cancelled Job never searched to the end, so it does
+/// not count: a Part back in its Scope is searched at once.
 pub(crate) fn search_due_at(jobs: &[PastJob], backoff: Backoff) -> Option<i64> {
-    let Some(last) = jobs.first() else {
+    let searched = jobs.iter().filter(|job| job.state != JobState::Cancelled);
+    let Some(last) = searched.clone().next() else {
         return Some(0);
     };
     if last.state == JobState::Running {
         return None;
     }
-    let fruitless = jobs.iter().take_while(|job| job.fruitless()).count();
+    let fruitless = searched.take_while(|job| job.fruitless()).count();
     let fruitless = u32::try_from(fruitless).unwrap_or(u32::MAX);
     Some(last.updated_at.saturating_add(backoff.wait(fruitless)))
 }
@@ -66,6 +68,18 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
         .collect();
     due.sort_by_key(|(at, _)| *at);
     due.into_iter().map(|(_, item)| item).collect()
+}
+
+/// The searches to start, missing Parts before any upgrade however overdue: a Part
+/// without a file matters more than a better copy of one.
+pub(crate) fn search_queue<T>(
+    now: i64,
+    missing: impl IntoIterator<Item = (T, Option<i64>)>,
+    upgrades: impl IntoIterator<Item = (T, Option<i64>)>,
+) -> Vec<T> {
+    let mut queue = due(now, missing);
+    queue.extend(due(now, upgrades));
+    queue
 }
 
 /// Spreads starts out: never more than `per_tick` at once, and then nothing until
@@ -195,6 +209,48 @@ mod tests {
             search_due_at(&[nothing(1000), found], BACKOFF),
             Some(1000 + 12 * HOUR),
             "only misses in a row count"
+        );
+    }
+
+    #[test]
+    fn a_cancelled_job_is_not_a_search() {
+        let cancelled = |at| job(JobState::Cancelled, at);
+        assert_eq!(search_due_at(&[cancelled(1000)], BACKOFF), Some(0));
+        assert_eq!(
+            search_due_at(&[cancelled(2000), job(JobState::Failed, 1000)], BACKOFF),
+            Some(1000 + 12 * HOUR),
+            "the wait runs from the last search"
+        );
+    }
+
+    #[test]
+    fn upgrades_wait_longer_and_back_off_on_their_own() {
+        let upgrade = Backoff {
+            first: 24 * HOUR,
+            max: 7 * 24 * HOUR,
+        };
+        let placed = job(JobState::Succeeded, 0);
+        assert_eq!(search_due_at(&[placed], upgrade), Some(24 * HOUR));
+        let no_better = job(JobState::Failed, 1000);
+        assert_eq!(
+            search_due_at(&[no_better, no_better, no_better, placed], upgrade),
+            Some(1000 + 7 * 24 * HOUR)
+        );
+        let every_time = Backoff { first: 0, max: 0 };
+        assert_eq!(search_due_at(&[placed], every_time), Some(0));
+    }
+
+    #[test]
+    fn missing_parts_go_before_any_upgrade() {
+        let missing = [("missing late", Some(90)), ("missing", Some(50))];
+        let upgrades = [
+            ("upgrade", Some(0)),
+            ("not due", Some(200)),
+            ("running", None),
+        ];
+        assert_eq!(
+            search_queue(100, missing, upgrades),
+            ["missing", "missing late", "upgrade"]
         );
     }
 

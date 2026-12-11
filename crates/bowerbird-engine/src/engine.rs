@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{LibraryId, PartId, WantId};
+use bowerbird_core::id::{LibraryId, PartId, ProfileId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, SearchQuery,
-    SourcePath, TitleQuery, Workspace,
+    ClientDownloadId, DestinationPath, DownloadFile, DownloadState, DownloadStatus, RemoveFiles,
+    SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
@@ -22,7 +22,7 @@ use crate::engine_settings::EngineSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
 use crate::plugins::Plugins;
-use crate::schedule::{self, Pacer, Pick};
+use crate::schedule::{self, Pacer, PastJob, Pick};
 
 /// Walks Jobs through the Stages. Cheap to clone.
 #[derive(Clone)]
@@ -132,14 +132,15 @@ impl Engine {
     }
 
     /// What the worker does unasked: match pending Wants and start Jobs for missing Parts
-    /// that are due, as far as the pacers allow. Errors are logged; the next run retries.
+    /// and upgrades that are due, as far as the pacers allow. Errors are logged; the next
+    /// run retries.
     pub async fn schedule(&self) {
         let now = bowerbird_core::date::now_seconds();
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
-        if let Err(error) = self.search_missing(now).await {
-            tracing::error!(%error, "searching missing Parts");
+        if let Err(error) = self.search_due(now).await {
+            tracing::error!(%error, "searching due Parts");
         }
     }
 
@@ -231,26 +232,39 @@ impl Engine {
             .await
     }
 
-    async fn search_missing(&self, now: i64) -> Result<(), StoreError> {
+    async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.search_pacer.lock().await;
         if !pacer.ready(now) {
             return Ok(());
         }
         let backoff = self.inner.settings.search_backoff();
-        let (wanted, history) = self
+        let (missing, available, history) = self
             .inner
             .store
             .call(|c| {
-                let wanted = want::missing(c)?;
-                let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id).collect();
-                Ok((wanted, job::history(c, &parts)?))
+                let missing = want::missing(c)?;
+                let mut available = Vec::new();
+                for wanted in want::available(c)? {
+                    available.push((on_disk(c, wanted.part.id)?, wanted));
+                }
+                let parts: Vec<PartId> = missing
+                    .iter()
+                    .chain(available.iter().map(|(_, wanted)| wanted))
+                    .map(|w| w.part.id)
+                    .collect();
+                Ok((missing, available, job::history(c, &parts)?))
             })
             .await?;
-        let due = schedule::due(
+        let jobs = |id: PartId| history.get(&id).map_or(&[][..], Vec::as_slice);
+        let due = schedule::search_queue(
             now,
-            wanted.into_iter().map(|wanted| {
-                let jobs = history.get(&wanted.part.id).map_or(&[][..], Vec::as_slice);
-                let at = schedule::search_due_at(jobs, backoff);
+            missing.into_iter().map(|wanted| {
+                let at = schedule::search_due_at(jobs(wanted.part.id), backoff);
+                (wanted, at)
+            }),
+            available.into_iter().map(|(on_disk, wanted)| {
+                let at =
+                    self.upgrade_due_at(&wanted.profile_id, on_disk.as_ref(), jobs(wanted.part.id));
                 (wanted, at)
             }),
         );
@@ -273,17 +287,32 @@ impl Engine {
             })
             .await?;
         if started > 0 {
-            tracing::info!(jobs = started, "searching missing Parts");
+            tracing::info!(jobs = started, "searching due Parts");
         }
         Ok(())
     }
 
-    /// Starts a Job for each `missing` Part, and for each `available` one whose media file
-    /// is below the Profile's cutoff and whose last Job started more than
-    /// `upgrade_interval_hours` ago. Parts outside the Scope are `skipped`.
+    /// When an available Part is due for an upgrade search; `None` unless its Profile
+    /// upgrades and its file is below the cutoff. A Profile that is gone only stops
+    /// upgrades.
+    fn upgrade_due_at(
+        &self,
+        profile_id: &ProfileId,
+        on_disk: Option<&OnDisk>,
+        jobs: &[PastJob],
+    ) -> Option<i64> {
+        let profile = self.inner.plugins.profiles.get(profile_id).ok()?;
+        let below = on_disk.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, file));
+        let backoff = self.inner.settings.upgrade_backoff();
+        below
+            .then(|| schedule::search_due_at(jobs, backoff))
+            .flatten()
+    }
+
+    /// Starts a Job for each `missing` Part, and for each `available` one below its
+    /// Profile's cutoff. Parts outside the Scope are `skipped`.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
-        let interval = self.inner.settings.upgrade_interval_hours;
         let (want, parts) = self
             .inner
             .store
@@ -317,26 +346,24 @@ impl Engine {
                 _ => {}
             }
         }
-        // A Profile that is gone only stops upgrades; its Jobs fail at Decide and say why.
-        if let Ok(profile) = self.inner.plugins.profiles.get(&want.profile_id)
-            && profile.upgrade.allowed
-        {
-            let upgradable = self
-                .inner
-                .store
-                .call(move |connection| {
-                    let mut upgradable = Vec::new();
-                    for part_id in available {
-                        let below = on_disk(connection, part_id)?
-                            .is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file));
-                        if below && !job::started_within(connection, part_id, interval)? {
-                            upgradable.push(part_id);
-                        }
-                    }
-                    Ok(upgradable)
-                })
-                .await?;
-            missing.extend(upgradable);
+        let on_disk = self
+            .inner
+            .store
+            .call(move |connection| {
+                let mut on_disk_by_part = Vec::new();
+                for part_id in available {
+                    on_disk_by_part.push((part_id, on_disk(connection, part_id)?));
+                }
+                Ok(on_disk_by_part)
+            })
+            .await?;
+        // Asked for, so the upgrade interval doesn't apply.
+        if let Ok(profile) = self.inner.plugins.profiles.get(&want.profile_id) {
+            for (part_id, file) in on_disk {
+                if file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file)) {
+                    missing.push(part_id);
+                }
+            }
         }
         let jobs = self
             .inner
@@ -357,21 +384,21 @@ impl Engine {
             .store
             .call(move |c| Ok((want::get(c, want_id)?, want::part(c, part_id)?)))
             .await?;
-        let transition = match (job.stage, &running.release, &job.client_download_id) {
+        let stop = stop_reason(want.state, part.state);
+        let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
+            (Some(reason), ..) => self.cancel(job, reason).await,
             _ if want.state == WantState::Paused => return Ok(Advanced::Waiting),
-            (stage, _, _) if want.state == WantState::Cancelled => Some(stopped(Stop {
-                part_state: PartState::Missing,
-                step: NewStepResult::new(stage, "want", StepOutcome::Failed, "want cancelled"),
-            })),
-            (Stage::Search | Stage::Decide, _, _) => Some(self.search_and_decide(job, &want).await),
-            (Stage::Fetch, Some(release), None) => self.fetch(release).await,
-            (Stage::Fetch, _, Some(id)) => self.watch(id).await,
-            (Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
+            (_, Stage::Search | Stage::Decide, _, _) => {
+                Some(self.search_and_decide(job, &want).await)
+            }
+            (_, Stage::Fetch, Some(release), None) => self.fetch(release).await,
+            (_, Stage::Fetch, _, Some(id)) => self.watch(id).await,
+            (_, Stage::Process | Stage::Place | Stage::Announce, release, Some(id)) => {
                 let release_name = release.as_ref().map(|r| r.name.as_str());
                 self.process_and_place(job, &want, part, release_name, id)
                     .await
             }
-            (stage, _, _) => Some(stopped(Stop {
+            (_, stage, _, _) => Some(stopped(Stop {
                 part_state: PartState::Missing,
                 step: NewStepResult::new(
                     stage,
@@ -621,6 +648,56 @@ impl Engine {
             })),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => None,
         }
+    }
+
+    /// Ends the Job `cancelled` and deletes its Download, unless another running Job holds
+    /// it (a season pack). Safe: placing ends a Job, so a running one has placed nothing,
+    /// and Fetch refuses a Download outside Bowerbird's category. `None` while the client
+    /// is unreachable.
+    async fn cancel(&self, job: &Job, reason: &str) -> Option<Transition> {
+        let mut steps = Vec::new();
+        if let Some(id) = &job.client_download_id {
+            let (job_id, shared_id) = (job.id, id.clone());
+            let shared = self
+                .inner
+                .store
+                .call(move |c| job::download_shared(c, job_id, &shared_id))
+                .await;
+            let step = match (shared, &self.inner.plugins.download_client) {
+                (Ok(true), _) => Some((StepOutcome::Ok, "kept: another Job holds it".into())),
+                (Ok(false), Some(client)) => match client.remove(id, RemoveFiles::Delete).await {
+                    Ok(()) => Some((StepOutcome::Ok, format!("removed {id}"))),
+                    Err(error) if error.kind == ErrorKind::NotFound => None,
+                    Err(error) if error.kind == ErrorKind::Unavailable => {
+                        tracing::warn!(%error, "download client unavailable; retrying");
+                        return None;
+                    }
+                    Err(error) => Some((StepOutcome::Failed, error.to_string())),
+                },
+                (Ok(false), None) => None,
+                (Err(error), _) => Some((StepOutcome::Failed, error.to_string())),
+            };
+            if let Some((outcome, step_reason)) = step {
+                steps.push(NewStepResult::new(
+                    job.stage,
+                    "download client",
+                    outcome,
+                    step_reason,
+                ));
+            }
+        }
+        steps.push(NewStepResult::new(
+            job.stage,
+            "cancel",
+            StepOutcome::Failed,
+            reason,
+        ));
+        Some(ended(
+            job.stage,
+            JobState::Cancelled,
+            PartState::Missing,
+            steps,
+        ))
     }
 
     /// `Ok(None)` while the client is unreachable: try again next tick.
@@ -935,6 +1012,17 @@ fn on_disk(
         quality: file.quality,
         revision: file.revision,
     }))
+}
+
+/// Why a running Job stops at this Step boundary, if it does. A paused Want only waits.
+fn stop_reason(want: WantState, part: PartState) -> Option<&'static str> {
+    if want == WantState::Cancelled {
+        Some("want cancelled")
+    } else if part == PartState::Skipped {
+        Some("the Part left the Want's Scope")
+    } else {
+        None
+    }
 }
 
 fn judged_step(judged: &Judged) -> NewStepResult {

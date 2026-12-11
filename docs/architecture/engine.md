@@ -78,8 +78,14 @@
 **Because:** a crash leaves at worst an orphan file, never a Part without one. A Profile without upgrades keeps both files, since the old one may be one the scan adopted. Every other live file of the Part is retired, a second adopted edition included.
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
-### Upgrade cadence rides on `want_search` until #105
-**Chose:** `want_search` also starts Jobs for available Parts below the cutoff whose last Job started over `engine.upgrade_interval_hours` (24) ago.
-**Over:** a scheduler of its own.
-**Because:** the worker's schedule (#83) searches only `missing` Parts; upgrades belong in that schedule at the slower cadence, not in a second scheduler.
-**Revisit if:** #105 folds the interval into the worker's back-off.
+### Upgrades share the search schedule, behind missing Parts
+**Chose:** an available Part below its Profile's cutoff is due on the same job-table back-off as a missing one, with its own `upgrade_interval_hours` (24) and `upgrade_max_interval_hours` (a week), through the same pacer. Every due missing Part starts before any upgrade. `want_search` starts an upgrade at once: the interval throttles only what the worker starts unasked.
+**Over:** a scheduler of its own, or one queue ordered by how overdue each Part is.
+**Because:** one pacer keeps upgrades and missing Parts from bursting at an Indexer together. A Part without a file matters more than a better copy, so a long-overdue upgrade still waits. A library of files below the cutoff backs off to weekly instead of searching daily forever.
+**Revisit if:** upgrades never get a turn because missing Parts always fill the pacer.
+
+### Cancel at a Step boundary, and remove what only the Job used
+**Chose:** before each advance, a Job whose Want is cancelled or whose Part is `skipped` ends `cancelled` with a step result saying why. Its Download is removed with its files unless another running Job holds it. A `cancelled` Job does not count in the search back-off.
+**Over:** stopping Jobs inside `want_rescope` or `want_cancel`; keeping the Download for seeding.
+**Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. Parts of one season pack share a Download, so removing it for one would fail the others. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
+**Revisit if:** private trackers need cancelled Downloads to keep seeding.

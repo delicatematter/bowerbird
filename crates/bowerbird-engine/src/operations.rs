@@ -78,8 +78,9 @@ pub struct WantSearch {
 
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start a Job for each missing Part of a Want: search, \
-        decide and, unless in shadow mode, grab. Follow it with job_get.";
+    const DESCRIPTION: &'static str = "Start a Job now for each missing Part of a Want, \
+        and for each available Part below its Profile's cutoff: search, decide and, unless \
+        in shadow mode, grab. The worker does the same on its own schedule. Follow it with job_get.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 

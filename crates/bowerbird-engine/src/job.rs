@@ -46,6 +46,8 @@ text_enum! {
         Failed = "failed",
         /// Stopped after Decide in shadow mode, nothing grabbed.
         Shadowed = "shadowed",
+        /// Stopped at a Step boundary: its Want was cancelled or its Part left the Scope.
+        Cancelled = "cancelled",
     }
 }
 
@@ -267,19 +269,20 @@ pub(crate) fn apply(
     Ok(Applied { event, retired })
 }
 
-/// Whether a Job for the Part started within the last `hours`: an upgrade search waits
-/// that long after the last one.
-pub(crate) fn started_within(
+/// Whether another running Job holds the same Download, as Parts of one season pack do.
+pub(crate) fn download_shared(
     connection: &Connection,
-    part_id: PartId,
-    hours: u64,
+    job_id: JobId,
+    client_download_id: &ClientDownloadId,
 ) -> Result<bool, StoreError> {
-    let since = format!("-{hours} hours");
     let found = connection
         .query_row(
-            "SELECT 1 FROM job WHERE part_id = ?1
-             AND started_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?2) LIMIT 1",
-            (part_id.get(), since),
+            "SELECT 1 FROM job WHERE id != ?1 AND state = ?2 AND client_download_id = ?3",
+            (
+                job_id.get(),
+                JobState::Running.as_str(),
+                client_download_id.as_str(),
+            ),
             |_| Ok(()),
         )
         .optional()?;

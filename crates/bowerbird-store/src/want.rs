@@ -576,45 +576,60 @@ pub fn pending(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     Ok(wants)
 }
 
-/// A `missing` Part of a Want.
+/// A Part of a Want, with the Want's Profile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WantedPart {
     pub want_id: WantId,
+    pub profile_id: ProfileId,
     pub part: Part,
 }
 
 /// Every `missing` Part of a matched Want that is not paused or cancelled,
 /// oldest Want first. A Part two Wants cover is listed once, under the older.
 pub fn missing(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
+    wanted(connection, PartState::Missing)
+}
+
+/// Every `available` Part, listed as `missing` lists them: what an upgrade may replace.
+pub fn available(connection: &Connection) -> Result<Vec<WantedPart>, StoreError> {
+    wanted(connection, PartState::Available)
+}
+
+fn wanted(connection: &Connection, state: PartState) -> Result<Vec<WantedPart>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT want.id, part.id, part.title_id, part.state, part.season, part.number,
-             part.cinema, part.digital, part.physical, part.air
+        "SELECT want.id, want.profile_id, part.id, part.title_id, part.state, part.season,
+             part.number, part.cinema, part.digital, part.physical, part.air
          FROM want JOIN part ON part.title_id = want.title_id
          WHERE want.state IS NULL AND part.state = ?1
          ORDER BY want.id, part.season, part.number, part.id",
     )?;
-    let rows = statement.query_map([PartState::Missing.as_str()], |row| {
+    let rows = statement.query_map([state.as_str()], |row| {
         let part = Part {
-            id: PartId::new(row.get(1)?),
-            title_id: TitleId::new(row.get(2)?),
-            state: parsed(row, 3)?,
-            season: row.get(4)?,
-            number: row.get(5)?,
+            id: PartId::new(row.get(2)?),
+            title_id: TitleId::new(row.get(3)?),
+            state: parsed(row, 4)?,
+            season: row.get(5)?,
+            number: row.get(6)?,
             release_dates: ReleaseDates {
-                cinema: row.get(6)?,
-                digital: row.get(7)?,
-                physical: row.get(8)?,
-                air: row.get(9)?,
+                cinema: row.get(7)?,
+                digital: row.get(8)?,
+                physical: row.get(9)?,
+                air: row.get(10)?,
             },
         };
-        Ok((WantId::new(row.get(0)?), part))
+        let profile_id = ProfileId::new(row.get::<_, String>(1)?);
+        Ok((WantId::new(row.get(0)?), profile_id, part))
     })?;
     let mut seen = HashSet::new();
     let mut wanted = Vec::new();
     for row in rows {
-        let (want_id, part) = row?;
+        let (want_id, profile_id, part) = row?;
         if seen.insert(part.id) {
-            wanted.push(WantedPart { want_id, part });
+            wanted.push(WantedPart {
+                want_id,
+                profile_id,
+                part,
+            });
         }
     }
     Ok(wanted)
@@ -713,7 +728,7 @@ fn find_title(
             named.year,
             except.map(TitleId::get),
         ),
-        read_title,
+        |row| read_title(row, 0),
     )?;
     for row in rows {
         let title = row?;
@@ -757,28 +772,6 @@ fn set_missing_ids(
         ),
     )?;
     Ok(())
-}
-
-fn read_title(row: &Row<'_>) -> rusqlite::Result<Title> {
-    Ok(Title {
-        id: TitleId::new(row.get(0)?),
-        kind: parsed(row, 1)?,
-        name: row.get(2)?,
-        year: row.get(3)?,
-        ids: ExternalIds {
-            tmdb_id: row
-                .get::<_, Option<i64>>(4)?
-                .map(u64::try_from)
-                .transpose()
-                .map_err(|e| invalid(4, e))?,
-            imdb_id: row.get(5)?,
-            tvdb_id: row
-                .get::<_, Option<i64>>(6)?
-                .map(u64::try_from)
-                .transpose()
-                .map_err(|e| invalid(6, e))?,
-        },
-    })
 }
 
 /// A film's one Part, with no season or number; created `missing` if the Title has none.

@@ -53,7 +53,7 @@ Rust `WantState`, column `state`. Only `pending`, `paused` and `cancelled` are s
 | `fulfilled` | Every Part in scope is in the Library and nothing more is coming. |
 | `stuck` | A Part needs help, or nothing acceptable turned up in time. |
 | `paused` | Held by a person or agent (`want_pause`, `want_resume`; Events `want_paused`, `want_resumed`): no Job starts, a running one waits. Only a matched Want pauses. |
-| `cancelled` | Withdrawn for good (`want_cancel`, Event `want_cancelled`); a running Job stops, files stay. |
+| `cancelled` | Withdrawn for good (`want_cancel`, Event `want_cancelled`); a running Job stops and its Download is removed. Library files stay. |
 
 Pausing, resuming or cancelling twice changes nothing.
 
@@ -76,7 +76,7 @@ Rust `PartState`, column `state`.
 | `processing` | Unpack, verify, match, place. |
 | `available` | In the Library. |
 | `needs_help` | A Processor or the Matcher gave up. |
-| `skipped` | Outside the Want's Scope. A Job already running finishes, but the Part stays `skipped`. |
+| `skipped` | Outside the Want's Scope. A Job already running is cancelled at its next Step boundary. |
 
 **Out** (`ReleaseDates::is_out`): a Part is out once Releases can exist: at its digital, physical or air date, or 90 days after cinema when none is known. Out decides `missing` over `unreleased`.
 
@@ -90,6 +90,7 @@ Rust `JobState`, column `state`.
 | `succeeded` | The Part is in the Library. |
 | `failed` | Ended without the Part; the last step result says why. |
 | `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
+| `cancelled` | Stopped at a Step boundary: its Want was cancelled or its Part left the Scope. |
 
 ## Stages
 

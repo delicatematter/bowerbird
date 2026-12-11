@@ -180,6 +180,7 @@ mod tests {
                         kind: Kind::Series,
                         name: "Severance".into(),
                         year: Some(2022),
+                        ids: Default::default(),
                         scope: Scope::default(),
                         profile_id: ProfileId::new("hd"),
                         library_id: LibraryId::new("shows"),

@@ -422,6 +422,31 @@ async fn a_restart_resumes_a_download() {
 }
 
 #[tokio::test]
+async fn a_part_leaving_the_scope_stops_its_download() {
+    let h = harness(false, false);
+    let want_id = h.matched_want().await;
+    let jobs = h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want_id).await, PartState::Downloading);
+
+    h.store
+        .call(|c| {
+            c.execute("UPDATE part SET state = 'skipped'", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.engine.tick().await.unwrap();
+    let (job, steps) = h.job(&jobs[0]).await;
+    assert_eq!((job.stage, job.state), (Stage::Fetch, JobState::Cancelled));
+    assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
+    let reason = &steps.last().unwrap().reason;
+    assert!(reason.contains("Scope"), "{reason}");
+    assert_eq!(h.part_state(want_id).await, PartState::Skipped);
+    assert!(h.placer.destinations().is_empty());
+}
+
+#[tokio::test]
 async fn a_failed_processor_needs_help() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
@@ -631,7 +656,6 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
         EngineSettings {
             shadow: false,
             workspace_dir: h._dir.path().join("workspaces"),
-            upgrade_interval_hours: 0,
             ..EngineSettings::default()
         },
         h.store.clone(),

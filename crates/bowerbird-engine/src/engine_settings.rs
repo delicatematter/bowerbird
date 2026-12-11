@@ -38,9 +38,12 @@ pub struct EngineSettings {
     /// starts on its own, so hundreds of Wants never burst at an Indexer or the metadata
     /// source.
     pub start_spacing_seconds: u64,
-    /// How long `want_search` waits after a Part's last Job before it looks for an upgrade
-    /// of an available Part below its Profile's cutoff.
+    /// How long after an available Part's last Job the worker looks for an upgrade while
+    /// its media file is below the Profile's cutoff. Doubles with every search in a row
+    /// that found nothing better. Missing Parts always go first; `want_search` ignores it.
     pub upgrade_interval_hours: u64,
+    /// The most that wait grows to.
+    pub upgrade_max_interval_hours: u64,
 }
 
 impl Default for EngineSettings {
@@ -56,6 +59,7 @@ impl Default for EngineSettings {
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
             upgrade_interval_hours: 24,
+            upgrade_max_interval_hours: 7 * 24,
         }
     }
 }
@@ -66,6 +70,15 @@ impl EngineSettings {
             self.search_interval_minutes,
             self.search_max_interval_minutes,
         )
+    }
+
+    /// Zero is allowed: a Part then gets an upgrade search at every chance the pacer gives.
+    pub(crate) fn upgrade_backoff(&self) -> Backoff {
+        let hours = |h: u64| seconds(h.saturating_mul(3600));
+        Backoff {
+            first: hours(self.upgrade_interval_hours),
+            max: hours(self.upgrade_max_interval_hours),
+        }
     }
 
     pub(crate) fn match_backoff(&self) -> Backoff {
