@@ -28,7 +28,9 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Future | `Scope::future` | `future` | Whether Parts announced later join a Scope. An empty Selection with future on is "future only". |
 | Announced | `Announced` | | When a Part became known: `Before` (at match or the last re-scope; the Selection decides) or `Later` (future decides). |
 | Re-scope | `Rescoped`, `PartChange` | `want_rescope`, `want_rescoped`, `unskipped`, `skipped`, `plan`, `applied` | Set a Want's Scope: Parts move between `skipped` and their real state; media files, Jobs and history stay. Plan, apply in one operation: `plan: true` returns the moves and changes nothing. |
-| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences, e.g. `4k-preferred`, set on a Title (`title_set`) and used by its Want and upgrades. Defined in config. |
+| Profile | `Profile`, `ProfileId` | `profile`, `profile_id` | Named quality preferences: Tiers best first and an optional Cutoff, e.g. `4k-preferred`, set on a Title (`title_set`) and used by its Want and upgrades. Defined in config or built in. |
+| Tier | `Tier` | `tiers[]` | A named Rhai expression over `quality` (`matches`). A Release is acceptable when it matches one; its Tier is the first it matches, and only a higher Tier is better. Two Releases in one Tier are near-identical. Size units `KB` … `TiB` are in scope, and `22GB` reads as `22 * GB`. |
+| Cutoff | | `cutoff` | A Profile's expression over the `quality` on disk; once true, upgrading stops. Without one, upgrading stops at the top Tier. |
 | Library | `Library`, `LibraryId` | `library` | The one catalogue of everything Bowerbird holds (INVARIANTS.md 1), and its Config item `config/library/library.yaml`: its Roots, `default_root`, Placement script, Naming scheme and `max_gone_percent`. Nobody chooses a Library. |
 | Root | `Root`, `RootId` | `roots`, `root_id`, `default_root` | A place on disk the Library spans: an absolute `path` and its `storage`. Holds any Kind. One is the default. |
 | Placement script | `PlacementScript`, `RootChoice` | `placement_script`, `placement_explain` | The Library's Rhai switch over a Title's `tags`, `kind`, `year` and `title` that names the Root its files go to. Nothing named means the default Root; a failure or an unknown Root also means the default, with a warning and Event `placement_defaulted`. A Title with files already in a Root stays there. `placement_explain` says which Root and why (`RootChoice`). |
@@ -158,7 +160,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `SeriesParser` for every show Kind. |
-| Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
+| Rule | `Rule` | `rule` | Accept, reject or score a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs, revision. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska and MP4. |
@@ -168,7 +170,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Made only when a Processor applies to the Download; files a Processor reads in place (`download`) are not copied. Not the Cargo workspace. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts the videos in a Download's RAR and zip archives into the Workspace, one nested level deep. |
 | Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
-| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, outside the Profile's bounds). The step result says why, and it becomes a Refusal. |
+| Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, in no Tier of the Profile once Verify reads its resolution). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
@@ -186,20 +188,16 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, air date for a daily show, or an anime's absolute number. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
-| Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title, the Profile and how many Parts the Release holds (`part_count`). |
+| Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
 | Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
-| Rule entry | `RuleEntry` | `rules[]` | One Rule in a Profile's chain: its name and `arguments`. |
-| Rule chain | `RuleChain` | | A Profile's Rules, built from its Rule entries, run in order. Crate `bowerbird-rules`. |
-| Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. `rules[]` here holds Decisions, not Rule entries. |
-| Built-in Profile | `builtin_profiles` | | `4k-preferred`, `1080p`, `any`: embedded in the binary; a Config Profile with the same id replaces one. |
-| Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`; not a setting's Origin. `profile_list` returns each Profile with its origin, bounds and upgrade policy. |
-| Profiles | `Profiles` | | Every Profile by id, Config's over the built-in ones, and the Rule chain each builds. What Decide and `release_explain` look a Profile up in. |
-| Score table | `ScoreTable` | `scores` | A built-in Rule (`resolution`, `source`, `codec`) that scores listed values and rejects the rest. |
-| Quality ladder, rung | `QualityLadder`, `BUILTIN_LADDER` | `ladder` | Qualities worst to best: what "better" means. Each rung is a Quality used as a pattern; a Quality sits on the highest rung it matches. A Profile may give its own. |
-| Quality bounds | `QualityBounds` | `minimum`, `maximum` | A Profile's lowest and highest acceptable Quality, each naming rungs. Checked by the Rule `quality`, first in the chain. |
-| Upgrade policy, cutoff | `UpgradePolicy` | `upgrade`, `allowed`, `cutoff` | Whether a better Release replaces a Part's media file, and the rung from which a file is good enough. |
-| Upgrade | `upgrade`, `Upgrade`, `OnDisk` | `upgrade`, `is_upgrade` | A Release that replaces the media file on disk: higher on the ladder, or a higher Revision of its rung, while the file is below the cutoff. `OnDisk` is that file's Quality and Revision. |
+| Rule chain | `RuleChain` | | The fixed Rules every Release passes, run in order; within a Tier their summed score ranks. Crate `bowerbird-rules`. |
+| Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. |
+| Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k-bluray`, `1080p`, `any`: YAML in the binary, written as a person would; a Config Profile with the same id replaces one. |
+| Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`; not a setting's Origin. `profile_list` returns each Profile with its origin, Tiers and Cutoff as written. |
+| Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, Config's over the built-in ones, and each compiled: what Decide, `release_explain` and `profile_check` judge a Quality with. A Tier whose expression fails does not match, logged once. |
+| Profile check | `ProfileCheck`, `Evaluated` | `profile_check`, `tiers[]`, `cutoff` | Judge a release name or a Quality against a Profile, stored or a draft: the Tier it falls in, and for each other Tier which part of its expression was false. Each Tier's and the Cutoff's answer is an `Evaluated`. |
+| Upgrade | `CompiledProfile::upgrade`, `Upgrade` | `upgrade`, `is_upgrade` | A Release that replaces the media file on disk: in a higher Tier, while the file does not meet the Cutoff. A file without a source or resolution, or in no Tier, is never upgraded. |
 | Client download id | `ClientDownloadId` | `client_download_id` | A Download client's own id for a Download, e.g. an info hash. |
 | Info hash | `InfoHash` | | A torrent's v1 id: SHA-1 of its `info` dictionary. qBittorrent's Client download id. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress, bytes, speed, seconds left and files, as its client reports them. |
@@ -227,17 +225,19 @@ What the Parser reads from a Release name.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
+| Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, group, Languages, Hardcoded subs and, for a show, its numbering. Its titles are names as written, not Titles. |
 | Absolute number | `AbsoluteNumbers` | `absolute_numbers`, `absolute` | A Part's position counting across all seasons outside specials, as anime names it. `AbsoluteNumbers` is the one count, used by Decide, the match and the scan. `SearchQuery.absolute` carries an anime Part's. |
 | Air date | | `air_date` | The day a daily show's Part aired, `YYYY-MM-DD`; what its name gives instead of numbers. |
 | Season pack | | | A Release of whole seasons: seasons and no Part named, `ParsedRelease::is_season_pack()`. Not a partial season or a lone special. |
 | Season part | | `season_part` | The `2` of `S03 Part 2` or `S03 Vol.2`: a Release holding some of a season's Parts, not saying which. |
-| Quality | `Quality` | `quality` | Source, resolution and modifier together. |
+| Quality | `Quality` | `quality` | What a Release or a media file has: source, resolution, modifier, codec, HDR, audio, and size in bytes per Part (a pack's size over the Parts it holds). What Tiers read; no ranking in it. |
 | Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc` (full disc image), `raw`, `screener`, `regional`. |
 | Revision | `Revision` | `revision` | How often a release was redone: version 1, raised by PROPER, REPACK or `v2`. |
 | Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
+| HDR | `Hdr` | `hdr` | `hdr10`, `hdr10_plus`, `dolby_vision`, `hlg`. |
+| Audio | `Audio` | `audio` | The main audio format: `aac` … `truehd`. |
 | Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture: `generic` (HC, SUBBED) or a language tag as written, e.g. `KORSUB`. |
 | Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
@@ -283,7 +283,7 @@ What the Parser reads from a Release name.
 | Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
 | Events | `Events` | | What `serve` runs beside the registry: the Sinks and inbound Webhooks. Not a list of Events. |
 | Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink` | A Sink that POSTs Events to a URL. Defined in config. |
-| Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule, Processor or the Placement script. |
+| Script | `Script` | `script` | Rhai code behind an Indexer protocol, a Tier or Cutoff, a Processor or the Placement script. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |

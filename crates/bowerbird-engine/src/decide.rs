@@ -1,13 +1,13 @@
-//! The Decide stage: parse each Release, find the Parts it holds, run the Profile's rule
-//! chain, pick the best. A Release that holds a Part with a media file on disk is
-//! accepted only as an upgrade over that file.
+//! The Decide stage: parse each Release, find the Parts it holds, place it in a Tier of the
+//! Profile, run the rule chain, pick the best. A Release that holds a Part with a media
+//! file on disk is accepted only as an upgrade over that file.
 
 use std::collections::HashMap;
 
 use bowerbird_core::id::PartId;
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
-use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Profile, Release, Title};
-use bowerbird_rules::{ChainDecision, OnDisk, RuleChain};
+use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Quality, Release, Title};
+use bowerbird_rules::{ChainDecision, CompiledProfile, RuleChain};
 
 use crate::job::StepOutcome;
 use crate::refusal::Refused;
@@ -23,6 +23,8 @@ pub(crate) struct Judged {
     pub decision: Option<ChainDecision>,
     /// The Parts it holds; empty when refused before the rule chain.
     pub held: Vec<PartId>,
+    /// The Profile's Tier it falls in, best being 0.
+    pub tier: Option<usize>,
 }
 
 impl Judged {
@@ -37,8 +39,8 @@ pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub job_parts: &'a [PartId],
     pub parts: &'a [Part],
-    /// The newest live media file of each `available` Part.
-    pub on_disk: &'a HashMap<PartId, OnDisk>,
+    /// The Quality of the newest live media file of each `available` Part.
+    pub on_disk: &'a HashMap<PartId, Quality>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
     /// Releases given up on for a Part: one refused for any Part it holds is rejected.
@@ -46,11 +48,11 @@ pub(crate) struct Wanted<'a> {
 }
 
 /// Judges every Release and returns the index of the winner among the accepted: the one
-/// holding the most Parts, so a pack beats the singles it covers, then the highest
-/// score, then the first found.
+/// holding the most Parts, so a pack beats the singles it covers, then the highest Tier,
+/// then the highest score, then the first found.
 pub(crate) fn decide(
     parser: &dyn Parser,
-    profile: &Profile,
+    profile: &CompiledProfile,
     chain: &RuleChain,
     wanted: &Wanted<'_>,
     releases: Vec<Release>,
@@ -59,7 +61,10 @@ pub(crate) fn decide(
     for release in releases {
         judged.push(judge(parser, profile, chain, wanted, release));
     }
-    let rank = |judged: &Judged| (judged.held.len(), judged.score());
+    let rank = |judged: &Judged| {
+        let tier = std::cmp::Reverse(judged.tier.unwrap_or(usize::MAX));
+        (judged.held.len(), tier, judged.score())
+    };
     let mut best: Option<usize> = None;
     for (index, candidate) in judged.iter().enumerate() {
         if candidate.outcome != StepOutcome::Accepted {
@@ -74,7 +79,7 @@ pub(crate) fn decide(
 
 fn judge(
     parser: &dyn Parser,
-    profile: &Profile,
+    profile: &CompiledProfile,
     chain: &RuleChain,
     wanted: &Wanted<'_>,
     release: Release,
@@ -89,6 +94,7 @@ fn judge(
                 reason,
                 decision: None,
                 held: Vec::new(),
+                tier: None,
             };
         }
     };
@@ -103,27 +109,37 @@ fn judge(
             outcome: StepOutcome::Rejected,
             decision: None,
             held,
+            tier: None,
         };
     }
+    let parts = held.len().max(1) as u64;
+    let quality = parsed
+        .quality
+        .with_size(release.bytes.map(|bytes| bytes / parts));
+    let tier = profile.tier(&quality);
     let candidate = Candidate {
         release: &release,
         parsed: &parsed,
         title: wanted.title,
-        profile,
-        part_count: u32::try_from(held.len()).unwrap_or(u32::MAX),
     };
     let (outcome, reason, decision) = match chain.decide(&candidate) {
+        Ok(decision) if tier.is_none() => (
+            StepOutcome::Rejected,
+            format!("matches no Tier of {}: {quality}", profile.id()),
+            Some(decision),
+        ),
         Ok(decision) if decision.verdict == Verdict::Accept => {
-            match upgrades(profile, wanted, &held, &parsed) {
+            let tier = tier.map_or("", |tier| profile.tier_name(tier));
+            match upgrades(profile, wanted, &held, &quality) {
                 Err(refusal) => (StepOutcome::Rejected, refusal, Some(decision)),
                 Ok(None) => (
                     StepOutcome::Accepted,
-                    format!("score {}", decision.score),
+                    format!("{tier}, score {}", decision.score),
                     Some(decision),
                 ),
                 Ok(Some(upgrade)) => (
                     StepOutcome::Accepted,
-                    format!("score {}, upgrade: {upgrade}", decision.score),
+                    format!("{tier}, score {}, upgrade: {upgrade}", decision.score),
                     Some(decision),
                 ),
             }
@@ -143,6 +159,7 @@ fn judge(
         reason,
         decision,
         held,
+        tier,
     }
 }
 
@@ -150,10 +167,10 @@ fn judge(
 /// for the first that would not be: a pack must better every file it replaces, and must
 /// hold every Part a multi-episode file it replaces holds, or the others lose their file.
 fn upgrades(
-    profile: &Profile,
+    profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
-    parsed: &ParsedRelease,
+    quality: &Quality,
 ) -> Result<Option<String>, String> {
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let mut reasons = Vec::new();
@@ -170,7 +187,7 @@ fn upgrades(
             let other = find(other).map_or_else(|| format!("part {other}"), label);
             return Err(named(format!("its file also holds {other}")));
         }
-        let upgrade = bowerbird_rules::upgrade(profile, on_disk, parsed);
+        let upgrade = profile.upgrade(on_disk, quality);
         if let Some(refusal) = upgrade.refusal() {
             return Err(named(refusal));
         }
@@ -267,9 +284,9 @@ pub(crate) fn label(part: &Part) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
+    use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
-    use bowerbird_core::{DownloadLink, ExternalIds, Kind};
+    use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
     use bowerbird_parser::{FilmParser, SeriesParser};
     use bowerbird_script::ScriptHost;
     use serde_json::json;
@@ -316,42 +333,66 @@ mod tests {
         }
     }
 
-    fn run(rules: serde_json::Value, names: &[&str]) -> (Vec<Judged>, Option<usize>) {
-        run_refused(rules, names, &HashMap::new())
+    /// Tiers best first, as `(name, expression)`.
+    fn profile(tiers: &[(&str, &str)]) -> CompiledProfile {
+        let tiers: Vec<serde_json::Value> = tiers
+            .iter()
+            .map(|(name, matches)| json!({ "name": name, "matches": matches }))
+            .collect();
+        let profile: Profile = serde_json::from_value(json!({ "tiers": tiers })).unwrap();
+        let scripts = Arc::new(ScriptHost::new(Default::default()));
+        CompiledProfile::new(&ProfileId::new("test"), &profile, &scripts).unwrap()
+    }
+
+    const BY_RESOLUTION: &[(&str, &str)] = &[
+        ("1080p", r#"quality.resolution == "1080p""#),
+        ("720p", r#"quality.resolution == "720p""#),
+    ];
+
+    fn run(tiers: &[(&str, &str)], names: &[&str]) -> (Vec<Judged>, Option<usize>) {
+        run_refused(tiers, names, &HashMap::new())
     }
 
     /// As `run`, with the film's Refusals.
     fn run_refused(
-        rules: serde_json::Value,
+        tiers: &[(&str, &str)],
         names: &[&str],
         refused: &HashMap<PartId, Vec<Refused>>,
     ) -> (Vec<Judged>, Option<usize>) {
-        let profile: Profile = serde_json::from_value(json!({ "rules": rules })).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let chain = RuleChain::new(&profile, &scripts).unwrap();
         let releases = names.iter().map(|name| release(name)).collect();
-        let film = part(1, None, None, PartState::Missing);
+        run_film(&profile(tiers), &HashMap::new(), refused, releases)
+    }
+
+    fn run_film(
+        profile: &CompiledProfile,
+        on_disk: &HashMap<PartId, Quality>,
+        refused: &HashMap<PartId, Vec<Refused>>,
+        releases: Vec<Release>,
+    ) -> (Vec<Judged>, Option<usize>) {
+        let state = if on_disk.is_empty() {
+            PartState::Searching
+        } else {
+            PartState::Available
+        };
+        let film = part(1, None, None, state);
         let wanted = Wanted {
             title: &title(),
             job_parts: std::slice::from_ref(&film.id),
             parts: std::slice::from_ref(&film),
-            on_disk: &HashMap::new(),
+            on_disk,
             sharing: &HashMap::new(),
             refused,
         };
-        decide(&FilmParser, &profile, &chain, &wanted, releases)
+        decide(&FilmParser, profile, &RuleChain::new(), &wanted, releases)
     }
 
-    /// Season 4 of a show, both episodes the Job's; the best Release by `rules` among `names`.
+    /// Season 4 of a show, both episodes the Job's; the best Release by `tiers` among `names`.
     fn run_show(
-        rules: serde_json::Value,
-        on_disk: &HashMap<PartId, OnDisk>,
+        tiers: &[(&str, &str)],
+        on_disk: &HashMap<PartId, Quality>,
         sharing: &HashMap<PartId, Vec<PartId>>,
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
-        let profile: Profile = serde_json::from_value(rules).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let chain = RuleChain::new(&profile, &scripts).unwrap();
         let releases = names.iter().map(|name| release(name)).collect();
         let state = |id| {
             if on_disk.contains_key(&part_id(id)) {
@@ -378,7 +419,13 @@ mod tests {
             sharing,
             refused: &HashMap::new(),
         };
-        decide(&SeriesParser, &profile, &chain, &wanted, releases)
+        decide(
+            &SeriesParser,
+            &profile(tiers),
+            &RuleChain::new(),
+            &wanted,
+            releases,
+        )
     }
 
     fn part(id: i64, season: Option<u32>, number: Option<u32>, state: PartState) -> Part {
@@ -470,45 +517,34 @@ mod tests {
 
     #[test]
     fn a_pack_beats_singles_only_when_the_profile_takes_it() {
-        let rules = json!({ "rules": [
-            { "rule": "resolution", "arguments": { "scores": { "1080p": 100, "720p": 50 } } },
-            { "rule": "source", "arguments": { "scores": { "web_dl": 10 } } },
-        ] });
+        let tiers = &[
+            ("1080p", r#"quality.resolution == "1080p""#),
+            (
+                "720p web",
+                r#"quality.resolution == "720p" && quality.source == "web_dl""#,
+            ),
+        ];
         let names = [
             "Show.S04E01.1080p.WEB-DL-A",
             "Show.S04.720p.WEB-DL-B",
             "Show.S04E02.1080p.WEB-DL-C",
         ];
-        let (judged, best) = run_show(rules.clone(), &HashMap::new(), &HashMap::new(), &names);
-        assert_eq!(
-            best,
-            Some(1),
-            "a lower score, but both episodes: {judged:?}"
-        );
+        let (judged, best) = run_show(tiers, &HashMap::new(), &HashMap::new(), &names);
+        assert_eq!(best, Some(1), "a lower Tier, but both episodes: {judged:?}");
         assert_eq!(judged[1].held, [part_id(9), part_id(10)]);
 
         let names = ["Show.S04.720p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
-        let (judged, best) = run_show(rules, &HashMap::new(), &HashMap::new(), &names);
+        let (judged, best) = run_show(tiers, &HashMap::new(), &HashMap::new(), &names);
         assert_eq!(best, Some(1), "the pack fails the Profile: {judged:?}");
         assert_eq!(judged[1].held, [part_id(10)]);
     }
 
     #[test]
     fn a_pack_upgrades_only_if_it_betters_every_file() {
-        let rules = json!({
-            "rules": [{ "rule": "resolution", "arguments": { "scores": { "720p": 1, "1080p": 100 } } }],
-            "upgrade": { "allowed": true, "cutoff": { "resolution": "1080p" } },
-        });
-        let file = |name: &str| {
-            let parsed = SeriesParser.parse(name);
-            OnDisk {
-                quality: parsed.quality,
-                revision: parsed.revision,
-            }
-        };
+        let file = |name: &str| SeriesParser.parse(name).quality;
         let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
         let (judged, best) = run_show(
-            rules.clone(),
+            BY_RESOLUTION,
             &one_720p,
             &HashMap::new(),
             &["Show.S04.1080p.WEB-DL-B"],
@@ -522,7 +558,7 @@ mod tests {
 
         let one_1080p = HashMap::from([(part_id(9), file("Show.S04E01.1080p.WEB-DL-A"))]);
         let (judged, best) = run_show(
-            rules.clone(),
+            BY_RESOLUTION,
             &one_1080p,
             &HashMap::new(),
             &["Show.S04.1080p.WEB-DL-B"],
@@ -547,7 +583,7 @@ mod tests {
             "Show.S04E01.1080p.WEB-DL-B",
             "Show.S04E01E02.1080p.WEB-DL-C",
         ];
-        let (judged, best) = run_show(rules, &both_720p, &sharing, &names);
+        let (judged, best) = run_show(BY_RESOLUTION, &both_720p, &sharing, &names);
         assert_eq!(best, Some(1), "{judged:?}");
         assert_eq!(judged[0].reason, "its file also holds S04E02");
     }
@@ -570,41 +606,42 @@ mod tests {
     }
 
     #[test]
-    fn highest_accepted_score_wins_and_ties_keep_the_first() {
-        let rules = json!([
-            { "rule": "title_match" },
-            { "rule": "resolution", "arguments": { "scores": { "1080p": 100, "720p": 50 } } },
-        ]);
+    fn the_highest_tier_wins_then_the_score_then_the_first_found() {
         let (judged, best) = run(
-            rules,
+            BY_RESOLUTION,
             &[
                 "Dune.2021.720p.WEB-DL-A",
                 "Dune.2021.1080p.WEB-DL-B",
                 "Dune.2021.1080p.BluRay-C",
                 "Dune.2021.2160p.WEB-DL-D",
                 "Arrival.2016.1080p.WEB-DL-E",
+                "Dune.2021.REPACK.720p.WEB-DL-F",
             ],
         );
         assert_eq!(best, Some(1), "{judged:?}");
+        assert_eq!(judged[1].reason, "1080p, score 0");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert!(
-            judged[3].reason.starts_with("resolution: "),
+            judged[3]
+                .reason
+                .starts_with("matches no Tier of test: web_dl 2160p"),
             "{}",
             judged[3].reason
         );
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[4].decision.as_ref().map(|d| d.rules.len()),
-            Some(2),
+            Some(5),
             "every Rule runs after a reject"
+        );
+        assert_eq!(
+            judged[5].reason, "720p, score 10",
+            "a REPACK scores within its Tier"
         );
     }
 
     #[test]
     fn a_refused_release_loses_to_the_next_best() {
-        let rules = json!([
-            { "rule": "resolution", "arguments": { "scores": { "1080p": 100, "720p": 50 } } },
-        ]);
         let names = [
             "Dune.2021.720p.WEB-DL-A",
             "Dune.2021.1080p.BluRay-B",
@@ -618,30 +655,87 @@ mod tests {
             });
             HashMap::from([(part_id(1), refused.collect())])
         };
-        let (_, best) = run_refused(rules.clone(), &names, &HashMap::new());
+        let (_, best) = run_refused(BY_RESOLUTION, &names, &HashMap::new());
         assert_eq!(best, Some(1));
-        let (judged, best) = run_refused(rules.clone(), &names, &refused(&names[1..2]));
+        let (judged, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..2]));
         assert_eq!(best, Some(2), "{judged:?}");
         assert_eq!(
             judged[1].reason,
             "refused before: stalled: no data for 20 minutes"
         );
-        let (_, best) = run_refused(rules.clone(), &names, &refused(&names[1..]));
+        let (_, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..]));
         assert_eq!(best, Some(0), "the 720p is all that is left");
-        let (_, best) = run_refused(rules, &names, &refused(&names));
+        let (_, best) = run_refused(BY_RESOLUTION, &names, &refused(&names));
         assert_eq!(best, None);
     }
 
     #[test]
-    fn a_failing_rule_drops_the_release_with_its_error() {
-        let rules = json!([{ "rule": "script", "arguments": {
-            "source": "fn decide(c) { throw \"script threw\" }"
-        } }]);
-        let (judged, best) = run(rules, &["Dune.2021.1080p"]);
-        assert_eq!(best, None);
-        assert_eq!(judged[0].outcome, StepOutcome::Failed);
+    fn a_tier_that_fails_matches_nothing() {
+        let tiers = &[("big", "quality.size > 1GB")];
+        let (judged, best) = run(tiers, &["Dune.2021.1080p.WEB-DL-A"]);
+        assert_eq!(best, None, "no size, so no Tier: {judged:?}");
+        assert_eq!(judged[0].outcome, StepOutcome::Rejected);
+    }
+
+    /// #181: a film held in 1080p on `4k-preferred` is replaced
+    /// when a 4K release appears, and that 4K file is not replaced by another of a size.
+    #[test]
+    fn a_4k_release_replaces_1080p_and_a_near_identical_one_does_not() {
+        const GB: u64 = 1_000_000_000;
+        let id = ProfileId::new("4k-preferred");
+        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
+        let scripts = Arc::new(ScriptHost::new(Default::default()));
+        let profile = CompiledProfile::new(&id, &builtin, &scripts).unwrap();
+        let sized = |name: &str, gb: u64| Release {
+            bytes: Some(gb * GB),
+            ..release(name)
+        };
+        let on_disk = |name: &str, gb: u64| {
+            let quality = FilmParser.parse(name).quality.with_size(Some(gb * GB));
+            HashMap::from([(part_id(1), quality)])
+        };
+
+        let hd = on_disk("Dune (2021) [Bluray-1080p].mkv", 12);
+        assert!(profile.wants_upgrade(&hd[&part_id(1)]));
+        let releases = vec![
+            sized("Dune.2021.1080p.BluRay.REMUX-A", 30),
+            sized("Dune.2021.2160p.UHD.BluRay.x265-B", 22),
+        ];
+        let (judged, best) = run_film(&profile, &hd, &HashMap::new(), releases);
+        assert_eq!(best, Some(1), "{judged:?}");
         assert!(
-            judged[0].reason.contains("script threw"),
+            judged[1]
+                .reason
+                .contains("upgrade: 4K Blu-ray is above 1080p Blu-ray"),
+            "{}",
+            judged[1].reason
+        );
+        assert!(
+            judged[0].reason.contains("near-identical"),
+            "{}",
+            judged[0].reason
+        );
+
+        let uhd = on_disk("Dune (2021) [Bluray-2160p].mkv", 22);
+        assert!(!profile.wants_upgrade(&uhd[&part_id(1)]), "the top Tier");
+        let releases = vec![sized("Dune.2021.2160p.UHD.BluRay.x265-C", 23)];
+        let (judged, best) = run_film(&profile, &uhd, &HashMap::new(), releases);
+        assert_eq!(best, None, "{judged:?}");
+        assert!(
+            judged[0].reason.contains("near-identical"),
+            "{}",
+            judged[0].reason
+        );
+
+        // A scan took this in under a plain name: no source, so in no Tier. It may be a
+        // remux, so nothing replaces it.
+        let plain = on_disk("Dune (2021) 2160p.mkv", 60);
+        assert!(!profile.wants_upgrade(&plain[&part_id(1)]));
+        let releases = vec![sized("Dune.2021.1080p.WEB-DL.x264-D", 8)];
+        let (judged, best) = run_film(&profile, &plain, &HashMap::new(), releases);
+        assert_eq!(best, None, "{judged:?}");
+        assert!(
+            judged[0].reason.contains("it is kept"),
             "{}",
             judged[0].reason
         );

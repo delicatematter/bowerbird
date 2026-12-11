@@ -23,9 +23,3 @@
 **Over:** async everywhere for uniformity.
 **Because:** Script calls are sync, and a sync chain is simpler to run and test.
 **Revisit if:** a Rule or the Matcher needs I/O.
-
-### A Profile is its rule chain
-**Chose:** `Profile { rules: [RuleEntry { rule, arguments }] }`; each Rule reads its own arguments when the rule chain is built (see rules.md).
-**Over:** a fixed struct of quality fields every Rule reads.
-**Because:** a new Rule, built in or Script, needs no change to the Profile type, and the order in the file is the order the chain runs.
-**Revisit if:** many Rules need the same setting, so it is repeated in every entry.

@@ -6,7 +6,7 @@ use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile, text_enum
 use bowerbird_script::ScriptHost;
 
 use crate::builtin_profiles::builtin_profiles;
-use crate::rule_chain::RuleChain;
+use crate::compiled_profile::{CompiledProfile, Logged};
 
 text_enum! {
     pub enum ProfileOrigin ("profile origin") {
@@ -22,6 +22,7 @@ pub struct Profiles {
     config: KindReceiver<Profile>,
     builtin: Arc<BTreeMap<ProfileId, Profile>>,
     scripts: Arc<ScriptHost>,
+    logged: Logged,
 }
 
 impl Profiles {
@@ -30,6 +31,7 @@ impl Profiles {
             config,
             builtin: Arc::new(builtin_profiles()),
             scripts: Arc::clone(scripts),
+            logged: Logged::default(),
         }
     }
 
@@ -72,10 +74,18 @@ impl Profiles {
             .collect()
     }
 
-    /// The Profile and its built chain; `invalid_input` when an entry cannot be built.
-    pub fn rule_chain(&self, id: &ProfileId) -> Result<(Profile, RuleChain), OperationError> {
-        let profile = self.get(id)?;
-        let chain = RuleChain::new(&profile, &self.scripts).map_err(|errors| {
+    /// The Profile compiled; `invalid_input` when an expression does not compile.
+    pub fn compiled(&self, id: &ProfileId) -> Result<CompiledProfile, OperationError> {
+        self.compile(id, &self.get(id)?)
+    }
+
+    /// Compiles a Profile that need not be stored, as one being tried out.
+    pub fn compile(
+        &self,
+        id: &ProfileId,
+        profile: &Profile,
+    ) -> Result<CompiledProfile, OperationError> {
+        CompiledProfile::with_log(id, profile, &self.scripts, &self.logged).map_err(|errors| {
             let errors: Vec<String> = errors
                 .iter()
                 .map(|e| format!("{}: {}", e.field, e.message))
@@ -84,8 +94,7 @@ impl Profiles {
                 ErrorKind::InvalidInput,
                 format!("Profile {id} is invalid: {}", errors.join("; ")),
             )
-        })?;
-        Ok((profile, chain))
+        })
     }
 }
 
@@ -97,7 +106,7 @@ mod tests {
     fn a_config_profile_replaces_the_builtin_one_of_its_id() {
         let id = ProfileId::new("1080p");
         let mut profile = builtin_profiles()[&id].clone();
-        profile.maximum = None;
+        profile.cutoff = Some("true".into());
         let (_, config) =
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(id.clone(), profile)])));
         let profiles = Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())));
@@ -107,7 +116,7 @@ mod tests {
         assert_eq!(matching.len(), 1);
         let (_, profile, origin) = matching[0];
         assert_eq!(*origin, ProfileOrigin::Config);
-        assert_eq!(profile.maximum, None);
+        assert_eq!(profile.cutoff.as_deref(), Some("true"));
         assert!(listed.len() > 1, "the other built-in Profiles stay");
     }
 }

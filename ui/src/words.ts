@@ -187,25 +187,10 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
   unreadable: "Bowerbird may not read the folder",
 };
 
-/** A Profile bound or cutoff the way people say it: "1080p Blu-ray". */
-function boundLabel(quality: Quality): string {
-  const source = quality.source && (SOURCE_LABEL[quality.source] ?? quality.source);
-  return [quality.resolution, source, quality.modifier].filter(Boolean).join(" ");
-}
-
-/** "720p to 1080p, upgrades until 1080p Blu-ray". */
+/** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */
 export function profileWords(profile: ProfileSummary): string {
-  const { minimum, maximum, upgrade } = profile;
-  const low = minimum ? boundLabel(minimum) : "";
-  const high = maximum ? boundLabel(maximum) : "";
-  const bounds =
-    low && high ? `${low} to ${high}` : low ? `${low} or better` : high ? `Up to ${high}` : "Any quality";
-  const upgrades = !upgrade.allowed
-    ? "keeps the first file it gets"
-    : upgrade.cutoff
-      ? `upgrades until ${boundLabel(upgrade.cutoff)}`
-      : "upgrades to the best it allows";
-  return `${bounds}, ${upgrades}`;
+  const tiers = profile.tiers.map((tier) => tier.name).join(", then ");
+  return profile.cutoff ? `${tiers}; stops upgrading once ${profile.cutoff}` : tiers;
 }
 
 export const JOB_STATE_LABEL: Record<JobState, string> = {

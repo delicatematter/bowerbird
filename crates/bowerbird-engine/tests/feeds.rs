@@ -111,7 +111,7 @@ fn release(name: &str) -> Release {
 /// `hd`: web-dl only.
 fn profiles() -> Profiles {
     let hd: Profile = serde_json::from_value(serde_json::json!({
-        "rules": [{ "rule": "source", "arguments": { "scores": { "web_dl": 10 } } }]
+        "tiers": [{ "name": "web", "matches": r#"quality.source == "web_dl""# }],
     }))
     .unwrap();
     let (_, config) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("hd"), hd)])));

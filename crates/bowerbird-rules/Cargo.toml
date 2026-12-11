@@ -9,11 +9,13 @@ publish.workspace = true
 bowerbird-core.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-script.workspace = true
+regex.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [features]
 fake = []

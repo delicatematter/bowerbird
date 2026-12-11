@@ -30,7 +30,7 @@ export function Wants({ state: asked }: { state: string | null }) {
     [state, version],
     (value) => value.running,
   );
-  // An id alone ("1080p") says little; its bounds say what it is.
+  // An id alone ("1080p") says little; its Tiers say what it is.
   const choices = useChoices();
   const profileWordsById = new Map<string, string>();
   if (choices.status === "ready") {

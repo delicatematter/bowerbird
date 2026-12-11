@@ -23,6 +23,9 @@ export type ApiToken = {
   user: string;
 };
 
+/** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
+export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -126,18 +129,31 @@ export type DownloadProgress = {
 
 export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
 
+/** One Tier's or the Cutoff's answer for one Quality. */
+export type Evaluated = {
+  matched: boolean;
+  matches: string;
+  name: string;
+  /** Which part of the expression was false, or the error that stopped it. */
+  why: string;
+};
+
 /** What the whole chain says about one Release. */
 export type ExplainedRelease = {
   name: string;
   parsed: ParsedRelease;
+  /** What the Tiers saw, size per Part included. */
+  quality: Quality;
   /** 1-based. */
   rank: number;
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
   /** The sum of every Rule's score, rejecting ones included. */
   score: number;
+  /** The first Tier it matches; absent when the Profile refuses it. */
+  tier: string | null;
   /**
-   * Only with `on_disk_name`. A Release that is not an upgrade ranks with the rejected, as
+   * Only with `on_disk_name`. A Release that is not an upgrade ranks with the refused, as
    * Decide would refuse it.
    */
   upgrade?: Upgrade | null;
@@ -218,6 +234,8 @@ export type Fixture = "prowlarr_search" | "jackett_search";
 export type HardcodedSubs = "generic" | {
   tagged: string;
 };
+
+export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
 
 /** One file as it is on disk. */
 export type Item = {
@@ -448,7 +466,6 @@ export type ParsedRelease = {
   absolute_numbers: number[];
   /** A daily show's Part, `YYYY-MM-DD`. */
   air_date: string | null;
-  codec: Codec | null;
   /** As written, e.g. `Director's Cut`. */
   edition: string | null;
   group: string | null;
@@ -523,15 +540,31 @@ export type PlannedChange = {
   kind: string;
 };
 
+/**
+ * What we look for: Tiers best first, and when upgrading stops. No id field: as a Config
+ * item its id is the file name.
+ */
+export type Profile = {
+  /**
+   * An expression over the `quality` on disk; once true, upgrading stops. Absent:
+   * upgrading stops at the top Tier.
+   */
+  cutoff?: string | null;
+  /**
+   * Best first. A Release is acceptable when it matches one; its Tier is the first it
+   * matches, and only a higher Tier replaces a file on disk.
+   */
+  tiers: Tier[];
+};
+
 export type ProfileOrigin = "builtin" | "config";
 
-/** What a person choosing a Profile needs; `config_get` has the rule chain. */
 export type ProfileSummary = {
+  cutoff: string | null;
   id: string;
-  maximum: Quality | null;
-  minimum: Quality | null;
   origin: ProfileOrigin;
-  upgrade: UpgradePolicy;
+  /** Best first, each with its expression as written. */
+  tiers: Tier[];
 };
 
 export type QbittorrentDownload = {
@@ -546,13 +579,41 @@ export type QbittorrentDownload = {
 };
 
 /**
- * Source, resolution and modifier; each is `None` when the name does not say. As a
- * pattern (a ladder rung, a Profile bound), `None` means any.
+ * What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+ * or the file does not say.
  */
 export type Quality = {
+  audio: Audio | null;
+  codec: Codec | null;
+  hdr: Hdr | null;
   modifier: Modifier | null;
   resolution: Resolution | null;
+  /**
+   * Bytes per Part: the film, or one episode of a pack (its size over the Parts it
+   * holds), so one bound fits both. A name never gives it; Decide takes it from the
+   * Release and the Library from the file.
+   */
+  size: number | null;
   source: Source | null;
+};
+
+/**
+ * What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+ * or the file does not say.
+ */
+export type QualityInput = {
+  audio?: Audio | null;
+  codec?: Codec | null;
+  hdr?: Hdr | null;
+  modifier?: Modifier | null;
+  resolution?: Resolution | null;
+  /**
+   * Bytes per Part: the film, or one episode of a pack (its size over the Parts it
+   * holds), so one bound fits both. A name never gives it; Decide takes it from the
+   * Release and the Library from the file.
+   */
+  size?: number | null;
+  source?: Source | null;
 };
 
 export type RefreshFailure = {
@@ -621,8 +682,8 @@ export type ReleaseInput = {
   bytes?: number | null;
   name: string;
   /**
-   * How many episodes it holds, which the size rule divides by. Absent: the episodes
-   * the name lists, or 1, so give it for a season pack.
+   * How many episodes it holds, which its size is divided by. Absent: the episodes the
+   * name lists, or 1, so give it for a season pack.
    */
   part_count?: number | null;
   seeders?: number | null;
@@ -672,7 +733,7 @@ export type RootScan = {
 export type RuleDecision = {
   reason: string;
   rule: string;
-  /** Added up across the chain; the highest accepted Release wins. */
+  /** Added up across the chain; among accepted Releases in one Tier, the highest wins. */
   score: number;
   verdict: Verdict;
 };
@@ -782,6 +843,15 @@ export type Tag = string;
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
 
+export type Tier = {
+  /**
+   * A Rhai expression over `quality` that is true or false, e.g.
+   * `quality.source == "blu_ray" && quality.size > 22GB`.
+   */
+  matches: string;
+  name: string;
+};
+
 export type Title = {
   /**
    * Other names the metadata source knows it by: the original title and alternative
@@ -868,19 +938,10 @@ export type Unmatched = {
   reason: Unmatchable;
 };
 
+/** Whether a Release replaces the file on disk, and why. */
 export type Upgrade = {
   is_upgrade: boolean;
   reason: string;
-};
-
-/** Whether a better Release replaces the media file in the Library, and where that stops. */
-export type UpgradePolicy = {
-  allowed: boolean;
-  /**
-   * A file at or above the lowest rung this names is never upgraded again. Absent:
-   * upgrade to the top of the ladder or the maximum.
-   */
-  cutoff?: Quality | null;
 };
 
 export type User = {
@@ -1071,6 +1132,17 @@ export type PlacementExplainOutput = {
   title: Title;
 };
 
+export type ProfileCheckOutput = {
+  /** Whether a file of this quality on disk stops upgrades. */
+  cutoff: Evaluated | null;
+  /** What the Tiers were given. */
+  quality: Quality;
+  /** The first Tier that matched; absent when the Profile would refuse it. */
+  tier: string | null;
+  /** Every Tier, best first. */
+  tiers: Evaluated[];
+};
+
 export type ProfileListOutput = {
   /** By id. */
   profiles: ProfileSummary[];
@@ -1092,7 +1164,7 @@ export type RefusalListOutput = {
 
 export type ReleaseExplainOutput = {
   profile: string;
-  /** Best first: accepted by score, then rejected by score. */
+  /** Best first: the takeable by Tier then score, then the rest. */
   releases: ExplainedRelease[];
 };
 
@@ -1101,7 +1173,6 @@ export type ReleaseParseOutput = {
   absolute_numbers: number[];
   /** A daily show's Part, `YYYY-MM-DD`. */
   air_date: string | null;
-  codec: Codec | null;
   /** As written, e.g. `Director's Cut`. */
   edition: string | null;
   group: string | null;
@@ -1516,6 +1587,23 @@ export type PlacementExplainInput = {
   title_id: string;
 };
 
+export type ProfileCheckInput = {
+  /** The release's size; with `parts`, the size per film or episode the Tiers see. */
+  bytes?: number | null;
+  /** A Profile written out, to try before saving it. */
+  draft?: Profile | null;
+  /** How to read `name`; `film` when absent. */
+  kind?: Kind | null;
+  /** A release or file name to read the quality from. Give this or `quality`. */
+  name?: string | null;
+  /** How many films or episodes the release holds; 1 when absent. */
+  parts?: number | null;
+  /** A Profile in Config or a built-in one. Give this or `draft`. */
+  profile?: string | null;
+  /** The quality to judge, as is; `name` and `bytes` are then ignored. */
+  quality?: QualityInput | null;
+};
+
 export type ProfileListInput = Record<string, never>;
 
 export type QbittorrentListInput = Record<string, never>;
@@ -1535,12 +1623,14 @@ export type RefusalListInput = {
 export type ReleaseExplainInput = {
   /** How to read the names; `film` when absent. */
   kind?: Kind | null;
+  /** The size of the file on disk, which a Tier or the Cutoff may judge. */
+  on_disk_bytes?: number | null;
   /**
    * The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
    * Given, each Release says whether it is an upgrade over it.
    */
   on_disk_name?: string | null;
-  /** A Profile in Config, or a built-in one: `4k-preferred`, `1080p`, `any`. */
+  /** A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`. */
   profile: string;
   releases: ReleaseInput[];
   /** The film or show the releases are wanted for. */

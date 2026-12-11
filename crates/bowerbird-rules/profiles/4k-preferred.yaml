@@ -1,31 +1,11 @@
-minimum: { resolution: 1080p }
-maximum: { resolution: 2160p }
-# A 2160p Blu-ray or remux is the end; a remux sits above the cutoff.
-upgrade:
-  allowed: true
-  cutoff: { source: blu_ray, resolution: 2160p }
-rules:
-  - rule: title_match
-  - rule: resolution
-    arguments:
-      scores: { 2160p: 100, 1080p: 50 }
-  - rule: source
-    arguments:
-      scores: { blu_ray: 30, web_dl: 25, web_rip: 20 }
-  - rule: codec
-    arguments:
-      scores: { h265: 10, av1: 10, h264: 5 }
-      unknown: 0
-  # Per Part. Floors sit near 2 Mbps, a small 1080p HEVC web encode; ceilings sit just
-  # above a UHD Blu-ray remux (about 90 Mbps, peaks past 100).
-  # film: 2 GiB is a 2-hour film at 2.4 Mbps; 120 GiB is 2.5 hours at 115 Mbps.
-  # episode: 0.3 GiB is a 22-minute episode at 2 Mbps; 40 GiB is 60 minutes at 95 Mbps.
-  - rule: size
-    arguments:
-      film: { min_gib: 2, max_gib: 120 }
-      episode: { min_gib: 0.3, max_gib: 40 }
-  - rule: min_seeders
-    arguments: { min: 3 }
-  - rule: reject_dub_only
-  - rule: reject_hardcoded_subs
-  - rule: revision
+# 4K once it is out, 1080p until then: any 4K release replaces a 1080p file. Upgrading stops
+# at a 4K Blu-ray.
+tiers:
+  - name: 4K Blu-ray
+    matches: quality.resolution == "2160p" && quality.source == "blu_ray"
+  - name: 4K web
+    matches: quality.resolution == "2160p" && quality.source in ["web_dl", "web_rip"]
+  - name: 1080p Blu-ray
+    matches: quality.resolution == "1080p" && quality.source == "blu_ray"
+  - name: 1080p web
+    matches: quality.resolution == "1080p" && quality.source in ["web_dl", "web_rip"]

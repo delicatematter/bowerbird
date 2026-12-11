@@ -56,21 +56,24 @@ fn placement(root: &str, path: PathBuf) -> PlacementScript {
     PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
 }
 
-/// `hd`: web-dl only, so a cam is rejected. `up`: 720p to 1080p, upgrading until 1080p
-/// Blu-ray.
+/// `hd`: web-dl only, so a cam is rejected. `up`: 720p, then 1080p web, then 1080p Blu-ray.
 fn profiles() -> Profiles {
     let hd: Profile = serde_json::from_value(serde_json::json!({
-        "rules": [{ "rule": "source", "arguments": { "scores": { "web_dl": 10 } } }]
+        "tiers": [{ "name": "web", "matches": r#"quality.source == "web_dl""# }],
     }))
     .unwrap();
     let up: Profile = serde_json::from_value(serde_json::json!({
-        "rules": [
-            { "rule": "resolution", "arguments": { "scores": { "720p": 1, "1080p": 100 } } },
-            { "rule": "source", "arguments": { "scores": { "web_dl": 10, "blu_ray": 20 } } },
+        "tiers": [
+            {
+                "name": "1080p Blu-ray",
+                "matches": r#"quality.resolution == "1080p" && quality.source == "blu_ray""#,
+            },
+            {
+                "name": "1080p web",
+                "matches": r#"quality.resolution == "1080p" && quality.source == "web_dl""#,
+            },
+            { "name": "720p", "matches": r#"quality.resolution == "720p""# },
         ],
-        "minimum": { "resolution": "720p" },
-        "maximum": { "resolution": "1080p" },
-        "upgrade": { "allowed": true, "cutoff": { "source": "blu_ray", "resolution": "1080p" } },
     }))
     .unwrap();
     let (_, config) = watch::channel(Arc::new(BTreeMap::from([
@@ -377,7 +380,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
-        rejected.reason.starts_with("source: "),
+        rejected.reason.starts_with("matches no Tier of hd: cam"),
         "{}",
         rejected.reason
     );
@@ -569,7 +572,7 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
     let pending = h.engine.search(other.id).await.unwrap_err();
     assert_eq!(pending.kind, ErrorKind::Conflict);
 
-    // Swap the Profile to one with no rule chain.
+    // Swap the Profile to one that does not exist.
     let id = want_id.clone();
     h.store
         .call(move |c| {
@@ -664,10 +667,10 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
 }
 
-/// Issue #80: with a 720p file on disk and a Profile that upgrades until 1080p Blu-ray, a
+/// Issue #80: with a 720p file on disk and a Profile whose top Tier is 1080p Blu-ray, a
 /// 1080p web release is taken, a later 1080p Blu-ray is taken, and nothing after that is.
 #[tokio::test]
-async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
+async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
     let title_id = h.title_of(want_id.clone()).await;
@@ -774,7 +777,7 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
     *offered.lock().unwrap() = vec![release("Dune.2021.1080p.BluRay.REMUX-GROUP")];
     assert!(
         engine.search_title(title_id).await.unwrap().is_empty(),
-        "searched past the cutoff"
+        "searched past the top Tier"
     );
 }
 

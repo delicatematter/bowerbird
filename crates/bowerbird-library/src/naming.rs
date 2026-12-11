@@ -298,6 +298,7 @@ mod tests {
                 source,
                 resolution,
                 modifier,
+                ..Quality::default()
             };
             let name = quality_name(quality).unwrap();
             let parsed = FilmParser.parse(&format!("Film (2020) [{name}].mkv"));

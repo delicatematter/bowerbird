@@ -4,17 +4,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, OperationError, Part, PartState, Profile, Release,
+    ErrorKind, Event, EventBus, Kind, Library, OperationError, Part, PartState, Quality, Release,
     Title, Want, date,
 };
 use bowerbird_library::{MediaFile, NewMediaFile, PlacementScript, RootChoice, media_file, naming};
-use bowerbird_rules::OnDisk;
+use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError, WantSettings, warning};
 use tokio::sync::{Mutex, Notify};
@@ -660,8 +660,8 @@ impl Engine {
     }
 
     /// Starts a Job for each `missing` Part, or each whole missing season, and for each
-    /// `available` Part below the Title's Profile's cutoff, now: the upgrade interval does
-    /// not apply.
+    /// `available` Part whose Profile still wants better, now: the upgrade interval does
+    /// not apply. A Title without a Profile gets no upgrades.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         let shadow = self.inner.settings.shadow;
         let id = title_id.clone();
@@ -679,28 +679,29 @@ impl Engine {
                 _ => {}
             }
         }
+        let profile_id = title.profile_id.clone();
         let on_disk = self
             .inner
             .store
             .call(move |connection| {
                 let mut on_disk_by_part = Vec::new();
+                let Some(profile_id) = profile_id else {
+                    return Ok(on_disk_by_part);
+                };
                 for part_id in available {
                     let file = on_disk(connection, &part_id)?;
-                    on_disk_by_part.push((part_id, file));
+                    on_disk_by_part.push((profile_id.clone(), file, part_id));
                 }
                 Ok(on_disk_by_part)
             })
             .await?;
         let mut groups = schedule::search_groups(title.kind, &parts, &missing);
-        let profile = title
-            .profile_id
-            .as_ref()
-            .and_then(|id| self.inner.plugins.profiles.get(id).ok());
-        if let Some(profile) = profile {
-            for (part_id, file) in on_disk {
-                if file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file)) {
-                    groups.push(vec![part_id]);
-                }
+        for (below, part_id) in wanting_upgrade(&self.inner.plugins.profiles, on_disk)
+            .await
+            .map_err(StoreError::from)?
+        {
+            if below {
+                groups.push(vec![part_id]);
             }
         }
         let jobs = self
@@ -840,12 +841,12 @@ impl Engine {
             ));
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
-        let (profile, chain) = match plugins.profiles.rule_chain(profile_id) {
-            Ok(built) => built,
+        let profile = match plugins.profiles.compiled(profile_id) {
+            Ok(compiled) => compiled,
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
-                    format!("rule chain {profile_id}"),
+                    format!("profile {profile_id}"),
                     StepOutcome::Failed,
                     error.to_string(),
                 ));
@@ -876,7 +877,7 @@ impl Engine {
         let parser = bowerbird_parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         let all_parts = parts.clone();
-        // Script Rules are CPU-bound up to their wall-time limit.
+        // Tier expressions are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &decide_title,
@@ -886,7 +887,7 @@ impl Engine {
                 sharing: &sharing,
                 refused: &refused,
             };
-            decide::decide(parser, &profile, &chain, &wanted, releases)
+            decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases)
         })
         .await;
         let (judged, best) = match decided {
@@ -1411,13 +1412,13 @@ impl Engine {
             }
         };
         let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
-        // Never remove anything in shadow mode, and never without a Profile that upgrades:
-        // the old file may be one the scan adopted.
+        // Never remove anything in shadow mode. Otherwise the old file goes only because
+        // Decide judged this one an upgrade over it.
         let profile = title
             .profile_id
             .as_ref()
-            .and_then(|id| self.inner.plugins.profiles.get(id).ok());
-        let retire = !job.shadow && profile.as_ref().is_some_and(|p| p.upgrade.allowed);
+            .and_then(|id| self.inner.plugins.profiles.compiled(id).ok());
+        let retire = !job.shadow && profile.is_some();
         let placing = self
             .place(
                 &workspace_dir,
@@ -1486,7 +1487,7 @@ impl Engine {
         &self,
         workspace_dir: &Path,
         title: &Title,
-        profile: Option<&Profile>,
+        profile: Option<&CompiledProfile>,
         held: Vec<Part>,
         release_name: Option<&str>,
         files: Vec<DownloadFile>,
@@ -1607,10 +1608,17 @@ impl Engine {
                 Some(name) => parser.parse(name),
                 None => parser.parse(&path.file_name().unwrap_or_default().to_string_lossy()),
             };
+            // Per Part, as Decide judged it, so a Tier on size still holds.
+            let parts_in_file = parts.len().max(1) as u64;
+            let size = files
+                .iter()
+                .find(|file| file.path == path)
+                .map(|file| file.bytes / parts_in_file);
+            let claimed = parsed.quality.with_size(size);
             let checked = match plugins.container_reader.read(&path).await {
                 Ok(None) => None,
                 Ok(Some(container)) => Some(
-                    verify::verify(title.kind, &container, parsed.quality, profile)
+                    verify::verify(title.kind, &container, claimed, profile)
                         .map(|v| (v.quality, v.reason)),
                 ),
                 Err(error) => Some(Err(format!("unreadable: {}", error.message))),
@@ -2032,7 +2040,7 @@ fn job_starts(
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
 /// multi-episode file shares, and the Refusals of every Part.
 type DecideInputs = (
-    HashMap<PartId, OnDisk>,
+    HashMap<PartId, Quality>,
     HashMap<PartId, Vec<PartId>>,
     HashMap<PartId, Vec<Refused>>,
 );
@@ -2053,16 +2061,10 @@ pub(crate) fn decide_inputs(
             continue;
         };
         let others = media_file::sharing(connection, &file)?;
+        files.insert(part.id.clone(), quality_on_disk(&file, others.len()));
         if !others.is_empty() {
             sharing.insert(part.id.clone(), others);
         }
-        files.insert(
-            part.id.clone(),
-            OnDisk {
-                quality: file.quality,
-                revision: file.revision,
-            },
-        );
     }
     Ok((files, sharing, refused))
 }
@@ -2083,18 +2085,24 @@ fn kinds_and_parts(
     Ok(titles)
 }
 
-/// Every missing Part, and every available Part whose file is below its Profile's cutoff:
-/// what the comb and the Feed work over.
+/// Every missing Part, and every available Part whose Profile still wants better: what
+/// the comb and the Feed work over. Runs Tier expressions, so only on the store's thread,
+/// never the async runtime; each Profile compiles once.
 pub(crate) fn missing_or_below_cutoff(
     connection: &rusqlite::Connection,
-    profiles: &bowerbird_rules::Profiles,
+    profiles: &Profiles,
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut wanted = want::missing(connection)?;
+    let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
     for part in want::available(connection)? {
         let file = on_disk(connection, &part.part.id)?;
-        let below = profiles.get(&part.profile_id).ok().is_some_and(|profile| {
-            file.is_some_and(|file| bowerbird_rules::below_cutoff(&profile, &file))
-        });
+        let profile = compiled
+            .entry(part.profile_id.clone())
+            .or_insert_with_key(|id| profiles.compiled(id).ok());
+        let below = profile
+            .as_ref()
+            .zip(file)
+            .is_some_and(|(profile, file)| profile.wants_upgrade(&file));
         if below {
             wanted.push(part);
         }
@@ -2102,16 +2110,49 @@ pub(crate) fn missing_or_below_cutoff(
     Ok(wanted)
 }
 
-/// The Part's newest live media file, as an upgrade is measured against it.
+/// Whether each Part's Profile still wants better than its file. A Profile that is gone or
+/// broken only stops upgrades. Off the runtime: Tier expressions are CPU-bound up to their
+/// wall-time limit, and each Profile compiles once.
+async fn wanting_upgrade<T: Send + 'static>(
+    profiles: &Profiles,
+    parts: Vec<(ProfileId, Option<Quality>, T)>,
+) -> Result<Vec<(bool, T)>, tokio::task::JoinError> {
+    let profiles = profiles.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
+        parts
+            .into_iter()
+            .map(|(profile_id, file, part)| {
+                let profile = compiled
+                    .entry(profile_id)
+                    .or_insert_with_key(|id| profiles.compiled(id).ok());
+                let below = profile
+                    .as_ref()
+                    .zip(file)
+                    .is_some_and(|(profile, file)| profile.wants_upgrade(&file));
+                (below, part)
+            })
+            .collect()
+    })
+    .await
+}
+
+/// The Quality of the Part's newest live media file, as an upgrade is measured against it.
 fn on_disk(
     connection: &rusqlite::Connection,
     part_id: &bowerbird_core::id::PartId,
-) -> Result<Option<OnDisk>, StoreError> {
-    let newest = media_file::live(connection, part_id)?.into_iter().next();
-    Ok(newest.map(|file| OnDisk {
-        quality: file.quality,
-        revision: file.revision,
-    }))
+) -> Result<Option<Quality>, StoreError> {
+    let Some(file) = media_file::live(connection, part_id)?.into_iter().next() else {
+        return Ok(None);
+    };
+    let others = media_file::sharing(connection, &file)?.len();
+    Ok(Some(quality_on_disk(&file, others)))
+}
+
+/// Its size per Part, as a Release's is: a multi-episode file over the Parts it holds.
+fn quality_on_disk(file: &media_file::MediaFile, others: usize) -> Quality {
+    let parts = u64::try_from(others).unwrap_or(u64::MAX).saturating_add(1);
+    file.quality.with_size(Some(file.bytes / parts))
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part

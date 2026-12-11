@@ -8,6 +8,7 @@ use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Part, Release, Title};
+use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
 use crate::decide::{self, Wanted};
@@ -15,7 +16,8 @@ use crate::engine::{Engine, decide_inputs, missing_or_below_cutoff};
 use crate::feed::{self, Cursor, Feed, Read};
 use crate::job::StepOutcome;
 
-/// A Title with something a Release could bring: missing Parts, or files below the cutoff.
+/// A Title with something a Release could bring: missing Parts, or files its Profile wants
+/// better than.
 struct Target {
     profile_id: ProfileId,
     title: Title,
@@ -227,8 +229,12 @@ impl Engine {
         target: &Target,
         releases: Vec<Release>,
     ) -> Result<Option<(Vec<PartId>, Vec<Release>)>, StoreError> {
-        let (profile, chain) = match self.inner.plugins.profiles.rule_chain(&target.profile_id) {
-            Ok(found) => found,
+        let profiles = self.inner.plugins.profiles.clone();
+        let profile_id = target.profile_id.clone();
+        // Compiling trial-runs each Tier expression, so it stays off the runtime too.
+        let compiled = tokio::task::spawn_blocking(move || profiles.compiled(&profile_id)).await?;
+        let profile = match compiled {
+            Ok(profile) => profile,
             Err(error) => {
                 tracing::warn!(profile_id = %target.profile_id, %error,
                     "a Feed's Releases skipped: no Profile to judge them");
@@ -244,7 +250,7 @@ impl Engine {
         let title = target.title.clone();
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
-        // Script Rules are CPU-bound up to their wall-time limit.
+        // Tier expressions are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
@@ -255,7 +261,7 @@ impl Engine {
                 refused: &refused,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            decide::decide(parser, &profile, &chain, &wanted, releases)
+            decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases)
         })
         .await;
         let (judged, best) = match decided {

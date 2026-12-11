@@ -1,5 +1,5 @@
 use bowerbird_core::id::ProfileId;
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Quality, UpgradePolicy};
+use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Tier};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -11,14 +11,13 @@ pub struct ProfileListOutput {
     pub profiles: Vec<ProfileSummary>,
 }
 
-/// What a person choosing a Profile needs; `config_get` has the rule chain.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ProfileSummary {
     pub id: ProfileId,
     pub origin: ProfileOrigin,
-    pub minimum: Option<Quality>,
-    pub maximum: Option<Quality>,
-    pub upgrade: UpgradePolicy,
+    /// Best first, each with its expression as written.
+    pub tiers: Vec<Tier>,
+    pub cutoff: Option<String>,
 }
 
 pub struct ProfileList {
@@ -34,7 +33,7 @@ impl ProfileList {
 impl Operation for ProfileList {
     const NAME: &'static str = "profile_list";
     const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
-        with its quality bounds and upgrade policy. A Config Profile replaces a built-in one \
+        with its Tiers (best first) and Cutoff as written. A Config Profile replaces a built-in one \
         of the same id.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
@@ -48,9 +47,8 @@ impl Operation for ProfileList {
             .map(|(id, profile, origin)| ProfileSummary {
                 id,
                 origin,
-                minimum: profile.minimum,
-                maximum: profile.maximum,
-                upgrade: profile.upgrade,
+                tiers: profile.tiers,
+                cutoff: profile.cutoff,
             })
             .collect();
         Ok(ProfileListOutput { profiles })

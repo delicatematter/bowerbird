@@ -1,30 +1,11 @@
-minimum: { resolution: 720p }
-maximum: { resolution: 1080p }
-upgrade:
-  allowed: true
-  cutoff: { source: blu_ray, resolution: 1080p }
-rules:
-  - rule: title_match
-  - rule: resolution
-    arguments:
-      scores: { 1080p: 100, 720p: 50 }
-  - rule: source
-    arguments:
-      scores: { blu_ray: 30, web_dl: 25, web_rip: 20, tv: 5 }
-  - rule: codec
-    arguments:
-      scores: { h264: 10, h265: 10, av1: 5 }
-      unknown: 0
-  # Per Part. Floors sit near 1 Mbps, where 720p stops being watchable and only samples
-  # and fakes are smaller; ceilings sit just above a 1080p Blu-ray remux (about 30 Mbps).
-  # film: 1 GiB is a 2-hour film at 1.2 Mbps; 40 GiB is 2 hours at 48 Mbps.
-  # episode: 0.15 GiB is a 22-minute episode at 1 Mbps; 10 GiB is 45 minutes at 32 Mbps.
-  - rule: size
-    arguments:
-      film: { min_gib: 1, max_gib: 40 }
-      episode: { min_gib: 0.15, max_gib: 10 }
-  - rule: min_seeders
-    arguments: { min: 3 }
-  - rule: reject_dub_only
-  - rule: reject_hardcoded_subs
-  - rule: revision
+# Full HD, the best source first, and 720p until a 1080p release is out. Upgrading stops at
+# the top Tier; a remux is a Blu-ray, as near-identical to watch.
+tiers:
+  - name: 1080p Blu-ray
+    matches: quality.resolution == "1080p" && quality.source == "blu_ray"
+  - name: 1080p web
+    matches: quality.resolution == "1080p" && quality.source in ["web_dl", "web_rip"]
+  - name: 1080p TV
+    matches: quality.resolution == "1080p" && quality.source == "tv"
+  - name: 720p
+    matches: quality.resolution == "720p" && quality.source in ["blu_ray", "web_dl", "web_rip", "tv"]

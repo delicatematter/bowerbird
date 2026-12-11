@@ -79,9 +79,9 @@
 **Revisit if:** people need to see upgrades in progress from the Part.
 
 ### Retire the old file after the commit
-**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Only when the Profile allows upgrades, never in shadow mode.
+**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. A Profile without upgrades keeps both files, since the old one may be one the scan adopted. Every other live file of the Part is retired, a second adopted edition included.
+**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file in no Tier, since it may be one the scan adopted (rules.md). Every other live file of the Part is retired, a second adopted edition included.
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### Cancel at a Step boundary, and remove what only the Job used

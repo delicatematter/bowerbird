@@ -16,7 +16,6 @@ pub struct ParsedRelease {
     pub edition: Option<String>,
     pub quality: Quality,
     pub revision: Revision,
-    pub codec: Option<Codec>,
     pub group: Option<String>,
     /// Audio languages named in the release, in order of appearance.
     pub languages: Vec<Language>,
@@ -55,55 +54,56 @@ impl ParsedRelease {
     }
 }
 
-/// Source, resolution and modifier; each is `None` when the name does not say. As a
-/// pattern (a ladder rung, a Profile bound), `None` means any.
+/// What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+/// or the file does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Quality {
     pub source: Option<Source>,
     pub resolution: Option<Resolution>,
     pub modifier: Option<Modifier>,
+    #[serde(default)]
+    pub codec: Option<Codec>,
+    #[serde(default)]
+    pub hdr: Option<Hdr>,
+    #[serde(default)]
+    pub audio: Option<Audio>,
+    /// Bytes per Part: the film, or one episode of a pack (its size over the Parts it
+    /// holds), so one bound fits both. A name never gives it; Decide takes it from the
+    /// Release and the Library from the file.
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 impl Quality {
-    pub const fn new(
-        source: Option<Source>,
-        resolution: Option<Resolution>,
-        modifier: Option<Modifier>,
-    ) -> Self {
-        Self {
-            source,
-            resolution,
-            modifier,
-        }
-    }
-
-    /// Every field the pattern names is the same here.
-    pub fn matches(&self, pattern: &Quality) -> bool {
-        fn agrees<T: PartialEq>(value: Option<T>, wanted: Option<T>) -> bool {
-            wanted.is_none() || value == wanted
-        }
-        agrees(self.source, pattern.source)
-            && agrees(self.resolution, pattern.resolution)
-            && agrees(self.modifier, pattern.modifier)
-    }
-
-    pub fn is_unknown(&self) -> bool {
-        *self == Self::default()
+    pub fn with_size(self, size: Option<u64>) -> Self {
+        Self { size, ..self }
     }
 }
 
-/// `blu_ray 1080p remux`, the wire words of what is known; `unknown` when nothing is.
+/// `blu_ray 2160p remux h265 dolby_vision 23.0GB`, the wire words of what is known;
+/// `unknown` when nothing is.
 impl fmt::Display for Quality {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let words: Vec<&str> = [
+        let mut words: Vec<String> = [
             self.source.map(Source::as_str),
             self.resolution.map(Resolution::as_str),
             self.modifier.map(Modifier::as_str),
+            self.codec.map(Codec::as_str),
+            self.hdr.map(Hdr::as_str),
+            self.audio.map(Audio::as_str),
         ]
         .into_iter()
         .flatten()
+        .map(str::to_owned)
         .collect();
+        if let Some(size) = self.size {
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "one decimal of a size in GB is all that is shown"
+            )]
+            words.push(format!("{:.1}GB", size as f64 / 1e9));
+        }
         if words.is_empty() {
             f.write_str("unknown")
         } else {
@@ -181,6 +181,31 @@ text_enum! {
     }
 }
 
+text_enum! {
+    pub enum Hdr ("hdr") {
+        Hdr10 = "hdr10",
+        Hdr10Plus = "hdr10_plus",
+        DolbyVision = "dolby_vision",
+        Hlg = "hlg",
+    }
+}
+
+text_enum! {
+    /// The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart.
+    pub enum Audio ("audio") {
+        Aac = "aac",
+        Ac3 = "ac3",
+        Eac3 = "eac3",
+        Dts = "dts",
+        DtsHd = "dts_hd",
+        DtsX = "dts_x",
+        TrueHd = "truehd",
+        Flac = "flac",
+        Opus = "opus",
+        Mp3 = "mp3",
+    }
+}
+
 /// Subtitles burned into the picture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -214,12 +239,13 @@ mod tests {
                 source: Some(Source::WebDl),
                 resolution: Some(Resolution::P480),
                 modifier: Some(Modifier::Remux),
+                codec: Some(Codec::H265),
+                ..Quality::default()
             },
             revision: Revision {
                 version: 2,
                 repack: true,
             },
-            codec: Some(Codec::H265),
             group: Some("GRP".into()),
             languages: vec![Language::English],
             hardcoded_subs: Some(HardcodedSubs::Tagged("KORSUB".into())),

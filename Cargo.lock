@@ -611,11 +611,13 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-parser",
  "bowerbird-script",
+ "regex",
  "schemars",
  "serde",
  "serde-saphyr",
  "serde_json",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

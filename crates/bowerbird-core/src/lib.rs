@@ -16,7 +16,6 @@ pub mod parsed_release;
 pub mod part;
 pub mod plugin;
 pub mod profile;
-pub mod quality_ladder;
 pub mod release;
 pub mod storage;
 pub mod tag;
@@ -35,11 +34,11 @@ pub use operation::{
     RegistryError,
 };
 pub use parsed_release::{
-    Codec, HardcodedSubs, Modifier, ParsedRelease, Quality, Resolution, Revision, Source,
+    Audio, Codec, HardcodedSubs, Hdr, Modifier, ParsedRelease, Quality, Resolution, Revision,
+    Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
-pub use profile::{Profile, RuleEntry, UpgradePolicy};
-pub use quality_ladder::{BUILTIN_LADDER, QualityLadder};
+pub use profile::{Profile, Tier};
 pub use release::{DownloadLink, Release};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};

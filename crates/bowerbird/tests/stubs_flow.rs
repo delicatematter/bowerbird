@@ -48,7 +48,7 @@ impl Bowerbird {
     /// The qBittorrent Stub takes between `takes.start` and `takes.end` for each Download.
     /// The Indexer is searched, not followed, so no Feed Release races a search.
     async fn start_downloading_for(dir: &Path, takes: Range<Duration>) -> Self {
-        Self::start_with(dir, takes, Indexer::Searched, AfterPlacing::Keep).await
+        Self::start_with(dir, takes, Indexer::Searched, AfterPlacing::Keep, false).await
     }
 
     async fn start_with(
@@ -56,6 +56,8 @@ impl Bowerbird {
         takes: Range<Duration>,
         indexer: Indexer,
         after_placing: AfterPlacing,
+        // The comb runs at every poll and searches a Part again at once.
+        comb_always: bool,
     ) -> Self {
         let stubs = Stubs::start(StubSettings {
             host: [127, 0, 0, 1].into(),
@@ -95,11 +97,16 @@ tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
-indexers: {{feed_interval_minutes: 0.01}}
+indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
                 tmdb = stubs.tmdb_url(),
                 qbittorrent = stubs.qbittorrent_url(),
                 after_placing = after_placing.as_str(),
+                comb = if comb_always {
+                    ", comb_per_hour: 3600, comb_min_interval_hours: 0"
+                } else {
+                    ""
+                },
             ),
         );
         let indexer = match indexer {
@@ -255,6 +262,69 @@ async fn a_film_want_is_placed_from_the_stubs() {
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
     assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
+}
+
+/// #181: a film held in 1080p is replaced once its Profile prefers
+/// 4K and a 4K release is out, and the 4K file then stays.
+#[tokio::test]
+async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
+    let dir = tempfile::tempdir().unwrap();
+    // Upgrades come from the comb.
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::Searched,
+        AfterPlacing::Keep,
+        true,
+    )
+    .await;
+    let listed = bowerbird.call("profile_list", json!({})).await;
+    let builtin = |id: &str| {
+        let profiles = listed["profiles"].as_array().unwrap();
+        let profile = profiles.iter().find(|p| p["id"] == id).unwrap();
+        json!({ "tiers": profile["tiers"] })
+    };
+    let apply = |profile: Value| {
+        let changes = json!({"changes": [{"kind": "profile", "id": "mine", "item": profile}]});
+        bowerbird.call("config_apply", changes)
+    };
+    apply(builtin("1080p")).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "mine"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let title_id = &placed["want"]["title"]["id"];
+    let hd = ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"];
+    assert_eq!(bowerbird.media_files(title_id).await, hd);
+
+    apply(builtin("4k-preferred")).await;
+    let checked = bowerbird
+        .call(
+            "profile_check",
+            json!({"profile": "mine", "name": "Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC-BOWER"}),
+        )
+        .await;
+    assert_eq!(checked["tier"], "4K Blu-ray", "{checked:#}");
+    let started = Instant::now();
+    let files = loop {
+        let files = bowerbird.media_files(title_id).await;
+        if files.len() == 1 && files[0].contains("2160p") {
+            break files;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "not upgraded: {files:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
+    assert!(!bowerbird.dir.join("films").join(hd[0]).exists(), "retired");
+
+    let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
+    let upgraded = jobs().await["jobs"].as_array().unwrap().len();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        jobs().await["jobs"].as_array().unwrap().len(),
+        upgraded,
+        "the top Tier: nothing better is searched for"
+    );
 }
 
 #[tokio::test]
@@ -645,8 +715,14 @@ async fn a_placed_download_is_kept_to_seed_by_default() {
 #[tokio::test]
 async fn a_placed_download_is_removed_when_set_to_remove() {
     let dir = tempfile::tempdir().unwrap();
-    let bowerbird =
-        Bowerbird::start_with(dir.path(), QUICK, Indexer::Searched, AfterPlacing::Remove).await;
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::Searched,
+        AfterPlacing::Remove,
+        false,
+    )
+    .await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
@@ -686,8 +762,14 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
 async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
     let dir = tempfile::tempdir().unwrap();
     let takes = Duration::from_millis(10)..Duration::from_millis(50);
-    let bowerbird =
-        Bowerbird::start_with(dir.path(), takes, Indexer::QuietFeed, AfterPlacing::Keep).await;
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        takes,
+        Indexer::QuietFeed,
+        AfterPlacing::Keep,
+        false,
+    )
+    .await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;

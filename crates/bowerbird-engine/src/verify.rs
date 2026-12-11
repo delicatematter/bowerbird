@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use bowerbird_core::plugin::Container;
-use bowerbird_core::{Kind, Profile, Quality};
+use bowerbird_core::{Kind, Quality};
+use bowerbird_rules::CompiledProfile;
 
 /// The Quality to record and why it passed.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,12 +23,12 @@ fn shortest(kind: Kind) -> Duration {
 }
 
 /// `Err` is why the Release is refused. The container's resolution replaces the claimed
-/// one; that refuses only when it leaves the Profile's bounds.
+/// one; that refuses only when the Profile then has no Tier for it.
 pub(crate) fn verify(
     kind: Kind,
     container: &Container,
     claimed: Quality,
-    profile: Option<&Profile>,
+    profile: Option<&CompiledProfile>,
 ) -> Result<Verified, String> {
     let what = match kind {
         Kind::Film => "a film",
@@ -50,7 +51,11 @@ pub(crate) fn verify(
         ..claimed
     };
     if claimed.resolution != Some(found)
-        && let Some(out) = profile.and_then(|p| p.out_of_bounds(&quality))
+        && let Some(out) = profile.and_then(|p| {
+            p.tier(&quality)
+                .is_none()
+                .then(|| format!("{quality} matches no Tier of {}", p.id()))
+        })
     {
         return Err(match claimed.resolution {
             Some(said) => format!("{size} is {found}, not the {said} the Release claimed: {out}"),
@@ -77,8 +82,12 @@ fn runtime(duration: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::Picture;
     use bowerbird_core::{Resolution, Source};
+    use bowerbird_script::ScriptHost;
 
     use super::*;
 
@@ -90,15 +99,20 @@ mod tests {
     }
 
     fn claimed(resolution: Resolution) -> Quality {
-        Quality::new(Some(Source::BluRay), Some(resolution), None)
+        Quality {
+            source: Some(Source::BluRay),
+            resolution: Some(resolution),
+            ..Quality::default()
+        }
     }
 
-    fn profile(minimum: Resolution) -> Profile {
-        serde_json::from_value(serde_json::json!({
-            "rules": [{"rule": "quality"}],
-            "minimum": {"resolution": minimum},
+    fn profile(resolution: Resolution) -> CompiledProfile {
+        let profile = serde_json::from_value(serde_json::json!({
+            "tiers": [{ "name": "HD", "matches": format!("quality.resolution == \"{resolution}\"") }],
         }))
-        .unwrap()
+        .unwrap();
+        let host = Arc::new(ScriptHost::new(Default::default()));
+        CompiledProfile::new(&ProfileId::new("hd"), &profile, &host).unwrap()
     }
 
     #[test]
@@ -109,7 +123,7 @@ mod tests {
             &'a str,
             Kind,
             Container,
-            Option<&'a Profile>,
+            Option<&'a CompiledProfile>,
             Result<&'a str, &'a str>,
         );
         let cases: [Case<'_>; 7] = [
@@ -147,7 +161,7 @@ mod tests {
                 container(6720, 1280, 720),
                 Some(&minimum_1080),
                 Err(
-                    "1280x720 is 720p, not the 1080p the Release claimed: blu_ray 720p is below the minimum 1080p",
+                    "1280x720 is 720p, not the 1080p the Release claimed: blu_ray 720p matches no Tier of hd",
                 ),
             ),
             (
@@ -185,7 +199,10 @@ mod tests {
             Some(Resolution::P720),
             "the container's resolution is recorded"
         );
-        let unclaimed = Quality::new(Some(Source::BluRay), None, None);
+        let unclaimed = Quality {
+            resolution: None,
+            ..film_1080
+        };
         assert_eq!(
             verify(
                 Kind::Film,
@@ -193,8 +210,8 @@ mod tests {
                 unclaimed,
                 Some(&minimum_1080)
             ),
-            Err("1280x720 is 720p: blu_ray 720p is below the minimum 1080p".to_owned()),
-            "no claim is still held to the bounds"
+            Err("1280x720 is 720p: blu_ray 720p matches no Tier of hd".to_owned()),
+            "no claim is still held to the Tiers"
         );
     }
 }

@@ -1,0 +1,4 @@
+# A 4K Blu-ray encode and nothing else: below 22 GB it is starved, above 55 GB it is a remux.
+tiers:
+  - name: 4K Blu-ray
+    matches: quality.resolution == "2160p" && quality.source == "blu_ray" && quality.size > 22GB && quality.size < 55GB
