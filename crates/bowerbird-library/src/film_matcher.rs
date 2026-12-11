@@ -1,0 +1,340 @@
+//! Films: one Part, one video file.
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher, Parser};
+use bowerbird_core::{ParsedRelease, Part, Title, text_enum};
+use bowerbird_parser::FilmParser;
+use regex::Regex;
+
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mkv", "mp4", "m4v", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "webm",
+];
+
+/// What the name of an extra beside a film ends in; `-sample` also covers release samples.
+const EXTRA_SUFFIXES: &[&str] = &[
+    "-sample",
+    "-trailer",
+    "-featurette",
+    "-behindthescenes",
+    "-deleted",
+    "-deletedscene",
+    "-interview",
+    "-scene",
+    "-short",
+    "-other",
+];
+
+/// `Title (Year)` exactly, as Radarr names folders: read as written, so `Mr. Smith` keeps
+/// its dot, which the Parser would take for a separator.
+static RADARR_FOLDER: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^(?P<name>.+?) \((?P<year>(?:18|19|20)\d\d)\)$"));
+
+static SAMPLE_WORD: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)(?:^|[ ._\-\[(])sample(?:[ ._\-\])]|$)"));
+
+fn regex(pattern: &str) -> Regex {
+    #[allow(
+        clippy::expect_used,
+        reason = "every pattern is a literal, and the tests run each one"
+    )]
+    Regex::new(pattern).expect("literal pattern compiles")
+}
+
+text_enum! {
+    pub enum Unmatchable ("unmatchable reason") {
+        /// Neither the folder nor the file name gives a title.
+        NoTitle = "no_title",
+        /// A film without a year is too easy to confuse with a remake.
+        NoYear = "no_year",
+        /// A film folder with no video file in it.
+        NoVideo = "no_video",
+        /// A film folder already matched to a larger video file.
+        ExtraVideo = "extra_video",
+        /// The path is not UTF-8, so it cannot be stored.
+        NotUtf8 = "not_utf8",
+        /// A folder the process may not read.
+        Unreadable = "unreadable",
+    }
+}
+
+/// What a name on disk says about the film in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identified {
+    pub name: String,
+    pub year: u16,
+    /// The file's name, parsed: quality, edition and the rest.
+    pub parsed: ParsedRelease,
+}
+
+/// Matches film files: the largest video that is not a sample or an extra is the film.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FilmMatcher;
+
+impl FilmMatcher {
+    /// Names the film in `file`, which sits in `folder` unless it is loose at the
+    /// Library's root. The folder decides the title and year, as Radarr chose it; the file
+    /// only when the folder does not say.
+    pub fn identify(&self, folder: Option<&str>, file: &str) -> Result<Identified, Unmatchable> {
+        let parsed = FilmParser.parse(file);
+        let from_file = parsed.title().map(|name| (name.to_owned(), parsed.year));
+        let from_folder = folder.and_then(|folder| {
+            if let Some(found) = RADARR_FOLDER.captures(folder) {
+                let year: Option<u16> = found["year"].parse().ok();
+                return Some((found["name"].trim().to_owned(), year));
+            }
+            let parsed = FilmParser.parse(folder);
+            parsed.title().map(|name| (name.to_owned(), parsed.year))
+        });
+        let (name, year) = match (from_folder, from_file) {
+            (Some((name, Some(year))), _) => (name, Some(year)),
+            (Some((name, None)), Some((_, year))) => (name, year),
+            (None, Some(from_file)) => from_file,
+            (Some(from_folder), None) => from_folder,
+            (None, None) => return Err(Unmatchable::NoTitle),
+        };
+        if name.trim().is_empty() {
+            return Err(Unmatchable::NoTitle);
+        }
+        let year = year.ok_or(Unmatchable::NoYear)?;
+        Ok(Identified { name, year, parsed })
+    }
+}
+
+/// A video that is not a sample or another extra (`-trailer`, `-featurette`, …).
+pub fn is_film_video(path: &Path) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str());
+    let video =
+        extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
+    video && !is_extra(path)
+}
+
+fn is_extra(path: &Path) -> bool {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let lower = stem.to_ascii_lowercase();
+    EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || SAMPLE_WORD.is_match(stem)
+}
+
+impl Matcher for FilmMatcher {
+    fn match_files(&self, _: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+        let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
+            return Vec::new();
+        };
+        let films = files.iter().filter(|file| is_film_video(&file.path));
+        let largest = films.max_by_key(|file| file.bytes);
+        largest
+            .map(|file| FileMatch {
+                path: file.path.clone(),
+                part_id: part.id,
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use bowerbird_core::id::{PartId, TitleId};
+    use bowerbird_core::{Kind, PartState, Resolution, Source};
+
+    use super::*;
+
+    /// Folder and file names as found in a Radarr-managed Library, with the usual
+    /// variations: scene-named files, no folder year, loose files, odd punctuation.
+    type Case<'a> = (
+        Option<&'a str>,
+        &'a str,
+        &'a str,
+        u16,
+        Option<Source>,
+        Option<Resolution>,
+    );
+
+    #[test]
+    fn identifies_films_on_disk() {
+        let cases: &[Case<'_>] = &[
+            (
+                Some("Dune (2021)"),
+                "Dune (2021) [Bluray-1080p].mkv",
+                "Dune",
+                2021,
+                Some(Source::BluRay),
+                Some(Resolution::P1080),
+            ),
+            (
+                Some("Death Race 2000 (1975)"),
+                "Death Race 2000 (1975) [Remux-2160p].mkv",
+                "Death Race 2000",
+                1975,
+                Some(Source::BluRay),
+                Some(Resolution::P2160),
+            ),
+            (
+                Some("Mr. Smith Goes to Washington (1939)"),
+                "Mr. Smith Goes to Washington (1939) [Bluray-720p].mkv",
+                "Mr. Smith Goes to Washington",
+                1939,
+                Some(Source::BluRay),
+                Some(Resolution::P720),
+            ),
+            (
+                Some("Mission - Impossible (1996)"),
+                "Mission - Impossible (1996) [WEBDL-1080p].mkv",
+                "Mission - Impossible",
+                1996,
+                Some(Source::WebDl),
+                Some(Resolution::P1080),
+            ),
+            (
+                Some("1917 (2019)"),
+                "1917 (2019) [WEBRip-2160p].mp4",
+                "1917",
+                2019,
+                Some(Source::WebRip),
+                Some(Resolution::P2160),
+            ),
+            (
+                Some("(Untitled) (2009)"),
+                "(Untitled) (2009) [Bluray-1080p].mkv",
+                "(Untitled)",
+                2009,
+                Some(Source::BluRay),
+                Some(Resolution::P1080),
+            ),
+            (
+                Some("Amélie (2001)"),
+                "Amélie (2001) [DVD].avi",
+                "Amélie",
+                2001,
+                Some(Source::Dvd),
+                Some(Resolution::P480),
+            ),
+            // The scene name Radarr kept when renaming was off.
+            (
+                Some("Arrival (2016)"),
+                "Arrival.2016.1080p.BluRay.x264-SPARKS.mkv",
+                "Arrival",
+                2016,
+                Some(Source::BluRay),
+                Some(Resolution::P1080),
+            ),
+            // A folder without a year takes it from the file.
+            (
+                Some("Heat"),
+                "Heat.1995.Directors.Cut.2160p.UHD.BluRay.x265-GROUP.mkv",
+                "Heat",
+                1995,
+                Some(Source::BluRay),
+                Some(Resolution::P2160),
+            ),
+            // A scene-named folder.
+            (
+                Some("The.Matrix.1999.1080p.BluRay.x264-GROUP"),
+                "the.matrix.1999.1080p.bluray.x264-group.mkv",
+                "The Matrix",
+                1999,
+                Some(Source::BluRay),
+                Some(Resolution::P1080),
+            ),
+            // Loose at the Library's root.
+            (
+                None,
+                "Alien (1979) [Bluray-1080p].mkv",
+                "Alien",
+                1979,
+                Some(Source::BluRay),
+                Some(Resolution::P1080),
+            ),
+            // Radarr's default file name, without brackets.
+            (
+                Some("Parasite (2019)"),
+                "Parasite (2019) Bluray-2160p.mkv",
+                "Parasite",
+                2019,
+                Some(Source::BluRay),
+                Some(Resolution::P2160),
+            ),
+        ];
+        for &(folder, file, name, year, source, resolution) in cases {
+            let identified = FilmMatcher.identify(folder, file).unwrap();
+            assert_eq!(identified.name, name, "{file}");
+            assert_eq!(identified.year, year, "{file}");
+            assert_eq!(identified.parsed.quality.source, source, "{file}");
+            assert_eq!(identified.parsed.quality.resolution, resolution, "{file}");
+        }
+    }
+
+    #[test]
+    fn reports_what_it_cannot_identify() {
+        assert_eq!(
+            FilmMatcher.identify(Some("Heat"), "Heat.mkv"),
+            Err(Unmatchable::NoYear)
+        );
+        assert_eq!(
+            FilmMatcher.identify(None, "movie.mkv"),
+            Err(Unmatchable::NoYear)
+        );
+    }
+
+    #[test]
+    fn extras_and_videos() {
+        for extra in [
+            "Dune (2021)-trailer.mkv",
+            "sample.mkv",
+            "dune.2021.1080p-sample.mkv",
+            "Sample/dune-sample.mkv",
+            "Dune (2021) [sample].mkv",
+        ] {
+            assert!(is_extra(Path::new(extra)), "{extra}");
+        }
+        for film in [
+            "Dune (2021) [Bluray-1080p].mkv",
+            "Samples of Life (2003).mkv",
+        ] {
+            assert!(!is_extra(Path::new(film)), "{film}");
+        }
+        assert!(is_film_video(Path::new("a.MKV")), "case");
+        assert!(!is_film_video(Path::new("a.nfo")), "nfo");
+        assert!(!is_film_video(Path::new("a.srt")), "srt");
+    }
+
+    #[test]
+    fn the_largest_film_file_is_the_part() {
+        let title = Title {
+            id: TitleId::new(1),
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: Some(2021),
+        };
+        let part = Part {
+            id: PartId::new(7),
+            title_id: title.id,
+            state: PartState::Downloading,
+            season: None,
+            number: None,
+        };
+        let file = |path: &str, bytes: u64| DownloadFile {
+            path: PathBuf::from(path),
+            bytes,
+        };
+        let files = [
+            file("/dl/Dune/dune-sample.mkv", 900_000_000_000),
+            file("/dl/Dune/Dune.2021.1080p.mkv", 8_000_000_000),
+            file("/dl/Dune/Dune.2021.nfo", 9_000_000_000_000),
+            file("/dl/Dune/extra.mkv", 1_000_000),
+        ];
+        let matches = FilmMatcher.match_files(&title, &[part], &files);
+        assert_eq!(
+            matches,
+            vec![FileMatch {
+                path: PathBuf::from("/dl/Dune/Dune.2021.1080p.mkv"),
+                part_id: PartId::new(7),
+            }]
+        );
+    }
+}

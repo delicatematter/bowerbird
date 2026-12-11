@@ -304,6 +304,7 @@ dependencies = [
  "bowerbird-engine",
  "bowerbird-events",
  "bowerbird-http",
+ "bowerbird-library",
  "bowerbird-mcp",
  "bowerbird-observability",
  "bowerbird-parser",
@@ -455,6 +456,24 @@ dependencies = [
  "tokio",
  "tracing",
  "webpki-root-certs",
+]
+
+[[package]]
+name = "bowerbird-library"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-config",
+ "bowerbird-core",
+ "bowerbird-parser",
+ "bowerbird-store",
+ "regex",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

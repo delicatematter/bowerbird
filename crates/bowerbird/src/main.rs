@@ -51,6 +51,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
             bowerbird_events::MIGRATIONS,
             bowerbird_auth::MIGRATIONS,
             bowerbird_engine::MIGRATIONS,
+            bowerbird_library::MIGRATIONS,
         ],
     );
     bowerbird_store::register(&mut registry, &store, &bus)?;
@@ -63,6 +64,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_rules::register(&mut registry, &scripts, config.kind::<Profile>()?)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers, http.clone())?;
+    bowerbird_library::register(&mut registry, &store, libraries.clone())?;
     bowerbird_config::register(&mut registry, &config)?;
     let engine = Engine::new(
         settings.section()?,

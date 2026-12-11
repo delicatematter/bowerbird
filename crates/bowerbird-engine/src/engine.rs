@@ -719,6 +719,7 @@ mod tests {
     fn films_go_in_a_folder_named_like_the_file() {
         let library = Library {
             path: PathBuf::from("/films"),
+            naming: Default::default(),
         };
         let title = Title {
             id: TitleId::new(1),

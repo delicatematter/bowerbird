@@ -113,6 +113,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
         LibraryId::new("films"),
         Library {
             path: PathBuf::from("/films"),
+            naming: Default::default(),
         },
     )])));
     let settings = EngineSettings {
@@ -346,6 +347,7 @@ async fn a_restart_resumes_a_download() {
             LibraryId::new("films"),
             Library {
                 path: PathBuf::from("/films"),
+                naming: Default::default(),
             },
         )])))
         .1,

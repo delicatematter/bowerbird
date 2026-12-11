@@ -97,6 +97,54 @@ pub fn part(connection: &Connection, id: PartId) -> Result<Part, StoreError> {
         .ok_or_else(|| StoreError::NotFound(format!("part {id}")))
 }
 
+/// The film Title with this year and a name that compares equal, or a new one; `true` when
+/// it was created.
+pub fn film_title(
+    connection: &Connection,
+    name: &str,
+    year: u16,
+) -> Result<(TitleId, bool), StoreError> {
+    let wanted = comparable(name);
+    // A name with no letters or digits would match every other such name.
+    if !wanted.is_empty() {
+        let mut statement = connection
+            .prepare("SELECT id, name FROM title WHERE kind = ?1 AND year = ?2 ORDER BY id")?;
+        let rows = statement.query_map((Kind::Film.as_str(), year), |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (id, existing) = row?;
+            if comparable(&existing) == wanted {
+                return Ok((TitleId::new(id), false));
+            }
+        }
+    }
+    connection.execute(
+        "INSERT INTO title (kind, name, year) VALUES (?1, ?2, ?3)",
+        (Kind::Film.as_str(), name, year),
+    )?;
+    Ok((TitleId::new(connection.last_insert_rowid()), true))
+}
+
+/// A film's one Part, with no season or number; created `missing` if the Title has none.
+pub fn film_part(connection: &Connection, title_id: TitleId) -> Result<PartId, StoreError> {
+    let existing: Option<i64> = connection
+        .query_row(
+            "SELECT id FROM part WHERE title_id = ?1 AND season IS NULL ORDER BY id LIMIT 1",
+            [title_id.get()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        return Ok(PartId::new(id));
+    }
+    connection.execute(
+        "INSERT INTO part (title_id, state) VALUES (?1, ?2)",
+        (title_id.get(), PartState::Missing.as_str()),
+    )?;
+    Ok(PartId::new(connection.last_insert_rowid()))
+}
+
 pub fn set_part_state(
     connection: &Connection,
     id: PartId,
@@ -107,6 +155,13 @@ pub fn set_part_state(
         (id.get(), state.as_str()),
     )?;
     Ok(())
+}
+
+/// Lowercase letters and digits only, so `Spider-Man` matches `Spider Man` and a colon
+/// the filesystem turned into ` - ` still matches the Title.
+pub fn comparable(name: &str) -> String {
+    let kept = name.chars().filter(|c| c.is_alphanumeric());
+    kept.flat_map(char::to_lowercase).collect()
 }
 
 const PART_SELECT: &str = "SELECT id, title_id, state, season, number FROM part";
@@ -253,6 +308,15 @@ mod tests {
             .await;
         assert!(tampered.is_err(), "the event log accepted a delete");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn comparable_names() {
+        assert_eq!(comparable("Spider-Man: No Way Home"), "spidermannowayhome");
+        assert_eq!(
+            comparable("Spider-Man - No Way Home"),
+            comparable("Spider Man: No Way Home")
+        );
     }
 
     #[tokio::test]

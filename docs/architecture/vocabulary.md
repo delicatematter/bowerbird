@@ -105,6 +105,16 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Placed | `Placed` | | What a Placement reports: method, bytes, Fallbacks. |
 | Source path, destination path | `SourcePath`, `DestinationPath` | `source`, `destination` | A Placement's two files. Newtypes so they cannot be swapped; not the video Source. |
 
+## Library
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`. |
+| Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
+| Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
+| Library scan | `LibraryScan` | `library_scan` | Walk a Library without changing it and adopt the films found. |
+| Unmatchable | `Unmatchable`, `Unmatched` | `unmatched`, `reason` | Why the scan left a file alone: `no_title`, `no_year`, `no_video`, `extra_video`, `not_utf8`, `unreadable`. |
+
 ## Plugin points
 
 | Term | Rust trait | snake_case | Meaning |

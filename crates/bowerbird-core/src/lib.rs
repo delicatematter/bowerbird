@@ -24,7 +24,7 @@ pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, Validatio
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent};
 pub use language::Language;
-pub use library::Library;
+pub use library::{Library, NamingScheme, NamingToken};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,
