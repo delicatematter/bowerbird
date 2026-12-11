@@ -126,12 +126,13 @@ pub struct NewMediaFile {
 }
 
 /// A media file row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MediaFile {
     pub id: MediaFileId,
     pub part_id: PartId,
     pub library_id: LibraryId,
     pub path: LibraryPath,
+    pub bytes: u64,
     pub quality: Quality,
     pub revision: Revision,
 }
@@ -163,28 +164,57 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
 /// The Part's media files that nothing replaced, newest first. More than one only when a
 /// Profile without upgrades placed a second file.
 pub fn live(connection: &Connection, part_id: PartId) -> Result<Vec<MediaFile>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT id, part_id, library_id, path, quality, revision FROM media_file
+    read(
+        connection,
+        "SELECT id, part_id, library_id, path, bytes, quality, revision FROM media_file
          WHERE part_id = ?1 AND replaced_by IS NULL ORDER BY id DESC",
-    )?;
-    let rows = statement.query_map([part_id.get()], |row| {
+        part_id.get(),
+    )
+}
+
+/// The live media files of every Part of the Title, by Part.
+pub fn live_of_title(
+    connection: &Connection,
+    title_id: TitleId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    read(
+        connection,
+        "SELECT media_file.id, part_id, library_id, path, bytes, quality, revision
+         FROM media_file JOIN part ON part.id = media_file.part_id
+         WHERE part.title_id = ?1 AND replaced_by IS NULL
+         ORDER BY part.season, part.number, part.id, media_file.id DESC",
+        title_id.get(),
+    )
+}
+
+fn read(connection: &Connection, sql: &str, id: i64) -> Result<Vec<MediaFile>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map([id], |row| {
         Ok((
             MediaFileId::new(row.get(0)?),
             PartId::new(row.get(1)?),
             LibraryId::new(row.get::<_, String>(2)?),
             LibraryPath::new(row.get::<_, String>(3)?),
-            row.get::<_, String>(4)?,
+            u64::try_from(row.get::<_, i64>(4)?).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    4,
+                    rusqlite::types::Type::Integer,
+                    e.into(),
+                )
+            })?,
             row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
         ))
     })?;
     let mut files = Vec::new();
     for row in rows {
-        let (id, part_id, library_id, path, quality, revision) = row?;
+        let (id, part_id, library_id, path, bytes, quality, revision) = row?;
         files.push(MediaFile {
             id,
             part_id,
             library_id,
             path,
+            bytes,
             quality: serde_json::from_str(&quality)?,
             revision: serde_json::from_str(&revision)?,
         });

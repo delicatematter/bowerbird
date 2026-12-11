@@ -9,10 +9,10 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Want | `Want`, `WantId` | `want`, `want_id` | A standing request for a Title, with scope, Profile and Library. |
-| Title | `Title`, `TitleId` | `title`, `title_id` | The film or show a Want points at. |
+| Title | `Title`, `TitleId`, `TitleSummary` | `title`, `title_id`, `title_list`, `title_get` | The film or show a Want points at, or one a Library scan adopted without a Want. `TitleSummary` is a Title in `title_list`, with its Parts not `skipped` (`parts_wanted`, counted even when no Want covers them), of those the `available` ones (`parts_available`), and its Wants not cancelled (`want_count`). |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
-| Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` (`seasons[]`); a film's one group has no season. |
+| Season | `PartGroup` | `season`, `seasons` | A number on a Part of a show; `0` holds specials. A Parsed release names several for a multi-season pack. `PartGroup` is one season's Parts in `want_get` and `title_get` (`seasons[]`); a film's one group has no season. |
 | Number | | `number`, `numbers` | A Part's place within its season (`Part::number`, the `05` of `S02E05`). A Parsed release lists one per Part it holds. |
 | Part number | `PartNumber` | `{season, number}` | Where a Part of a show sits, e.g. S01E04. How a Selection names a Part, so it can be chosen before the Parts exist. |
 | Scope | `Scope` | `scope` | Which Parts of a Title a Want covers: a Selection and `future`. Default `"all"`, future on. Parts outside are `skipped`. |

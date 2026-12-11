@@ -7,6 +7,6 @@ mod store;
 mod store_settings;
 pub mod want;
 
-pub use operations::register;
+pub use operations::{PartGroup, by_season, register};
 pub use store::{MIGRATIONS, Migrations, OpenError, Store, StoreError};
 pub use store_settings::StoreSettings;

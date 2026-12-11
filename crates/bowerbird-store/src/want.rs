@@ -11,6 +11,8 @@ use bowerbird_core::{
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::event_log;
 use crate::store::StoreError;
@@ -355,6 +357,111 @@ pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     Ok(wants)
 }
 
+/// The Title's Wants, oldest first.
+pub fn of_title(connection: &Connection, title_id: TitleId) -> Result<Vec<Want>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{SELECT} WHERE want.title_id = ?1 ORDER BY want.id"
+    ))?;
+    let rows = statement.query_map([title_id.get()], WantRow::read)?;
+    let mut wants = Vec::new();
+    for row in rows {
+        wants.push(row?.into_want(connection)?);
+    }
+    Ok(wants)
+}
+
+pub fn title(connection: &Connection, id: TitleId) -> Result<Title, StoreError> {
+    connection
+        .query_row(
+            &format!("SELECT {TITLE_COLUMNS} FROM title WHERE title.id = ?1"),
+            [id.get()],
+            |row| read_title(row, 0),
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
+}
+
+/// Which Titles `titles` returns.
+#[derive(Debug, Clone, Default)]
+pub struct TitleFilter {
+    /// Empty: every Kind.
+    pub kinds: Vec<Kind>,
+    /// Part of the name, case aside.
+    pub name: Option<String>,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+/// A Title with counts of its Parts and Wants, as `title_list` shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct TitleSummary {
+    pub title: Title,
+    /// Parts not `skipped`.
+    pub parts_wanted: u32,
+    /// Of those, the ones in the Library.
+    pub parts_available: u32,
+    /// Wants for it that are not cancelled; 0 for a Title only adopted from disk.
+    pub want_count: u32,
+}
+
+/// One page of Titles by name, and how many match the filter in all.
+pub fn titles(
+    connection: &Connection,
+    filter: &TitleFilter,
+) -> Result<(Vec<TitleSummary>, u32), StoreError> {
+    let kinds = if filter.kinds.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&filter.kinds)?)
+    };
+    // LIKE ignores ASCII case only; good enough for a filter box.
+    let name = filter.name.as_deref().map(|name| {
+        let escaped = name
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("%{escaped}%")
+    });
+    let condition = "(?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
+        AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')";
+    let total: u32 = connection.query_row(
+        &format!("SELECT count(*) FROM title WHERE {condition}"),
+        (kinds.as_deref(), name.as_deref()),
+        |row| row.get(0),
+    )?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT {TITLE_COLUMNS},
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state != ?3),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?4),
+             (SELECT count(*) FROM want WHERE want.title_id = title.id
+                 AND want.state IS NOT ?7)
+         FROM title WHERE {condition}
+         ORDER BY title.name COLLATE NOCASE, title.year, title.id
+         LIMIT ?5 OFFSET ?6"
+    ))?;
+    let rows = statement.query_map(
+        (
+            kinds.as_deref(),
+            name.as_deref(),
+            PartState::Skipped.as_str(),
+            PartState::Available.as_str(),
+            filter.limit,
+            filter.offset,
+            StoredWantState::Cancelled.as_str(),
+        ),
+        |row| {
+            Ok(TitleSummary {
+                title: read_title(row, 0)?,
+                parts_wanted: row.get(7)?,
+                parts_available: row.get(8)?,
+                want_count: row.get(9)?,
+            })
+        },
+    )?;
+    let titles = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    Ok((titles, total))
+}
+
 /// Wants no metadata source has matched yet, oldest first.
 pub fn pending(connection: &Connection) -> Result<Vec<Want>, StoreError> {
     let mut statement =
@@ -536,6 +643,32 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
+/// The seven `TITLE_COLUMNS` from `first` on.
+fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
+    Ok(Title {
+        id: TitleId::new(row.get(first)?),
+        kind: parsed(row, first + 1)?,
+        name: row.get(first + 2)?,
+        year: row.get(first + 3)?,
+        ids: ExternalIds {
+            tmdb_id: row
+                .get::<_, Option<i64>>(first + 4)?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|e| invalid(first + 4, e))?,
+            imdb_id: row.get(first + 5)?,
+            tvdb_id: row
+                .get::<_, Option<i64>>(first + 6)?
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|e| invalid(first + 6, e))?,
+        },
+    })
+}
+
+const TITLE_COLUMNS: &str =
+    "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id";
+
 const SELECT: &str = "SELECT want.id, want.scope, want.profile_id, want.library_id, want.state,
         want.added_at, title.id, title.kind, title.name, title.year, title.tmdb_id,
         title.imdb_id, title.tvdb_id
@@ -566,25 +699,7 @@ impl WantRow {
                 .transpose()
                 .map_err(|e| invalid(4, e))?,
             added_at: row.get(5)?,
-            title: Title {
-                id: TitleId::new(row.get(6)?),
-                kind: parsed(row, 7)?,
-                name: row.get(8)?,
-                year: row.get(9)?,
-                ids: ExternalIds {
-                    tmdb_id: row
-                        .get::<_, Option<i64>>(10)?
-                        .map(u64::try_from)
-                        .transpose()
-                        .map_err(|e| invalid(10, e))?,
-                    imdb_id: row.get(11)?,
-                    tvdb_id: row
-                        .get::<_, Option<i64>>(12)?
-                        .map(u64::try_from)
-                        .transpose()
-                        .map_err(|e| invalid(12, e))?,
-                },
-            },
+            title: read_title(row, 6)?,
         })
     }
 
@@ -679,6 +794,52 @@ mod tests {
             .call(|connection| Ok(connection.execute("DELETE FROM event", [])?))
             .await;
         assert!(tampered.is_err(), "the event log accepted a delete");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn titles_filter_page_and_count() {
+        let path = temp_path("titles");
+        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let (page, total, shows, literal) = store
+            .call(|connection| {
+                for (kind, name) in [
+                    (Kind::Film, "Alien"),
+                    (Kind::Film, "Aliens"),
+                    (Kind::Series, "Alien: Earth"),
+                    (Kind::Film, "100%_Wolf"),
+                ] {
+                    connection.execute(
+                        "INSERT INTO title (kind, name) VALUES (?1, ?2)",
+                        (kind.as_str(), name),
+                    )?;
+                }
+                connection.execute(
+                    "INSERT INTO part (title_id, state) VALUES (1, 'available'), (3, 'skipped'),
+                     (3, 'missing')",
+                    [],
+                )?;
+                let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
+                    kinds,
+                    name: Some(name.to_owned()),
+                    offset,
+                    limit: 1,
+                };
+                let (page, total) = titles(connection, &filter(vec![], "ALIEN", 1))?;
+                let (shows, _) = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
+                let (literal, _) = titles(connection, &filter(vec![], "%_", 0))?;
+                Ok((page, total, shows, literal))
+            })
+            .await
+            .unwrap();
+        assert_eq!(total, 3, "case aside, every Kind");
+        assert_eq!(page[0].title.name, "Alien: Earth", "second by name");
+        assert_eq!((shows[0].parts_wanted, shows[0].parts_available), (1, 0));
+        assert_eq!(
+            literal[0].title.name, "100%_Wolf",
+            "% and _ match themselves"
+        );
+        assert_eq!(literal.len(), 1);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

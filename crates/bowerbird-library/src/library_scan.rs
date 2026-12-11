@@ -6,10 +6,7 @@ use std::time::Instant;
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::id::LibraryId;
-use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Library, Operation, OperationError, Registry,
-    RegistryError,
-};
+use bowerbird_core::{CallContext, ErrorKind, Event, EventBus, Library, Operation, OperationError};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -17,20 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::film_matcher::{FilmMatcher, Unmatchable, is_disc_folder, is_film_video};
 use crate::media_file::{self, Adopted, Adoption, Found, LibraryPath};
-
-pub fn register(
-    registry: &mut Registry,
-    store: &Store,
-    bus: &EventBus,
-    libraries: KindReceiver<Library>,
-) -> Result<(), RegistryError> {
-    registry.register(LibraryScan {
-        store: store.clone(),
-        bus: bus.clone(),
-        libraries,
-    })?;
-    Ok(())
-}
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -53,9 +36,9 @@ pub struct Unmatched {
 }
 
 pub struct LibraryScan {
-    store: Store,
-    bus: EventBus,
-    libraries: KindReceiver<Library>,
+    pub(crate) store: Store,
+    pub(crate) bus: EventBus,
+    pub(crate) libraries: KindReceiver<Library>,
 }
 
 impl Operation for LibraryScan {

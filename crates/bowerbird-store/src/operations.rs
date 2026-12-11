@@ -142,8 +142,8 @@ pub struct PartGroup {
     pub parts: Vec<Part>,
 }
 
-/// `parts` must be sorted by season.
-fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
+/// `parts` must be sorted by season, as `want::parts` returns them.
+pub fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
     let mut groups: Vec<PartGroup> = Vec::new();
     for part in parts {
         match groups.last_mut() {
