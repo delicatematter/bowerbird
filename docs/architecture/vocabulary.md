@@ -125,7 +125,7 @@ What the Parser reads from a Release name.
 | Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
-| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: unauthenticated HTTP. Auth adds variants. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: unauthenticated HTTP. `Webhook { name }`: an inbound Webhook. Auth adds variants. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
@@ -136,7 +136,11 @@ What the Parser reads from a Release name.
 |---|---|---|---|
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
 | Event log | | `event_log` | The append-only `event` table. |
-| Webhook | `Webhook` | `webhook` | An inbound HTTP trigger that calls an Operation. |
+| Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
+| Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
+| Sink cursor | | `sink_cursor` | The last Event a Sink is done with, delivered or skipped. |
+| Webhook | `WebhookSettings` | `webhook` | An inbound HTTP trigger that calls an Operation. |
+| Events | `Events`, `EventsSettings` | `events` | What `serve` runs beside the registry: the Sinks and inbound Webhooks; settings section `events`. Not a list of Events. |
 | Webhook sink | `WebhookSink` | `webhook_sink` | A Sink that POSTs Events to a URL. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, Rule or Processor. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |

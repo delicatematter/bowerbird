@@ -1,7 +1,7 @@
 use bowerbird_core::id::{LibraryId, ProfileId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, Kind, Operation, OperationError, Part, Registry, RegistryError, Scope,
-    Want, WantState,
+    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Part, Registry,
+    RegistryError, Scope, Want, WantState,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -9,10 +9,15 @@ use serde::{Deserialize, Serialize};
 use crate::store::Store;
 use crate::want;
 
-pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {
+pub fn register(
+    registry: &mut Registry,
+    store: &Store,
+    bus: &EventBus,
+) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
             store: store.clone(),
+            bus: bus.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -43,6 +48,7 @@ pub struct WantAddInput {
 
 pub struct WantAdd {
     store: Store,
+    bus: EventBus,
 }
 
 impl Operation for WantAdd {
@@ -74,9 +80,10 @@ impl Operation for WantAdd {
             profile_id: input.profile_id,
             library_id: input.library_id,
         };
+        let bus = self.bus.clone();
         Ok(self
             .store
-            .call(move |connection| want::add(connection, new))
+            .call(move |connection| want::add(connection, &bus, new))
             .await?)
     }
 }

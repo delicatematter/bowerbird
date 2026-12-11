@@ -4,6 +4,7 @@
 
 pub mod config;
 pub mod event;
+mod event_bus;
 pub mod id;
 pub mod library;
 pub mod operation;
@@ -14,6 +15,7 @@ pub mod want;
 
 pub use config::{ConfigAction, ConfigChange, ConfigKind, ValidationError};
 pub use event::Event;
+pub use event_bus::{EventBus, LoggedEvent};
 pub use library::Library;
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,

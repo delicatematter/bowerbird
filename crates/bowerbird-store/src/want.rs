@@ -3,7 +3,7 @@
 use std::str::FromStr;
 
 use bowerbird_core::id::{LibraryId, PartId, ProfileId, TitleId, WantId};
-use bowerbird_core::{Event, Kind, Part, Scope, StoredWantState, Title, Want, WantState};
+use bowerbird_core::{Event, EventBus, Kind, Part, Scope, StoredWantState, Title, Want, WantState};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 
@@ -21,8 +21,13 @@ pub struct NewWant {
     pub library_id: LibraryId,
 }
 
-/// Adds the Want with a new Title, `pending` until a metadata source matches it.
-pub fn add(connection: &mut Connection, input: NewWant) -> Result<Want, StoreError> {
+/// Adds the Want with a new Title, `pending` until a metadata source matches it, and
+/// publishes `want_added` once committed.
+pub fn add(
+    connection: &mut Connection,
+    bus: &EventBus,
+    input: NewWant,
+) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     transaction.execute(
         "INSERT INTO title (kind, name, year) VALUES (?1, ?2, ?3)",
@@ -41,8 +46,9 @@ pub fn add(connection: &mut Connection, input: NewWant) -> Result<Want, StoreErr
         ),
     )?;
     let want = get(&transaction, WantId::new(transaction.last_insert_rowid()))?;
-    event_log::append(&transaction, &Event::WantAdded { want: want.clone() })?;
+    let event = event_log::append(&transaction, &Event::WantAdded { want: want.clone() })?;
     transaction.commit()?;
+    bus.publish(event);
     Ok(want)
 }
 
@@ -191,7 +197,7 @@ mod tests {
         let path = temp_path("restart");
         let settings = StoreSettings { path: path.clone() };
         let added = Store::new(settings.clone(), &[])
-            .call(|connection| add(connection, input()))
+            .call(|connection| add(connection, &EventBus::default(), input()))
             .await
             .unwrap();
         assert_eq!(added.state, WantState::Pending);
@@ -229,7 +235,7 @@ mod tests {
             .call(|connection| {
                 let mut input = input();
                 input.scope = Scope::Seasons(vec![1]);
-                let want = add(connection, input)?;
+                let want = add(connection, &EventBus::default(), input)?;
                 connection.execute(
                     "UPDATE want SET state = NULL WHERE id = ?1",
                     [want.id.get()],

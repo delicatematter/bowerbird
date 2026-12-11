@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::id::ConfigItemId;
-use crate::text_enum::text_enum;
+use crate::text_enum;
 
 /// One kind of Config item, stored one item per file in its own folder.
 ///

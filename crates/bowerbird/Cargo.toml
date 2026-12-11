@@ -11,6 +11,7 @@ axum.workspace = true
 bowerbird-cache.workspace = true
 bowerbird-config.workspace = true
 bowerbird-core.workspace = true
+bowerbird-events.workspace = true
 bowerbird-http.workspace = true
 bowerbird-mcp.workspace = true
 bowerbird-observability.workspace = true

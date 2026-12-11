@@ -7,6 +7,7 @@ use axum::extract::Request;
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use bowerbird_core::{Caller, Registry};
+use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, track_requests};
 use bowerbird_settings::SettingsSection;
@@ -36,21 +37,26 @@ impl SettingsSection for ServeSettings {
 
 pub async fn serve(
     registry: Arc<Registry>,
+    events: &Events,
     settings: ServeSettings,
     observability: &Observability,
 ) -> anyhow::Result<()> {
     let listen = settings.listen;
+    let webhooks = events.router(Arc::clone(&registry))?;
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .nest_service("/mcp", McpServer::new(registry).http_service())
         .fallback(bowerbird_ui::serve)
         .layer(middleware::from_fn(authenticate))
+        // Each Webhook checks its own secret.
+        .merge(webhooks)
         // Outside auth, so a scraper needs no credentials once #14 lands.
         .merge(observability.router())
         .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
+    events.start_sinks().await?;
     tracing::info!(%listen, "serving");
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())

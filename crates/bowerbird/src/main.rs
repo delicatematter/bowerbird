@@ -2,30 +2,43 @@ mod cli;
 mod serve;
 mod system;
 
-use bowerbird_core::Registry;
+use bowerbird_core::{EventBus, Registry};
+use bowerbird_events::Events;
+use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_settings::Settings;
 use bowerbird_store::Store;
 
+/// The registry, and what `serve` runs beside it.
+struct App {
+    registry: Registry,
+    events: Events,
+}
+
 /// Every crate with operations exposes `register`; add one line here per crate, passing
 /// `settings.section()?` when it has a settings section.
-fn registry(mut settings: Settings) -> anyhow::Result<Registry> {
+fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
     bowerbird_script::register(&mut registry, settings.section()?)?;
     let caches = bowerbird_cache::Caches::new(settings.section()?);
     bowerbird_cache::register(&mut registry, &caches)?;
+    // TODO(#30): the shared HttpClient, built from the claimed `http` section.
+    let http = HttpClient::new(&HttpSettings::default())?;
+    let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
-    let store = Store::new(settings.section()?, &[]);
-    bowerbird_store::register(&mut registry, &store)?;
+    let store = Store::new(settings.section()?, &[bowerbird_events::MIGRATIONS]);
+    bowerbird_store::register(&mut registry, &store, &bus)?;
+    bowerbird_events::register(&mut registry, &store)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let mut config = bowerbird_config::Config::new(settings.section()?, store.clone());
+    let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let _libraries = config.kind::<bowerbird_core::Library>()?;
     bowerbird_config::register(&mut registry, &config)?;
+    let events = Events::new(settings.section()?, store, bus, http);
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     bowerbird_settings::register(&mut registry, settings.finish()?)?;
-    Ok(registry)
+    Ok(App { registry, events })
 }
 
 #[tokio::main]

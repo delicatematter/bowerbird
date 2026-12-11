@@ -5,6 +5,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use bowerbird_core::EventBus;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{
     ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError, ValidationError,
@@ -145,14 +146,16 @@ pub struct Item {
 pub struct Config {
     dir: PathBuf,
     store: Store,
+    bus: EventBus,
     kinds: BTreeMap<&'static str, Arc<dyn AnyKind>>,
 }
 
 impl Config {
-    pub fn new(settings: ConfigSettings, store: Store) -> Self {
+    pub fn new(settings: ConfigSettings, store: Store, bus: EventBus) -> Self {
         Self {
             dir: settings.dir,
             store,
+            bus,
             kinds: BTreeMap::new(),
         }
     }
@@ -305,7 +308,8 @@ impl Config {
                 })
                 .collect(),
         };
-        let event_id = event_log::append(&transaction, &event)?;
+        let logged = event_log::append(&transaction, &event)?;
+        let event_id = logged.id;
         let mut touched = BTreeSet::new();
         let written = self
             .write(&plan.changes, &mut touched)
@@ -317,6 +321,7 @@ impl Config {
             Ok::<_, ConfigError>(())
         });
         written?;
+        self.bus.publish(logged);
         published?;
         Ok(Applied {
             event_id: Some(event_id),
@@ -558,7 +563,7 @@ mod tests {
         let settings = ConfigSettings {
             dir: dir.path().join("config"),
         };
-        let mut config = Config::new(settings, store);
+        let mut config = Config::new(settings, store, EventBus::default());
         let libraries = config.kind::<Library>().unwrap();
         (config, libraries)
     }

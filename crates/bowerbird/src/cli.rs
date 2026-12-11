@@ -38,7 +38,7 @@ pub async fn run() -> anyhow::Result<()> {
     let Loaded {
         observability,
         serve: serve_settings,
-        registry,
+        app: crate::App { registry, events },
     } = match loaded {
         Ok(loaded) => loaded,
         // The schema depends only on types, so defaults serve it: an agent needs it to
@@ -49,7 +49,7 @@ pub async fn run() -> anyhow::Result<()> {
             else {
                 return Err(error);
             };
-            let wanted = command(&defaults.registry)
+            let wanted = command(&defaults.app.registry)
                 .ok()
                 .and_then(|command| command.try_get_matches_from(&args).ok())
                 .and_then(|matches| matches.subcommand_name().map(str::to_owned));
@@ -67,7 +67,7 @@ pub async fn run() -> anyhow::Result<()> {
         bail!("no subcommand");
     };
     match subcommand {
-        SERVE => crate::serve::serve(registry, serve_settings, &observability).await,
+        SERVE => crate::serve::serve(registry, &events, serve_settings, &observability).await,
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),
@@ -99,7 +99,7 @@ pub async fn run() -> anyhow::Result<()> {
 struct Loaded {
     observability: ObservabilitySettings,
     serve: ServeSettings,
-    registry: Registry,
+    app: crate::App,
 }
 
 impl Loaded {
@@ -107,7 +107,7 @@ impl Loaded {
         Ok(Self {
             observability: settings.section()?,
             serve: settings.section()?,
-            registry: crate::registry(settings)?,
+            app: crate::app(settings)?,
         })
     }
 }
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn every_operation_is_a_subcommand() {
-        let registry = crate::registry(Settings::defaults().unwrap()).unwrap();
+        let registry = crate::app(Settings::defaults().unwrap()).unwrap().registry;
         command(&registry).unwrap().debug_assert();
         let matches = command(&registry).unwrap().get_matches_from([
             "bowerbird",

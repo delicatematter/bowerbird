@@ -12,6 +12,7 @@ publish = false
 bowerbird-cache = { path = "crates/bowerbird-cache" }
 bowerbird-config = { path = "crates/bowerbird-config" }
 bowerbird-core = { path = "crates/bowerbird-core" }
+bowerbird-events = { path = "crates/bowerbird-events" }
 bowerbird-http = { path = "crates/bowerbird-http" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-observability = { path = "crates/bowerbird-observability" }
@@ -27,6 +28,7 @@ anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
 clap = { version = "4.6", features = ["string", "env"] }
 futures = "0.3"
+hmac = "0.13"
 http = "1"
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
@@ -47,7 +49,7 @@ serde_path_to_error = "0.1"
 sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "fs", "time"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "fs", "time", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 webpki-root-certs = "1"

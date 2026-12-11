@@ -23,6 +23,10 @@ pub enum Caller {
     /// In-process CLI or MCP over stdio: whoever runs the binary.
     Local,
     Anonymous,
+    /// An inbound Webhook, authenticated by its secret.
+    Webhook {
+        name: String,
+    },
 }
 
 /// Per-call input that is not the operation's arguments. Long-lived handles (store,
