@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 bowerbird-core = { path = "crates/bowerbird-core" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
+bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-script = { path = "crates/bowerbird-script" }
@@ -21,6 +22,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "tokio"
 clap = { version = "4.6", features = ["string", "env"] }
 futures = "0.3"
 http = "1"
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json"] }
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }

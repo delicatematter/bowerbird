@@ -1,0 +1,4 @@
+# <case file>	<name>: the cases that fail today, each group under its reason. A fix deletes its line.
+# A bracket closing the name is read as the group even when it holds a tag (#3407).
+group.tsv	Quiet Harbor 2019 x264 [Spanish]
+names.tsv	Quiet Harbor: A Tale [2024]

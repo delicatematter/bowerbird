@@ -1,0 +1,46 @@
+# The group that signs a film name. An empty value: it names none.
+
+# The word after the last hyphen.
+Quiet.Harbor.2019.1080p.x264{-GRP|-GRP.mkv|-GRP.English|-GRP English|.-GRP.mkv}	group=GRP
+Quiet.Harbor.2019.1080p.x264-{K&L|483920|NORTH-HD|S1LVER|DEADBEEF1}	group={}
+Quiet.Harbor.2019.1080p.x264-{REPACK|PROPER|RERIP}-GRP	group=GRP
+{Quiet Harbor 2019 1080p x264 GRP|The Quiet Harbor (2019).mkv}	group=
+
+# Hyphenated tags, at the end of a name.
+Quiet.Harbor.2019.{WEB-DL|WEB-HDRip|Blu-Ray|DTS-HD|DTS-ES|Dual-Audio|DVD-R|DVD-5|H-264|x-265|X-ViD|SD-TV|HD-DVDRip|HD-TS|BD-100|RAW-HD|E-AC-3|Dolby-Vision|HDR10-Plus|10-bit}	group=
+Quiet Harbor (2019) {tmdb-426}	group=
+Quiet Harbor (2019) [tmdbid-426]	group=
+
+# Dates, episodes, resolutions, qualities and hashes.
+Quiet Harbor {- 1995-12-15 - Trailer|1995 1080p-BluRay|1995 [Bluray-2160p]|1995 [HDTV-480p]|1995 [Bluray720p]|- S01E02 - Bank [WEB-1080p]|1995 x264-S01|1995 x264 [0A1B2C3D]|1995 1080p [BluRay]|[WEBDL-2160p][HDR10Plus].mkv}	group=
+quiet-s01e02-harbor-720p.mkv	group=
+
+# Languages, and a word that goes on in a letter outside ASCII.
+Quiet Harbor 2019 {x264 ITA-ENG|x264 ES-CAT|x264 en-it|[1080p x264][ES.EN]|DVDRip Mi-Carême}	group=
+
+# A bracket closing the name, with a tag in it: the first fails (known_failures.tsv).
+Quiet Harbor 2019 {x264 [Spanish]|x264 [BluRay]}	group=
+
+# Marks a repost adds behind the group: each, stacked, and around the extension.
+Quiet.Harbor.2019.1080p.x264-GRP-{1|4P|4Planet|AlternativeToRequested|AlteZachen|AsRequested|BUYMORE|Chamele0n|GEROV|NZBgeek|Obfuscated|Obfuscation|postbot|Pre|Rakuv|Rakuv07|Rakuvfin|RePACKPOST|RP|sample|Scrambled|WhiteRev|xpost|Z0iDS3N|xpost-Obfuscated|RP-RP.mkv}	group=GRP
+Quiet Harbor 2019 1080p x265 [GRP].mkv-postbot	group=GRP
+
+# A signature that is a site's domain: `.LT` is no Lithuanian.
+Quiet.Harbor.2019.1080p.x264-GRP.LT.mkv	group=GRP	languages=
+Quiet Harbor 2019 1080p x264 [GRP.LT]	group=	languages=
+Quiet Harbor 2019 1080p x264 [EN.LT]	group=	languages=english,lithuanian
+
+# Tags in brackets behind the group.
+Quiet.Harbor.2019.1080p.H.264-GRP (Quiet Haven, Dual-Audio, Multi-Subs)	group=GRP
+Quiet Harbor 2019 1080p x264-GRP [{REPACK|PROPER}]	group=GRP	version=2
+
+# The last word of a bracket may be a tag or an extra's name.
+Quiet Harbor 2019 (HEVC 1080p {10bit|HDR10+|English Subs|1.4GB|HDR IMAX|HDR Theatrical|HDR Batch|The Pottery Wheel})	group=
+Quiet Harbor 2019 {(1080p BluRay Demi)|1080p HEVC 10bit Demi}	group=
+
+# Any group in a bracket closing the name. One glued to the group is a site's.
+Quiet Harbor 2019 1080p BluRay [GRP]	group=GRP
+Quiet.Harbor.2019.1080p.x264-GRP[PRiME]	group=GRP
+
+# A word after a spaced hyphen is no group.
+Quiet Harbor (2019) 1080p {x264 Behind the Scenes - Interview|x264 - Extras|BluRay - Interview}	group=

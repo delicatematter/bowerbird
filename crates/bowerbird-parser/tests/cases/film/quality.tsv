@@ -1,0 +1,95 @@
+# How each source, resolution, modifier and revision is spelled.
+# An empty value means the name does not say, so the parser must not guess.
+
+# Blu-ray, 720p when no height is given.
+Quiet Harbor 2019 {BluRay|Blu-ray|Blu ray|BD|HD-DVD|UHD BluRay} 1080p x264-GRP	source=blu_ray	resolution=1080p	modifier=
+Quiet.Harbor.2019.BluRay.x264-GRP	source=blu_ray	resolution=720p	modifier=
+Quiet Harbor 2019 {BluRay1080p|BD1080p} x264-GRP	source=blu_ray	modifier=
+
+# A rip of a disc, 480p when no height is given. XviD and DivX are 480p whatever height they state.
+Quiet.Harbor.2019.{BDRip|BD-Rip|BRRip}.x264-GRP	source=blu_ray	resolution=480p	modifier=
+Quiet.Harbor.2019.BDRip.1080p.x264-GRP	source=blu_ray	resolution=1080p	modifier=
+Quiet.Harbor.2019.720p.BluRay.{XviD|DivX}-GRP	source=blu_ray	resolution=480p	modifier=
+
+# Remux: Blu-ray at 1080p or 2160p, 1080p when no height is given, never below.
+Quiet.Harbor.2019.{BluRay.REMUX|BDRemux|1080p.REMUX}.AVC.DTS-GRP	source=blu_ray	resolution=1080p	modifier=remux
+Quiet.Harbor.2019.2160p.{BluRay.Remux|UHDRemux|REMUX}.HEVC-GRP	source=blu_ray	resolution=2160p	modifier=remux
+Quiet.Harbor.2019.720p.{BluRay.REMUX|REMUX}.AVC-GRP	source=blu_ray	resolution=720p	modifier=
+Quiet.Harbor.2019.REMUX.DTS-GRP	source=	resolution=	modifier=
+
+# A whole disc: the medium with its video format, or a word for the disc itself.
+Quiet Harbor 2019 1080p {BluRay AVC|Blu ray AVC|BluRay VC-1|BluRay MPEG-2|BluRay BDMV|BD AVC|HD-DVD VC-1} DTS-GRP	source=blu_ray	resolution=1080p	modifier=disc
+Quiet Harbor 2019 1080p {COMPLETE BLURAY|COMPLETE HD-DVD|Blu-ray Disc|Full Blu-ray|BRDISK|BR-DISK|BD50|BD-50|BluRay UHD66|BDISO|3D BD} DTS-GRP	source=blu_ray	resolution=1080p	modifier=disc
+Quiet.Harbor.2019.2160p.UHD.Blu-ray.HEVC.TrueHD.7.1-GRP	source=blu_ray	resolution=2160p	modifier=disc
+
+# What an encode or a rip names keeps it from reading as a disc.
+Quiet.Harbor.2019.1080p.BluRay.{AVC.x264|AVC.H.264|HEVC|AVC.MKV|AVC.d3g}-GRP	source=blu_ray	resolution=1080p	modifier=
+Quiet.Harbor.2019.{720p.BluRay.AVC|COMPLETE.BluRay.WMV|BDRip.BluRay.AVC|COMPLETE.DVD.BluRay}-GRP	source=blu_ray	resolution=720p	modifier=
+Quiet.Harbor.2019.2160p.BluRay.HEVC.x265-GRP	source=blu_ray	resolution=2160p	modifier=
+Quiet.Harbor.2019.COMPLETE.BluRay.XviD-GRP	source=blu_ray	resolution=480p	modifier=
+
+# German scene Blu-rays keep the disc's codec name: a year first makes them a remux, DL or ML no disc.
+Quiet.Harbor.2019.German.1080p.BluRay.{AVC|HEVC}-GRP	source=blu_ray	resolution=1080p	modifier=remux
+Quiet.Harbor.German.{ML|DL}.1080p.BluRay.AVC-GRP	source=blu_ray	resolution=1080p	modifier=
+Quiet.Harbor.{German.1080p.BluRay.AVC|2019.German.Subbed.COMPLETE.1080p.BluRay}-GRP	source=blu_ray	resolution=1080p	modifier=disc
+Quiet.Harbor.2019.German.1080p.WEB-DL.AVC-GRP	source=web_dl	resolution=1080p	modifier=
+Quiet.Harbor.2019.German.1080p.AVC-GRP	source=	resolution=1080p	modifier=
+
+# WEB-DL and the services that name it, 480p when no height is given. In brackets, as anime writes it, 720p.
+Quiet Harbor 2019 {WEB-DL|WEBDL|Web Dl|WEB-DLMux|WebHD|AmazonHD} x264-GRP	source=web_dl	resolution=480p	modifier=
+Quiet.Harbor.2019.1080p.WEB-DL.H.264-GRP	source=web_dl	resolution=1080p	modifier=
+[GRP] Quiet Harbor (2019) {[WebDL]|[Web]|(Web AAC)}	source=web_dl	resolution=720p	modifier=
+
+# A bare WEB counts in capitals or beside a height or a codec; in a title it is a word.
+Quiet.Harbor.2019.{WEB.AAC|Web.H264|Web.x.265|Web.AVC|Web.HEVC|Web.DDP5.1}-GRP	source=web_dl	resolution=480p
+Quiet.Harbor.2019.{Web.1080p|1080p.Web}.AAC-GRP	source=web_dl	resolution=1080p
+Quiet.Web.2019.1080p.BluRay.x264-GRP	source=blu_ray	resolution=1080p
+Quiet.Web.2019.1080p.x264-GRP	source=	resolution=1080p
+
+# WEBRip.
+Quiet.Harbor.2019.{WEBRip|WEB-Rip|WEBMux}.x264-GRP	source=web_rip	resolution=480p	modifier=
+Quiet.Harbor.2019.720p.WEBRip.x264-GRP	source=web_rip	resolution=720p	modifier=
+
+# TV: 480p when no height is given, but 720p for HD TV apart, HR WS and a bracket.
+Quiet Harbor 2019 {HDTV|PDTV|SD TV|TVRip|DSR} x264-GRP	source=tv	resolution=480p	modifier=
+Quiet Harbor 2019 {HD TV|HD-TV|HR.WS.PDTV|HR WS PDTV|HR-WS PDTV|[HDTV]} x264-GRP	source=tv	resolution=720p	modifier=
+Quiet.Harbor.2019.576p.{HDTV|PDTV}.x264-GRP	source=tv	resolution=576p	modifier=
+
+# An untouched broadcast is raw at 1080p.
+Quiet.Harbor.2019.720p.{HDTV.MPEG2|HDTV.MPEG-2|RAW-HD|RawHD}-GRP	source=tv	resolution=1080p	modifier=raw
+
+# DVD is 480p. Its disc forms are discs; a region and a screener are modifiers.
+Quiet.Harbor.2019.720p.{DVDRip|DVD|XviDVD}.x264-GRP	source=dvd	resolution=480p	modifier=
+Quiet.Harbor.2019.720p.{DVDR|DVD-R|DVD9|2xDVD9}-GRP	source=dvd	resolution=480p	modifier=disc
+Quiet.Harbor.2019.720p.{R0|R5|R9|REGIONAL}.x264-GRP	source=dvd	resolution=480p	modifier=regional
+Quiet.Harbor.2019.720p.{DVDSCR|SCREENER|SCR}.x264-GRP	source=dvd	resolution=480p	modifier=screener
+
+# Cinema captures and workprints keep the height they state, or none.
+Quiet.Harbor.2019.720p.{TS|HDTS|HD-TS|TELESYNC|TSRip}.x264-GRP	source=telesync	resolution=720p	modifier=
+Quiet.Harbor.2019.720p.{TC|HDTC|HD-TC|TELECINE}.x264-GRP	source=telecine	resolution=720p	modifier=
+Quiet.Harbor.2019.720p.{CAM|CAMRip|HDCAM|HD-CAM}.x264-GRP	source=cam	resolution=720p	modifier=
+Quiet.Harbor.2019.720p.{WORKPRINT|WP}.x264-GRP	source=workprint	resolution=720p	modifier=
+Quiet.Harbor.2019.CAM.x264-GRP	source=cam	resolution=	modifier=
+
+# The last source named wins, since a title can hold one. Inside a longer word it is none.
+Cam.2019.1080p.WEB-DL.x264-GRP	source=web_dl	resolution=1080p
+{Camille|Scream|Tsotsi|Tchaikovsky|WEBSTER}.2019.1080p.x264-GRP	source=	resolution=1080p
+
+# Height: the nearest one we keep, the first stated, from p, i, a frame size or a 4K word.
+Quiet Harbor 2019 {360p|480p|540p|640x480|848x480} BluRay-GRP	resolution=480p
+Quiet Harbor 2019 576p BluRay-GRP	resolution=576p
+Quiet Harbor 2019 {960p|1280x720|[1280x720][1080p]} WEB-DL-GRP	resolution=720p
+Quiet Harbor 2019 {1440p|1080i|FHD|1920x1080|[1080p][1280x720]|4K Remaster 1080p} WEB-DL-GRP	resolution=1080p
+Quiet Harbor 2019 {3840x2160|4096x2160|4K|UHD} WEB-DL-GRP	resolution=2160p
+Quiet.Harbor.2019.{21080p|UHDRip|Ultra4K}.WEB-DL-GRP	resolution=480p
+Quiet_Harbor_2019_1080p_BluRay_x264	source=blu_ray	resolution=1080p
+
+# No source named: none is guessed from the height or the file extension.
+Quiet Harbor (2019){ 1080p.x264|.avi}	source=	modifier=
+
+# Revision: PROPER, REPACK and RERIP add one to the version stated, or read 2.
+Quiet.Harbor.2019.PROPER.1080p.BluRay.x264-GRP	version=2	repack=false
+Quiet.Harbor.2019.{REPACK|RERIP}.1080p.BluRay.x264-GRP	version=2	repack=true
+Quiet.Harbor.2019.{REPACK2|RERIP2}.1080p.BluRay.x264-GRP	version=3	repack=true
+Quiet Harbor {2019v3 1080p|2019 v2 PROPER 1080p|[1080p][v3]} BluRay	version=3	repack=false
+Improper.Harbor.2019.1080p.BluRay.x264-GRP	version=1	repack=false

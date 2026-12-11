@@ -7,6 +7,7 @@ use bowerbird_core::Registry;
 /// Every crate with operations exposes `register`; add one line here per crate.
 fn registry() -> anyhow::Result<Registry> {
     let mut registry = Registry::default();
+    bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
     bowerbird_script::register(&mut registry, bowerbird_script::ScriptSettings::default())?;
     system::register(&mut registry)?;

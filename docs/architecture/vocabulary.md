@@ -99,6 +99,24 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Sink | `Sink` | `sink` | Send Events out. |
 | Workspace | `Workspace` | `workspace` | A block-shared copy of a Download that Processors change, so the original keeps seeding. Not the Cargo workspace. |
 
+## Parsing
+
+What the Parser reads from a Release name.
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Parsed release | `ParsedRelease` | `parsed_release` | Everything one Release name says: titles, year, edition, Quality, Revision, Codec, group, Languages, Hardcoded subs. Its titles are names as written, not Titles. |
+| Quality | `Quality` | `quality` | Source, resolution and modifier together. |
+| Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
+| Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
+| Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc` (full disc image), `raw`, `screener`, `regional`. |
+| Revision | `Revision` | `revision` | How often a release was redone: version 1, raised by PROPER, REPACK or `v2`. |
+| Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
+| Hardcoded subs | `HardcodedSubs` | `hardcoded_subs` | Subtitles burned into the picture: `generic` (HC, SUBBED) or a language tag as written, e.g. `KORSUB`. |
+| Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
+| Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
+| Language | `Language` | `language` | An audio language; `original` is the film's own, whatever it is. |
+
 ## Operations and surfaces
 
 | Term | Rust | snake_case | Meaning |

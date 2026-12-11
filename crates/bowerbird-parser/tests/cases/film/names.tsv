@@ -1,0 +1,72 @@
+# Whole film names. Each name is checked in full: a field its line leaves out must read empty.
+
+# The title ends at the year, bare or in brackets, whatever follows it.
+Quiet.Harbor.2019.2160p.WEB-DL.DDP5.1.H.265-GRP	titles=Quiet Harbor	year=2019	source=web_dl	resolution=2160p	group=GRP
+Quiet Harbor: A Tale {2024|(2024)|[2024]}	titles=Quiet Harbor: A Tale	year=2024
+Quiet Harbor {2019} and the rest	titles=Quiet Harbor	year=2019
+Roundhay Garden Scene (1888)	titles=Roundhay Garden Scene	year=1888
+
+# Of years in a row the last is the film's. Four digits outside 1800 to 2099 are no year.
+Harbor 2000 1975 1080p BluRay x264-GRP	titles=Harbor 2000	year=1975	source=blu_ray	resolution=1080p	group=GRP
+Harbor {1799|2100} Lights 1080p WEB-DL-GRP	titles=Harbor {} Lights	source=web_dl	resolution=1080p	group=GRP
+
+# The first word is the title's, even a year, a tag, a language or an edition.
+{1941|Limited|Danish|Uncut}.2019.1080p.BluRay.x264-GRP	titles={}	year=2019	source=blu_ray	resolution=1080p	group=GRP
+1922	titles=1922
+(2019) Harbor	titles=Harbor	year=2019
+
+# With no year before the tags, the first tag ends the title. A year after them still counts.
+Quiet.Harbor.1080p.DSNP.WEB-DL.H.264-GRP	titles=Quiet Harbor	source=web_dl	resolution=1080p	group=GRP
+Quiet Harbor {Hybrid|DVDRip|BDRip} BluRay 2019	titles=Quiet Harbor	year=2019	source=blu_ray	resolution=720p
+Quiet Harbor {[Lobby Card, 1080p]|1920x1038|v2 1080p|DDP5.1 1080p|AC3D 1080p}	titles=Quiet Harbor	resolution=1080p
+Quiet Harbor {VHS}	titles=Quiet Harbor
+
+# A word that is also a tag, a language or an edition stays in a title that reads on.
+{The Dual Harbor|The Russian|Good Danish|My Greek Harbor|The Ultimate Harbor|Harbor Final|The Limited Edition Harbor} 2019 1080p BluRay x264-GRP	titles={}	year=2019	source=blu_ray	resolution=1080p	group=GRP
+The Dual Harbor 1080p BluRay x264-GRP	titles=The Dual Harbor	source=blu_ray	resolution=1080p	group=GRP
+Quiet.Harbor.LIMITED.INTERNAL.1080p.BluRay.x264-GRP	titles=Quiet Harbor	source=blu_ray	resolution=1080p	group=GRP
+
+# Before a tag or a year a language ends the title, and so does an edition.
+Quiet Harbor German {2019 DVD9|DVD9 2019}	titles=Quiet Harbor	year=2019	source=dvd	resolution=480p	modifier=disc	languages=german
+Quiet.Harbor.German.DL.Dubbed.1080p.x264-GRP	titles=Quiet Harbor	resolution=1080p	languages=german,original	group=GRP
+Quiet Harbor Latino	titles=Quiet Harbor	languages=spanish_latino
+Harbor {Extended|Director's Cut|50th Anniversary Edition|Open Matte Uncut|Assembly Cut|Despecialized Edition|Diamond Edition|Imperial Edition|Rogue Cut|Signature Edition|Ultimate Hunter Edition|Ultimate Rekall Edition} 2019 1080p BluRay x264-GRP	titles=Harbor	year=2019	edition={}	source=blu_ray	resolution=1080p	group=GRP
+Quiet Harbor UNCUT German 1080p x264-GRP	titles=Quiet Harbor	edition=UNCUT	resolution=1080p	languages=german	group=GRP
+Quiet Harbor German Extended Cut	titles=Quiet Harbor	edition=Extended Cut	languages=german
+
+# Edition words, the ones that need another word behind them, and a run of them.
+Quiet.Harbor.2019.{2in1|3in1|4in1|Collectors|Despecialized|Extended|FanEdit|IMAX|Remastered|UNRATED}.1080p.BluRay.x264-GRP	titles=Quiet Harbor	year=2019	edition={}	source=blu_ray	resolution=1080p	group=GRP
+Quiet Harbor 2019 {Special Edition|Final Cut|Open Matte|Fan Edit|45th Anniversary Edition|100 Anniversary Edition|Director’s Cut|Theatrical Version Restored IMAX} 1080p BluRay x264-GRP	titles=Quiet Harbor	year=2019	edition={}	source=blu_ray	resolution=1080p	group=GRP
+{Quiet.Harbor.2019.Directors.Cut|Quiet_Harbor_2019_Directors_Cut}.1080p.BluRay.x264-GRP	titles=Quiet Harbor	year=2019	edition=Directors Cut	source=blu_ray	resolution=1080p	group=GRP
+Quiet.Harbor.2019.{Special|Open|Fan|Cut|5th.Anniversary}.1080p.BluRay.x264-GRP	titles=Quiet Harbor	year=2019	source=blu_ray	resolution=1080p	group=GRP
+
+# Dots and underscores are spaces, but an acronym and a form of address keep their dots.
+F.R.Harbor.the.Second.2019	titles=F.R. Harbor the Second	year=2019
+Q.R.S.T.2.2019	titles=Q.R.S.T. 2	year=2019
+A.Harbor.Tale.(2019)	titles=A Harbor Tale	year=2019
+Quiet.{Dr|Mr|Mrs|Ms}.Harbor.2019	titles=Quiet {}. Harbor	year=2019
+(Harbor).2019	titles=(Harbor)	year=2019
+
+# A folder path, a site's name and a file extension are no part of the name.
+D:\Films\Harbor (1963)\Quiet.Harbor.2019.1080p.x264-GRP.mkv	titles=Quiet Harbor	year=2019	resolution=1080p	group=GRP
+{www.film-harbor.net - |www.films4.tc - |www.films4.to - |[ www.example.org ] - }Quiet.Harbor.2019.1080p.BluRay.x264-GRP	titles=Quiet Harbor	year=2019	source=blu_ray	resolution=1080p	group=GRP
+Quiet Harbor 2019 1080p x264-GRP {[eztv]|[ettv]|[rartv]|[rarbg]|[cttv]|[PublicHD]|[ettv]-[example.net]}	titles=Quiet Harbor	year=2019	resolution=1080p	group=GRP
+Quiet Harbor.mkv	titles=Quiet Harbor
+
+# A group in front, as anime names have it, with a hash behind.
+{[GRP]|【GRP】}_Quiet_Harbor_(2019)_[0A1B2C3D].mkv	titles=Quiet Harbor	year=2019	group=GRP
+[GRP-Subs] Harbor 2.5 [1080p]	titles=Harbor 2 5	resolution=1080p	group=GRP-Subs
+
+# AKA between titles, in each spelling, and a slash between spaces, but not inside a word.
+Tihaya Gavan {AKA|a.k.a.|A.K.A.} Quiet Harbor 2019	titles=Tihaya Gavan AKA Quiet Harbor|Tihaya Gavan|Quiet Harbor	year=2019
+Tihaya.Gavan.(aka.Quiet.Harbor).2019	titles=Tihaya Gavan (aka Quiet Harbor)|Tihaya Gavan|Quiet Harbor	year=2019
+Тихая гавань / Quiet Harbor (2019) 1080p	titles=Тихая гавань / Quiet Harbor|Тихая гавань|Quiet Harbor	year=2019	resolution=1080p
+{Osaka Harbor|Aka Harbor|Frost/Harbor} 2019	titles={}	year=2019
+
+# Burned-in subtitles: only the words that say so.
+Quiet.Harbor.2019.720p.{KORSUB|KORSUBS}.WEBRip.x264-GRP	titles=Quiet Harbor	year=2019	source=web_rip	resolution=720p	hardcoded_subs={}	group=GRP
+Quiet.Harbor.2019.720p.{HC|SUBBED|HARDSUB|HardSubs}.WEBRip.x264-GRP	titles=Quiet Harbor	year=2019	source=web_rip	resolution=720p	hardcoded_subs=generic	group=GRP
+Quiet.Harbor.2019.720p.{HunSubbed|MultiSubs}.WEBRip.x264-GRP	titles=Quiet Harbor	year=2019	source=web_rip	resolution=720p	group=GRP
+
+# A tag that is the group's name is no tag.
+Quiet.Harbor.2019.1080p.x264-{HC|WEB|SCR}	titles=Quiet Harbor	year=2019	resolution=1080p	group={}

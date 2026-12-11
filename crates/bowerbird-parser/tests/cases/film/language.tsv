@@ -1,0 +1,55 @@
+# The languages a name states, in the order it states them.
+
+# A language's name in any case, a code, and a spelling of its own.
+Quiet.Harbor.2019.KOREAN.french.iTALiAN.Hindi.Japanese.Dutch.Russian.Ukrainian.1080p-GRP	languages=korean,french,italian,hindi,japanese,dutch,russian,ukrainian
+Quiet Harbor 2019 {FRE|FRA|TRUEFRENCH|VF2} 1080p	languages=french
+Quiet Harbor 2019 {Ger|SwissGerman|Videomann} 1080p	languages=german
+Quiet Harbor 2019 {Español|Castellano} 1080p	languages=spanish
+Quiet Harbor 2019 {Geo|KA|Kat} 1080p	languages=georgian
+Quiet.Harbor.2019.1080p.x264.RU-KA	languages=russian,georgian	group=
+Quiet Harbor 2019 HUN 1080p	languages=hungarian
+Quiet Harbor 2019 Gaeilge 1080p	languages=irish
+Quiet Harbor 2019 JPN 1080p	languages=japanese
+Quiet Harbor 2019 Khalkha 1080p	languages=mongolian
+Quiet Harbor 2019 {Romansch|Rumantsch} 1080p	languages=romansh
+Quiet Harbor 2019 LATINO 1080p	languages=spanish_latino
+Quiet Harbor 2019 {PT-BR|pt br} 1080p	languages=portuguese_br
+Quiet Harbor 2019 {Ukr|3xUkr Sub Eng} 1080p	languages=ukrainian
+Quiet Harbor 2019 {Ita,Danish,Eng|Ita/Danish/Eng|Ita-Danish-Eng} 1080p	languages=italian,danish,english
+
+# Dubbing and voice-over tags name the language they are joined to, whole or apart.
+Quiet Harbor 2019 {PLDUB|DUBPL|pl.dub|lek pl} 1080p	languages=polish
+Quiet Harbor 2019 {HebDub|HEBDUBBED} 1080p	languages=hebrew
+Quiet Harbor 2019 {HUNDUB|HUNDUB SUB} 1080p	languages=hungarian
+Quiet Harbor 2019 {BG AUDIO|BGAUDIO} 1080p	languages=bulgarian
+Quiet Harbor 2019 RODUBBED 1080p	languages=romanian
+
+# Chinese marks count in brackets.
+Quiet Harbor 2019 {[简体]|[繁體]|[中文字幕]|[CHS]|[BIG5]|[GB]} 1080p	languages=chinese
+
+# Some two-letter codes count in capitals only: in lower or mixed case they are words.
+Quiet.Harbor.2019.DE.ES.PL.EN.CZ.1080p-GRP	languages=german,spanish,polish,english,czech
+Quiet Harbor 2019 1080p {En|de luxe, es pl bg cz sk lt}	languages=
+
+# What names no language: DTS-ES is an audio format, PT or BR alone and an uncounted xUkr say nothing.
+Quiet.Harbor.2019.1080p.{DTS-ES|PT.1080p.BR|xUkr|40 GB}.x264-GRP	languages=
+Quiet.Harbor.2019.ES.1080p.DTS-ES.x264-GRP	languages=spanish
+
+# A language beside a subtitle word, or joined to one, names subtitles.
+Quiet Harbor 2019 {ENG.SUB|French.Subbed|Norwegian tekst|SUBS-PL|Sub Rus|VOSTFR|PLSUB} 1080p	languages=
+Quiet.Harbor.2019.KOREAN.ENG.SUB.1080p-GRP	languages=korean
+
+# MULTi and DUAL add the original track, unless they count subtitles.
+Quiet Harbor 2019 {MULTi|Dual Audio} 1080p	languages=original
+Quiet.Harbor.2019.MULTi.VFF.1080p-GRP	languages=french,original
+Quiet Harbor 2019 Italian {Multi-Subs|Dual Subtitles} 1080p	languages=italian
+
+# Beside German, DL adds the original track and ML adds English too. WEB-DL is a source.
+Quiet.Harbor.2019.German.{DL|DTS.DL|DL.1080p.WEB-DL}.x264-GRP	languages=german,original
+Quiet.Harbor.2019.German.ML.x264-GRP	languages=german,original,english
+Quiet.Harbor.2019.German.1080p.{WEB-DL|WEB DL}.x264-GRP	languages=german
+Quiet.Harbor.2019.Italian.DL.ML.x264-GRP	languages=italian
+
+# A language in the title or the group is not audio. After the last hyphen it is: the name has no group.
+The.Italian.Harbor.2019.GERMAN.1080p.x264-GRP	languages=german
+Quiet.Harbor.2019.1080p.x264-ITA	languages=italian
