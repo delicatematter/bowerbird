@@ -12,7 +12,7 @@ What always holds in Bowerbird. A change that breaks one is wrong, whatever its 
 8. **Releases are followed, not hunted.** Bowerbird follows each indexer's feed of new releases where one exists, and remembers where it left off. Where there is no feed it searches instead, infrequently, about daily. It searches when something is added, and after a gap it works through everything missing, gradually. Nobody knows when a release will appear, so it keeps combing, slowly and patiently.
 9. **Season packs first.** Single episodes only when no pack will do.
 10. **Everything has an id** wherever possible, shaped `entity_<alnum>`, for example `want_h9F30sfGp2yTnMpq0`. Every distinct release has its own stable id, so Bowerbird knows what it has seen and what it has processed.
-11. **Files are never lost.** Bowerbird changes or deletes a file in the Library only when a better one replaces it, and only after the new file is in place. A failed upgrade never costs the file already there.
+11. *(withdrawn)*
 12. **Nothing enters the Library unchecked.** Archives are unpacked and videos are checked first; samples and unreadable files are refused.
 13. **Bowerbird works with the library a person already has.** It scans it, takes in new files that appear (this can be switched off), and never renames what is already there. What it creates itself follows one pattern, `Title (Year)`, always with the year.
 14. **A file that disappears is a warning, not a download.** People delete things from disk on purpose. Bowerbird says so and the person decides; something removed is not taken in again by a scan.
