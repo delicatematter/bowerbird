@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationSpec, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ErrorCode, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -89,11 +89,17 @@ impl ServerHandler for McpServer {
         }
         // rmcp hands over the HTTP request parts; none means stdio.
         let caller = match context.extensions.get::<http::request::Parts>() {
-            Some(parts) => parts
-                .extensions
-                .get::<Caller>()
-                .cloned()
-                .unwrap_or(Caller::Anonymous),
+            Some(parts) => match parts.extensions.get::<Caller>() {
+                Some(caller) => caller.clone(),
+                // No auth layer ran: a wiring bug, so fail closed as REST does.
+                None => {
+                    let error = OperationError::new(
+                        ErrorKind::Unauthenticated,
+                        "no caller resolved for this request",
+                    );
+                    return Ok(CallToolResult::structured_error(json!(error)).into());
+                }
+            },
             None => Caller::Local,
         };
         let args = request.arguments.map_or(Value::Null, Value::Object);

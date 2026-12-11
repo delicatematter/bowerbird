@@ -9,6 +9,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+bowerbird-auth = { path = "crates/bowerbird-auth" }
 bowerbird-cache = { path = "crates/bowerbird-cache" }
 bowerbird-config = { path = "crates/bowerbird-config" }
 bowerbird-core = { path = "crates/bowerbird-core" }
@@ -25,9 +26,12 @@ bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 
 anyhow = "1"
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+argon2 = "0.6"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
+base64 = "0.23"
 clap = { version = "4.6", features = ["string", "env"] }
 futures = "0.3"
+getrandom = "0.4"
 hmac = "0.13"
 http = "1"
 metrics = "0.25"
@@ -50,8 +54,10 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal", "io-std", "fs", "time", "sync"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2"
 webpki-root-certs = "1"
 
 [workspace.lints.rust]

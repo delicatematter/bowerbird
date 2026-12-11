@@ -15,6 +15,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tracing::Instrument as _;
 
+use crate::id::UserId;
+
 pub type JsonObject = Map<String, Value>;
 
 /// Who is calling. A surface's auth layer resolves it; operations only read it.
@@ -22,11 +24,12 @@ pub type JsonObject = Map<String, Value>;
 pub enum Caller {
     /// In-process CLI or MCP over stdio: whoever runs the binary.
     Local,
+    /// HTTP with no credentials, allowed only while no auth is configured.
     Anonymous,
     /// An inbound Webhook, authenticated by its secret.
-    Webhook {
-        name: String,
-    },
+    Webhook { name: String },
+    /// Signed in through a session cookie or an API token.
+    User(UserId),
 }
 
 /// Per-call input that is not the operation's arguments. Long-lived handles (store,

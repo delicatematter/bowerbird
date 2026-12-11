@@ -43,9 +43,12 @@ async fn list(State(registry): State<Arc<Registry>>) -> Json<Value> {
 async fn call(
     State(registry): State<Arc<Registry>>,
     Path(name): Path<String>,
-    Extension(caller): Extension<Caller>,
+    caller: Option<Extension<Caller>>,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    let Some(Extension(caller)) = caller else {
+        return Err(missing_caller().into());
+    };
     let args = if body.is_empty() {
         Value::Null
     } else {
@@ -54,6 +57,15 @@ async fn call(
     };
     let output = registry.call(CallContext { caller }, &name, args).await?;
     Ok(Json(output))
+}
+
+/// No auth layer put a [`Caller`] on the request: a wiring bug, so fail closed. MCP does
+/// the same.
+fn missing_caller() -> OperationError {
+    OperationError::new(
+        ErrorKind::Unauthenticated,
+        "no caller resolved for this request",
+    )
 }
 
 /// An [`OperationError`] as an HTTP response: `{"error": {"kind", "message", "hint"?}}`.

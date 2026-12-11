@@ -1,12 +1,11 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use anyhow::{Context as _, bail};
 use axum::Router;
-use axum::extract::Request;
-use axum::middleware::{self, Next};
-use axum::response::Response;
-use bowerbird_core::{Caller, Registry};
+use axum::middleware;
+use bowerbird_auth::Auth;
+use bowerbird_core::Registry;
 use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, track_requests};
@@ -37,20 +36,32 @@ impl SettingsSection for ServeSettings {
 
 pub async fn serve(
     registry: Arc<Registry>,
+    auth: Auth,
     events: &Events,
     settings: ServeSettings,
     observability: &Observability,
 ) -> anyhow::Result<()> {
     let listen = settings.listen;
+    if !listen.ip().is_loopback() && !auth.configured().await? {
+        bail!(
+            "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
+             could call every operation. Add a user first (bowerbird user-add --name <name> \
+             --password <password>), configure auth.oidc, or listen on a loopback address"
+        );
+    }
     let webhooks = events.router(Arc::clone(&registry))?;
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .nest_service("/mcp", McpServer::new(registry).http_service())
         .fallback(bowerbird_ui::serve)
-        .layer(middleware::from_fn(authenticate))
+        .layer(middleware::from_fn_with_state(
+            auth.clone(),
+            bowerbird_auth::authenticate,
+        ))
+        // Outside auth: the sign-in pages must be reachable, and a scraper needs no credentials.
+        .merge(bowerbird_auth::router(auth))
         // Each Webhook checks its own secret.
         .merge(webhooks)
-        // Outside auth, so a scraper needs no credentials once #14 lands.
         .merge(observability.router())
         .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
@@ -62,12 +73,6 @@ pub async fn serve(
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
-}
-
-// Placeholder until auth lands: every HTTP caller is anonymous.
-async fn authenticate(mut request: Request, next: Next) -> Response {
-    request.extensions_mut().insert(Caller::Anonymous);
-    next.run(request).await
 }
 
 // SIGTERM matters: in a container the binary is PID 1.

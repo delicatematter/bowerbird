@@ -13,8 +13,8 @@ static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 const INDEX: &str = "index.html";
 /// First path segments the server owns; the app never claims them.
-/// Keep in step with `bowerbird_rest::OPERATIONS_PATH` and the `/mcp` mount in `crates/bowerbird/src/serve.rs`.
-const SERVER_PREFIXES: &[&str] = &["api", "mcp"];
+/// Keep in step with `bowerbird_rest::OPERATIONS_PATH`, the `/mcp` mount in `crates/bowerbird/src/serve.rs` `bowerbird_auth::router` and its `API_PREFIXES`.
+const SERVER_PREFIXES: &[&str] = &["api", "mcp", "login", "logout"];
 
 /// Serves an embedded file, or `index.html` for any path that could be a client-side route.
 /// Mount as the router's fallback so the API routes win.

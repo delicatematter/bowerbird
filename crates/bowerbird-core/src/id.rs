@@ -119,6 +119,8 @@ row_id! {
     DownloadId,
     JobId,
     EventId,
+    UserId,
+    ApiTokenId,
 }
 
 config_id! {

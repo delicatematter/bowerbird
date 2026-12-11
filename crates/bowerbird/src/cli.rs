@@ -22,6 +22,8 @@ const SETTINGS: &str = "settings";
 const SET: &str = "set";
 const SETTINGS_ENV: &str = "BOWERBIRD_SETTINGS";
 const SETTINGS_SCHEMA: &str = "settings-schema";
+/// The API token `--server` calls send.
+const TOKEN_ENV: &str = "BOWERBIRD_TOKEN";
 /// Flags every operation subcommand already has, so no input property may become one.
 const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];
 const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
@@ -38,7 +40,11 @@ pub async fn run() -> anyhow::Result<()> {
     let Loaded {
         observability,
         serve: serve_settings,
-        app: crate::App { registry, events },
+        app: crate::App {
+            registry,
+            auth,
+            events,
+        },
     } = match loaded {
         Ok(loaded) => loaded,
         // The schema depends only on types, so defaults serve it: an agent needs it to
@@ -67,7 +73,7 @@ pub async fn run() -> anyhow::Result<()> {
         bail!("no subcommand");
     };
     match subcommand {
-        SERVE => crate::serve::serve(registry, &events, serve_settings, &observability).await,
+        SERVE => crate::serve::serve(registry, auth, &events, serve_settings, &observability).await,
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),
@@ -258,10 +264,15 @@ async fn call_remote(server: &str, name: &str, args: &Value) -> anyhow::Result<V
         server.trim_end_matches('/'),
         bowerbird_rest::OPERATIONS_PATH
     );
-    let response = bowerbird_http::client_builder()?
+    let mut request = bowerbird_http::client_builder()?
         .build()?
         .post(&url)
-        .json(args)
+        .json(args);
+    // An environment variable, not a flag: flags show up in `ps` and shell history.
+    if let Ok(token) = std::env::var(TOKEN_ENV) {
+        request = request.bearer_auth(token);
+    }
+    let response = request
         .send()
         .await
         .with_context(|| format!("POST {url}"))?;

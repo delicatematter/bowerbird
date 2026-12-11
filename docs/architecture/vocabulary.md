@@ -125,10 +125,22 @@ What the Parser reads from a Release name.
 | Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
-| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: unauthenticated HTTP. `Webhook { name }`: an inbound Webhook. Auth adds variants. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: HTTP without credentials, only while no auth is configured. `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or an API token. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
+
+## Auth
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| User | `User`, `UserId` | `user`, `user_id` | Someone who signs in, with a password, an OIDC subject or both. |
+| Session | | `session` | One sign-in to the UI, carried by the `bowerbird_session` cookie. |
+| API token | `ApiToken`, `ApiTokenId` | `api_token`, `api_token_id` | A bearer credential for REST and MCP that signs in as a User; agents use these. Shown once, stored hashed. |
+| Token | `Token`, `TokenHash` | `token`, `token_hash` | The random secret behind a Session or an API token. |
+| Credential | `Credential` | | A Token as presented on a request, before it is verified. |
+| OIDC subject | | `oidc_subject` | The provider's `sub` claim, linked to one User. |
+| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers are `Anonymous` and `serve` binds loopback only. |
 
 ## Cross-cutting
 

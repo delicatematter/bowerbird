@@ -2,6 +2,7 @@ mod cli;
 mod serve;
 mod system;
 
+use bowerbird_auth::Auth;
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, HttpSettings};
@@ -11,6 +12,7 @@ use bowerbird_store::Store;
 /// The registry, and what `serve` runs beside it.
 struct App {
     registry: Registry,
+    auth: Auth,
     events: Events,
 }
 
@@ -27,9 +29,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let http = HttpClient::new(&HttpSettings::default())?;
     let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
-    let store = Store::new(settings.section()?, &[bowerbird_events::MIGRATIONS]);
+    let store = Store::new(
+        settings.section()?,
+        &[bowerbird_events::MIGRATIONS, bowerbird_auth::MIGRATIONS],
+    );
     bowerbird_store::register(&mut registry, &store, &bus)?;
     bowerbird_events::register(&mut registry, &store)?;
+    let auth = Auth::new(settings.section()?, store.clone())?;
+    bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let _libraries = config.kind::<bowerbird_core::Library>()?;
@@ -38,7 +45,11 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     bowerbird_settings::register(&mut registry, settings.finish()?)?;
-    Ok(App { registry, events })
+    Ok(App {
+        registry,
+        auth,
+        events,
+    })
 }
 
 #[tokio::main]
