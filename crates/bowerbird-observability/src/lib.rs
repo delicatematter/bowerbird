@@ -1,7 +1,7 @@
 //! Logs, metrics and error reporting for the whole process.
 
 mod observability;
-mod settings;
+mod observability_settings;
 
 pub use observability::{Observability, ObservabilityError, track_requests};
-pub use settings::{LogFormat, ObservabilitySettings};
+pub use observability_settings::{LogFormat, ObservabilitySettings};

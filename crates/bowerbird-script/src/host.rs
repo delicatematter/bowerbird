@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::{ScriptError, ScriptErrorKind};
-use crate::settings::ScriptSettings;
+use crate::script_settings::ScriptSettings;
 
 thread_local! {
     /// The running call's deadline. Rhai's progress callback gets only the operation count, so

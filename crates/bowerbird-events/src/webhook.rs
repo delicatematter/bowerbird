@@ -6,7 +6,6 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::http::header::AUTHORIZATION;
 use axum::routing::post;
 use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
 use bowerbird_rest::ApiError;
@@ -97,8 +96,7 @@ fn authenticated(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
     if let Some(signature) = header(signature::HEADER) {
         return signature::verify(secret, body, signature);
     }
-    header(AUTHORIZATION.as_str())
-        .and_then(|value| value.strip_prefix("Bearer "))
+    bowerbird_rest::bearer_token(headers)
         .is_some_and(|token| constant_time_eq(token.as_bytes(), secret.as_bytes()))
 }
 

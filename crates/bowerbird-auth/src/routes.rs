@@ -57,14 +57,8 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
 }
 
 fn credential(headers: &HeaderMap) -> Option<Credential> {
-    // RFC 7235: the scheme is case-insensitive.
-    let bearer = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split_once(' '))
-        .and_then(|(scheme, token)| scheme.eq_ignore_ascii_case("bearer").then_some(token));
-    if let Some(token) = bearer {
-        return Some(Credential::ApiToken(Token::new(token.trim())));
+    if let Some(token) = bowerbird_rest::bearer_token(headers) {
+        return Some(Credential::ApiToken(Token::new(token)));
     }
     cookie(headers, SESSION_COOKIE).map(|token| Credential::Session(Token::new(token)))
 }

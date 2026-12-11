@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -66,6 +66,19 @@ fn missing_caller() -> OperationError {
         ErrorKind::Unauthenticated,
         "no caller resolved for this request",
     )
+}
+
+/// The token of an `Authorization: Bearer <token>` header. RFC 7235: the scheme is
+/// case-insensitive.
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let (scheme, token) = headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
 }
 
 /// An [`OperationError`] as an HTTP response: `{"error": {"kind", "message", "hint"?}}`.

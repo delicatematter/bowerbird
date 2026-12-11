@@ -20,7 +20,7 @@ use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
 use bowerbird_settings::Secret;
 
-use crate::settings::{LogFormat, ObservabilitySettings};
+use crate::observability_settings::{LogFormat, ObservabilitySettings};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ObservabilityError {

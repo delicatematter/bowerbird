@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::error::ScriptError;
 use crate::host::{ScriptFunction, ScriptHost};
-use crate::settings::ScriptSettings;
+use crate::script_settings::ScriptSettings;
 
 pub fn register(registry: &mut Registry, settings: ScriptSettings) -> Result<(), RegistryError> {
     registry.register(ScriptCheck {
