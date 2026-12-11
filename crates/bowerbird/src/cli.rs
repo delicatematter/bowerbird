@@ -2,29 +2,47 @@
 //! generated from its input schema: top-level properties become `--flags`, anything
 //! nested goes through `--json`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
 use bowerbird_core::{CallContext, Caller, OperationSpec, Registry};
-use clap::{Arg, ArgMatches, Command};
+use bowerbird_settings::{DEFAULT_FILE, Settings};
+use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde_json::{Map, Value, json};
+
+use crate::serve::ServeSettings;
 
 const SERVE: &str = "serve";
 const MCP: &str = "mcp";
+const JSON: &str = "json";
+const SERVER: &str = "server";
+const SETTINGS: &str = "settings";
+const SET: &str = "set";
+const SETTINGS_ENV: &str = "BOWERBIRD_SETTINGS";
+/// Flags every operation subcommand already has, so no input property may become one.
+const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];
+const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
 
-pub async fn run(registry: Registry) -> anyhow::Result<()> {
-    let matches = command(&registry).get_matches();
+pub async fn run() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args_os()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let (file, flags) = settings_args(&args);
+    // Claiming a section resolves its secrets, which reads files: all of it is blocking.
+    let (serve_settings, registry) = tokio::task::spawn_blocking(move || {
+        let mut settings = Settings::load(file.as_deref(), &flags)?;
+        let serve: ServeSettings = settings.section()?;
+        anyhow::Ok((serve, crate::registry(settings)?))
+    })
+    .await??;
+    let matches = command(&registry)?.get_matches_from(args);
     let registry = Arc::new(registry);
     let Some((subcommand, sub)) = matches.subcommand() else {
         bail!("no subcommand");
     };
     match subcommand {
-        SERVE => {
-            let listen = sub
-                .get_one::<String>("listen")
-                .context("--listen has a default")?;
-            crate::serve::serve(registry, listen).await
-        }
+        SERVE => crate::serve::serve(registry, serve_settings).await,
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),
@@ -34,7 +52,7 @@ pub async fn run(registry: Registry) -> anyhow::Result<()> {
                 .get(&name)
                 .with_context(|| format!("no operation named {name}"))?;
             let args = arguments(spec, sub)?;
-            let output = match sub.get_one::<String>("server") {
+            let output = match sub.get_one::<String>(SERVER) {
                 Some(server) => call_remote(server, &name, &args).await?,
                 None => {
                     let context = CallContext {
@@ -53,56 +71,107 @@ pub async fn run(registry: Registry) -> anyhow::Result<()> {
     }
 }
 
-fn command(registry: &Registry) -> Command {
+/// `--settings` and `--set`, read before clap: settings decide which operations exist, and
+/// those decide the full command. Clap parses them again for help and validation.
+fn settings_args(args: &[String]) -> (Option<PathBuf>, Vec<String>) {
+    let mut file = std::env::var_os(SETTINGS_ENV).map(PathBuf::from);
+    let mut flags = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            break;
+        }
+        let Some(rest) = arg.strip_prefix("--") else {
+            continue;
+        };
+        let (name, inline) = match rest.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_owned())),
+            None => (rest, None),
+        };
+        if name != SETTINGS && name != SET {
+            continue;
+        }
+        let Some(value) = inline.or_else(|| args.next().cloned()) else {
+            continue;
+        };
+        if name == SETTINGS {
+            file = Some(PathBuf::from(value));
+        } else {
+            flags.push(value);
+        }
+    }
+    (file, flags)
+}
+
+fn command(registry: &Registry) -> anyhow::Result<Command> {
     let mut command = Command::new("bowerbird")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Finds, fetches and files media.")
         .subcommand_required(true)
-        .subcommand(
-            Command::new(SERVE)
-                .about("Serve REST and MCP over HTTP")
-                .arg(
-                    Arg::new("listen")
-                        .long("listen")
-                        .env("BOWERBIRD_LISTEN")
-                        .default_value("127.0.0.1:7979"),
-                ),
+        .arg(
+            Arg::new(SETTINGS)
+                .long(SETTINGS)
+                .global(true)
+                .env(SETTINGS_ENV)
+                .value_name("FILE")
+                .help(format!(
+                    "Settings file [default: {DEFAULT_FILE} if present]"
+                )),
         )
+        .arg(
+            Arg::new(SET)
+                .long(SET)
+                .global(true)
+                .action(ArgAction::Append)
+                .value_name("KEY=VALUE")
+                .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over the file and BOWERBIRD_<SECTION>__<KEY>"),
+        )
+        .subcommand(Command::new(SERVE).about("Serve REST and MCP over HTTP"))
         .subcommand(Command::new(MCP).about("Serve MCP over stdio"));
     for spec in registry.iter() {
-        command = command.subcommand(operation_command(spec));
+        command = command.subcommand(operation_command(spec)?);
     }
-    command
+    Ok(command)
 }
 
-fn operation_command(spec: &OperationSpec) -> Command {
-    let mut command = Command::new(spec.name.replace('_', "-"))
+fn operation_command(spec: &OperationSpec) -> anyhow::Result<Command> {
+    let subcommand = spec.name.replace('_', "-");
+    if RESERVED_SUBCOMMANDS.contains(&subcommand.as_str()) {
+        bail!(
+            "operation {} collides with the CLI's {subcommand} subcommand; rename it",
+            spec.name
+        );
+    }
+    let mut command = Command::new(subcommand)
         .about(spec.description)
         .arg(
-            Arg::new("json")
-                .long("json")
+            Arg::new(JSON)
+                .long(JSON)
                 .value_name("OBJECT")
                 .help("Arguments as one JSON object; flags override its fields"),
         )
         .arg(
-            Arg::new("server")
-                .long("server")
+            Arg::new(SERVER)
+                .long(SERVER)
                 .env("BOWERBIRD_SERVER")
                 .help("Call the operation on a running server (base URL) instead of in-process"),
         );
     for (name, schema) in properties(spec) {
+        let flag = name.replace('_', "-");
+        if RESERVED_FLAGS.contains(&flag.as_str()) {
+            bail!(
+                "operation {}: input {name} collides with the CLI's --{flag}; rename the input",
+                spec.name
+            );
+        }
         let help = schema
             .get("description")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        command = command.arg(
-            Arg::new(name.clone())
-                .long(name.replace('_', "-"))
-                .help(help),
-        );
+        command = command.arg(Arg::new(name.clone()).long(flag).help(help));
     }
-    command
+    Ok(command)
 }
 
 fn properties(spec: &OperationSpec) -> impl Iterator<Item = (&String, &Value)> {
@@ -186,9 +255,49 @@ mod tests {
 
     #[test]
     fn every_operation_is_a_subcommand() {
-        let registry = crate::registry().unwrap();
-        command(&registry).debug_assert();
-        let matches = command(&registry).get_matches_from(["bowerbird", "system-info"]);
+        let registry = crate::registry(Settings::default()).unwrap();
+        command(&registry).unwrap().debug_assert();
+        let matches = command(&registry).unwrap().get_matches_from([
+            "bowerbird",
+            "system-info",
+            "--set",
+            "serve.listen=[::]:1",
+        ]);
         assert_eq!(matches.subcommand_name(), Some("system-info"));
+    }
+
+    #[test]
+    fn settings_args_are_read_before_clap() {
+        let args: Vec<String> = ["bowerbird", "--set=a.b=1", "serve", "--settings", "x.yaml"]
+            .map(String::from)
+            .to_vec();
+        let (file, flags) = settings_args(&args);
+        assert_eq!(file, Some(PathBuf::from("x.yaml")));
+        assert_eq!(flags, ["a.b=1"]);
+    }
+
+    #[test]
+    fn inputs_may_not_shadow_built_in_flags() {
+        use bowerbird_core::{Operation, OperationError};
+
+        #[derive(serde::Deserialize, schemars::JsonSchema)]
+        struct Input {
+            #[expect(dead_code, reason = "only its schema matters")]
+            json: String,
+        }
+        struct Shadow;
+        impl Operation for Shadow {
+            const NAME: &'static str = "shadow";
+            const DESCRIPTION: &'static str = "";
+            type Input = Input;
+            type Output = ();
+            async fn call(&self, _: CallContext, _: Input) -> Result<(), OperationError> {
+                Ok(())
+            }
+        }
+        let mut registry = Registry::default();
+        registry.register(Shadow).unwrap();
+        let error = command(&registry).unwrap_err().to_string();
+        assert!(error.contains("--json"), "{error}");
     }
 }

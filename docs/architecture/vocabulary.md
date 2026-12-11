@@ -141,7 +141,11 @@ What the Parser reads from a Release name.
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
-| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. |
+| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. `Settings` is the loader that sections are claimed from. |
+| Settings section | `SettingsSection`, `<Area>Settings` | | One crate's part of the Settings, under its own top-level key, e.g. `ServeSettings` at `serve`. |
+| Secret | `Secret`, `SecretRef` | `secret` | A setting given by reference (`env` or `file`), resolved at startup and never printed. |
+| Effective settings | `Effective` | `settings_effective` | The Settings after every section is claimed: merged values with defaults, the Origin of each, and the composed schema. |
+| Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Config | | `config` | The declarative files agents manage (Indexers, Profiles, Libraries), changed by plan and apply. |
 | Plan, apply | | `plan`, `apply` | A dry run that returns a diff and validation errors, then the change. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |

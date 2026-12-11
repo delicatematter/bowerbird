@@ -3,9 +3,11 @@ mod serve;
 mod system;
 
 use bowerbird_core::Registry;
+use bowerbird_settings::Settings;
 
-/// Every crate with operations exposes `register`; add one line here per crate.
-fn registry() -> anyhow::Result<Registry> {
+/// Every crate with operations exposes `register`; add one line here per crate, passing
+/// `settings.section()?` when it has a settings section.
+fn registry(settings: Settings) -> anyhow::Result<Registry> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
     bowerbird_placer::register(&mut registry)?;
@@ -13,6 +15,8 @@ fn registry() -> anyhow::Result<Registry> {
     let caches = bowerbird_cache::Caches::new(bowerbird_cache::CacheSettings::default());
     bowerbird_cache::register(&mut registry, &caches)?;
     system::register(&mut registry)?;
+    // Last: it rejects any section no crate claimed above.
+    bowerbird_settings::register(&mut registry, settings.finish()?)?;
     Ok(registry)
 }
 
@@ -26,5 +30,5 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    cli::run(registry()?).await
+    cli::run().await
 }

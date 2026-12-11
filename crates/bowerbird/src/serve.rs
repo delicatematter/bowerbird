@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -7,10 +8,33 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 use bowerbird_core::{Caller, Registry};
 use bowerbird_mcp::McpServer;
+use bowerbird_settings::SettingsSection;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::signal::{self, unix::SignalKind};
 
-pub async fn serve(registry: Arc<Registry>, listen: &str) -> anyhow::Result<()> {
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServeSettings {
+    /// Address REST and MCP listen on.
+    pub listen: SocketAddr,
+}
+
+impl Default for ServeSettings {
+    fn default() -> Self {
+        Self {
+            listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
+        }
+    }
+}
+
+impl SettingsSection for ServeSettings {
+    const KEY: &'static str = "serve";
+}
+
+pub async fn serve(registry: Arc<Registry>, settings: ServeSettings) -> anyhow::Result<()> {
+    let listen = settings.listen;
     let router = Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .nest_service("/mcp", McpServer::new(registry).http_service())
@@ -19,7 +43,7 @@ pub async fn serve(registry: Arc<Registry>, listen: &str) -> anyhow::Result<()> 
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
-    tracing::info!(listen, "serving");
+    tracing::info!(%listen, "serving");
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

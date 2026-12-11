@@ -16,6 +16,7 @@ bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true
 bowerbird-rest.workspace = true
 bowerbird-script.workspace = true
+bowerbird-settings.workspace = true
 bowerbird-ui.workspace = true
 clap.workspace = true
 schemars.workspace = true
