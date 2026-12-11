@@ -13,3 +13,14 @@ mod series;
 pub use film::FilmParser;
 pub use release_parse::{ReleaseParse, ReleaseParseInput, register};
 pub use series::SeriesParser;
+
+use bowerbird_core::Kind;
+use bowerbird_core::plugin::Parser;
+
+/// The one place a Kind picks its Parser.
+pub fn for_kind(kind: Kind) -> &'static dyn Parser {
+    match kind {
+        Kind::Film => &FilmParser,
+        Kind::Series | Kind::DailyShow | Kind::Anime => &SeriesParser,
+    }
+}

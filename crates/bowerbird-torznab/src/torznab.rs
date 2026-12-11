@@ -148,29 +148,52 @@ fn search_params(capabilities: &Capabilities, query: &SearchQuery) -> Vec<(&'sta
     };
     let supports = |param: &str| supported.iter().any(|p| p == param);
 
-    let mut params = vec![("t", mode.to_owned())];
+    let mut ids = Vec::new();
     let imdb = query.ids.imdb_id.as_deref().and_then(imdb_id);
     if supports("imdbid")
         && let Some(imdb) = imdb
     {
         // The bare number: the search spec has no `tt`, and Indexers accept both.
-        params.push(("imdbid", imdb.trim_start_matches("tt").to_owned()));
+        ids.push(("imdbid", imdb.trim_start_matches("tt").to_owned()));
     }
     if supports("tmdbid")
         && let Some(tmdb) = query.ids.tmdb_id
     {
-        params.push(("tmdbid", tmdb.to_string()));
+        ids.push(("tmdbid", tmdb.to_string()));
     }
-    if params.len() == 1 {
+    if supports("tvdbid")
+        && let Some(tvdb) = query.ids.tvdb_id
+    {
+        ids.push(("tvdbid", tvdb.to_string()));
+    }
+    let numbered = supports("season") && supports("ep");
+    // Without `season` and `ep` the name must say which Part: ids alone find every episode.
+    let in_name = if numbered { None } else { part_in_name(query) };
+
+    let mut params = vec![("t", mode.to_owned())];
+    if ids.is_empty() || in_name.is_some() {
         let mut q = query.name.clone();
-        if let Some(year) = query.year {
+        // A show's year is its first season's, so it would narrow out later seasons.
+        if query.kind == Kind::Film
+            && let Some(year) = query.year
+        {
             if supports("year") {
                 params.push(("year", year.to_string()));
-            } else if query.kind == Kind::Film {
+            } else {
                 q = format!("{q} {year}");
             }
         }
+        if let Some(part) = in_name {
+            q = format!("{q} {part}");
+        }
         params.push(("q", q));
+    } else {
+        params.extend(ids);
+    }
+    if numbered {
+        let (season, ep) = part_params(query);
+        params.extend(season.map(|season| ("season", season)));
+        params.extend(ep.map(|ep| ("ep", ep)));
     }
 
     let offered: Vec<u32> = capabilities.categories.iter().map(|c| c.id).collect();
@@ -183,6 +206,34 @@ fn search_params(capabilities: &Capabilities, query: &SearchQuery) -> Vec<(&'sta
         params.push(("cat", categories.join(",")));
     }
     params
+}
+
+/// `season` and `ep`. A daily show's are the air date's year and `MM/DD`.
+fn part_params(query: &SearchQuery) -> (Option<String>, Option<String>) {
+    if let Some((year, month, day)) = query.air_date.as_deref().and_then(air_date) {
+        return (Some(year.to_owned()), Some(format!("{month}/{day}")));
+    }
+    (
+        query.season.map(|season| season.to_string()),
+        query.number.map(|number| number.to_string()),
+    )
+}
+
+/// How a release name writes the Part: `S01E02`, `S01` alone, or `2024 03 05`.
+fn part_in_name(query: &SearchQuery) -> Option<String> {
+    if let Some((year, month, day)) = query.air_date.as_deref().and_then(air_date) {
+        return Some(format!("{year} {month} {day}"));
+    }
+    let season = query.season?;
+    Some(match query.number {
+        Some(number) => format!("S{season:02}E{number:02}"),
+        None => format!("S{season:02}"),
+    })
+}
+
+fn air_date(date: &str) -> Option<(&str, &str, &str)> {
+    let mut fields = date.splitn(3, '-');
+    Some((fields.next()?, fields.next()?, fields.next()?))
 }
 
 #[cfg(test)]
@@ -204,6 +255,25 @@ mod tests {
             name: name.to_owned(),
             year,
             ids,
+            season: None,
+            number: None,
+            air_date: None,
+        }
+    }
+
+    fn episode(kind: Kind, ids: ExternalIds, season: u32, number: u32) -> SearchQuery {
+        SearchQuery {
+            season: Some(season),
+            number: Some(number),
+            ..query(kind, "Severance", Some(2022), ids)
+        }
+    }
+
+    fn severance_ids() -> ExternalIds {
+        ExternalIds {
+            tmdb_id: Some(95_396),
+            imdb_id: Some("tt99112807".to_owned()),
+            tvdb_id: Some(371_980),
         }
     }
 
@@ -272,6 +342,58 @@ mod tests {
                 &prowlarr,
                 query(Kind::Anime, "Frieren", Some(2023), ExternalIds::default()),
                 params(&[("t", "tvsearch"), ("q", "Frieren"), ("cat", "5070")]),
+            ),
+            (
+                "episode by ids, season and ep",
+                &prowlarr,
+                episode(Kind::Series, severance_ids(), 2, 5),
+                params(&[
+                    ("t", "tvsearch"),
+                    ("imdbid", "11280740"),
+                    ("tmdbid", "95396"),
+                    ("tvdbid", "371980"),
+                    ("season", "2"),
+                    ("ep", "5"),
+                    ("cat", "5000"),
+                ]),
+            ),
+            (
+                "episode without ids: name, no year",
+                &prowlarr,
+                episode(Kind::Series, ExternalIds::default(), 2, 5),
+                params(&[
+                    ("t", "tvsearch"),
+                    ("q", "Severance"),
+                    ("season", "2"),
+                    ("ep", "5"),
+                    ("cat", "5000"),
+                ]),
+            ),
+            (
+                "no tv search: the episode in the name, ids dropped",
+                &name_only,
+                episode(Kind::Series, severance_ids(), 2, 5),
+                params(&[("t", "search"), ("q", "Severance S02E05"), ("cat", "5000")]),
+            ),
+            (
+                "daily show: air date as season and ep",
+                &prowlarr,
+                SearchQuery {
+                    air_date: Some("2024-03-05".to_owned()),
+                    ..query(
+                        Kind::DailyShow,
+                        "The Daily Show",
+                        None,
+                        ExternalIds::default(),
+                    )
+                },
+                params(&[
+                    ("t", "tvsearch"),
+                    ("q", "The Daily Show"),
+                    ("season", "2024"),
+                    ("ep", "03/05"),
+                    ("cat", "5000"),
+                ]),
             ),
         ];
         for (case, capabilities, query, expected) in cases {

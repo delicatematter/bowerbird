@@ -31,11 +31,15 @@ impl ConfigKind for Library {
         if !self.path.is_absolute() {
             errors.push(ValidationError::new("path", "must be absolute"));
         }
+        let naming = &self.naming;
+        // An episode file without its number would overwrite the season's other episodes.
         let templates = [
-            ("naming.folder", &self.naming.folder),
-            ("naming.file", &self.naming.file),
+            ("naming.folder", &naming.folder, "{title}"),
+            ("naming.file", &naming.file, "{title}"),
+            ("naming.season_folder", &naming.season_folder, ""),
+            ("naming.episode_file", &naming.episode_file, "{number}"),
         ];
-        for (field, template) in templates {
+        for (field, template, required) in templates {
             if let Err(message) = NamingScheme::segments(template) {
                 errors.push(ValidationError::new(field, message));
             } else if template.contains(['/', '\\']) {
@@ -43,9 +47,19 @@ impl ConfigKind for Library {
                     field,
                     "must not contain a path separator",
                 ));
-            } else if !template.contains("{title}") {
-                errors.push(ValidationError::new(field, "must contain {title}"));
+            } else if !template.contains(required) {
+                errors.push(ValidationError::new(
+                    field,
+                    format!("must contain {required}"),
+                ));
             }
+        }
+        // Without a season, S01E01 and S02E01 would land on one path.
+        if !naming.season_folder.contains("{season}") && !naming.episode_file.contains("{season}") {
+            errors.push(ValidationError::new(
+                "naming.episode_file",
+                "must contain {season}, or naming.season_folder must",
+            ));
         }
         errors
     }
@@ -53,12 +67,15 @@ impl ConfigKind for Library {
 
 /// Where a placed file goes inside its Library: `<folder>/<file>.<extension>`. Each
 /// template is text with `{token}`s; a bracket pair left empty (no year) is dropped.
-/// The default is what Radarr writes, so the films already on disk follow it.
+/// The default is what Radarr writes, so the films already on disk follow it. An episode
+/// goes to `<folder>/<season_folder>/<episode_file>.<extension>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct NamingScheme {
     pub folder: String,
     pub file: String,
+    pub season_folder: String,
+    pub episode_file: String,
 }
 
 impl Default for NamingScheme {
@@ -66,6 +83,8 @@ impl Default for NamingScheme {
         Self {
             folder: "{title} ({year})".into(),
             file: "{title} ({year}) [{quality}]".into(),
+            season_folder: "Season {season}".into(),
+            episode_file: "{title} - S{season}E{number} [{quality}]".into(),
         }
     }
 }
@@ -77,6 +96,10 @@ text_enum! {
         /// Radarr's spelling, e.g. `Bluray-1080p`, so the Parser reads it back.
         Quality = "quality",
         Edition = "edition",
+        /// The Part's season and number, two digits at least: `S{season}E{number}` is
+        /// `S01E05`. Empty for a film.
+        Season = "season",
+        Number = "number",
     }
 }
 
@@ -126,6 +149,7 @@ mod tests {
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),
+                ..NamingScheme::default()
             },
             storage: Storage::default(),
         }
@@ -138,6 +162,15 @@ mod tests {
             library(&default.folder, &default.file).validate(),
             Vec::new()
         );
+        let mut numberless = library(&default.folder, &default.file);
+        numberless.naming.episode_file = "{title} - S{season}".into();
+        let fields: Vec<String> = numberless.validate().into_iter().map(|e| e.field).collect();
+        assert_eq!(fields, ["naming.episode_file"]);
+        let mut seasonless = library(&default.folder, &default.file);
+        seasonless.naming.season_folder = "Episodes".into();
+        seasonless.naming.episode_file = "{title} E{number}".into();
+        let fields: Vec<String> = seasonless.validate().into_iter().map(|e| e.field).collect();
+        assert_eq!(fields, ["naming.episode_file"]);
         let segments = NamingScheme::segments("{title} ({year})").unwrap();
         assert_eq!(
             segments,

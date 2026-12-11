@@ -60,11 +60,11 @@
 **Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. On a plain filesystem every Workspace is then a full copy.
 **Revisit if:** Processors only ever write new files beside the originals.
 
-### Indexers through a trait, Profiles and Libraries direct
-**Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_torznab::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`) and media files (`bowerbird_library`) are concrete crates the engine depends on.
+### Indexers through a trait, Profiles, Libraries and Parsers direct
+**Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_torznab::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
 **Over:** one pattern for both, either all traits or all direct dependencies.
-**Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it.
-**Revisit if:** a second Rules or Library implementation appears.
+**Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. The Matcher also differs by Kind but stays `Plugins.matcher`, with `KindMatcher` dispatching, because the engine flow tests swap in `FakeMatcher`; nothing fakes the Parser. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
+**Revisit if:** a Kind needs a Parser that tests must fake, or the Matcher no longer needs a fake.
 
 ### A Part with a media file stays available
 **Chose:** while a Part has a live media file, every Job transition leaves it `available`; an upgrade Job shows in `job_list`, not on the Part.
@@ -89,3 +89,15 @@
 **Over:** stopping Jobs inside `want_rescope` or `want_cancel`; keeping the Download for seeding.
 **Because:** the worker already owns every Job transition and the client calls, and a running Job has placed nothing yet, so the partial files serve no one. Parts of one season pack share a Download, so removing it for one would fail the others. A cancelled Job never searched to the end, so a Part back in its Scope is searched at once.
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
+
+### A Job takes one episode
+**Chose:** Decide accepts a show Release only when it holds the Job's Part, and refuses a season pack. A multi-episode Release is taken when every other Part it holds is still wanted (not `skipped`, not `available`), but the file is recorded against the Job's Part only.
+**Over:** a Job covering several Parts now.
+**Because:** a Job, its step results and `job::apply` are built around one `part_id`; widening them is its own change (#118). Single episodes cover a running show week by week.
+**Revisit if:** #118 lands, or back catalogues sit unfound because only packs are seeded.
+
+### Show refresh times live in memory
+**Chose:** the worker remembers when it last refreshed each matched show in memory, refreshing each once per `engine.refresh_interval_hours` (24), paced with matches through the same spacing. After a restart every show is due once more.
+**Over:** a table of refresh times.
+**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. Ended shows are refreshed as often as running ones until the metadata says which is which (#119).
+**Revisit if:** restarts are frequent and libraries large enough that the round after one matters.

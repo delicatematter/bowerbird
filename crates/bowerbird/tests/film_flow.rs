@@ -118,11 +118,10 @@ async fn a_film_want_is_matched_decided_fetched_and_placed() {
         // Matching goes through want_match here, not the schedule.
         metadata_source: Arc::new(FakeMetadataSource::default()),
         indexers,
-        parser: Arc::new(bowerbird_parser::FilmParser),
         profiles,
         download_client: Some(client.clone()),
         processors: Vec::new(),
-        matcher: Arc::new(bowerbird_library::FilmMatcher),
+        matcher: Arc::new(bowerbird_library::KindMatcher),
         placer: Arc::new(bowerbird_placer::FilePlacer),
     };
     let engine = |shadow: bool| {

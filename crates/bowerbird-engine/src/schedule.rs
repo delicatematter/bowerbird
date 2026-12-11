@@ -60,6 +60,11 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts.saturating_sub(1)))
 }
 
+/// When a matched show is due for a refresh; never refreshed by this process: at once.
+pub(crate) fn refresh_due_at(refreshed_at: Option<i64>, interval: i64) -> i64 {
+    refreshed_at.map_or(0, |at| at.saturating_add(interval))
+}
+
 /// The due items, most overdue first.
 pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>) -> Vec<T> {
     let mut due: Vec<(i64, T)> = items
@@ -270,6 +275,18 @@ mod tests {
         assert_eq!(match_due_at(0, 1, backoff), HOUR);
         assert_eq!(match_due_at(0, 3, backoff), 4 * HOUR);
         assert_eq!(match_due_at(0, 0, backoff), HOUR, "never below the first");
+    }
+
+    #[test]
+    fn shows_refresh_once_per_interval_never_refreshed_first() {
+        let interval = 24 * HOUR;
+        let shows = [
+            ("yesterday", Some(refresh_due_at(Some(0), interval))),
+            ("never", Some(refresh_due_at(None, interval))),
+            ("just now", Some(refresh_due_at(Some(20 * HOUR), interval))),
+        ];
+        assert_eq!(due(24 * HOUR, shows), ["never", "yesterday"]);
+        assert_eq!(due(HOUR, shows), ["never"]);
     }
 
     #[test]

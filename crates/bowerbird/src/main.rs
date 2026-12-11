@@ -112,11 +112,10 @@ fn plugins(
     Plugins {
         metadata_source,
         indexers,
-        parser: Arc::new(bowerbird_parser::FilmParser),
         profiles,
         download_client,
         processors: Vec::new(),
-        matcher: Arc::new(bowerbird_library::FilmMatcher),
+        matcher: Arc::new(bowerbird_library::KindMatcher),
         placer: Arc::new(bowerbird_placer::FilePlacer),
     }
 }

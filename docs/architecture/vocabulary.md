@@ -61,7 +61,7 @@ Pausing, resuming or cancelling twice changes nothing.
 
 **Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a pending Want on its own, with the reason and the candidates for an agent to pick from.
 
-**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`.
+**Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted; existing Parts keep their state. A Title is addressed through its Want, as in `want_match`. The worker refreshes each matched show every `engine.refresh_interval_hours`.
 
 ## Part states
 
@@ -129,7 +129,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`. |
+| Naming scheme | `NamingScheme`, `NamingToken` | `naming` | A Library's templates for where a placed file goes: `folder` and `file`, and for an episode `folder`, `season_folder` and `episode_file`, with tokens `{title}`, `{year}`, `{quality}`, `{edition}`, `{season}`, `{number}`. |
 | Library path | `LibraryPath` | `path` | A path inside a Library, relative to its root. Not `Library.path`, which is the Library's absolute root. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retire` | `replaced_by` | A media file is live until an upgrade replaces it; the replaced row stays, its file is removed. |
 | Adopt | `Adopted` | `adopted` | Record a file already in a Library as a media file, creating its Title and Part when none match. |
@@ -146,7 +146,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Rule | `Rule` | `rule` | Accept, reject or score a Release. A Profile's ordered list is the rule chain. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
-| Matcher | `Matcher` | `matcher` | Files to Parts. |
+| Matcher | `Matcher` | `matcher` | Files to Parts. `FilmMatcher` for films, `EpisodeMatcher` for every show Kind; `KindMatcher` picks one by the Title's Kind. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
 | Sink | `Sink` | `sink` | Send Events out. The trait is `bowerbird_events::Sink`, not in `bowerbird_core::plugin`. |
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Not the Cargo workspace. |
@@ -162,7 +162,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Title query | `TitleQuery` | | What a Metadata source is asked: Kind, name, year. |
 | Title metadata | `TitleMetadata`, `PartMetadata` | | What a Metadata source knows about a Title and each of its Parts. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
-| Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids. |
+| Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, or air date for a daily show. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release, the Title and the Profile. |
 | Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |

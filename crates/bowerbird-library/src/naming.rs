@@ -2,7 +2,7 @@
 
 use bowerbird_core::library::Segment;
 use bowerbird_core::{
-    Modifier, NamingScheme, NamingToken, ParsedRelease, Quality, Resolution, Source, Title,
+    Modifier, NamingScheme, NamingToken, ParsedRelease, Part, Quality, Resolution, Source, Title,
 };
 
 use crate::media_file::LibraryPath;
@@ -11,20 +11,35 @@ use crate::media_file::LibraryPath;
 #[error("invalid naming template: {0}")]
 pub struct NamingError(String);
 
-/// `<folder>/<file>.<extension>`, relative to the Library's root. `parsed` is the placed
-/// file's Release, for quality and edition.
+/// `<folder>/<file>.<extension>`, or `<folder>/<season_folder>/<episode_file>.<extension>`
+/// for a Part with a season; relative to the Library's root. `parsed` is the placed file's
+/// Release, for quality and edition.
 pub fn placed_path(
     scheme: &NamingScheme,
     title: &Title,
+    part: &Part,
     parsed: &ParsedRelease,
     extension: &str,
 ) -> Result<LibraryPath, NamingError> {
-    let folder = render(&scheme.folder, title, parsed)?;
-    let file = render(&scheme.file, title, parsed)?;
+    let render = |template: &str| render(template, title, part, parsed);
+    let folder = render(&scheme.folder)?;
+    if part.season.is_some() {
+        let season = render(&scheme.season_folder)?;
+        let file = render(&scheme.episode_file)?;
+        return Ok(LibraryPath::new(format!(
+            "{folder}/{season}/{file}.{extension}"
+        )));
+    }
+    let file = render(&scheme.file)?;
     Ok(LibraryPath::new(format!("{folder}/{file}.{extension}")))
 }
 
-fn render(template: &str, title: &Title, parsed: &ParsedRelease) -> Result<String, NamingError> {
+fn render(
+    template: &str,
+    title: &Title,
+    part: &Part,
+    parsed: &ParsedRelease,
+) -> Result<String, NamingError> {
     let segments = NamingScheme::segments(template).map_err(NamingError)?;
     let mut text = String::new();
     for segment in segments {
@@ -44,6 +59,16 @@ fn render(template: &str, title: &Title, parsed: &ParsedRelease) -> Result<Strin
             Segment::Token(NamingToken::Edition) => {
                 if let Some(edition) = &parsed.edition {
                     text.push_str(&safe(edition));
+                }
+            }
+            Segment::Token(NamingToken::Season) => {
+                if let Some(season) = part.season {
+                    text.push_str(&format!("{season:02}"));
+                }
+            }
+            Segment::Token(NamingToken::Number) => {
+                if let Some(number) = part.number {
+                    text.push_str(&format!("{number:02}"));
                 }
             }
         }
@@ -108,10 +133,10 @@ fn tidy(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::TitleId;
-    use bowerbird_core::plugin::Parser;
-    use bowerbird_core::{ExternalIds, Kind};
-    use bowerbird_parser::FilmParser;
+    use bowerbird_core::id::{PartId, TitleId};
+    use bowerbird_core::plugin::{Parser, ReleaseDates};
+    use bowerbird_core::{ExternalIds, Kind, PartState};
+    use bowerbird_parser::{FilmParser, SeriesParser};
 
     use super::*;
 
@@ -123,6 +148,37 @@ mod tests {
             year,
             ids: ExternalIds::default(),
         }
+    }
+
+    fn part(season: Option<u32>, number: Option<u32>) -> Part {
+        Part {
+            id: PartId::new(1),
+            title_id: TitleId::new(1),
+            state: PartState::Missing,
+            season,
+            number,
+            release_dates: ReleaseDates::default(),
+        }
+    }
+
+    #[test]
+    fn an_episode_goes_in_its_season_folder() {
+        let parsed = SeriesParser.parse("Severance.S02E05.1080p.WEB-DL.DDP5.1.H.264-GROUP");
+        let severance = Title {
+            kind: Kind::Series,
+            ..title("Severance", Some(2022))
+        };
+        let path = placed_path(
+            &NamingScheme::default(),
+            &severance,
+            &part(Some(2), Some(5)),
+            &parsed,
+            "mkv",
+        );
+        assert_eq!(
+            path.unwrap().as_str(),
+            "Severance (2022)/Season 02/Severance - S02E05 [WEBDL-1080p].mkv"
+        );
     }
 
     #[test]
@@ -154,7 +210,14 @@ mod tests {
         ];
         for (name, year, release, extension, expected) in cases {
             let parsed = FilmParser.parse(release);
-            let path = placed_path(&scheme, &title(name, year), &parsed, extension).unwrap();
+            let path = placed_path(
+                &scheme,
+                &title(name, year),
+                &part(None, None),
+                &parsed,
+                extension,
+            )
+            .unwrap();
             assert_eq!(path.as_str(), expected, "{release}");
         }
     }
@@ -162,7 +225,13 @@ mod tests {
     #[test]
     fn a_name_that_renders_empty_is_refused() {
         let parsed = FilmParser.parse("x.mkv");
-        let path = placed_path(&NamingScheme::default(), &title("..", None), &parsed, "mkv");
+        let path = placed_path(
+            &NamingScheme::default(),
+            &title("..", None),
+            &part(None, None),
+            &parsed,
+            "mkv",
+        );
         assert!(path.is_err(), "{path:?}");
     }
 
@@ -171,9 +240,16 @@ mod tests {
         let scheme = NamingScheme {
             folder: "{title} ({year})".into(),
             file: "{title} ({year}) {edition} [{quality}]".into(),
+            ..NamingScheme::default()
         };
         let parsed = FilmParser.parse("Blade.Runner.1982.Final.Cut.1080p.BluRay.x264-GROUP");
-        let path = placed_path(&scheme, &title("Blade Runner", Some(1982)), &parsed, "mkv");
+        let path = placed_path(
+            &scheme,
+            &title("Blade Runner", Some(1982)),
+            &part(None, None),
+            &parsed,
+            "mkv",
+        );
         assert_eq!(
             path.unwrap().as_str(),
             "Blade Runner (1982)/Blade Runner (1982) Final Cut [Bluray-1080p].mkv"

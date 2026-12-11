@@ -3,18 +3,18 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
-    DownloadClient, IndexerProtocol, Matcher, MetadataSource, Parser, Placer, Processor,
+    DownloadClient, IndexerProtocol, Matcher, MetadataSource, Placer, Processor,
 };
 use bowerbird_rules::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
-/// Fetch with the reason recorded, so shadow mode runs without one.
+/// Fetch with the reason recorded, so shadow mode runs without one. The Parser is not one:
+/// `bowerbird_parser::for_kind` picks it by the Title's Kind.
 #[derive(Clone)]
 pub struct Plugins {
     /// Matches pending Wants on the worker's schedule.
     pub metadata_source: Arc<dyn MetadataSource>,
     pub indexers: Arc<dyn Indexers>,
-    pub parser: Arc<dyn Parser>,
     pub profiles: Profiles,
     pub download_client: Option<Arc<dyn DownloadClient>>,
     pub processors: Vec<Named<dyn Processor>>,

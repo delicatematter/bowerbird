@@ -24,7 +24,6 @@ use bowerbird_core::{
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Named, Plugins, Stage, StepOutcome, StepResult,
 };
-use bowerbird_parser::FilmParser;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
@@ -133,7 +132,6 @@ fn harness(shadow: bool, processors: bool) -> Harness {
             release("Dune.2021.CAM-X"),
             release("Dune.2021.1080p.WEB-DL-GROUP"),
         ]),
-        parser: Arc::new(FilmParser),
         profiles: profiles(),
         download_client: Some(client.clone()),
         processors: if processors {
@@ -393,7 +391,6 @@ async fn a_restart_resumes_a_download() {
         Plugins {
             metadata_source: metadata_source(),
             indexers: no_indexers(),
-            parser: Arc::new(FilmParser),
             profiles: profiles(),
             download_client: Some(h.client.clone()),
             processors: vec![Named {
@@ -465,7 +462,6 @@ async fn a_failed_processor_needs_help() {
         Plugins {
             metadata_source: metadata_source(),
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            parser: Arc::new(FilmParser),
             profiles: profiles(),
             download_client: Some(h.client.clone()),
             processors: vec![Named {
@@ -662,7 +658,6 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
         h.bus.clone(),
         Plugins {
             indexers,
-            parser: Arc::new(FilmParser),
             profiles: profiles(),
             download_client: Some(h.client.clone()),
             processors: Vec::new(),
@@ -727,5 +722,143 @@ async fn upgrades_climb_to_the_cutoff_and_retire_the_old_file() {
     assert!(
         engine.search(want_id).await.unwrap().is_empty(),
         "searched past the cutoff"
+    );
+}
+
+fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
+    let episode = |number| PartMetadata {
+        season: Some(1),
+        number: Some(number),
+        name: None,
+        release_dates: ReleaseDates {
+            air: Some("2022-02-18".into()),
+            ..ReleaseDates::default()
+        },
+    };
+    Arc::new(FakeMetadataSource {
+        titles: vec![TitleMetadata {
+            kind: Kind::Series,
+            name: "Severance".into(),
+            year: Some(2022),
+            ids: ExternalIds {
+                tmdb_id: Some(95_396),
+                tvdb_id: Some(371_980),
+                ..ExternalIds::default()
+            },
+            parts: (1..=episodes).map(episode).collect(),
+        }],
+    })
+}
+
+/// Issues #89 and #84: the worker matches a show, searches its one episode by season and
+/// number, takes the Release that holds it, and places it in its season folder. A refresh
+/// later adds the episode announced since.
+#[tokio::test]
+async fn a_show_episode_goes_from_want_to_its_season_folder() {
+    let h = harness(false, false);
+    let indexer = Arc::new(FakeIndexerProtocol::new(vec![
+        release("Severance.S01E02.1080p.WEB-DL-GROUP"),
+        release("Severance.S01.1080p.WEB-DL-GROUP"),
+        release("Severance.S01E01.1080p.WEB-DL-GROUP"),
+        release("Severance.S01E01.CAM-X"),
+    ]));
+    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
+    let shows = |metadata_source, shadow| {
+        let settings = EngineSettings {
+            shadow,
+            workspace_dir: h._dir.path().join("workspaces"),
+            start_spacing_seconds: 1,
+            ..EngineSettings::default()
+        };
+        let all = all.clone();
+        let plugins = Plugins {
+            metadata_source,
+            indexers: Arc::new(move || all.clone()),
+            profiles: profiles(),
+            download_client: Some(h.client.clone()),
+            processors: Vec::new(),
+            matcher: Arc::new(bowerbird_library::KindMatcher),
+            placer: h.placer.clone(),
+        };
+        let library = Library {
+            path: PathBuf::from("/shows"),
+            naming: Default::default(),
+            storage: Storage::default(),
+        };
+        let libraries = watch::channel(Arc::new(BTreeMap::from([(
+            LibraryId::new("shows"),
+            library,
+        )])));
+        Engine::new(
+            settings,
+            h.store.clone(),
+            h.bus.clone(),
+            plugins,
+            libraries.1,
+        )
+    };
+    let engine = shows(severance(1), false);
+    let bus = h.bus.clone();
+    let want = h
+        .store
+        .call(move |connection| {
+            let input = NewWant {
+                kind: Kind::Series,
+                name: "Severance".into(),
+                year: Some(2022),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+                library_id: LibraryId::new("shows"),
+            };
+            want::add(connection, &bus, input)
+        })
+        .await
+        .unwrap();
+
+    engine.schedule().await;
+    assert_eq!(h.want_state(want.id).await, WantState::Active, "matched");
+    engine.tick().await.unwrap();
+    let query = &indexer.queries()[0];
+    assert_eq!((query.season, query.number), (Some(1), Some(1)));
+    assert_eq!(query.ids.tvdb_id, Some(371_980));
+    let added = h.client.added();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "Severance.S01E01.1080p.WEB-DL-GROUP");
+
+    let file = |path: &str, bytes| DownloadFile {
+        path: PathBuf::from(path),
+        bytes,
+    };
+    h.client.complete(
+        &ClientDownloadId::new("fake-1"),
+        vec![
+            file("/downloads/Severance.S01E01/sample.mkv", 10),
+            file("/downloads/Severance.S01E01/Severance.S01E01.mkv", 1000),
+        ],
+    );
+    engine.tick().await.unwrap();
+    assert_eq!(h.part_state(want.id).await, PartState::Available);
+    assert_eq!(
+        h.placer.destinations()[0].as_path(),
+        PathBuf::from("/shows/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
+    );
+
+    // E02 announced since: the Scope's `future` wants it, so the worker searches it.
+    shows(severance(2), true).schedule().await;
+    let title_id = want.title.id;
+    let parts = h
+        .store
+        .call(move |c| want::parts(c, title_id))
+        .await
+        .unwrap();
+    let states: Vec<(Option<u32>, PartState)> = parts.iter().map(|p| (p.number, p.state)).collect();
+    assert_eq!(
+        states,
+        [
+            (Some(1), PartState::Available),
+            (Some(2), PartState::Searching)
+        ]
     );
 }

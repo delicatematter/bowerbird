@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,8 +9,8 @@ use bowerbird_core::plugin::{
     SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, KindReceiver, Library, OperationError, Part, PartState, Release,
-    Title, Want, WantState, date,
+    ErrorKind, Event, EventBus, Kind, KindReceiver, Library, OperationError, Part, PartState,
+    Release, Title, Want, WantState, date,
 };
 use bowerbird_library::{MediaFile, NewMediaFile, media_file, naming};
 use bowerbird_rules::OnDisk;
@@ -17,7 +18,7 @@ use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify};
 
-use crate::decide::{self, Judged};
+use crate::decide::{self, Judged, Wanted};
 use crate::engine_settings::EngineSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
@@ -38,7 +39,10 @@ struct Inner {
     libraries: KindReceiver<Library>,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
+    /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
+    /// When this process last refreshed each show, Unix seconds.
+    refreshed: Mutex<HashMap<WantId, i64>>,
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -66,6 +70,7 @@ impl Engine {
             inner: Arc::new(Inner {
                 search_pacer: Mutex::new(settings.pacer()),
                 match_pacer: Mutex::new(settings.pacer()),
+                refreshed: Mutex::default(),
                 settings,
                 store,
                 bus,
@@ -138,6 +143,9 @@ impl Engine {
         let now = bowerbird_core::date::now_seconds();
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
+        }
+        if let Err(error) = self.refresh_shows(now).await {
+            tracing::error!(%error, "refreshing shows");
         }
         if let Err(error) = self.search_due(now).await {
             tracing::error!(%error, "searching due Parts");
@@ -230,6 +238,71 @@ impl Engine {
             .store
             .call(move |c| match_attempt::record(c, want_id, &reason, &candidates))
             .await
+    }
+
+    async fn refresh_shows(&self, now: i64) -> Result<(), StoreError> {
+        let mut pacer = self.inner.match_pacer.lock().await;
+        if !pacer.ready(now) {
+            return Ok(());
+        }
+        let interval = self.inner.settings.refresh_interval();
+        let shows = self.inner.store.call(|c| want::matched_shows(c)).await?;
+        let mut refreshed = self.inner.refreshed.lock().await;
+        refreshed.retain(|id, _| shows.iter().any(|want| want.id == *id));
+        let due = schedule::due(
+            now,
+            shows.into_iter().map(|want| {
+                let at = schedule::refresh_due_at(refreshed.get(&want.id).copied(), interval);
+                (want, Some(at))
+            }),
+        );
+        drop(refreshed);
+        let taken = pacer.take(now, due.len());
+        drop(pacer);
+        for want in due.into_iter().take(taken) {
+            self.refresh_show(want, now).await?;
+        }
+        Ok(())
+    }
+
+    /// A failed lookup waits a whole interval too, so a source that is down is not asked
+    /// at every spacing.
+    async fn refresh_show(&self, want: Want, now: i64) -> Result<(), StoreError> {
+        let want_id = want.id;
+        self.inner.refreshed.lock().await.insert(want_id, now);
+        let metadata = match self
+            .inner
+            .plugins
+            .metadata_source
+            .lookup(want.title.kind, &want.title.ids)
+            .await
+        {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                tracing::warn!(%want_id, %error, "refreshing a show");
+                return Ok(());
+            }
+        };
+        let today = date::today();
+        let refreshed = self
+            .inner
+            .store
+            .call(move |c| want::refresh_title(c, want_id, &metadata, &today))
+            .await;
+        match refreshed {
+            Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => Ok(()),
+            Ok(refreshed) => {
+                tracing::info!(%want_id, added = refreshed.added.len(),
+                    redated = refreshed.redated.len(), "refreshed a show");
+                Ok(())
+            }
+            // Cancelled or reset to pending meanwhile.
+            Err(StoreError::Conflict(reason)) => {
+                tracing::info!(%want_id, %reason, "show not refreshed");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
@@ -389,7 +462,7 @@ impl Engine {
             (Some(reason), ..) => self.cancel(job, reason).await,
             _ if want.state == WantState::Paused => return Ok(Advanced::Waiting),
             (_, Stage::Search | Stage::Decide, _, _) => {
-                Some(self.search_and_decide(job, &want).await)
+                Some(self.search_and_decide(job, &want, &part).await)
             }
             (_, Stage::Fetch, Some(release), None) => self.fetch(release).await,
             (_, Stage::Fetch, _, Some(id)) => self.watch(id).await,
@@ -428,15 +501,10 @@ impl Engine {
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
     /// results of a half-done run were never written.
-    async fn search_and_decide(&self, job: &Job, want: &Want) -> Transition {
+    async fn search_and_decide(&self, job: &Job, want: &Want, part: &Part) -> Transition {
         let plugins = &self.inner.plugins;
         let title = &want.title;
-        let query = SearchQuery {
-            kind: title.kind,
-            name: title.name.clone(),
-            year: title.year,
-            ids: title.ids.clone(),
-        };
+        let query = search_query(title, part);
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let indexers = plugins.indexers.indexers();
@@ -481,9 +549,14 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        let part_id = job.part_id;
-        let on_disk = match self.inner.store.call(move |c| on_disk(c, part_id)).await {
-            Ok(on_disk) => on_disk,
+        let (part_id, title_id) = (job.part_id, title.id);
+        let read = self
+            .inner
+            .store
+            .call(move |c| Ok((on_disk(c, part_id)?, want::parts(c, title_id)?)))
+            .await;
+        let (on_disk, parts) = match read {
+            Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
@@ -495,15 +568,20 @@ impl Engine {
             }
         };
         let found = releases.len();
-        let parser = Arc::clone(&plugins.parser);
-        let decide_title = title.clone();
+        let parser = bowerbird_parser::for_kind(title.kind);
+        let (decide_title, decide_part) = (title.clone(), part.clone());
         // Script Rules are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
+            let wanted = Wanted {
+                title: &decide_title,
+                part: &decide_part,
+                parts: &parts,
+            };
             decide::decide(
-                parser.as_ref(),
+                parser,
                 &profile,
                 &chain,
-                &decide_title,
+                &wanted,
                 on_disk.as_ref(),
                 releases,
             )
@@ -850,16 +928,17 @@ impl Engine {
             return Err(steps);
         };
         // The Release names quality and edition better than a file inside it.
+        let parser = bowerbird_parser::for_kind(title.kind);
         let parsed = match release_name {
-            Some(name) => plugins.parser.parse(name),
-            None => plugins
-                .parser
-                .parse(&file.path.file_name().unwrap_or_default().to_string_lossy()),
+            Some(name) => parser.parse(name),
+            None => parser.parse(&file.path.file_name().unwrap_or_default().to_string_lossy()),
         };
         let extension = file.path.extension().and_then(|e| e.to_str());
         let placed_path = match extension {
-            Some(extension) => naming::placed_path(&library.naming, title, &parsed, extension)
-                .map_err(|error| error.to_string()),
+            Some(extension) => {
+                naming::placed_path(&library.naming, title, &part, &parsed, extension)
+                    .map_err(|error| error.to_string())
+            }
             None => Err(format!("{} has no extension", file.path.display())),
         };
         let placed_path = match placed_path {
@@ -999,6 +1078,21 @@ impl Engine {
                 tracing::warn!(path = %path.display(), %error, "removing a replaced media file");
             }
         }
+    }
+}
+
+/// A show's Part by its season and number, or a daily show's by its air date: what
+/// release names give for it.
+fn search_query(title: &Title, part: &Part) -> SearchQuery {
+    let daily = title.kind == Kind::DailyShow && part.release_dates.air.is_some();
+    SearchQuery {
+        kind: title.kind,
+        name: title.name.clone(),
+        year: title.year,
+        ids: title.ids.clone(),
+        season: part.season.filter(|_| !daily),
+        number: part.number.filter(|_| !daily),
+        air_date: part.release_dates.air.clone().filter(|_| daily),
     }
 }
 

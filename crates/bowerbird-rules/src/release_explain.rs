@@ -1,10 +1,9 @@
 use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
-use bowerbird_core::plugin::{Candidate, Parser, Verdict};
+use bowerbird_core::plugin::{Candidate, Verdict};
 use bowerbird_core::{
     CallContext, DownloadLink, ErrorKind, ExternalIds, Kind, Operation, OperationError,
     ParsedRelease, Profile, Registry, RegistryError, Release, Title,
 };
-use bowerbird_parser::FilmParser;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -24,10 +23,13 @@ pub fn register(registry: &mut Registry, profiles: &Profiles) -> Result<(), Regi
 pub struct ReleaseExplainInput {
     /// A Profile in Config, or a built-in one: `4k-preferred`, `1080p`, `any`.
     pub profile: ProfileId,
-    /// The film the releases are wanted for.
+    /// The film or show the releases are wanted for.
     pub title: String,
     #[serde(default)]
     pub year: Option<u16>,
+    /// How to read the names; `film` when absent.
+    #[serde(default)]
+    pub kind: Option<Kind>,
     pub releases: Vec<ReleaseInput>,
     /// The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
     /// Given, each Release says whether it is an upgrade over it.
@@ -75,7 +77,7 @@ pub struct ReleaseExplain {
 
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
-    const DESCRIPTION: &'static str = "Rank release names for a film against a Profile, with \
+    const DESCRIPTION: &'static str = "Rank release names for a film or show against a Profile, with \
         every Rule's verdict, score and reason, and why each release lost. Given the name of \
         the file on disk, also whether each release is an upgrade over it.";
     const READ_ONLY: bool = true;
@@ -106,16 +108,18 @@ fn explain(
     profile: &Profile,
     input: &ReleaseExplainInput,
 ) -> Result<Vec<ExplainedRelease>, OperationError> {
+    let kind = input.kind.unwrap_or(Kind::Film);
+    let parser = bowerbird_parser::for_kind(kind);
     // Not stored: the Title exists only for this explanation.
     let title = Title {
         id: TitleId::new(0),
-        kind: Kind::Film,
+        kind,
         name: input.title.clone(),
         year: input.year,
         ids: ExternalIds::default(),
     };
     let on_disk = input.on_disk_name.as_deref().map(|name| {
-        let parsed = FilmParser.parse(name);
+        let parsed = parser.parse(name);
         OnDisk {
             quality: parsed.quality,
             revision: parsed.revision,
@@ -135,7 +139,7 @@ fn explain(
             ids: ExternalIds::default(),
             info_url: None,
         };
-        let parsed = FilmParser.parse(&release.name);
+        let parsed = parser.parse(&release.name);
         let decision = chain.decide(&Candidate {
             release: &release,
             parsed: &parsed,
@@ -229,6 +233,7 @@ mod tests {
             profile: ProfileId::new("test"),
             title: title.to_owned(),
             year: Some(year),
+            kind: None,
             releases: names
                 .iter()
                 .map(|name| ReleaseInput {

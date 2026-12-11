@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::film_matcher::{FilmMatcher, Unmatchable, is_disc_folder, is_film_video};
+use crate::film_matcher::{FilmMatcher, Unmatchable, is_disc_folder, is_video};
 use crate::media_file::{self, Adopted, Adoption, Found, LibraryPath};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -163,7 +163,7 @@ fn walk(root: &Path, matcher: FilmMatcher) -> Result<Walked, WalkError> {
         };
         if entry.is_dir {
             folder(root, name, matcher, &mut walked);
-        } else if is_film_video(Path::new(name)) {
+        } else if is_video(Path::new(name)) {
             let path = LibraryPath::new(name);
             match matcher.identify(None, name) {
                 Ok(film) => walked.found.push(Found {
@@ -194,7 +194,7 @@ fn folder(root: &Path, name: &str, matcher: FilmMatcher, walked: &mut Walked) {
         .into_iter()
         .filter(|entry| {
             let path = Path::new(&entry.name);
-            !entry.is_dir && is_film_video(path)
+            !entry.is_dir && is_video(path)
         })
         .collect();
     // Largest first: that one is the film, any other is a second cut or a stray.

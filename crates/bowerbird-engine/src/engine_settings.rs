@@ -44,6 +44,9 @@ pub struct EngineSettings {
     pub upgrade_interval_hours: u64,
     /// The most that wait grows to.
     pub upgrade_max_interval_hours: u64,
+    /// How often the worker asks the metadata source again about each matched show, for
+    /// newly announced episodes and changed air dates. Paced with matches.
+    pub refresh_interval_hours: u64,
 }
 
 impl Default for EngineSettings {
@@ -60,6 +63,7 @@ impl Default for EngineSettings {
             start_spacing_seconds: 60,
             upgrade_interval_hours: 24,
             upgrade_max_interval_hours: 7 * 24,
+            refresh_interval_hours: 24,
         }
     }
 }
@@ -83,6 +87,10 @@ impl EngineSettings {
 
     pub(crate) fn match_backoff(&self) -> Backoff {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
+    }
+
+    pub(crate) fn refresh_interval(&self) -> i64 {
+        seconds(self.refresh_interval_hours.saturating_mul(3600)).max(1)
     }
 
     /// Spaced starts, as many per poll as the spacing allows.

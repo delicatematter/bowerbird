@@ -113,7 +113,7 @@ impl FilmMatcher {
 }
 
 /// A video that is not a sample or another extra (`-trailer`, `-featurette`, …).
-pub fn is_film_video(path: &Path) -> bool {
+pub fn is_video(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str());
     let video =
         extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
@@ -139,7 +139,7 @@ impl Matcher for FilmMatcher {
         let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
             return Vec::new();
         };
-        let films = files.iter().filter(|file| is_film_video(&file.path));
+        let films = files.iter().filter(|file| is_video(&file.path));
         let largest = films.max_by_key(|file| file.bytes);
         largest
             .map(|file| FileMatch {
@@ -315,9 +315,9 @@ mod tests {
         ] {
             assert!(!is_extra(Path::new(film)), "{film}");
         }
-        assert!(is_film_video(Path::new("a.MKV")), "case");
-        assert!(!is_film_video(Path::new("a.nfo")), "nfo");
-        assert!(!is_film_video(Path::new("a.srt")), "srt");
+        assert!(is_video(Path::new("a.MKV")), "case");
+        assert!(!is_video(Path::new("a.nfo")), "nfo");
+        assert!(!is_video(Path::new("a.srt")), "srt");
     }
 
     #[test]

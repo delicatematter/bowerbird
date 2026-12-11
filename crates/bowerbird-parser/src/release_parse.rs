@@ -1,12 +1,8 @@
-use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
     CallContext, Kind, Operation, OperationError, ParsedRelease, Registry, RegistryError,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-
-use crate::film::FilmParser;
-use crate::series::SeriesParser;
 
 pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
     registry.register(ReleaseParse)?;
@@ -37,9 +33,6 @@ impl Operation for ReleaseParse {
         _: CallContext,
         input: ReleaseParseInput,
     ) -> Result<ParsedRelease, OperationError> {
-        Ok(match input.kind {
-            None | Some(Kind::Film) => FilmParser.parse(&input.name),
-            Some(Kind::Series | Kind::DailyShow | Kind::Anime) => SeriesParser.parse(&input.name),
-        })
+        Ok(crate::for_kind(input.kind.unwrap_or(Kind::Film)).parse(&input.name))
     }
 }

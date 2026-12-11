@@ -310,6 +310,9 @@ mod tests {
             name: "Dune".into(),
             year: Some(2021),
             ids: ExternalIds::default(),
+            season: None,
+            number: None,
+            air_date: None,
         };
         let found = indexer.search(&query).await.unwrap();
         let id = download_client.add(&found[0]).await.unwrap();
