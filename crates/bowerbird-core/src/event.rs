@@ -101,7 +101,7 @@ pub enum Event {
         by: String,
         changes: Vec<ConfigChange>,
     },
-    /// `settings_save` saved these settings; they apply at the next start.
+    /// `settings_save` saved these settings; one that changes a running value restarts `serve`.
     SettingsSaved {
         /// The Caller, as `Caller` displays.
         by: String,
