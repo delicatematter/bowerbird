@@ -13,6 +13,12 @@ export type Adopted = {
 
 export type AllWord = "all";
 
+/**
+ * Radarr's or Sonarr's API key. Held only for one call or one run: it never serializes,
+ * and debug-prints without its value.
+ */
+export type ApiKey = string;
+
 export type AttemptFile = {
   path: LibraryPath;
   root_id: RootId;
@@ -364,6 +370,28 @@ export type HardcodedSubs = "generic" | {
 };
 
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
+
+/** What a run did, or has done so far. */
+export type ImportCounts = {
+  /** Films and shows brought in so far. */
+  done: number;
+  files_adopted: number;
+  /** Already in the Library. */
+  files_known: number;
+  /** Recorded by the source, not on disk. */
+  files_not_found: number;
+  /** Under no Root: counted, never moved. */
+  files_outside: number;
+  films: number;
+  shows: number;
+  /** Removed here, without ids, or unmonitored with nothing on disk. */
+  skipped: number;
+  tags_added: number;
+  titles_added: number;
+  /** Titles given the Profile, with nothing missing, or set never to upgrade. */
+  titles_set: number;
+  wants_added: number;
+};
 
 /** An Indexer's id: its Config item's name. */
 export type IndexerId = string;
@@ -805,19 +833,16 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
-  name: "takeover_applied";
-  /** Unmonitored Titles in the Library set to never upgrade. */
-  never_upgrade: number;
-  /** Unmonitored, or removed from the Library. */
-  skipped: number;
-  /** Every Title and Want it changed, so open pages can tell. */
-  title_ids: TitleId[];
-  /** Titles in the Library that got a Profile or follow choice. */
+  files_adopted: number;
+  files_outside: number;
+  films: number;
+  name: "import_finished";
+  shows: number;
+  tags_added: number;
+  titles_added: number;
+  /** Given the Profile, or set never to upgrade. */
   titles_set: number;
-  unchanged: number;
-  want_ids: WantId[];
   wants_added: number;
-  wants_changed: number;
 });
 
 export type MatchAttempt = {
@@ -1563,6 +1588,17 @@ export type SiteResponse = {
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
+/** What one source holds. */
+export type SourceFound = {
+  files: number;
+  /** Files under no Root of the Library. */
+  outside: number;
+  /** Films or shows. */
+  titles: number;
+  /** Monitored with something it has no file of. */
+  wanted: number;
+};
+
 /** The file a Placement reads. Never written. */
 export type SourcePath = string;
 
@@ -1689,48 +1725,6 @@ export type Tag = string;
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
 
-/** What applying does to one item. */
-export type TakeoverAction = "unmonitored" | "never_upgrade" | "removed" | "no_ids" | "unchanged" | "title_set" | "want_add" | "want_change";
-
-/** What a Takeover did, or for a plan would do. */
-export type TakeoverCounts = {
-  /** Unmonitored Titles in the Library set to never upgrade. */
-  never_upgrade: number;
-  /** Unmonitored, removed or without ids. */
-  skipped: number;
-  titles_set: number;
-  unchanged: number;
-  wants_added: number;
-  wants_changed: number;
-};
-
-/** One film or show a source holds, and what applying does with it. */
-export type TakeoverItem = {
-  action: TakeoverAction;
-  ids: ExternalIds;
-  kind: Kind;
-  /**
-   * Monitored Parts not in the Library: a film's 1 or 0, a show's episodes. 0 when
-   * unmonitored.
-   */
-  missing: number;
-  monitored: boolean;
-  name: string;
-  /** The Bowerbird Profile it maps to; none for an unmonitored item. */
-  profile_id: ProfileId | null;
-  /** The source's quality profile. */
-  quality_profile: string;
-  /** A show's monitored seasons and episodes; `future` is whether new ones are followed. */
-  scope: Scope | null;
-  source: TakeoverSource;
-  /** The Title in the Library with one of its ids. */
-  title_id: TitleId | null;
-  year: number | null;
-};
-
-/** A service whose monitored films or shows `takeover` reads. */
-export type TakeoverSource = "radarr" | "sonarr";
-
 /** A time of day, HH:MM on a 24-hour clock, in schedules.utc_offset. */
 export type TimeOfDay = string;
 
@@ -1753,7 +1747,7 @@ export type Title = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * No Profile on purpose, set by a person or an Import: the Library's
    * `adopted_profile` passes it by.
    */
   never_upgrade: boolean;
@@ -2154,6 +2148,35 @@ export type FeedListOutput = {
   feeds: Feed[];
 };
 
+export type ImportCheckOutput = {
+  radarr: SourceFound | null;
+  sonarr: SourceFound | null;
+};
+
+export type ImportGetOutput = {
+  /** So far while running; zero before the first run. */
+  counts: ImportCounts;
+  /** Why the run stopped short, led by the input field to fix. */
+  error: string | null;
+  finished_at: string | null;
+  /** The first files under no Root, as their source gave them. */
+  outside: string[];
+  running: boolean;
+  started_at: string | null;
+};
+
+export type ImportRunOutput = {
+  /** So far while running; zero before the first run. */
+  counts: ImportCounts;
+  /** Why the run stopped short, led by the input field to fix. */
+  error: string | null;
+  finished_at: string | null;
+  /** The first files under no Root, as their source gave them. */
+  outside: string[];
+  running: boolean;
+  started_at: string | null;
+};
+
 export type IndexerListOutput = {
   indexers: ListedIndexer[];
 };
@@ -2482,7 +2505,7 @@ export type TagAddOutput = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * No Profile on purpose, set by a person or an Import: the Library's
    * `adopted_profile` passes it by.
    */
   never_upgrade: boolean;
@@ -2529,7 +2552,7 @@ export type TagRemoveOutput = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * No Profile on purpose, set by a person or an Import: the Library's
    * `adopted_profile` passes it by.
    */
   never_upgrade: boolean;
@@ -2547,26 +2570,6 @@ export type TagRemoveOutput = {
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
-};
-
-export type TakeoverOutput = {
-  /** False for a plan. */
-  applied: boolean;
-  /** Calls made to Radarr and Sonarr. */
-  calls: number;
-  counts: TakeoverCounts;
-  /** How long the run took, reads included. */
-  elapsed_ms: number;
-  items: TakeoverItem[];
-  /**
-   * Shows whose episodes came from a read in the last ten minutes, their series
-   * unchanged since, instead of a call each.
-   */
-  kept: number;
-  /** The `offset` of the next page; null on the last. */
-  next_offset: number | null;
-  /** Across every page. */
-  total: number;
 };
 
 export type TitleGetOutput = {
@@ -2660,7 +2663,7 @@ export type TitleSetOutput = {
    */
   needs_pick: boolean;
   /**
-   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * No Profile on purpose, set by a person or an Import: the Library's
    * `adopted_profile` passes it by.
    */
   never_upgrade: boolean;
@@ -3111,6 +3114,40 @@ export type EventListInput = {
 
 export type FeedListInput = Record<string, never>;
 
+export type ImportCheckInput = {
+  /** The Profile of what they monitor. Default: wants.default_profile. */
+  profile_id?: ProfileId | null;
+  /** Radarr's Settings > General > API Key. */
+  radarr_api_key?: ApiKey | null;
+  /**
+   * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
+   * Sonarr or both.
+   */
+  radarr_url?: string | null;
+  /** Sonarr's Settings > General > API Key. */
+  sonarr_api_key?: ApiKey | null;
+  /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
+  sonarr_url?: string | null;
+};
+
+export type ImportGetInput = Record<string, never>;
+
+export type ImportRunInput = {
+  /** The Profile of what they monitor. Default: wants.default_profile. */
+  profile_id?: ProfileId | null;
+  /** Radarr's Settings > General > API Key. */
+  radarr_api_key?: ApiKey | null;
+  /**
+   * Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
+   * Sonarr or both.
+   */
+  radarr_url?: string | null;
+  /** Sonarr's Settings > General > API Key. */
+  sonarr_api_key?: ApiKey | null;
+  /** Sonarr's web address, e.g. `http://sonarr:8989`: read for shows. */
+  sonarr_url?: string | null;
+};
+
 export type IndexerListInput = Record<string, never>;
 
 export type IndexerResponseInput = {
@@ -3389,24 +3426,6 @@ export type TagRemoveInput = {
   /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
   title_id: TitleId;
-};
-
-export type TakeoverInput = {
-  /** The Profile for a quality profile not in `profiles`. */
-  default_profile?: ProfileId | null;
-  /** At most this many, 1 to 500. Default 100. */
-  limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
-  offset?: number;
-  /**
-   * Say what applying would do, change nothing. Applying changes every item whatever
-   * the page.
-   */
-  plan?: boolean;
-  /** Their quality profile names to Profile ids, e.g. {"HD-1080p": "1080p"}. */
-  profiles?: Record<string, ProfileId>;
-  /** Leave out to read each source set in settings. */
-  source?: TakeoverSource | null;
 };
 
 export type TitleGetInput = {

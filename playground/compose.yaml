@@ -17,6 +17,8 @@ services:
     environment:
       BOWERBIRD_STUBS_DOWNLOAD_MIN_SECONDS: ${DOWNLOAD_MIN_SECONDS:-60}
       BOWERBIRD_STUBS_DOWNLOAD_MAX_SECONDS: ${DOWNLOAD_MAX_SECONDS:-600}
+      # The files Radarr and Sonarr report, in the media Root, for the import.
+      BOWERBIRD_STUBS_ARR_FILES: /tmp/bowerbird-playground/library/media
     # Bowerbird shares this network namespace, so its ports are published here too.
     ports:
       - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
@@ -28,6 +30,7 @@ services:
       - "127.0.0.1:${SONARR_PORT:-7984}:7984"
     volumes:
       - downloads:/tmp/bowerbird-playground/downloads
+      - library:/tmp/bowerbird-playground/library
 
   bowerbird:
     image: ghcr.io/delicatematter/bowerbird:main
@@ -44,8 +47,6 @@ services:
       BOWERBIRD_TMDB__IMAGE_URL: http://127.0.0.1:${TMDB_PORT:-7980}/t/p/w342
       TMDB_API_KEY: any-key
       JELLYFIN_API_KEY: any-key
-      RADARR_API_KEY: any-key
-      SONARR_API_KEY: any-key
       # The seeded Token: a test value, not a secret.
       PLAYGROUND_TOKEN: bbt_playground-test-token
     volumes:

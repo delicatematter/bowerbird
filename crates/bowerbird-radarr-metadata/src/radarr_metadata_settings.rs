@@ -3,7 +3,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Not `radarr`: that is the person's own Radarr, under `takeover`.
+/// Radarr's public metadata service, not a person's own Radarr.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RadarrMetadataSettings {

@@ -67,18 +67,23 @@ async function step(name, run) {
   console.log(JSON.stringify({ step: name, seconds, stubs, peak_mb: Math.round(peakKb / 102.4) / 10, db_mb: dbMb(), ...extra }));
 }
 
-const takeover = (plan) => () =>
-  call("takeover", { plan, default_profile: "any", profiles: { "HD-1080p": "1080p", "Ultra-HD": "4k-preferred" } }).then(
-    ({ ms, bytes, out }) => ({
-      ms,
-      bytes,
-      total: out.total,
-      counts: out.counts,
-      calls: out.calls,
-      kept: out.kept,
-      elapsed_ms: out.elapsed_ms,
-    }),
-  );
+// Any key: the Stubs take one.
+const sources = () => ({
+  radarr_url: `http://127.0.0.1:${STUBS.radarr}`,
+  radarr_api_key: "rehearsal",
+  sonarr_url: `http://127.0.0.1:${STUBS.sonarr}`,
+  sonarr_api_key: "rehearsal",
+});
+
+const importRun = async () => {
+  await call("import_run", sources());
+  let out;
+  do {
+    await sleep(200);
+    ({ out } = await call("import_get"));
+  } while (out.running);
+  return { counts: out.counts, error: out.error };
+};
 
 const STEPS = {
   scan: () =>
@@ -102,8 +107,7 @@ const STEPS = {
     }
     return { to_last_match_s: Math.round(moved - started) / 1000, matched: out.adopted_matched, waiting: last };
   },
-  takeover_plan: takeover(true),
-  takeover_apply: takeover(false),
+  import: importRun,
   // `feeds:180`: shadow mode, Feeds polling, for that many seconds.
   feeds: (seconds) => sleep(Number(seconds) * 1000).then(() => ({})),
   // `events:30000`: as many Events, tags added and removed four at a time.
@@ -141,7 +145,7 @@ const STEPS = {
     await time("library_unmatched 500", "library_unmatched", { limit: 500 });
     await time("library_unmatched extra_video", "library_unmatched", { reasons: ["extra_video"] });
     await time("warning_list", "warning_list", {});
-    await time("takeover plan", "takeover", { plan: true, default_profile: "any" });
+    await time("import_check", "import_check", sources());
     const shows = (await call("title_list", { kinds: ["show"], limit: 500 })).out.items;
     const longest = shows.reduce((a, b) => (b.parts_out > a.parts_out ? b : a));
     await time("title_get longest show", "title_get", { title_id: longest.title.id });

@@ -64,8 +64,8 @@ impl Trouble {
     }
 }
 
-/// A wanted film that goes wrong: out, not on disk, monitored in Radarr with no file, so a
-/// Takeover makes it a Want under `HD-1080p`, where its bad Release ranks first.
+/// A wanted film that goes wrong: out, not on disk, monitored in Radarr with no file, so an
+/// Import makes it a Want, and its bad Release ranks first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Troubled {
     pub trouble: Trouble,

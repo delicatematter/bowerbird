@@ -33,6 +33,7 @@ async fn skyhook() -> Running {
             max_duration: Duration::ZERO,
         },
         feed_every: Duration::from_secs(20),
+        arr_files: None,
     })
     .await
     .unwrap();

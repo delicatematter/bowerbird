@@ -32,6 +32,9 @@ pub enum Nudge {
     /// A Library scan of the Root started, or ended (`library_scanned` follows unless it
     /// refused the Root).
     Scan { root_id: RootId, running: bool },
+    /// An import from Radarr or Sonarr started, moved on, or ended (`import_finished`
+    /// follows when it changed something).
+    Import { running: bool },
     /// A Sink's state in `sink_list` changed without a `sink_failing`: it sent again, or
     /// fell back to a full refresh.
     Sink { kind: String, id: ConfigItemId },

@@ -421,7 +421,7 @@ fn gone_from_removed(
     )?)
 }
 
-fn is_known(
+pub(crate) fn is_known(
     connection: &Connection,
     root_id: &RootId,
     path: &LibraryPath,

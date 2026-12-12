@@ -10,9 +10,6 @@ auth:
   public_url: http://bowerbird.lan:7979
 tmdb:
   api_key: {env: TMDB_API_KEY}
-takeover:
-  radarr: {url: 'http://radarr:7878', api_key: {env: RADARR_API_KEY}}
-  sonarr: {url: 'http://sonarr:8989', api_key: {env: SONARR_API_KEY}}
 qbittorrent:
   url: http://qbittorrent:8080
   login:

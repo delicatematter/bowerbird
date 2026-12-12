@@ -72,7 +72,7 @@ A change that moves one of these behaviours updates its row.
 | 8.4 | `library_scan` marks the Part skipped and raises `file_gone` | `a_deleted_file_raises_a_warning_and_is_not_wanted_again`; `a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded`; `a_removed_title_stays_removed`; `marking_gone_stops_at_an_empty_root_or_too_many`; `a_refused_root_raises_one_warning_until_a_scan_succeeds` | gone Part set missing |
 | 8.5 | `Engine::remove_title` (`delete_removed_files`), `want::cancel_in` | `bowerbird-engine/tests/file_safety.rs`; `removing_a_title_keeps_its_files_unless_settings_permit` (new); `removing_a_title_deletes_its_videos_and_nothing_else`; `cancelling_leaves_the_library_alone` | setting ignored, always delete (no test failed before the new one) |
 | 8.6 | | `bowerbird-engine/tests/adopted.rs` | |
-| 8.7 | | `bowerbird-takeover` tests; `a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing` | |
+| 8.7 | | `bowerbird-import` tests; `setup_imports_what_radarr_and_sonarr_hold` | |
 | 8.8 | | `the_adopted_profile_goes_to_titles_without_one_and_no_other` | |
 | 8.9 | | `a_numbered_set_is_one_film_only_when_certain`; `an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_profile`; `an_upgrade_beside_a_second_film_leaves_it_and_warns` | |
 | 8.10 | | `a_root_overlapping_an_own_folder_or_another_root_is_refused`; `nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces` | |

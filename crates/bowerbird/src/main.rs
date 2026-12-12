@@ -147,14 +147,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         },
         &wants.default_profile,
     )?;
-    bowerbird_takeover::register(
+    bowerbird_import::register(
         &mut registry,
-        settings.section()?,
         &http,
-        &caches,
         &store,
         &bus,
         &profiles,
+        &wants.default_profile,
+        &placement,
     )?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,

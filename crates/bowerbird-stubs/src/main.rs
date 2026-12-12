@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use bowerbird_stubs::{
-    GeneratedCatalogue, QbittorrentStubSettings, StubSettings, Stubs, write_library_tree,
+    GeneratedCatalogue, QbittorrentStubSettings, StubSettings, Stubs, write_arr_files,
+    write_library_tree,
 };
 use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
@@ -48,6 +49,10 @@ struct Args {
     /// How often the Torznab stub's Feed gains a Release.
     #[arg(long, env = "BOWERBIRD_STUBS_FEED_SECONDS", default_value_t = 20.0)]
     feed_seconds: f64,
+    /// Write the Radarr and Sonarr Stubs' files under this folder (`movies/`, `tv/` and
+    /// `elsewhere/`) and report them there, for an import. Unset: they hold no files.
+    #[arg(long, env = "BOWERBIRD_STUBS_ARR_FILES")]
+    arr_files: Option<PathBuf>,
     /// Serve a generated catalogue of this many films instead of the hand-written one.
     #[arg(long, env = "BOWERBIRD_STUBS_GENERATE_FILMS", global = true)]
     generate_films: Option<u32>,
@@ -165,7 +170,13 @@ async fn main() -> anyhow::Result<()> {
             max_duration,
         },
         feed_every: seconds(args.feed_seconds, "feed-seconds")?,
+        arr_files: args.arr_files.clone(),
     };
+    if let Some(dir) = &args.arr_files {
+        let written = dir.clone();
+        tokio::task::spawn_blocking(move || write_arr_files(&written)).await??;
+        tracing::info!(dir = %dir.display(), "wrote the Radarr and Sonarr files");
+    }
     let stubs = match &generated {
         Some(generated) => {
             for troubled in generated.troubled(bowerbird_stubs::today()) {

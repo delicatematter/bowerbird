@@ -20,9 +20,6 @@ tmdb:
   image_url: http://127.0.0.1:33051/t/p/w342
   rate_limit: {per_minute: 6000, burst: 100}
   api_key: {env: STUB_API_KEY}
-takeover:
-  radarr: {url: 'http://127.0.0.1:33054', api_key: {env: STUB_API_KEY}}
-  sonarr: {url: 'http://127.0.0.1:33055', api_key: {env: STUB_API_KEY}}
 qbittorrent:
   url: http://127.0.0.1:33053
 engine:

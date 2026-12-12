@@ -365,16 +365,15 @@ function describe(event: LoggedEvent) {
           Pruned history: {event.events} events, {event.jobs} Jobs
         </>
       );
-    case "takeover_applied":
+    case "import_finished":
       return (
         <>
-          {event.by || "someone"} took over:{" "}
+          {event.by || "someone"} imported:{" "}
           {[
+            `${event.titles_added} titles`,
+            `${event.files_adopted} files`,
             `${event.wants_added} wanted`,
-            `${event.wants_changed} changed`,
-            `${event.titles_set} Profiles set`,
-            `${event.unchanged} unchanged`,
-            `${event.skipped} skipped`,
+            `${event.files_outside} outside every Root`,
           ].join(", ")}
         </>
       );

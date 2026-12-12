@@ -1,13 +1,13 @@
 bowerbird_core::text_enum! {
-    /// A service whose monitored films or shows `takeover` reads.
+    /// A service an Import reads.
     #[derive(PartialOrd, Ord)]
-    pub enum TakeoverSource ("takeover source") {
+    pub enum ImportSource ("import source") {
         Radarr = "radarr",
         Sonarr = "sonarr",
     }
 }
 
-impl TakeoverSource {
+impl ImportSource {
     /// As people write it.
     pub fn display_name(self) -> &'static str {
         match self {

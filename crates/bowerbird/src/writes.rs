@@ -50,8 +50,8 @@ const WRITES: &[(&str, &str)] = &[
         "event schedule_ran when the run ends, unless it did nothing; nudge schedule",
     ),
     (
-        "takeover",
-        "event takeover_applied, once per run, naming the Titles and Wants it changed",
+        "import_run",
+        "nudge import while it runs; event import_finished, once per run that changed something",
     ),
     (
         "place_file",

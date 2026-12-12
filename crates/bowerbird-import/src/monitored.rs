@@ -1,21 +1,33 @@
-//! What a Takeover source monitors, in Bowerbird's terms, whichever source said it.
+//! What Radarr or Sonarr holds, in Bowerbird's terms, whichever said it.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use bowerbird_core::{ExternalIds, Kind, PartNumber, Scope, Selection};
 
 /// One film or show as its source holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Monitored {
+pub struct SourceItem {
     pub kind: Kind,
     pub name: String,
     pub year: Option<u16>,
     pub ids: ExternalIds,
     pub monitored: bool,
-    /// The source's quality profile, by name.
-    pub quality_profile: String,
+    /// A film's: the source has its file, wherever that is.
+    pub has_file: bool,
     /// A show's; `None` for a film.
     pub show: Option<ShowMonitoring>,
+    pub files: Vec<SourceFile>,
+    /// The source's tag labels.
+    pub tags: Vec<String>,
+}
+
+/// A file the source recorded, at the path the source sees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    pub path: PathBuf,
+    /// The episodes in it; empty for a film.
+    pub episodes: Vec<PartNumber>,
 }
 
 /// Which of a show's seasons and episodes its source monitors.
@@ -37,6 +49,7 @@ pub struct SeasonMonitoring {
 pub struct EpisodeMonitoring {
     pub number: u32,
     pub monitored: bool,
+    pub has_file: bool,
 }
 
 impl ShowMonitoring {
@@ -81,11 +94,15 @@ impl ShowMonitoring {
         }
     }
 
-    /// Every episode the source monitors.
-    pub fn monitored_parts(&self) -> BTreeSet<PartNumber> {
+    /// Every episode the source monitors and has no file of.
+    pub fn wanted_parts(&self) -> BTreeSet<PartNumber> {
         let mut parts = BTreeSet::new();
         for season in &self.seasons {
-            for episode in season.episodes.iter().filter(|e| e.monitored) {
+            for episode in season
+                .episodes
+                .iter()
+                .filter(|e| e.monitored && !e.has_file)
+            {
                 parts.insert(PartNumber {
                     season: season.number,
                     number: episode.number,
@@ -106,7 +123,11 @@ mod tests {
             monitored,
             episodes: (1..)
                 .zip(episodes)
-                .map(|(number, &monitored)| EpisodeMonitoring { number, monitored })
+                .map(|(number, &monitored)| EpisodeMonitoring {
+                    number,
+                    monitored,
+                    has_file: false,
+                })
                 .collect(),
         }
     }
@@ -213,13 +234,17 @@ mod tests {
     }
 
     #[test]
-    fn monitored_parts_are_every_monitored_episode() {
-        let show = ShowMonitoring {
-            seasons: vec![season(1, true, &[true, false]), season(2, false, &[true])],
+    fn wanted_parts_are_monitored_episodes_without_a_file() {
+        let mut show = ShowMonitoring {
+            seasons: vec![
+                season(1, true, &[true, false, true]),
+                season(2, false, &[true]),
+            ],
             follow: false,
         };
+        show.seasons[0].episodes[2].has_file = true;
         let parts: Vec<(u32, u32)> = show
-            .monitored_parts()
+            .wanted_parts()
             .into_iter()
             .map(|p| (p.season, p.number))
             .collect();

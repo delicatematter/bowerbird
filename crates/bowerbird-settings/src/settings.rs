@@ -18,11 +18,18 @@ pub const DEFAULT_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 /// Sections Bowerbird no longer has, with the message to refuse each.
-const REMOVED: &[(&str, &str)] = &[(
-    "backups",
-    "Backups were removed; back up paths.data_dir with Bowerbird stopped, or from a \
-     filesystem snapshot, and delete this section",
-)];
+const REMOVED: &[(&str, &str)] = &[
+    (
+        "backups",
+        "Backups were removed; back up paths.data_dir with Bowerbird stopped, or from a \
+         filesystem snapshot, and delete this section",
+    ),
+    (
+        "takeover",
+        "Takeover was removed; import from Radarr and Sonarr in setup, or with import_run, \
+         and delete this section",
+    ),
+];
 
 /// One crate's part of the settings, under its own top-level key.
 ///
@@ -820,6 +827,11 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("Backups were removed"), "{message}");
+        let message = settings("takeover: {sonarr: {}}\n", &[], &[])
+            .finish()
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("import_run"), "{message}");
     }
 
     #[test]

@@ -60,8 +60,8 @@ impl RateLimit {
 pub enum RateLimitKey {
     Indexer(IndexerId),
     Metadata(MetadataSourceName),
-    /// A Takeover source, by its display name: `Radarr`, `Sonarr`.
-    Takeover(&'static str),
+    /// A Radarr or Sonarr an Import reads, by its display name.
+    Import(&'static str),
 }
 
 impl RateLimitKey {
@@ -80,17 +80,17 @@ impl RateLimitKey {
                 metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => source.as_str())
                     .increment(1);
             }
-            Self::Takeover(source) => {
-                // A label is one lowercase word, as the source's settings key spells it.
+            Self::Import(source) => {
+                // A label is one lowercase word.
                 let source = source.to_ascii_lowercase();
-                metrics::counter!("bowerbird_takeover_rate_limit_waits_total", "source" => source)
+                metrics::counter!("bowerbird_import_rate_limit_waits_total", "source" => source)
                     .increment(1);
             }
         }
     }
 
-    pub fn takeover(source: &'static str) -> Self {
-        Self::Takeover(source)
+    pub fn import(source: &'static str) -> Self {
+        Self::Import(source)
     }
 
     /// A 5xx pauses a Metadata source as a 429 would, so a struggling one is not asked
@@ -100,10 +100,10 @@ impl RateLimitKey {
     }
 
     /// Radarr and Sonarr run on the person's own network: their Rate limit alone paces
-    /// them, without the per-host interval, which would hold a Takeover of 150 shows to a
+    /// them, without the per-host interval, which would hold an Import of 150 shows to a
     /// minute.
     pub(crate) fn own_network(&self) -> bool {
-        matches!(self, Self::Takeover(_))
+        matches!(self, Self::Import(_))
     }
 }
 
@@ -112,7 +112,7 @@ impl fmt::Display for RateLimitKey {
         match self {
             Self::Indexer(id) => write!(f, "Indexer {id}"),
             Self::Metadata(source) => f.write_str(source.label()),
-            Self::Takeover(source) => f.write_str(source),
+            Self::Import(source) => f.write_str(source),
         }
     }
 }

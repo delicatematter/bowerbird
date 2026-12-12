@@ -98,11 +98,20 @@ async function setup() {
   }
   log("details", { matched: out.adopted_matched, waiting: out.adopted_waiting, needs_pick: out.total });
   // Steps 9 and 10.
-  const takeover = { default_profile: "any", profiles: { "HD-1080p": "1080p", "Ultra-HD": "4k-preferred" } };
-  const planned = await call("takeover", { ...takeover, plan: true });
-  log("takeover_plan", { total: planned.total, counts: planned.counts });
-  const applied = await call("takeover", takeover);
-  log("takeover_apply", { total: applied.total, counts: applied.counts });
+  const sources = {
+    radarr_url: `http://127.0.0.1:${STUBS.radarr}`,
+    radarr_api_key: "soak",
+    sonarr_url: `http://127.0.0.1:${STUBS.sonarr}`,
+    sonarr_api_key: "soak",
+  };
+  log("import_check", await call("import_check", sources));
+  await call("import_run", sources);
+  let run;
+  do {
+    await sleep(1000);
+    run = await call("import_get");
+  } while (run.running);
+  log("import_run", { counts: run.counts, error: run.error });
   await live();
 }
 

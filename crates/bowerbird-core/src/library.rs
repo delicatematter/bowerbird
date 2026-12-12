@@ -36,7 +36,7 @@ pub struct Library {
     pub auto_import: bool,
     /// The Profile a Title the Library holds gets at the next scan once matched, when it has
     /// none: adopted then or earlier. Its files are then upgraded as a Want's would be.
-    /// Default none: never upgraded. A Profile a person, a Want or a Takeover gave is never
+    /// Default none: never upgraded. A Profile a person, a Want or an Import gave is never
     /// replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,

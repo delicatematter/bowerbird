@@ -2,7 +2,7 @@
 
 For a person and their agent bringing Bowerbird up beside Sonarr, Radarr and Prowlarr on a real library. In shadow mode Bowerbird scans the library, matches it, follows the Indexers and decides what it would grab, but grabs nothing. Sonarr and Radarr keep running untouched. One Want at a time can go live to prove the whole path. When the decisions look right, the cutover below hands everything over.
 
-Rehearse it first against the Stubs: the native run in [playground/README.md](../playground/README.md) with `--set engine.shadow=true`, a few films copied in as its "An existing library" section shows, and the Radarr and Sonarr Stubs for the Takeover.
+Rehearse it first against the Stubs: the native run in [playground/README.md](../playground/README.md) with `--set engine.shadow=true`, a few films copied in as its "An existing library" section shows, and the Radarr and Sonarr Stubs for the import.
 
 Steps marked **Destructive** delete or replace files, or stop the old tools from fetching. Everything else can be undone by stopping Bowerbird.
 
@@ -16,7 +16,7 @@ With `engine.shadow: true` (the default, see [Shadow mode](architecture/vocabula
 | Each Root | The [Probe](architecture/vocabulary.md#placement) writes, copies and deletes a small `.probe.bowerbird-*` file. A read-only Root is logged once at info (`a Root is read-only`) and probed again every ten minutes; nothing else is affected. A Root's folder is created only when it is missing, its parent exists and it never held a file. Scans never write. |
 | Indexers (Prowlarr) | Searches and Feed polls, under each Indexer's rate limit. Torrent files are never fetched. |
 | TMDB | Lookups, cached. |
-| Radarr, Sonarr | Read only. `takeover` never writes to them. |
+| Radarr, Sonarr | Read once by `import_run`, with an address and API key given in the call and kept nowhere. Never written to. |
 | qBittorrent | Nothing. |
 | Jellyfin sink | Nothing: it is told only about placements. A Webhook sink receives every Event. |
 
@@ -68,10 +68,10 @@ Examples below are MCP tool calls: the operation and its arguments.
 | 6 | The `library_scan` Schedule scans at once, then every 6 hours. Read what it could not adopt; a folder that is not media is ignored for good. | `library_unmatched`, `library_ignore {"root_id": "films", "path": "Home Videos"}` |
 | 7 | Watch details fill in, paced (`engine.adopted_calls_per_minute`). Done when `adopted_waiting` stops falling. | `match_attempt_list` |
 | 8 | Answer what needs a pick: pass a candidate's `tmdb_id`. A `not_found` Title stays as it is, unmatched and never upgraded; give it the right id if you know one. | `title_refresh {"title_id": "title_…", "tmdb_id": 2316}` |
-| 9 | Preview the takeover. It names every Radarr and Sonarr quality profile that has no Profile; map them all, or give a default. | `takeover {"plan": true, "profiles": {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}, "default_profile": "any"}` |
-| 10 | Apply it. Wants are searched at the worker's pace; a second run reports `unchanged`. | `takeover {"profiles": {…}, "default_profile": "any"}` |
+| 9 | Count what Radarr and Sonarr hold. `outside` above 0 means they see the library under paths no Root covers: those files are not adopted, so fix the Roots first. | `BOWERBIRD_RADARR_API_KEY=… BOWERBIRD_SONARR_API_KEY=… bowerbird import-check --radarr-url http://radarr:7878 --sonarr-url http://sonarr:8989 --profile-id 1080p` |
+| 10 | Import, with the same input. It answers at once and runs on; its Wants are searched at the worker's pace. | `import_run {…}`, then `import_get` until `running` is false |
 
-What a Takeover does item by item is in [takeover.md](architecture/takeover.md). A Profile on a file whose name carries no quality (`Heat (1995).mkv`) upgrades nothing: Decide never replaces a file that meets no Level ([rules.md](architecture/rules.md)).
+What an import does and does not do: [import.md](architecture/import.md). A Profile on a file whose name carries no quality (`Heat (1995).mkv`) upgrades nothing: Decide never replaces a file that meets no Level ([rules.md](architecture/rules.md)).
 
 ## Watching
 
@@ -94,7 +94,7 @@ Every metric: [metrics.md](metrics.md).
 
 Pick a film that is **not** on disk and that Radarr does not have (or unmonitor it there first, see below).
 
-1. `want_add {"kind": "film", "name": "Toy Story", "year": 1995}`, or use a Want the Takeover made.
+1. `want_add {"kind": "film", "name": "Toy Story", "year": 1995}`, or use a Want the import made.
 2. `want_live {"want_id": "want_…", "live": true}`. Its missing Parts are searched again at once.
 3. Watch `job_list {"want_id": "want_…"}`: a Job with `shadow: false` goes through Fetch, Process, Place and Announce to `succeeded`. `qbittorrent_list` shows the Download.
 4. The film is in the `default_root` as `Title (Year)/Title (Year) [Quality].ext`; Jellyfin was told about the folder (`sink_list` shows the send). The Want is fulfilled and gone; the Title's later upgrades are shadowed again.
@@ -120,7 +120,7 @@ Sonarr and Radarr keep monitoring, grabbing, importing and upgrading as before. 
 ### Hand over one film or show
 
 1. In Radarr or Sonarr: **unmonitor** it (the film, or the show and its seasons). They stop searching for it; their files stay.
-2. Here: `want_live` on its Want (`want_add` first if the Takeover made none). For a Title already on disk with a Profile, upgrades stay shadowed until shadow mode goes off; only a Want goes live.
+2. Here: `want_live` on its Want (`want_add` first if the import made none). For a Title already on disk with a Profile, upgrades stay shadowed until shadow mode goes off; only a Want goes live.
 3. When Bowerbird places a file, Radarr or Sonarr see it only at their next rescan (Refresh, or their scheduled one), and record it as the item's file.
 
 **Destructive:** a live Job that upgrades an existing file deletes the old one after placing the new one ([engine.md](architecture/engine.md#retire-the-old-file-after-the-commit)). If the other tool still monitors that item, it sees its file missing and searches again: unmonitor first.
@@ -129,7 +129,7 @@ Sonarr and Radarr keep monitoring, grabbing, importing and upgrading as before. 
 
 | Must be true | Check |
 |---|---|
-| The Takeover was applied after the last change in Sonarr and Radarr. | `takeover {"plan": true, …}` reports everything `unchanged`. |
+| The import ran after the last change in Sonarr and Radarr. | `import_run` again; `import_get` counts nothing added. |
 | Everything is unmonitored there, or Sonarr and Radarr are stopped. | Their Movies and Series pages; or their containers down. |
 | The Adopted Profile is decided: what the library already holds gets this Profile at the next scan and is upgraded by it; unset, nothing adopted is upgraded. | `config_get {"kind": "library", "id": "library"}`, `adopted_profile` |
 | The `default_root` is where new films and shows should go, and the Roots are mounted read-write. | `root_list`: no `probe.error`. |

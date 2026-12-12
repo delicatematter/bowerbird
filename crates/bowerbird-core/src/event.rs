@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, TitleId, WantId,
+    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, WantId,
 };
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
@@ -285,23 +285,20 @@ pub enum Event {
     OnboardingSkipped {
         by: String,
     },
-    /// `takeover` applied what Radarr or Sonarr monitor: one Event per run, with counts.
-    TakeoverApplied {
+    /// An import from Radarr or Sonarr ended having changed something: one Event per run,
+    /// with counts.
+    ImportFinished {
         /// The Caller, as `Caller` displays.
         by: String,
-        /// Titles in the Library that got a Profile or follow choice.
-        titles_set: u32,
-        /// Unmonitored Titles in the Library set to never upgrade.
-        #[serde(default)]
-        never_upgrade: u32,
+        films: u32,
+        shows: u32,
+        titles_added: u32,
         wants_added: u32,
-        wants_changed: u32,
-        unchanged: u32,
-        /// Unmonitored, or removed from the Library.
-        skipped: u32,
-        /// Every Title and Want it changed, so open pages can tell.
-        title_ids: Vec<TitleId>,
-        want_ids: Vec<WantId>,
+        /// Given the Profile, or set never to upgrade.
+        titles_set: u32,
+        files_adopted: u32,
+        files_outside: u32,
+        tags_added: u32,
     },
 }
 
@@ -340,7 +337,7 @@ impl Event {
             Self::IndexerFailing { .. } => "indexer_failing",
             Self::SinkFailing { .. } => "sink_failing",
             Self::HistoryPruned { .. } => "history_pruned",
-            Self::TakeoverApplied { .. } => "takeover_applied",
+            Self::ImportFinished { .. } => "import_finished",
             Self::ScheduleRan { .. } => "schedule_ran",
             Self::ScheduleChanged { .. } => "schedule_changed",
             Self::OnboardingSkipped { .. } => "onboarding_skipped",

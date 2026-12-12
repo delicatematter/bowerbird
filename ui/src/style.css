@@ -1601,6 +1601,26 @@ tr.arrived {
   max-width: 32rem;
 }
 
+.import-step fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0.8rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.import-step legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.import-run h2 {
+  font-size: 1.05rem;
+}
+
 /* A small grid of facts: a Want's state, Profile and times; the add dialog's choices. */
 .facts {
   display: grid;

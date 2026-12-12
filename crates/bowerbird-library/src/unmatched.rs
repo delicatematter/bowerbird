@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path};
 
-use bowerbird_core::id::RootId;
+use bowerbird_core::id::{MediaFileId, PartId, RootId};
 use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Operation,
@@ -253,6 +253,47 @@ impl Operation for LibraryAdopt {
             .await
             .map_err(OperationError::from)
     }
+}
+
+/// Records a file whose Title and Parts are already known, as Radarr or Sonarr recorded
+/// them: each Part goes `available` and the path leaves the unmatched list. `None`,
+/// changing nothing, when the Root has any row at the path, gone or replaced ones too, so
+/// what a person or a scan decided about it stands.
+pub fn adopt_known(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &LibraryPath,
+    bytes: u64,
+    kind: Kind,
+    part_ids: &[PartId],
+) -> Result<Option<Vec<MediaFileId>>, StoreError> {
+    if media_file::is_known(connection, root_id, path)? {
+        return Ok(None);
+    }
+    let file_name = path.as_str().rsplit('/').next().unwrap_or_default();
+    let parsed = if kind.is_show() {
+        ShowParser.parse(file_name)
+    } else {
+        FilmParser.parse(file_name)
+    };
+    let mut recorded = Vec::new();
+    for part_id in part_ids {
+        want::set_part_state(connection, part_id, PartState::Available)?;
+        recorded.push(media_file::record(
+            connection,
+            &NewMediaFile {
+                part_id: part_id.clone(),
+                root_id: root_id.clone(),
+                path: path.clone(),
+                bytes,
+                quality: parsed.quality,
+                revision: parsed.revision,
+                unchecked: media_file::unchecked_on_disk(path),
+            },
+        )?);
+    }
+    settle(connection, root_id, path)?;
+    Ok(Some(recorded))
 }
 
 fn settle(connection: &Connection, root_id: &RootId, path: &LibraryPath) -> Result<(), StoreError> {

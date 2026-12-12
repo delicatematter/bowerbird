@@ -1,4 +1,5 @@
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -28,6 +29,9 @@ pub struct StubSettings {
     pub qbittorrent: QbittorrentStubSettings,
     /// How often the Torznab stub's Feed gains a Release.
     pub feed_every: Duration,
+    /// Where the Radarr and Sonarr Stubs say their files are, as [`crate::write_arr_files`]
+    /// writes them. None: they hold no files.
+    pub arr_files: Option<PathBuf>,
 }
 
 /// The running stubs, each on its own port.
@@ -141,13 +145,13 @@ impl Stubs {
             radarr: serve(
                 "radarr",
                 (host, settings.radarr_port).into(),
-                crate::arr::radarr(Arc::clone(&catalogue)),
+                crate::arr::radarr(Arc::clone(&catalogue), settings.arr_files.clone()),
             )
             .await?,
             sonarr: serve(
                 "sonarr",
                 (host, settings.sonarr_port).into(),
-                crate::arr::sonarr(catalogue),
+                crate::arr::sonarr(catalogue, settings.arr_files),
             )
             .await?,
             feed_clock,
@@ -209,12 +213,12 @@ impl Stubs {
         format!("http://{}", self.jellyfin)
     }
 
-    /// What `takeover.radarr.url` points at.
+    /// The Radarr Stub, for an import.
     pub fn radarr_url(&self) -> String {
         format!("http://{}", self.radarr)
     }
 
-    /// What `takeover.sonarr.url` points at.
+    /// The Sonarr Stub, for an import.
     pub fn sonarr_url(&self) -> String {
         format!("http://{}", self.sonarr)
     }

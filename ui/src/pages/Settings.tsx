@@ -10,7 +10,7 @@ import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
-import { ONBOARDING_PATH } from "./Onboarding";
+import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, warningsChanged } from "./Warnings";
 
 type Entry = { page: SettingsPage; label: string };
@@ -26,7 +26,6 @@ export const SETTINGS: Entry[] = [
   { page: "account", label: "Sign-in and Tokens" },
   { page: "connections", label: "Connections" },
   { page: "schedules", label: "Schedules" },
-  { page: "takeover", label: "Takeover" },
   { page: "warnings", label: "Warnings" },
   { page: "advanced", label: "Advanced" },
 ];
@@ -126,7 +125,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         <Subpage page={page} title="Library">
           <Roots />
           <p>
-            <Link to={ONBOARDING_PATH}>Onboarding</Link>
+            <Link to={ONBOARDING_PATH}>Onboarding</Link> · <Link to={IMPORT_STEP_PATH}>Import</Link>
           </p>
         </Subpage>
       );
@@ -158,8 +157,6 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
       );
     case "connections":
       return <Subpage page={page} title="Connections" />;
-    case "takeover":
-      return <Subpage page={page} title="Takeover" />;
     case "warnings":
       return (
         <>

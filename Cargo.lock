@@ -314,6 +314,7 @@ dependencies = [
  "bowerbird-engine",
  "bowerbird-events",
  "bowerbird-http",
+ "bowerbird-import",
  "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-mcp",
@@ -333,7 +334,6 @@ dependencies = [
  "bowerbird-skyhook",
  "bowerbird-store",
  "bowerbird-stubs",
- "bowerbird-takeover",
  "bowerbird-tmdb",
  "bowerbird-torznab",
  "bowerbird-ui",
@@ -508,6 +508,26 @@ dependencies = [
  "tokio",
  "tracing",
  "webpki-root-certs",
+]
+
+[[package]]
+name = "bowerbird-import"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-library",
+ "bowerbird-rules",
+ "bowerbird-store",
+ "futures",
+ "reqwest",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -849,28 +869,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
-]
-
-[[package]]
-name = "bowerbird-takeover"
-version = "0.1.0"
-dependencies = [
- "bowerbird-cache",
- "bowerbird-core",
- "bowerbird-http",
- "bowerbird-library",
- "bowerbird-rules",
- "bowerbird-settings",
- "bowerbird-store",
- "futures",
- "reqwest",
- "rusqlite",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
 ]
 
 [[package]]

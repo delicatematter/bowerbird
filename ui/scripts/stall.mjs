@@ -43,7 +43,6 @@ const PAGES = [
   "/settings/metadata",
   "/settings/account",
   "/settings/connections",
-  "/settings/takeover",
   "/settings/warnings",
   "/settings/advanced",
 ];

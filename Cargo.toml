@@ -35,7 +35,7 @@ bowerbird-skyhook = { path = "crates/bowerbird-skyhook" }
 bowerbird-onboarding = { path = "crates/bowerbird-onboarding" }
 bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-stubs = { path = "crates/bowerbird-stubs" }
-bowerbird-takeover = { path = "crates/bowerbird-takeover" }
+bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-torznab = { path = "crates/bowerbird-torznab" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }

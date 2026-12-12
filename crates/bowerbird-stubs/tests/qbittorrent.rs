@@ -57,6 +57,7 @@ async fn downloads_run_one_at_a_time_in_the_order_added() {
             max_duration: TAKES,
         },
         feed_every: Duration::from_secs(20),
+        arr_files: None,
     })
     .await
     .unwrap();

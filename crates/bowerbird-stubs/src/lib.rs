@@ -25,6 +25,7 @@ mod torrent_file;
 mod torznab;
 pub mod wait;
 
+pub use arr::write_arr_files;
 pub use catalogue::OUT_TODAY;
 pub use generated_catalogue::{GeneratedCatalogue, Trouble, Troubled};
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};

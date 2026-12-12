@@ -13,14 +13,24 @@ The first open lands on the setup page, and so does every start with the data wi
 
 `docker compose pull` instead of `--build` runs the published `:main` images (amd64).
 
+## First steps: import from Radarr and Sonarr
+
+The Radarr Stub holds The Matrix and Fight Club with files, Toy Story and Up monitored with none, and Forrest Gump unmonitored. The Sonarr Stub monitors all of Breaking Bad (the first three episodes on disk), the first season of Game of Thrones (its first episode on disk), the episodes of Severance not aired yet, and none of Stranger Things (its first episode on disk). Their files are written into the `media` Root at start (`BOWERBIRD_STUBS_ARR_FILES`).
+
+1. Settings > Library > Import (`/start?step=import`). Radarr `http://127.0.0.1:7983`, Sonarr `http://127.0.0.1:7984`, any API key.
+2. Check: Radarr 5 films, 2 files, 2 wanted; Sonarr 4 shows, 5 files, 3 wanted. Nothing changes yet.
+3. Import, under the Profile picked: the files are adopted where they lie, with their ids and tags; Toy Story, Up and the missing episodes become Wants; Stranger Things, unmonitored, is held with never upgrade; Forrest Gump, unmonitored with no file, is skipped. A second Import adds nothing.
+
+An agent does the same with `import_check` and `import_run`, the addresses and keys in the input, and reads progress with `import_get`. The keys are kept nowhere.
+
 | Port | Host port variable | Service | Setting it answers |
 |---|---|---|---|
 | 7979 | `BOWERBIRD_PORT` | Bowerbird: UI, REST at `/api/v1/operations/<name>`, MCP at `/mcp` | |
 | 7980 | `TMDB_PORT` | TMDB Stub, and a drawn poster per film and show; Skyhook and Radarr's metadata service under `/skyhook/v1/tvdb` and `/radarr/v1` | `tmdb.url: http://127.0.0.1:7980/3`, `tmdb.image_url: http://127.0.0.1:7980/t/p/w342`, any `tmdb.api_key`; or with no key, `metadata: {films: radarr_metadata, shows: skyhook}`, `skyhook.url: http://127.0.0.1:7980/skyhook/v1/tvdb`, `radarr_metadata.url: http://127.0.0.1:7980/radarr/v1` |
 | 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
 | 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
-| 7983 | `RADARR_PORT` | Radarr Stub | `takeover.radarr.url: http://127.0.0.1:7983`, any `api_key` |
-| 7984 | `SONARR_PORT` | Sonarr Stub | `takeover.sonarr.url: http://127.0.0.1:7984`, any `api_key` |
+| 7983 | `RADARR_PORT` | Radarr Stub | the Import's Radarr: `http://127.0.0.1:7983`, any API key |
+| 7984 | `SONARR_PORT` | Sonarr Stub | the Import's Sonarr: `http://127.0.0.1:7984`, any API key |
 | 7985 | `JELLYFIN_PORT` | Jellyfin Stub | Jellyfin sink `url: http://127.0.0.1:7985`, any `api_key` |
 
 A second Indexer, `public` (`config/indexers/public.yaml`), reads the Stubs' public site `/sites/public/` through the built-in script `public-json`. A film both Indexers find is two Releases, each with its own id, and a Job's story names the Indexer of each.
@@ -61,17 +71,9 @@ The Library is the `library` volume; `docker compose cp` puts files in it and a 
 
 `config/jellyfin_sinks/jellyfin.yaml` points a Jellyfin sink at the Stub. A placed film makes one call naming its folder within `batch_seconds`, and so does a season pack. `curl localhost:7985/debug/calls` lists what the Stub was told; `sink_list` shows whether the sink is failing.
 
-## Taking over from Radarr and Sonarr
-
-The Radarr Stub holds The Matrix and Fight Club as on disk, Toy Story and Up as missing, and Forrest Gump unmonitored, under the quality profiles `Any`, `HD-1080p` and `Ultra-HD`. The Sonarr Stub monitors all of Breaking Bad, only the first season of Game of Thrones, the episodes of Severance not aired yet, and none of Stranger Things.
-
-1. Copy The Matrix into the Library as in step 1 above (`The Matrix (1999)`) and wait for the scan.
-2. `takeover` with `plan: true` and `profiles: {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}`, `default_profile: "any"`: The Matrix gets a Profile, the missing films and the shows get Wants, Forrest Gump and Stranger Things are skipped. Fight Club is on disk only in Radarr's eyes, so it gets a Want too.
-3. Without `plan`, it does so; the Wants are searched at the usual pace. A second run reports everything `unchanged`.
-
 ## The UI
 
-Four pages in the header: Library, Wants, Activity and Settings. The Library is what is held: a film wanted with nothing on disk is on Wants only, and joins the Library when its first file is placed. Settings is a side list of subpages, each at `/settings/<page>`: Library, On disk, Profiles, Indexers, Downloads, Metadata, Sign-in and Tokens, Connections, Takeover, Warnings and Advanced; every setting and Config item shows on one of them. Open Warnings show as lines at the top of the Library; one opens at `/settings/warnings/<id>`, where it is answered, and × dismisses it. The Library narrows by name, Kind, Tag, Root and quality held; the filters sit in the address (`/?kind=film&tag=drama`), so a reload or Back keeps them. Wants narrows by name. The search bar (`/` from any page) shows what Bowerbird already knows as you type (its films and shows, held, wanted or neither, and earlier TMDB answers), then the TMDB Stub's half a second after the last key, each title once; one Bowerbird has shows its state and opens it. Any other opens the add dialog: the Profile you used last (else the default), for a show its kind and episodes; Enter adds, Escape cancels.
+Four pages in the header: Library, Wants, Activity and Settings. The Library is what is held: a film wanted with nothing on disk is on Wants only, and joins the Library when its first file is placed. Settings is a side list of subpages, each at `/settings/<page>`: Library, On disk, Profiles, Indexers, Downloads, Metadata, Sign-in and Tokens, Connections, Schedules, Warnings and Advanced; every setting and Config item shows on one of them. Open Warnings show as lines at the top of the Library; one opens at `/settings/warnings/<id>`, where it is answered, and × dismisses it. The Library narrows by name, Kind, Tag, Root and quality held; the filters sit in the address (`/?kind=film&tag=drama`), so a reload or Back keeps them. Wants narrows by name. The search bar (`/` from any page) shows what Bowerbird already knows as you type (its films and shows, held, wanted or neither, and earlier TMDB answers), then the TMDB Stub's half a second after the last key, each title once; one Bowerbird has shows its state and opens it. Any other opens the add dialog: the Profile you used last (else the default), for a show its kind and episodes; Enter adds, Escape cancels.
 
 `node ui/scripts/flows.mjs --url http://localhost:7979 --password root --library <the media Root's folder> --shots <dir>` checks this in headless Chrome: four pages, every old address redirecting, a Warning raised on disk appearing in two browsers without a reload and dismissed from both by one, Arrival wanted with nothing on disk on Wants and not in the Library until a file of it is dropped in, every Settings subpage within three screens, the Library narrowed to films tagged drama and back (a reload and Back keep it, and a Tag taken off drops the Title live), the search bar showing what Bowerbird knows before the TMDB answer (which it holds back until then) and Dune (2021) once after, the add dialog preselecting the Profile last used, adding Dune (1984) with another, and a second dialog preselecting that one, and Kestrel Point's Choosing table with one best. Run it on a fresh playground, where it creates the test account itself, so the setup page is gone afterwards: it wants Arrival, Dune (2021), Dune (1984) and Kestrel Point and drops The Godfather and Bo Burnham: Inside into the Library folder.
 
@@ -84,8 +86,9 @@ Four pages in the header: Library, Wants, Activity and Settings. The Library is 
 From the repository root, in two shells:
 
 ```sh
-cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20
-TMDB_API_KEY=any JELLYFIN_API_KEY=any RADARR_API_KEY=any SONARR_API_KEY=any PLAYGROUND_TOKEN=bbt_playground-test-token \
+cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20 \
+  --arr-files /tmp/bowerbird-playground/library/media
+TMDB_API_KEY=any JELLYFIN_API_KEY=any PLAYGROUND_TOKEN=bbt_playground-test-token \
   cargo run -p bowerbird -- --settings playground/settings.yaml \
   --set config.dir=$PWD/playground/config serve
 ```

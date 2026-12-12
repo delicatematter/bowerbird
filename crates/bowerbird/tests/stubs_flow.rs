@@ -85,6 +85,14 @@ enum Sources {
     SkyhookAndRadarr,
 }
 
+/// Whether Bowerbird starts set up: a seeded User and a Library with its Roots.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Setup {
+    Done,
+    /// No User and no Library: a person sets it up.
+    Fresh,
+}
+
 /// A script Indexer's Rate limit: `(per_minute, burst)`, under what its Feed alone would ask.
 const SITE_RATE_LIMIT: (u32, u32) = (45, 2);
 
@@ -197,7 +205,7 @@ impl Bowerbird {
         shadow: bool,
     ) -> Self {
         let options = (indexer, after_placing, comb_always, shadow);
-        Self::launch(dir, stubs, options, None, Sources::Tmdb).await
+        Self::launch(dir, stubs, options, None, Sources::Tmdb, Setup::Done).await
     }
 
     /// Searched and followed, on the Playground clock [`CLOCK_RATE`] times real time from
@@ -209,7 +217,7 @@ impl Bowerbird {
             false,
             false,
         );
-        Self::launch(dir, stubs, options, Some(since), Sources::Tmdb).await
+        Self::launch(dir, stubs, options, Some(since), Sources::Tmdb, Setup::Done).await
     }
 
     /// As [`Bowerbird::start`], with shows from Skyhook and films from Radarr's metadata
@@ -217,7 +225,15 @@ impl Bowerbird {
     async fn start_on_keyless_sources(dir: &Path) -> Self {
         let stubs = Stubs::start(stub_settings(dir, QUICK)).await.unwrap();
         let options = (Indexer::Searched, AfterPlacing::Keep, false, false);
-        Self::launch(dir, stubs, options, None, Sources::SkyhookAndRadarr).await
+        Self::launch(
+            dir,
+            stubs,
+            options,
+            None,
+            Sources::SkyhookAndRadarr,
+            Setup::Done,
+        )
+        .await
     }
 
     async fn launch(
@@ -226,6 +242,7 @@ impl Bowerbird {
         (indexer, after_placing, comb_always, shadow): (Indexer, AfterPlacing, bool, bool),
         clock_since: Option<i64>,
         sources: Sources,
+        setup: Setup,
     ) -> Self {
         let write = |path: &str, body: &str| {
             let path = dir.join(path);
@@ -251,12 +268,9 @@ impl Bowerbird {
 serve: {{listen: '127.0.0.1:0'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}{max_wait}}}
 observability: {{log_level: '{log_level}'}}
-auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
+auth: {{seed: {{{seed_email}token: {{file: '{data}/seed_token'}}}}}}
 {metadata}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
-takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
-           sonarr: {{url: '{sonarr}', api_key: {{file: '{data}/arr_key'}}}},
-           rate_limit: {{per_minute: 6000, burst: 100}}}}
 engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: {give_up}, after_placing: {after_placing}}}
 indexers: {{feed_max_pages: 10{comb}}}
@@ -283,8 +297,10 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
                     ""
                 },
                 qbittorrent = stubs.qbittorrent_url(),
-                radarr = stubs.radarr_url(),
-                sonarr = stubs.sonarr_url(),
+                seed_email = match setup {
+                    Setup::Done => "email: test@example.com, ",
+                    Setup::Fresh => "",
+                },
                 after_placing = after_placing.as_str(),
                 // A fast clock would give up on a Download in milliseconds.
                 give_up = if clock_since.is_some() { 60.0 } else { 0.03 },
@@ -329,10 +345,11 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
                 stubs.jellyfin_url()
             ),
         );
-        write(
-            "config/library/library.yaml",
-            &format!(
-                "roots:
+        if setup == Setup::Done {
+            write(
+                "config/library/library.yaml",
+                &format!(
+                    "roots:
   films: {{path: '{data}/films', storage: {{filesystem: plain}}}}
   shows: {{path: '{data}/shows', storage: {{filesystem: plain}}}}
   standup: {{path: '{data}/standup', storage: {{filesystem: plain}}}}
@@ -340,8 +357,9 @@ default_root: films
 placement_script: |
   if tags.contains(\"standup\") {{ \"standup\" }} else if tags.contains(\"show\") {{ \"shows\" }}
 "
-            ),
-        );
+                ),
+            );
+        }
         let mut bystanders = Vec::new();
         for root in ["films", "shows", "standup"] {
             std::fs::create_dir_all(dir.join(root).join("Empty folder")).unwrap();
@@ -366,7 +384,9 @@ placement_script: |
             log,
             answers: Mutex::default(),
         };
-        bowerbird.startup_scan_finished().await;
+        if setup == Setup::Done {
+            bowerbird.startup_scan_finished().await;
+        }
         bowerbird
     }
 
@@ -872,6 +892,7 @@ fn stub_settings(dir: &Path, takes: Range<Duration>) -> StubSettings {
             max_duration: takes.end,
         },
         feed_every: FEED_EVERY,
+        arr_files: None,
     }
 }
 
@@ -3178,162 +3199,138 @@ async fn in_shadow_mode_a_live_want_is_placed_and_the_rest_only_decide() {
     assert_eq!(title["want"]["would_take"], got["want"]["would_take"]);
 }
 
-/// #238: what Radarr and Sonarr monitor is taken over. The film on disk gets a Profile, a
-/// missing one is fetched and placed, and a second run changes and logs nothing.
+/// #393: setup end to end. The first person, two media paths, then an import from the Radarr
+/// and Sonarr Stubs fills the Library; a second run adds nothing, and the key is kept
+/// nowhere.
 #[tokio::test]
-async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
+async fn setup_imports_what_radarr_and_sonarr_hold() {
     let dir = tempfile::tempdir().unwrap();
-    let bowerbird = Bowerbird::start(dir.path()).await;
-    // As Radarr leaves it: the folder, the film and an .nfo with its TMDB id.
-    let folder = bowerbird.dir.join("films").join("The Matrix (1999)");
-    std::fs::create_dir_all(&folder).unwrap();
-    let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(8160), 1920, 1080);
-    std::fs::write(folder.join("The Matrix (1999).mkv"), film).unwrap();
-    std::fs::write(
-        folder.join("The Matrix (1999).nfo"),
-        "<movie><tmdbid>603</tmdbid></movie>",
+    let arr = dir.path().join("arr");
+    bowerbird_stubs::write_arr_files(&arr).unwrap();
+    let mut settings = stub_settings(dir.path(), QUICK);
+    settings.arr_files = Some(arr.clone());
+    let stubs = Stubs::start(settings).await.unwrap();
+    let options = (Indexer::Searched, AfterPlacing::Keep, false, true);
+    let bowerbird = Bowerbird::launch(
+        dir.path(),
+        stubs,
+        options,
+        None,
+        Sources::Tmdb,
+        Setup::Fresh,
     )
-    .unwrap();
-    // Unmonitored in Radarr: kept as it is, never upgraded.
-    let gump = bowerbird.dir.join("films").join("Forrest Gump (1994)");
-    std::fs::create_dir_all(&gump).unwrap();
-    let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(8520), 1280, 720);
-    std::fs::write(gump.join("Forrest Gump (1994).mkv"), film).unwrap();
-    std::fs::write(
-        gump.join("Forrest Gump (1994).nfo"),
-        "<movie><tmdbid>13</tmdbid></movie>",
-    )
-    .unwrap();
-    bowerbird.call("library_scan", json!({})).await;
-
-    let input = json!({"profiles": {"HD-1080p": "1080p", "Ultra-HD": "1080p"},
-                       "default_profile": "any"});
-    let mut plan_input = input.clone();
-    plan_input["plan"] = json!(true);
-    let plan = bowerbird.call("takeover", plan_input).await;
-    let action = |output: &Value, name: &str| {
-        let items = output["items"].as_array().unwrap();
-        let item = items.iter().find(|item| item["name"] == name).unwrap();
-        item["action"].as_str().unwrap().to_owned()
-    };
-    assert_eq!(action(&plan, "The Matrix"), "title_set", "{plan:#}");
-    assert_eq!(action(&plan, "Toy Story"), "want_add");
-    assert_eq!(action(&plan, "Forrest Gump"), "never_upgrade");
-    assert_eq!(action(&plan, "Game of Thrones"), "want_add");
-    assert_eq!(action(&plan, "Stranger Things"), "unmonitored");
-    let unmonitored: Vec<&Value> = plan["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|item| item["monitored"] == false)
-        .map(|item| &item["missing"])
-        .collect();
-    assert!(unmonitored.iter().all(|missing| **missing == 0), "{plan:#}");
-    assert_eq!(plan["applied"], false);
-    let wants = bowerbird.call("want_list", json!({})).await;
-    assert_eq!(wants["items"], json!([]), "a plan changes nothing");
-
-    let applied = bowerbird.call("takeover", input.clone()).await;
-    // #291: the plan's read of each unchanged show is reused, so only the lists are read.
-    assert!(plan["calls"].as_u64().unwrap() > 4, "{plan:#}");
-    assert_eq!(plan["kept"], 0);
-    assert_eq!(applied["calls"], 4, "two each from Radarr and Sonarr");
-    assert!(applied["kept"].as_u64().unwrap() > 0, "{applied:#}");
-    assert_eq!(applied["counts"]["titles_set"], 1, "{applied:#}");
-    assert_eq!(applied["counts"]["never_upgrade"], 1, "{applied:#}");
-    // Fight Club, Toy Story and Up; Breaking Bad, Game of Thrones and Severance.
-    assert_eq!(applied["counts"]["wants_added"], 6, "{applied:#}");
-    let matrix = applied["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["name"] == "The Matrix")
+    .await;
+    let first = bowerbird
+        .http
+        .post(format!("{}/auth/setup", bowerbird.url))
+        .json(&json!({"email": "ada@example.com", "password": "correct horse"}))
+        .send()
+        .await
         .unwrap();
-    let title = bowerbird
-        .call("title_get", json!({"title_id": matrix["title_id"]}))
+    assert!(first.status().is_success(), "{}", first.status());
+    let state = bowerbird.call("onboarding_get", json!({})).await;
+    assert_eq!(state["unfinished"], true, "{state:#}");
+    for root in ["movies", "tv"] {
+        let path = arr.join(root);
+        bowerbird
+            .call("root_add", json!({"root_id": root, "path": path}))
+            .await;
+    }
+
+    let input = json!({
+        "radarr_url": bowerbird.stubs.radarr_url(),
+        "radarr_api_key": ARR_KEY,
+        "sonarr_url": bowerbird.stubs.sonarr_url(),
+        "sonarr_api_key": ARR_KEY,
+        "profile_id": "1080p",
+    });
+    let found = bowerbird.call("import_check", input.clone()).await;
+    // Fight Club's file is in Radarr's second root folder, under no Root.
+    assert_eq!(
+        found["radarr"],
+        json!({"titles": 5, "files": 2, "wanted": 2, "outside": 1}),
+        "{found:#}"
+    );
+    // Breaking Bad, Game of Thrones and Severance want episodes; Stranger Things is
+    // unmonitored with one held.
+    assert_eq!(
+        found["sonarr"],
+        json!({"titles": 4, "files": 5, "wanted": 3, "outside": 0}),
+        "{found:#}"
+    );
+    assert_eq!(
+        bowerbird.call("title_list", json!({})).await["total"],
+        0,
+        "a check changes nothing"
+    );
+
+    let finished = async || {
+        bowerbird
+            .until("the import to finish", async || {
+                let state = bowerbird.call("import_get", json!({})).await;
+                if state["running"] == false && !state["finished_at"].is_null() {
+                    Ok(state)
+                } else {
+                    Err(format!("{state:#}"))
+                }
+            })
+            .await
+    };
+    let started = bowerbird.call("import_run", input.clone()).await;
+    assert_eq!(started["running"], true, "{started:#}");
+    let done = finished().await;
+    let counts = &done["counts"];
+    assert_eq!(done["error"], Value::Null, "{done:#}");
+    assert_eq!(counts["done"], 9, "{done:#}");
+    // The Matrix, three of Breaking Bad, one each of Game of Thrones and Stranger Things.
+    let in_library =
+        counts["files_adopted"].as_u64().unwrap() + counts["files_known"].as_u64().unwrap();
+    assert_eq!(in_library, 6, "{done:#}");
+    assert_eq!(counts["files_outside"], 1, "{done:#}");
+    assert!(
+        done["outside"][0].as_str().unwrap().contains("Fight Club"),
+        "{done:#}"
+    );
+    // Toy Story, Up, Breaking Bad, Game of Thrones, Severance.
+    assert_eq!(counts["wants_added"], 5, "{done:#}");
+    // The Matrix takes the Profile; Stranger Things is never upgraded.
+    assert_eq!(counts["titles_set"], 2, "{done:#}");
+    let held = bowerbird.call("title_list", json!({})).await;
+    assert_eq!(held["total"], 4, "{held:#}");
+    let shows = bowerbird
+        .call("title_list", json!({"name": "Breaking Bad"}))
         .await;
-    assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
+    let breaking_bad = &shows["items"][0]["title"];
+    assert_eq!(breaking_bad["ids"]["tvdb_id"], 81189, "{shows:#}");
+    let tags = breaking_bad["tags"].as_array().unwrap();
+    assert!(tags.contains(&json!("drama-night")), "{tags:?}");
     let wants = bowerbird.call("want_list", json!({})).await;
-    let toy_story = wants["items"]
+    let profiles: Vec<&Value> = wants["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|want| want["title"]["name"] == "Toy Story")
-        .unwrap()
-        .clone();
-    let placed = bowerbird.placed(&toy_story["id"]).await;
-    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
-    assert_eq!(files.len(), 1, "{files:?}");
-    assert!(files[0].starts_with("Toy Story (1995)/"), "{files:?}");
+        .map(|want| &want["profile_id"])
+        .collect();
+    assert_eq!(profiles, [&json!("1080p"); 5], "{wants:#}");
 
-    let again = bowerbird.call("takeover", input).await;
+    bowerbird.call("import_run", input).await;
+    let again = finished().await;
     let counts = &again["counts"];
     assert_eq!(
         (
-            &counts["titles_set"],
+            &counts["files_adopted"],
+            &counts["files_known"],
             &counts["wants_added"],
-            &counts["wants_changed"]
+            &counts["titles_added"]
         ),
-        (&json!(0), &json!(0), &json!(0)),
+        (&json!(0), &json!(6), &json!(0), &json!(0)),
         "{again:#}"
     );
     let runs = bowerbird
-        .call("event_list", json!({"name": "takeover_applied"}))
+        .call("event_list", json!({"name": "import_finished"}))
         .await;
-    assert_eq!(
-        runs["items"].as_array().unwrap().len(),
-        1,
-        "one Event a run that changed something"
-    );
-
-    // #270: the Library's adopted_profile passes by what a Takeover decided, and reaches
-    // a Title once nobody's decision is on it.
-    bowerbird.adopted_matched().await;
-    let library = bowerbird
-        .call("config_get", json!({"kind": "library", "id": "library"}))
-        .await;
-    let mut item = library["item"].clone();
-    item["adopted_profile"] = json!("1080p");
-    bowerbird
-        .config_apply(json!([{"kind": "library", "id": "library", "item": item}]))
-        .await;
-    bowerbird.call("library_scan", json!({})).await;
-    let listed = bowerbird
-        .call("title_list", json!({"name": "Forrest Gump"}))
-        .await;
-    let gump = &listed["items"][0]["title"];
-    assert_eq!(
-        (&gump["profile_id"], &gump["never_upgrade"]),
-        (&Value::Null, &json!(true)),
-        "{listed:#}"
-    );
-    let gump_id = gump["id"].clone();
-    let cleared = bowerbird
-        .call(
-            "title_set",
-            json!({"title_id": gump_id, "never_upgrade": false}),
-        )
-        .await;
-    assert_eq!(cleared["never_upgrade"], false, "{cleared:#}");
-    bowerbird.call("library_scan", json!({})).await;
-    let title = bowerbird
-        .call("title_get", json!({"title_id": gump_id}))
-        .await;
-    assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
-    let never = bowerbird
-        .call(
-            "title_set",
-            json!({"title_id": gump_id, "never_upgrade": true}),
-        )
-        .await;
-    assert_eq!(
-        (&never["profile_id"], &never["never_upgrade"]),
-        (&Value::Null, &json!(true)),
-        "{never:#}"
-    );
-    bowerbird
-        .assert_nowhere(&[TMDB_KEY, JELLYFIN_KEY, ARR_KEY, INDEXER_KEY])
-        .await;
+    assert_eq!(runs["items"].as_array().unwrap().len(), 1, "{runs:#}");
+    bowerbird.assert_nowhere(&[ARR_KEY]).await;
 }
 
 /// #264: an agent adds a film by its name alone, and title_list's numbers agree once it
@@ -3612,16 +3609,6 @@ async fn a_generated_library_scans_and_lists_within_its_bounds() {
     assert_eq!(page["total"], tree.films + tree.shows, "{tree:?}");
     let shown = page["items"].as_array().unwrap().len() as u64;
     assert_eq!(shown, (tree.films + tree.shows - 50).min(100));
-
-    // A takeover's plan comes a page at a time; the counts cover every item.
-    let plan = bowerbird
-        .call(
-            "takeover",
-            json!({"plan": true, "default_profile": "any", "limit": 10}),
-        )
-        .await;
-    assert_eq!(plan["items"].as_array().unwrap().len(), 10);
-    assert!(plan["total"].as_u64().unwrap() > 100, "{}", plan["total"]);
 }
 
 /// #116: a show added by name over TMDB's own answers, recorded from the real service,

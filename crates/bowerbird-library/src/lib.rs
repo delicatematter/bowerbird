@@ -33,5 +33,5 @@ pub use own_folders::OwnFolders;
 pub use placement_script::{PlacementScript, RootChoice, validate_library};
 pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{
-    LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput,
+    LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
 };

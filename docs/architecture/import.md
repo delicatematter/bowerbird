@@ -1,0 +1,43 @@
+# Import
+
+### Radarr and Sonarr are read once, at setup, not followed
+**Chose:** an Import (`import_check`, `import_run`, and the setup step after media paths) reads them once. Address and API key come in the call's input and live in memory for that call or run; no setting, table, Event or answer holds them. The keys are secret inputs, so the CLI takes them from stdin or the environment.
+**Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key Secret, run any number of times as a plan and an apply.
+**Because:** a product decision. Bowerbird replaces them, so the link matters once; a stored key is a secret kept for nothing.
+**Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long and want their changes followed.
+
+### A file counts where the source says it is, with no path mapping
+**Chose:** a file is adopted only when the path Radarr or Sonarr reports lies under a Root as Bowerbird sees it, and is on disk there. Others are counted and the first 20 listed (`outside`, `files_not_found`), never moved.
+**Over:** path mappings, as `qbittorrent.path_mappings` has; moving or copying files into a Root.
+**Because:** both usually mount the library at the same paths (#101), and Bowerbird never moves what a library holds (#159 8.11).
+**Revisit if:** a Radarr or Sonarr in another container mounts the library elsewhere, so every file shows as outside.
+
+### Wanted is what the source monitors and has no file of
+**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
+**Over:** Takeover's rule that the Library decides what is missing.
+**Because:** a file outside every Root is still the person's (another disk, another mount); wanting it would fetch a second copy.
+**Revisit if:** people ask for what lies outside to be fetched into a Root.
+
+### A run only adds
+**Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left; a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id.
+**Over:** Takeover's re-run changing Wants and Profiles to match the source.
+**Because:** after the import Bowerbird is the source of truth; running it again only finishes a run that stopped, or picks up what the source gained.
+**Revisit if:** someone wants a second run to overwrite.
+
+### Each item commits alone; the run's state is in memory
+**Chose:** one transaction per film or show, counts and the first files outside kept in memory (`import_get`), a Nudge every 10 items, one `import_finished` per run that changed something. A restart stops the run; running it again finishes it.
+**Over:** one transaction for the whole run, or a stored run that resumes after a restart.
+**Because:** a stored run would need the key stored, and a run that only adds needs no resume. Per item, the Library fills while the page watches and no write waits on a whole run.
+**Revisit if:** runs at full size take long enough that a restart mid-run is common.
+
+### Paced as services on the person's own network
+**Chose:** 30 calls a second after a burst of 30, no per-host interval, four shows read at once; a show costs two calls (episodes, episode files), one not monitored and holding nothing costs none.
+**Over:** the 120 a minute and half-second interval Indexers and TMDB get.
+**Because:** Sonarr answers per show, so a library of 150 shows would take minutes, past what a setup page or an agent waits for. Invariant 4 is about Indexers; each call here is a local database read.
+**Revisit if:** a Sonarr on a small machine slows down or answers 429, or `import_check` on a large Sonarr (two calls per show, no progress shown) takes too long to wait for.
+
+### Import before the first scan
+**Chose:** setup's steps are Media paths, Import, First scan.
+**Over:** scanning first.
+**Because:** the import adopts what Radarr and Sonarr know with their ids; the scan then finds those files known and adopts the rest by name. The other way round, each such Title is matched by name first, at the metadata source's pace, some waiting for a pick.
+**Revisit if:** the scan learns to read Radarr's and Sonarr's own files (`.nfo`) as well as the import does.

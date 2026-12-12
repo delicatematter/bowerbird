@@ -1,0 +1,415 @@
+use std::pin::pin;
+use std::sync::Arc;
+
+use bowerbird_core::id::ProfileId;
+use bowerbird_core::{
+    CallContext, ErrorKind, Event, EventBus, NoInput, Nudge, Operation, OperationError, Registry,
+    RegistryError, date,
+};
+use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
+use bowerbird_library::PlacementScript;
+use bowerbird_rules::Profiles;
+use bowerbird_store::{Store, event_log};
+use futures::StreamExt;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+
+use crate::arr::{ApiKey, Arr, ArrAccess, Listed};
+use crate::import_item::{ImportCounts, Roots, find_files, import_item};
+use crate::import_source::ImportSource;
+use crate::monitored::SourceItem;
+
+/// Radarr and Sonarr are the person's own, on their network: each call is a local database
+/// read, so they are paced far above an Indexer.
+const RATE_LIMIT: RateLimit = RateLimit {
+    per_minute: 1800,
+    burst: 30,
+    per_day: None,
+};
+
+/// Files under no Root an answer lists; the count covers them all.
+const LISTED: usize = 20;
+
+/// A Nudge after this many items, so a page shows progress without a call per item.
+const NUDGE_EVERY: u32 = 10;
+
+pub fn register(
+    registry: &mut Registry,
+    http: &HttpClient,
+    store: &Store,
+    bus: &EventBus,
+    profiles: &Profiles,
+    default_profile: &ProfileId,
+    placement: &PlacementScript,
+) -> Result<(), RegistryError> {
+    for source in [ImportSource::Radarr, ImportSource::Sonarr] {
+        http.set_rate_limit(
+            &RateLimitKey::import(source.display_name()),
+            Some(RATE_LIMIT),
+        );
+    }
+    let shared = Arc::new(Shared {
+        http: http.clone(),
+        store: store.clone(),
+        bus: bus.clone(),
+        profiles: profiles.clone(),
+        default_profile: default_profile.clone(),
+        placement: placement.clone(),
+        state: Mutex::default(),
+    });
+    registry
+        .register(ImportCheck(Arc::clone(&shared)))?
+        .register(ImportRun(Arc::clone(&shared)))?
+        .register(ImportGet(shared))?;
+    Ok(())
+}
+
+struct Shared {
+    http: HttpClient,
+    store: Store,
+    bus: EventBus,
+    profiles: Profiles,
+    default_profile: ProfileId,
+    placement: PlacementScript,
+    state: Mutex<ImportState>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImportInput {
+    /// Radarr's web address, e.g. `http://radarr:7878`: read for films. Give a Radarr, a
+    /// Sonarr or both.
+    #[serde(default)]
+    pub radarr_url: Option<String>,
+    /// Radarr's Settings > General > API Key.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub radarr_api_key: Option<ApiKey>,
+    /// Sonarr's web address, e.g. `http://sonarr:8989`: read for shows.
+    #[serde(default)]
+    pub sonarr_url: Option<String>,
+    /// Sonarr's Settings > General > API Key.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub sonarr_api_key: Option<ApiKey>,
+    /// The Profile of what they monitor. Default: wants.default_profile.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+}
+
+/// What one source holds.
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
+pub struct SourceFound {
+    /// Films or shows.
+    pub titles: u32,
+    pub files: u32,
+    /// Monitored with something it has no file of.
+    pub wanted: u32,
+    /// Files under no Root of the Library.
+    pub outside: u32,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ImportFound {
+    pub radarr: Option<SourceFound>,
+    pub sonarr: Option<SourceFound>,
+}
+
+/// The last run, or the one running.
+#[derive(Debug, Clone, Default, Serialize, JsonSchema)]
+pub struct ImportState {
+    pub running: bool,
+    /// So far while running; zero before the first run.
+    pub counts: ImportCounts,
+    /// The first files under no Root, as their source gave them.
+    pub outside: Vec<String>,
+    pub started_at: Option<String>,
+    pub finished_at: Option<String>,
+    /// Why the run stopped short, led by the input field to fix.
+    pub error: Option<String>,
+}
+
+impl Shared {
+    /// The sources given, each checked as far as it can be without a call.
+    fn arrs(&self, input: ImportInput) -> Result<(Vec<Arr>, ProfileId), OperationError> {
+        let profile_id = input
+            .profile_id
+            .unwrap_or_else(|| self.default_profile.clone());
+        self.profiles
+            .get(&profile_id)
+            .map_err(|error| OperationError {
+                kind: ErrorKind::InvalidInput,
+                message: format!("profile_id: {}", error.message),
+                ..error
+            })?;
+        let given = [
+            (ImportSource::Radarr, input.radarr_url, input.radarr_api_key),
+            (ImportSource::Sonarr, input.sonarr_url, input.sonarr_api_key),
+        ];
+        let mut arrs = Vec::new();
+        for (source, url, api_key) in given {
+            if url.is_none() && api_key.is_none() {
+                continue;
+            }
+            let access = ArrAccess {
+                url: url.unwrap_or_default(),
+                api_key: api_key.unwrap_or_default(),
+            };
+            arrs.push(Arr::new(source, access, self.http.clone())?);
+        }
+        if arrs.is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "give radarr_url and radarr_api_key, sonarr_url and sonarr_api_key, or both",
+            ));
+        }
+        Ok((arrs, profile_id))
+    }
+
+    fn roots(&self) -> Roots {
+        Roots::of(self.placement.library().as_ref())
+    }
+
+    /// Each item in turn, in its own transaction: a run stopped part way keeps what it
+    /// did, and running it again finishes the rest.
+    async fn run(self: Arc<Self>, arrs: Vec<Arr>, profile_id: ProfileId, by: String) {
+        let roots = self.roots();
+        let error = match self.list(arrs).await {
+            Ok(sources) => self.bring_all(sources, &roots, &profile_id).await,
+            Err(failed) => Some(failed.message),
+        };
+        let counts = {
+            let mut state = self.state.lock().await;
+            state.running = false;
+            state.finished_at = Some(date::timestamp(date::now_seconds()));
+            state.error = error;
+            state.counts.clone()
+        };
+        let changed = counts.titles_added
+            + counts.wants_added
+            + counts.titles_set
+            + counts.files_adopted
+            + counts.tags_added;
+        if changed > 0 {
+            let event = Event::ImportFinished {
+                by,
+                films: counts.films,
+                shows: counts.shows,
+                titles_added: counts.titles_added,
+                wants_added: counts.wants_added,
+                titles_set: counts.titles_set,
+                files_adopted: counts.files_adopted,
+                files_outside: counts.files_outside,
+                tags_added: counts.tags_added,
+            };
+            let logged = self
+                .store
+                .call(move |connection| event_log::append(connection, &event))
+                .await;
+            match logged {
+                Ok(logged) => self.bus.publish(logged),
+                Err(failed) => tracing::warn!(error = %failed, "logging import_finished failed"),
+            }
+        }
+        self.bus.nudge(Nudge::Import { running: false });
+    }
+
+    /// Every source's films or shows, counted before the slow part.
+    async fn list(&self, arrs: Vec<Arr>) -> Result<Vec<(Arr, Listed)>, OperationError> {
+        let mut sources = Vec::new();
+        for arr in arrs {
+            let listed = arr.list().await?;
+            {
+                let mut state = self.state.lock().await;
+                match arr.source() {
+                    ImportSource::Radarr => state.counts.films += count(listed.len()),
+                    ImportSource::Sonarr => state.counts.shows += count(listed.len()),
+                }
+            }
+            sources.push((arr, listed));
+        }
+        self.bus.nudge(Nudge::Import { running: true });
+        Ok(sources)
+    }
+
+    /// Why it stopped short, if it did.
+    async fn bring_all(
+        &self,
+        sources: Vec<(Arr, Listed)>,
+        roots: &Roots,
+        profile_id: &ProfileId,
+    ) -> Option<String> {
+        for (arr, listed) in sources {
+            let mut items = pin!(arr.items(listed));
+            while let Some(item) = items.next().await {
+                let brought = match item {
+                    Ok(item) => self.bring(item, roots, profile_id).await,
+                    Err(failed) => Err(failed),
+                };
+                if let Err(stopped) = brought {
+                    return Some(stopped.message);
+                }
+            }
+        }
+        None
+    }
+
+    async fn bring(
+        &self,
+        item: SourceItem,
+        roots: &Roots,
+        profile_id: &ProfileId,
+    ) -> Result<(), OperationError> {
+        let (roots, files) = (roots.clone(), item.files.clone());
+        let (found, outside, not_found) =
+            tokio::task::spawn_blocking(move || find_files(&roots, &files))
+                .await
+                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let profile_id = profile_id.clone();
+        let mut counts = self
+            .store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let counts = import_item(&transaction, &item, &found, &profile_id)?;
+                transaction.commit()?;
+                Ok(counts)
+            })
+            .await?;
+        counts.files_outside = count(outside.len());
+        counts.files_not_found = not_found;
+        let done = {
+            let mut state = self.state.lock().await;
+            state.counts.add(&counts);
+            state.counts.done += 1;
+            let room = LISTED.saturating_sub(state.outside.len());
+            let listed = outside.iter().take(room);
+            state
+                .outside
+                .extend(listed.map(|path| path.display().to_string()));
+            state.counts.done
+        };
+        if done % NUDGE_EVERY == 0 {
+            self.bus.nudge(Nudge::Import { running: true });
+        }
+        Ok(())
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+pub struct ImportCheck(Arc<Shared>);
+
+impl Operation for ImportCheck {
+    const NAME: &'static str = "import_check";
+    const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
+        import would find: films or shows, files, those monitored with something missing, \
+        and files under no Root of the Library. Changes nothing anywhere; the API key is \
+        used for this call only and never kept.";
+    const READ_ONLY: bool = true;
+    type Input = ImportInput;
+    type Output = ImportFound;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: ImportInput,
+    ) -> Result<ImportFound, OperationError> {
+        let (arrs, _) = self.0.arrs(input)?;
+        let roots = self.0.roots();
+        let mut found = ImportFound {
+            radarr: None,
+            sonarr: None,
+        };
+        for arr in arrs {
+            let listed = arr.list().await?;
+            let mut counts = SourceFound {
+                titles: count(listed.len()),
+                ..SourceFound::default()
+            };
+            let mut items = pin!(arr.items(listed));
+            while let Some(item) = items.next().await {
+                let item = item?;
+                counts.files += count(item.files.len());
+                let outside = item.files.iter();
+                counts.outside +=
+                    count(outside.filter(|f| roots.locate(&f.path).is_none()).count());
+                let wanted = item.monitored
+                    && match &item.show {
+                        None => !item.has_file,
+                        Some(show) => !show.wanted_parts().is_empty(),
+                    };
+                counts.wanted += u32::from(wanted);
+            }
+            match arr.source() {
+                ImportSource::Radarr => found.radarr = Some(counts),
+                ImportSource::Sonarr => found.sonarr = Some(counts),
+            }
+        }
+        Ok(found)
+    }
+}
+
+pub struct ImportRun(Arc<Shared>);
+
+impl Operation for ImportRun {
+    const NAME: &'static str = "import_run";
+    const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
+        Library, once: each film and show becomes a Title with its ids, the files it has \
+        under a Root are adopted where they lie (a file under no Root is counted and \
+        listed, never moved), its tags become Tags, and what it monitors and has no file \
+        of becomes a Want under profile_id; held with nothing missing, the Title takes the \
+        Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
+        Answers at once; import_get shows its counts as it goes. \
+        Running it again adds only what is new. Refused while one runs. The API key lives \
+        in memory for the run only; a restart stops the run, and running it again \
+        finishes it.";
+    type Input = ImportInput;
+    type Output = ImportState;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: ImportInput,
+    ) -> Result<ImportState, OperationError> {
+        let (arrs, profile_id) = self.0.arrs(input)?;
+        // Nothing is awaited between setting `running` and the spawn: a dropped call would
+        // otherwise leave it set with no run behind it.
+        let state = {
+            let mut state = self.0.state.lock().await;
+            if state.running {
+                return Err(
+                    OperationError::new(ErrorKind::Conflict, "an import is running")
+                        .with_hint("import_get shows how far it is"),
+                );
+            }
+            *state = ImportState {
+                running: true,
+                started_at: Some(date::timestamp(date::now_seconds())),
+                ..ImportState::default()
+            };
+            state.clone()
+        };
+        self.0.bus.nudge(Nudge::Import { running: true });
+        let by = context.caller.to_string();
+        tokio::spawn(Arc::clone(&self.0).run(arrs, profile_id, by));
+        Ok(state)
+    }
+}
+
+pub struct ImportGet(Arc<Shared>);
+
+impl Operation for ImportGet {
+    const NAME: &'static str = "import_get";
+    const DESCRIPTION: &'static str = "The import running, with its counts so far, or the \
+        last one since Bowerbird started: what it did and why it stopped, if it did.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = ImportState;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<ImportState, OperationError> {
+        Ok(self.0.state.lock().await.clone())
+    }
+}

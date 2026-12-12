@@ -17,6 +17,7 @@ pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations 
     steps: &[
         include_str!("../migrations/0001_sink_cursor.sql"),
         include_str!("../migrations/0002_drop_backup_events.sql"),
+        include_str!("../migrations/0003_takeover_gone.sql"),
     ],
 };
 

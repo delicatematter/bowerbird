@@ -28,6 +28,7 @@ async fn an_indexer_answering_429_is_left_alone_for_its_retry_after() {
             max_duration: Duration::ZERO,
         },
         feed_every: Duration::from_secs(20),
+        arr_files: None,
     })
     .await
     .unwrap();
@@ -76,6 +77,7 @@ async fn the_feed_is_read_newest_first_a_page_at_a_time() {
             max_duration: Duration::ZERO,
         },
         feed_every: Duration::from_millis(1),
+        arr_files: None,
     })
     .await
     .unwrap();
