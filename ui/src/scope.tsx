@@ -73,10 +73,7 @@ export function ScopePicker(props: {
         </div>
       )}
       {seasons.length === 0 && (
-        <p className="muted">
-          The episodes are known once the show is matched. Until then it takes every episode; you can narrow it
-          from the show's page.
-        </p>
+        <p className="muted">Not matched yet: every episode</p>
       )}
       {chosen && (
         <ul className="scope-seasons">

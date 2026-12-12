@@ -3,20 +3,5 @@
     "file": "src/attribution.tsx",
     "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
     "reason": "TMDB API terms require this notice (#330)."
-  },
-  {
-    "file": "src/scope.tsx",
-    "text": "The episodes are known once the show is matched. Until then it takes every episode; you can narrow it from the show's page.",
-    "reason": "#368 rewrites this text."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "No title in the name, nor inside the file or an .nfo beside it",
-    "reason": "Lane A (#368) owns words.ts; unused or rewritten there. Remove when #368 lands."
-  },
-  {
-    "file": "src/words.ts",
-    "text": "No year in the name, nor inside the file or an .nfo; remakes share names",
-    "reason": "Lane A (#368) owns words.ts; unused or rewritten there. Remove when #368 lands."
   }
 ]

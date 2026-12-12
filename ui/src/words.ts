@@ -16,7 +16,6 @@ import type {
   PlacementMethod,
   ProfileSummary,
   Quality,
-  RootChoice,
   RuledOut,
   Scope,
   PartNumber,
@@ -153,14 +152,9 @@ const AUDIO_WORDS: Record<string, string> = {
 
 /** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
-  const lead = [
-    quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
-    quality.resolution,
-    quality.modifier,
-  ].filter(Boolean);
   // A scanned file's Quality comes from its name; Bowerbird never probes the video.
   const words = [
-    lead.length ? lead.join(" ") : "Quality unknown",
+    leadWords(quality) ?? "Quality unknown",
     quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
     quality.hdr && (HDR_WORDS[quality.hdr] ?? quality.hdr),
     quality.audio && (AUDIO_WORDS[quality.audio] ?? quality.audio),
@@ -290,20 +284,6 @@ export function episodesLabel(numbers: PartNumber[]): string {
     .join(", ");
 }
 
-export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
-  no_title: "No title in the name, nor inside the file or an .nfo beside it",
-  no_year: "No year in the name, nor inside the file or an .nfo; remakes share names",
-  no_video: "No video file in the folder",
-  disc_folder: "A disc folder (BDMV or VIDEO_TS), not a video file",
-  extra_video: "A second video file; the larger one is the film",
-  no_episode: "No season and episode, air date or absolute number in the name",
-  no_show_folder: "An episode outside a show folder",
-  not_utf8: "The name is not UTF-8",
-  unreadable: "Bowerbird may not read the folder",
-  auto_import_off: "New, and taking in new files is switched off",
-  removed: "Its title was removed from the library",
-};
-
 /** A reason in a few words, for a filter. */
 export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
   no_title: "No title",
@@ -400,29 +380,6 @@ export function hoursWords(hours: number): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-/** "Its files are in media (/srv/media)", or "Goes to media (/srv/media), the default: …". */
-export function placementWords(choice: RootChoice): string {
-  const place = `${choice.root_id} (${choice.path})`;
-  if (choice.already_there) {
-    return `Its files are in ${place}, and new ones go there too.`;
-  }
-  return `Goes to ${place}, ${choice.reason}.`;
-}
-
-/**
- * "23 episodes, all in the library" or "3 of 4 episodes in the library": "of" counts those out,
- * so what is not out yet follows apart, as `notOutWords`.
- */
-export function inLibraryWords(available: number, out: number): string {
-  const episodes = out === 1 ? "episode" : "episodes";
-  if (available >= out) return out === 1 ? "1 episode, in the library" : `${out} ${episodes}, all in the library`;
-  return `${available} of ${out} ${episodes} in the library`;
-}
-
-/** "4 more not out yet" after those out, or "4 not out yet" when none is. */
-export const notOutWords = (unreleased: number, out: number) =>
-  `${unreleased} ${out > 0 ? "more " : ""}not out yet`;
-
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
@@ -483,10 +440,6 @@ export const STAGE_LABEL: Record<Stage, string> = {
   announce: "Processing",
 };
 
-/** A Job in one word: its Stage while running, else how it ended. */
-export const jobWord = (state: JobState, stage: Stage) =>
-  state === "running" ? STAGE_LABEL[stage] : JOB_STATE_LABEL[state];
-
 export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
   queued: "Queued",
   downloading: "Downloading",
@@ -506,7 +459,7 @@ export function durationLabel(seconds: number): string {
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
 /** How far several Downloads are together, weighted by size when the client gives every size. */
-export function downloadsFraction(downloads: DownloadProgress[]): number {
+function downloadsFraction(downloads: DownloadProgress[]): number {
   if (downloads.length === 0) return 0;
   if (downloads.every((d) => d.bytes != null && d.bytes > 0)) {
     const total = downloads.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
@@ -591,28 +544,16 @@ export function listWords(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-/** "40 seeders", or that the indexer did not say. */
-export const seedersWords = (n: number | null) =>
-  n == null ? "seeders not reported by its indexer" : `${n} ${n === 1 ? "seeder" : "seeders"}`;
-
-/** "1 Release", "3 Releases"; the engine's `releases_words` says the same. */
-export const releasesWords = (n: number) => `${n} ${n === 1 ? "Release" : "Releases"}`;
-
-/** Why one group of Releases was ruled out: its Rule's words when a Rule turned it down. */
-export function causeWords(cause: { ruled_out: RuledOut; rule: string | null }, profileId: string): string {
-  if (cause.ruled_out === "no_level") return `meeting no level of ${profileId}`;
-  if (cause.ruled_out === "rules") return (cause.rule && RULE_WORDS[cause.rule]) || RULED_OUT_WORDS.rules;
-  return RULED_OUT_WORDS[cause.ruled_out];
-}
-
 /** "Blu-ray 2160p remux": a Quality's source, resolution and modifier. */
-export function qualityLead(quality: Quality): string {
+export const qualityLead = (quality: Quality) => leadWords(quality) ?? "quality unknown";
+
+function leadWords(quality: Quality): string | undefined {
   const lead = [
     quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
     quality.resolution,
     quality.modifier,
   ].filter(Boolean);
-  return lead.length ? lead.join(" ") : "quality unknown";
+  return lead.length ? lead.join(" ") : undefined;
 }
 
 /** A group of Releases ruled out, after its count; the engine's `cause_words` says the same. */
