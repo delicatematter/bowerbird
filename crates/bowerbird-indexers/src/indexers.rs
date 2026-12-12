@@ -12,7 +12,7 @@ use bowerbird_torznab::{Indexer, Protocol, Torznab};
 use crate::indexer_script::{IndexerScript, IndexerScripts};
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::ScriptIndexer;
-use crate::sign_in::Sessions;
+use crate::sign_in::SiteSessions;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
@@ -26,7 +26,7 @@ pub struct Indexers {
     http: HttpClient,
     built: Mutex<Option<BuiltFrom>>,
     responses: RecentResponses,
-    sessions: Sessions,
+    sessions: SiteSessions,
 }
 
 struct BuiltFrom {
@@ -57,7 +57,7 @@ impl Indexers {
             http,
             built: Mutex::new(None),
             responses: RecentResponses::default(),
-            sessions: Sessions::default(),
+            sessions: SiteSessions::default(),
         }
     }
 

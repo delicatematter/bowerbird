@@ -17,9 +17,9 @@ pub(crate) const SIGN_IN_STEPS: usize = 4;
 
 /// Each Indexer's Site session, shared by every build of it so a Config apply keeps it.
 #[derive(Clone, Default)]
-pub struct Sessions(Arc<Mutex<HashMap<IndexerId, Arc<tokio::sync::Mutex<SiteSession>>>>>);
+pub struct SiteSessions(Arc<Mutex<HashMap<IndexerId, Arc<tokio::sync::Mutex<SiteSession>>>>>);
 
-impl Sessions {
+impl SiteSessions {
     /// Held across a sign-in, so a poll and a search racing sign in once.
     pub(crate) fn of(&self, indexer_id: &IndexerId) -> Arc<tokio::sync::Mutex<SiteSession>> {
         // A poisoned map is reset: losing it costs each Indexer one sign-in.

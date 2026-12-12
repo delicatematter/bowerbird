@@ -23,7 +23,7 @@ use url::Url;
 use crate::indexer_script::{self, FeedOrder, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
 use crate::recent_responses::RecentResponses;
-use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, Sessions};
+use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
@@ -40,7 +40,7 @@ pub struct ScriptIndexer {
     access: Access,
     hosts: Hosts,
     responses: RecentResponses,
-    sessions: Sessions,
+    sessions: SiteSessions,
 }
 
 impl ScriptIndexer {
@@ -51,7 +51,7 @@ impl ScriptIndexer {
         host: Arc<ScriptHost>,
         http: HttpClient,
         responses: RecentResponses,
-        sessions: Sessions,
+        sessions: SiteSessions,
     ) -> Result<Self, OperationError> {
         let compiled = host.compile(&script.source).map_err(|error| {
             OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))

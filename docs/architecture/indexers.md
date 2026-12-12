@@ -32,7 +32,7 @@
 **Revisit if:** a site sets its session through script on the page rather than Set-Cookie, or needs a sign-in field `login` cannot see (a JavaScript-computed token).
 
 ### A Site session lives in memory alone
-**Chose:** the cookies a form sign-in got live in `Sessions`, per Indexer, shared by every build of it so a Config apply keeps them; a restart signs in again.
+**Chose:** the cookies a form sign-in got live in `SiteSessions`, per Indexer, shared by every build of it so a Config apply keeps them; a restart signs in again.
 **Over:** storing them encrypted; storing them hashed.
 **Because:** a hash cannot be replayed, and the cookie must go back to the site as it came. Encrypted at rest needs a key, and a key beside the database protects nothing the person who can read the database lacks. One sign-in per restart costs two Site requests of the day's quota.
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.

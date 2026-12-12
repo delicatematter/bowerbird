@@ -30,7 +30,7 @@ pub use operations::{
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use script_protocol::ScriptIndexer;
-pub use sign_in::{SIGN_INS_PER_DAY, Sessions};
+pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{MIGRATIONS, StoredRateLimits};
 
