@@ -132,6 +132,7 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
                     later_volume.get_or_insert(name);
                     continue;
                 }
+                Err(reason) if reason == ENCRYPTED => return Ok(Err(reason)),
                 Err(reason) => return Ok(Err(format!("{name}: {reason}"))),
             },
             Some(Archive::Zip) => match open_zip(path) {
@@ -145,11 +146,8 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
             }
             None => continue,
         };
-        if let Some(member) = set.members.iter().find(|m| m.encrypted) {
-            return Ok(Err(format!(
-                "{name}: {} is encrypted, and Bowerbird has no password for it",
-                member.name
-            )));
+        if set.members.iter().any(|m| m.encrypted) {
+            return Ok(Err(ENCRYPTED.to_owned()));
         }
         sets.push((path, name, set));
     }
@@ -346,12 +344,16 @@ fn open_zip(path: &Path) -> Result<Set, String> {
     })
 }
 
+/// The same words for every encrypted archive, without its name or the Release's, so a
+/// Job's give-ups for it group as one reason.
+const ENCRYPTED: &str = "an encrypted archive, and Bowerbird has no password for it";
+
 /// Words a person can act on; the crate's own say what is wrong but not what follows.
 fn rar_reason(error: &rar_reader::Error) -> String {
     use rar_reader::{Error, Unsupported};
     match error {
         Error::Unsupported(Unsupported::EncryptedData | Unsupported::EncryptedHeaders) => {
-            "encrypted, and Bowerbird has no password for it".to_owned()
+            ENCRYPTED.to_owned()
         }
         Error::Unsupported(_) => format!("{error}, which Bowerbird cannot unpack"),
         Error::ChecksumMismatch | Error::Truncated | Error::Corrupt(_) => {
@@ -547,10 +549,7 @@ mod tests {
             (
                 "encrypted",
                 vec![("film.rar".to_owned(), encrypted)],
-                Err(
-                    "film.rar: Film.2021.mkv is encrypted, and Bowerbird has no password for it"
-                        .to_owned(),
-                ),
+                Err(ENCRYPTED.to_owned()),
             ),
             (
                 "a missing volume",

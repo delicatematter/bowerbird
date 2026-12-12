@@ -8,7 +8,10 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
-use bowerbird_core::{Event, Library, LoggedEvent, PartState, Release, WouldTake, text_enum};
+use bowerbird_core::{
+    ErrorKind, Event, Library, LoggedEvent, OperationError, PartState, Release, WouldTake,
+    text_enum,
+};
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
@@ -97,7 +100,11 @@ pub struct StepResult {
     /// Which plugin ran, e.g. `indexer prowlarr`, `rule chain`, `placer`.
     pub step: String,
     pub outcome: StepOutcome,
+    /// For a person: never prefixed with an error kind, which is `error_kind`.
     pub reason: String,
+    /// The kind of the error a plugin answered, when the Step failed on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<ErrorKind>,
     /// The Release the Step was about, when it was about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
@@ -141,6 +148,9 @@ pub enum StepDetail {
     Chosen {
         /// Every Release judged, each Indexer's sighting counted.
         found: usize,
+        /// Distinct names among `found`: a Release two Indexers offered counts once.
+        #[serde(default)]
+        distinct: usize,
         /// Distinct names among the accepted, the chosen included.
         acceptable: usize,
         tier: usize,
@@ -175,6 +185,7 @@ pub(crate) struct NewStepResult {
     pub step: String,
     pub outcome: StepOutcome,
     pub reason: String,
+    pub error_kind: Option<ErrorKind>,
     pub release_name: Option<String>,
     /// Boxed: a `Judged` is large, and a `NewStepResult` travels in every `Transition`.
     pub detail: Option<Box<StepDetail>>,
@@ -192,8 +203,17 @@ impl NewStepResult {
             step: step.into(),
             outcome,
             reason: reason.into(),
+            error_kind: None,
             release_name: None,
             detail: None,
+        }
+    }
+
+    /// A Step that failed on a plugin's error: its message is the reason, its kind apart.
+    pub fn failed(stage: Stage, step: impl Into<String>, error: OperationError) -> Self {
+        Self {
+            error_kind: Some(error.kind),
+            ..Self::new(stage, step, StepOutcome::Failed, error.message)
         }
     }
 }
@@ -511,8 +531,8 @@ fn record_step(
 ) -> Result<(), StoreError> {
     connection.execute(
         "INSERT INTO step_result
-             (id, job_id, stage, step, outcome, reason, release_name, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (id, job_id, stage, step, outcome, reason, error_kind, release_name, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             StepResultId::generate(),
             job_id,
@@ -520,6 +540,7 @@ fn record_step(
             &step.step,
             step.outcome.as_str(),
             &step.reason,
+            step.error_kind.map(ErrorKind::as_str),
             &step.release_name,
             step.detail
                 .as_ref()
@@ -815,16 +836,21 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT stage, step, outcome, reason, release_name, detail, happened_at
+        "SELECT stage, step, outcome, reason, release_name, detail, happened_at, error_kind
          FROM step_result WHERE job_id = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([&id], |row| {
         let detail: Option<String> = row.get(5)?;
+        let error_kind: Option<String> = row.get(7)?;
         Ok(StepResult {
             stage: parsed(row, 0)?,
             step: row.get(1)?,
             outcome: parsed(row, 2)?,
             reason: row.get(3)?,
+            error_kind: error_kind
+                .map(|kind| kind.parse::<ErrorKind>())
+                .transpose()
+                .map_err(|e| invalid(7, e))?,
             release_name: row.get(4)?,
             detail: detail
                 .map(|text| serde_json::from_str::<StepDetail>(&text))

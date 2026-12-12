@@ -1242,3 +1242,11 @@ tr.arrived {
 .profile-pick {
   margin-top: 0.5rem;
 }
+
+.tags-added {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}

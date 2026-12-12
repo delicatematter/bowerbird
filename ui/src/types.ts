@@ -147,6 +147,8 @@ export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "co
  */
 export type Email = string;
 
+export type ErrorKind = "invalid_input" | "not_found" | "unauthenticated" | "forbidden" | "conflict" | "unavailable" | "internal";
+
 /** One Tier's or the Cutoff's answer for one Quality. */
 export type Evaluated = {
   matched: boolean;
@@ -1183,6 +1185,8 @@ export type StepDetail = {
   /** Distinct names among the accepted, the chosen included. */
   acceptable: number;
   decided_by: DecidedBy;
+  /** Distinct names among `found`: a Release two Indexers offered counts once. */
+  distinct: number;
   /** Every Release judged, each Indexer's sighting counted. */
   found: number;
   name: "chosen";
@@ -1197,9 +1201,12 @@ export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";
 /** The recorded outcome and reason of one Step. */
 export type StepResult = {
   detail?: StepDetail | null;
+  /** The kind of the error a plugin answered, when the Step failed on one. */
+  error_kind?: ErrorKind | null;
   /** RFC 3339, UTC. */
   happened_at: string;
   outcome: StepOutcome;
+  /** For a person: never prefixed with an error kind, which is `error_kind`. */
   reason: string;
   /** The Release the Step was about, when it was about one. */
   release_name?: string | null;
@@ -1678,11 +1685,6 @@ export type LibraryUnmatchedOutput = {
 };
 
 export type MatchAttemptListOutput = {
-  /**
-   * Titles in the Library with metadata and no Want: those matched so far, and any a
-   * fulfilled Want left.
-   */
-  adopted_matched: number;
   /** Of `adopted_waiting`, the ones whose name fits several Titles. */
   adopted_needs_pick: number;
   /**
@@ -1691,6 +1693,12 @@ export type MatchAttemptListOutput = {
    */
   adopted_waiting: number;
   items: MatchAttempt[];
+  /**
+   * Titles in the Library with metadata and no Want: a scan's matched since, and every
+   * one a fulfilled Want left. Not a count of adopted Titles matched: once matched, a
+   * scan's Title and a Want's look alike.
+   */
+  library_matched: number;
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** Across every page. */

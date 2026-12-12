@@ -461,17 +461,18 @@ export const RULE_WORDS: Record<string, string> = {
   reject_hardcoded_subs: "hardcoded subtitles",
 };
 
-/** What set the chosen Release above the next best acceptable one: Decide's order, truthfully. */
-export const DECIDED_BY_WORDS: Record<DecidedBy, string> = {
-  only: "It was the only acceptable release.",
-  parts: "It holds more of the wanted episodes than the others, and that comes first.",
-  tier: "No other acceptable release reached as good a Tier.",
-  revision: "Others reached the same Tier; this one is a PROPER or REPACK, which comes first.",
-  seeders:
-    "Others were equal on Tier and PROPER or REPACK; this one has more seeders, counted by tens, hundreds and thousands so a near-equal count decides nothing. A release whose indexer does not say counts above one with none and below one with a few.",
-  indexer: "Others were equal on Tier, PROPER or REPACK and seeders; this one is from the indexer with the lower `priority` number (an indexer without one comes last).",
-  size: "Others were equal on Tier, PROPER or REPACK, seeders and indexer; this one is the smaller file.",
-  tie: "Others were equal on everything Bowerbird weighs: Tier, PROPER or REPACK, seeders, indexer and size. It takes the one with the lowest release id, so the same releases always give the same pick.",
+/**
+ * What set the chosen Release above the next best acceptable one, read after "won on": only the
+ * rung that decided, so a pick by Tier says nothing about seeders.
+ */
+export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
+  parts: "holding more of the wanted episodes",
+  tier: "its Tier",
+  revision: "being a PROPER or REPACK",
+  seeders: "seeders",
+  indexer: "its indexer's priority",
+  size: "being the smaller file",
+  tie: "release id alone: nothing else set them apart",
 };
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma". */

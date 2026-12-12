@@ -37,7 +37,7 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
             adopted.waiting.saturating_sub(adopted.needs_pick),
         ),
         ("needs_pick", adopted.needs_pick),
-        ("matched", adopted.matched),
+        ("matched", adopted.library_matched),
     ] {
         metrics::gauge!("bowerbird_adopted_titles", "state" => state).set(f64::from(count));
     }

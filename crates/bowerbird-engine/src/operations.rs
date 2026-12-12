@@ -193,9 +193,10 @@ pub struct MatchAttemptListOutput {
     pub adopted_waiting: u32,
     /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,
-    /// Titles in the Library with metadata and no Want: those matched so far, and any a
-    /// fulfilled Want left.
-    pub adopted_matched: u32,
+    /// Titles in the Library with metadata and no Want: a scan's matched since, and every
+    /// one a fulfilled Want left. Not a count of adopted Titles matched: once matched, a
+    /// scan's Title and a Want's look alike.
+    pub library_matched: u32,
 }
 
 pub struct MatchAttemptList {
@@ -233,7 +234,7 @@ impl Operation for MatchAttemptList {
                     page: Page::new(match_attempts, total, input.offset),
                     adopted_waiting: adopted.waiting,
                     adopted_needs_pick: adopted.needs_pick,
-                    adopted_matched: adopted.matched,
+                    library_matched: adopted.library_matched,
                 })
             })
             .await?;

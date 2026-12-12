@@ -24,6 +24,8 @@ import type {
   PartGroup,
   PartState,
   PlacementExplainOutput,
+  Kind,
+  TagListOutput,
   Title,
   TitleGetOutput,
   TitleRemoveOutput,
@@ -259,6 +261,15 @@ function Identify({ title }: { title: Title }) {
   );
 }
 
+/** The Tags the Classifier gives every Title of a kind. */
+const KIND_TAGS: Record<Kind, string[]> = {
+  film: ["film"],
+  show: ["show"],
+  daily_show: ["daily", "show"],
+  anime: ["anime", "show"],
+};
+
+/** The Classifier's Tags first, then those people added apart; the kind's own cannot be removed. */
 function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
@@ -287,9 +298,36 @@ function TagEditor({ title }: { title: Title }) {
     set("tag_add", tag);
   };
   const tags = [...title.tags, ...adding.filter((tag) => !title.tags.includes(tag))];
+  const origins = useLoad(
+    `tag_list:${title.id}:${title.tags.join(",")}`,
+    () => call<TagListOutput>("tag_list", { title_id: title.id }),
+    false,
+  );
+  const derived = new Set(
+    origins.status === "ready"
+      ? origins.value.tags.filter((tag) => tag.origin === "classifier").map((tag) => tag.tag)
+      : [],
+  );
+  // The kind badge says it already; removed, it would stay gone through every refresh
+  // and the Placement script would lose it.
+  const known = origins.status === "ready";
+  const fixed = KIND_TAGS[title.kind].filter((tag) => !known || derived.has(tag));
+  const remove = (tag: string) => set("tag_remove", tag);
+  const pending = [...adding, ...removing];
+  // Until the origins load, every Tag shows as the Classifier's.
+  const added = known ? tags.filter((tag) => !derived.has(tag)) : [];
+  const classified = known ? tags.filter((tag) => derived.has(tag)) : tags;
   return (
     <div className="tag-editor">
-      <Tags tags={tags} onRemove={(tag) => set("tag_remove", tag)} pending={[...adding, ...removing]} />
+      {(classified.length > 0 || added.length === 0) && (
+        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={pending} />
+      )}
+      {added.length > 0 && (
+        <div className="tags-added">
+          <span className="muted">Added by people:</span>
+          <Tags tags={added} onRemove={remove} pending={pending} />
+        </div>
+      )}
       <form className="toolbar" onSubmit={add}>
         <input placeholder="Add a tag" value={typed} onChange={(event) => setTyped(event.target.value)} />
         <button type="submit" disabled={!typed.trim()}>

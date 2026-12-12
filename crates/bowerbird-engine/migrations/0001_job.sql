@@ -45,6 +45,8 @@ CREATE TABLE step_result (
     step TEXT NOT NULL,
     outcome TEXT NOT NULL,
     reason TEXT NOT NULL,
+    -- The ErrorKind of a plugin's error the Step failed on; `reason` is its message.
+    error_kind TEXT,
     release_name TEXT,
     detail TEXT,
     happened_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

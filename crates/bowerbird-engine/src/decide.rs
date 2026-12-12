@@ -131,6 +131,17 @@ pub(crate) fn decided_by(
     (chosen.rank(priorities).decided_by(&next), rivals.len() + 1)
 }
 
+/// Releases by name: the same name from another Indexer is the same Release.
+pub(crate) fn distinct(judged: &[Judged]) -> usize {
+    let mut names: Vec<String> = judged
+        .iter()
+        .map(|judged| judged.release.name.to_ascii_lowercase())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names.len()
+}
+
 fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,

@@ -1238,12 +1238,7 @@ impl Engine {
                     releases.extend(found);
                 }
                 Err(error) => {
-                    let mut step = NewStepResult::new(
-                        Stage::Search,
-                        step,
-                        StepOutcome::Failed,
-                        error.to_string(),
-                    );
+                    let mut step = NewStepResult::failed(Stage::Search, step, error);
                     step.detail = Some(Box::new(StepDetail::Searched {
                         indexer_ids: vec![id.clone()],
                         releases: 0,
@@ -1273,11 +1268,10 @@ impl Engine {
         let profile = match plugins.profiles.compiled(profile_id) {
             Ok(compiled) => compiled,
             Err(error) => {
-                steps.push(NewStepResult::new(
+                steps.push(NewStepResult::failed(
                     Stage::Decide,
                     format!("profile {profile_id}"),
-                    StepOutcome::Failed,
-                    error.to_string(),
+                    error,
                 ));
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
@@ -1335,6 +1329,7 @@ impl Engine {
                 let (decided_by, acceptable) = decide::decided_by(&judged, best, &priorities);
                 StepDetail::Chosen {
                     found,
+                    distinct: decide::distinct(&judged),
                     acceptable,
                     tier: tier + 1,
                     tier_name: profile.tier_name(tier).to_owned(),
@@ -1573,7 +1568,7 @@ impl Engine {
                     title,
                     held,
                     Stage::Fetch,
-                    (RefusalCause::NotAdded, error.to_string()),
+                    (RefusalCause::NotAdded, error.message),
                 )
                 .await
             }
@@ -1731,7 +1726,10 @@ impl Engine {
         {
             let removed = match self.remove_download(&job.id, id).await {
                 Ok(removed) => removed,
-                Err(error) => Some((StepOutcome::Failed, format!("left in the client: {error}"))),
+                Err(error) => Some((
+                    StepOutcome::Failed,
+                    format!("left in the client: {}", error.message),
+                )),
             };
             if let Some((outcome, step_reason)) = removed {
                 steps.push(NewStepResult::new(
@@ -1931,7 +1929,7 @@ impl Engine {
                     }),
                     Err(error) if error.kind == ErrorKind::NotFound => None,
                     Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
-                    Err(error) => Some((StepOutcome::Failed, error.to_string())),
+                    Err(error) => Some((StepOutcome::Failed, error.message)),
                 }
             }
             (Ok(false), None) => None,
@@ -1949,7 +1947,12 @@ impl Engine {
             Ok(status) => status.files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
             Err(error) if error.kind == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Ok(Some(format!("where they are is unknown: {error}"))),
+            Err(error) => {
+                return Ok(Some(format!(
+                    "where they are is unknown: {}",
+                    error.message
+                )));
+            }
         };
         Ok(self.inside_library(files).await)
     }
@@ -1987,16 +1990,12 @@ impl Engine {
                 Ok(None)
             }
             Err(error) if error.kind == ErrorKind::NotFound => Err(Lost::Gone(format!(
-                "the Download is gone from the client: {error}"
+                "the Download is gone from the client: {}",
+                error.message
             ))),
             Err(error) => Err(Lost::Stop(Stop {
                 part_state: PartState::Missing,
-                step: NewStepResult::new(
-                    stage,
-                    "download client",
-                    StepOutcome::Failed,
-                    error.to_string(),
-                ),
+                step: NewStepResult::failed(stage, "download client", error),
             })),
         }
     }
@@ -2153,7 +2152,7 @@ impl Engine {
                     download,
                 },
                 Err(error) => {
-                    steps.push(failed(Stage::Process, "workspace", error));
+                    steps.push(NewStepResult::failed(Stage::Process, "workspace", error));
                     return Placing::NeedsHelp(steps);
                 }
             };
@@ -2181,7 +2180,7 @@ impl Engine {
                         );
                     }
                     Err(error) => {
-                        steps.push(failed(Stage::Process, step, error));
+                        steps.push(NewStepResult::failed(Stage::Process, step, error));
                         return Placing::NeedsHelp(steps);
                     }
                 }
@@ -2963,7 +2962,7 @@ impl Engine {
         } else {
             "placer"
         };
-        Err(failed(Stage::Place, step, error))
+        Err(NewStepResult::failed(Stage::Place, step, error))
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new
@@ -3313,10 +3312,6 @@ fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
             .unwrap_or_default(),
     }));
     step
-}
-
-fn failed(stage: Stage, step: impl Into<String>, error: OperationError) -> NewStepResult {
-    NewStepResult::new(stage, step, StepOutcome::Failed, error.to_string())
 }
 
 fn ended(

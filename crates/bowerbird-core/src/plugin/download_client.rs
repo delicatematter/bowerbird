@@ -15,6 +15,8 @@ use crate::text_enum;
 pub trait DownloadClient: Send + Sync {
     /// `forbidden` when the Indexer turns down the Release's link (401, 403), so the Job
     /// waits; `invalid_input` refuses the Release; `unavailable` retries.
+    /// The message becomes the Refusal's reason, which a person reads beside the
+    /// Release's name: leave the name out.
     fn add<'a>(
         &'a self,
         release: &'a Release,

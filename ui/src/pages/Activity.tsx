@@ -25,6 +25,7 @@ import {
   episodesLabel,
   jobTone,
   partNumbers,
+  releasesWords,
   scanWords,
   sizeLabel,
   warningAnswerLabel,
@@ -187,19 +188,41 @@ function Steps({ job }: { job: JobSummary }) {
   return <JobStory steps={loaded.value.steps} />;
 }
 
-/** Each Release the Job gave up on, with why: on a finished Job, that it took more than one try. */
+/**
+ * Each Release the Job gave up on, one short line per reason: releases given up on for the same
+ * reason group, opened for their names. On a finished Job, that it took more than one try.
+ */
 function Refusals({ job }: { job: JobSummary }) {
   if (job.refusals.length === 0) return null;
   const lead =
     job.state === "succeeded"
       ? `Took ${job.refusals.length === 1 ? "a second try" : `${job.refusals.length + 1} tries`}. `
       : "";
+  const groups = new Map<string, string[]>();
+  for (const refusal of job.refusals) groups.set(refusal.reason, [...(groups.get(refusal.reason) ?? []), refusal.release_name]);
   return (
     <ul className="gave-up">
-      {job.refusals.map((refusal, index) => (
-        <li key={index}>
-          {index === 0 && lead}Gave up on a release: {refusal.reason}
-          <code className="release muted">{refusal.release_name}</code>
+      {[...groups].map(([reason, names], index) => (
+        <li key={reason}>
+          {index === 0 && lead}
+          {names.length === 1 ? (
+            <>
+              Gave up on <code>{names[0]}</code>: {reason}
+            </>
+          ) : (
+            <details>
+              <summary>
+                Gave up on {releasesWords(names.length)}: {reason}
+              </summary>
+              <ul>
+                {names.map((name, index) => (
+                  <li key={index}>
+                    <code className="release">{name}</code>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </li>
       ))}
     </ul>

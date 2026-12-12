@@ -126,7 +126,7 @@ impl Engine {
                     }
                 }
                 Err(error) => {
-                    failed = Some(error.to_string());
+                    failed = Some(error.message);
                     break;
                 }
             }

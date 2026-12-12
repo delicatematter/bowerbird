@@ -82,13 +82,16 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
         "error" => {
             return (
                 DownloadState::Failed,
-                Some("qBittorrent: error, see its log".to_owned()),
+                Some(
+                    "qBittorrent stopped it in state \"error\" and gives the cause only in its own log"
+                        .to_owned(),
+                ),
             );
         }
         "missingFiles" => {
             return (
                 DownloadState::Failed,
-                Some("qBittorrent: files are missing".to_owned()),
+                Some("qBittorrent cannot find its files (state \"missingFiles\")".to_owned()),
             );
         }
         // A state from a newer qBittorrent: keep waiting rather than give up on it.

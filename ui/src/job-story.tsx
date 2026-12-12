@@ -64,7 +64,7 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
   const rest = steps.filter((step) => step.detail == null);
   return (
     <dl className="story-list">
-      <Looked steps={steps} />
+      <Looked steps={steps} distinct={chosen?.distinct || offered.length} />
       {ruledOut.length > 0 && (
         <>
           <dt>Ruled out</dt>
@@ -84,8 +84,9 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
               {picked.judged.revision > 1 && `, a PROPER or REPACK`}
               {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}
               {`, ${seedersWords(picked.judged.seeders)}`}.{" "}
-              {chosen.acceptable > 1 && `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable. `}
-              {DECIDED_BY_WORDS[chosen.decided_by]}
+              {chosen.decided_by === "only"
+                ? "It was the only acceptable release."
+                : `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable; it won on ${DECIDED_BY_WORDS[chosen.decided_by]}.`}
             </p>
             {accepted.length > 0 && (
               <details>
@@ -103,13 +104,17 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
             <ol className="story-steps">
               {rest.map((step, index) => {
                 const words = stepWords(step.step, step.stage);
-                if (words == null) return null;
+                if (words == null || saidAgain(step, rest.slice(index + 1))) return null;
+                if (step.step === "refuse") {
+                  return (
+                    <li key={index} className={`step-${step.outcome}`}>
+                      <b>{words}</b> on <code>{step.release_name}</code>: {step.reason}
+                    </li>
+                  );
+                }
                 return (
                   <li key={index} className={`step-${step.outcome}`}>
                     <b>{words}</b> {step.reason}
-                    {step.release_name && step.step === "refuse" && (
-                      <code className="release muted">{step.release_name}</code>
-                    )}
                   </li>
                 );
               })}
@@ -121,17 +126,26 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
   );
 }
 
-/** "12 releases from alpha (8) and beta (4)", or what a Feed offered; and who could not be asked. */
-function Looked({ steps }: { steps: StepResult[] }) {
+/** A Step that refused the Release says why; the give-up after it says it once. */
+const saidAgain = (step: StepResult, later: StepResult[]) =>
+  step.outcome === "rejected" && later.some((next) => next.step === "refuse" && next.reason === step.reason);
+
+/**
+ * "8 releases from alpha (6) and beta (4)", or what a Feed offered; and who could not be asked.
+ * A Release two Indexers offered counts once: `distinct` is from Decide, the sightings per Indexer.
+ */
+function Looked({ steps, distinct }: { steps: StepResult[]; distinct: number }) {
   const searched = steps.flatMap((step) =>
     step.detail?.name === "searched" ? [{ step, detail: step.detail }] : [],
   );
   if (searched.length === 0) return null;
   const ok = searched.filter(({ step }) => step.outcome === "ok");
-  const total = ok.reduce((sum, { detail }) => sum + detail.releases, 0);
+  const sightings = ok.reduce((sum, { detail }) => sum + detail.releases, 0);
+  // Before Decide judged them, the sightings are all there is to count.
+  const total = distinct || sightings;
   const feed = ok.some(({ detail }) => detail.feed);
   const from = ok.flatMap(({ detail }) =>
-    detail.indexer_ids.map((id) => (ok.length > 1 ? `${id} (${detail.releases})` : id)),
+    detail.indexer_ids.map((id) => (ok.length > 1 && detail.releases !== total ? `${id} (${detail.releases})` : id)),
   );
   return (
     <>

@@ -1555,8 +1555,7 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
         })
         .await;
     assert_eq!(
-        refused["reason"],
-        "arrival.2016.1080p.bluray.x264-plume.rar: Arrival.2016.1080p.BluRay.x264-PLUME.mkv is encrypted, and Bowerbird has no password for it",
+        refused["reason"], "an encrypted archive, and Bowerbird has no password for it",
         "{refused:#}"
     );
 }
@@ -1569,7 +1568,7 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
     let films = [
         ("Gladiator", 2000, "STALL", "stalled: no data for "),
         ("Pulp Fiction", 1994, "NOSEEDS", "stalled: no progress for "),
-        ("Inception", 2010, "ERROR", "qBittorrent: error"),
+        ("Inception", 2010, "ERROR", "state \"error\""),
         ("Interstellar", 2014, "SAMPLE", "far below"),
         ("Whiplash", 2014, "REJECT", "did not add"),
     ];
@@ -1603,8 +1602,12 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
                 .ends_with(group),
             "{refused:#}"
         );
+        let said = refusals[0]["reason"].as_str().unwrap();
+        assert!(said.contains(reason), "{refused:#}");
+        // A reason is for a person: no error kind before it, no Release name it repeats.
+        let name = refusals[0]["release_name"].as_str().unwrap();
         assert!(
-            refusals[0]["reason"].as_str().unwrap().contains(reason),
+            !said.contains(name) && !said.contains("invalid_input"),
             "{refused:#}"
         );
         let jobs = bowerbird

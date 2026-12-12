@@ -299,15 +299,15 @@ export function KindTag({ kind }: { kind: Kind }) {
 }
 
 /** A Title's Tags; `onRemove` adds a button to each, `pending` greys the ones being saved. */
-export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; pending?: string[] }) {
-  const { tags, onRemove, pending = [] } = props;
+export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; pending?: string[]; fixed?: string[] }) {
+  const { tags, onRemove, pending = [], fixed = [] } = props;
   if (tags.length === 0) return <p className="muted">No tags.</p>;
   return (
     <ul className="tags">
       {tags.map((tag) => (
         <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
           {tag}
-          {onRemove && (
+          {onRemove && !fixed.includes(tag) && (
             <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>
               ×
             </button>

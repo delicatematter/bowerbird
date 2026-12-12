@@ -261,6 +261,7 @@ impl Settings {
             settings.insert(key.to_owned(), effective);
             properties.insert(key.to_owned(), schema);
         }
+        let origins = secrets_by_their_key(origins, &settings);
         let mut schema = Map::new();
         schema.insert(
             "$schema".to_owned(),
@@ -325,6 +326,37 @@ pub struct Effective {
     pub settings: Map<String, Value>,
     pub origins: BTreeMap<String, Origin>,
     pub schema: Map<String, Value>,
+}
+
+/// A secret's reference (`{env: NAME}`) is one value: its origin goes under the secret's
+/// key, `x.api_key`, not the reference's `x.api_key.env`.
+fn secrets_by_their_key(
+    origins: BTreeMap<String, Origin>,
+    settings: &Map<String, Value>,
+) -> BTreeMap<String, Origin> {
+    let value_at = |key: &str| {
+        let mut segments = key.split('.');
+        let first = settings.get(segments.next()?)?;
+        segments.try_fold(first, |value, segment| value.get(segment))
+    };
+    origins
+        .into_iter()
+        .map(|(key, origin)| {
+            let secret = key.rsplit_once('.').filter(|(parent, field)| {
+                matches!(*field, "env" | "file")
+                    && value_at(parent)
+                        .and_then(Value::as_object)
+                        .is_some_and(|reference| {
+                            reference.len() == 1
+                                && reference.get(*field).is_some_and(Value::is_string)
+                        })
+            });
+            match secret {
+                Some((parent, _)) => (parent.to_owned(), origin),
+                None => (key, origin),
+            }
+        })
+        .collect()
 }
 
 fn leaves(key: &str, value: &Value, visit: &mut impl FnMut(String)) {

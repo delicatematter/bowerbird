@@ -201,16 +201,10 @@ impl Qbittorrent {
         };
         let hash = match &upload {
             Upload::Magnet(magnet) => InfoHash::from_magnet(magnet).ok_or_else(|| {
-                OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("the magnet for {} has no v1 info hash", release.name),
-                )
+                OperationError::new(ErrorKind::InvalidInput, "the magnet has no v1 info hash")
             })?,
             Upload::Torrent(torrent) => InfoHash::from_torrent(torrent).ok_or_else(|| {
-                OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("the link for {} is not a v1 torrent file", release.name),
-                )
+                OperationError::new(ErrorKind::InvalidInput, "the link is not a v1 torrent file")
             })?,
         };
         let id = ClientDownloadId::from(hash);
@@ -230,14 +224,14 @@ impl Qbittorrent {
             // It refused this torrent; retrying the same one would loop.
             None => Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("qBittorrent did not add {}", release.name),
+                "qBittorrent did not add the torrent",
             )),
             Some(torrent) if torrent.category != self.settings.category => {
                 Err(OperationError::new(
                     ErrorKind::Conflict,
                     format!(
-                        "qBittorrent already has {} outside the {} category",
-                        release.name, self.settings.category
+                        "qBittorrent already has the torrent outside the {} category",
+                        self.settings.category
                     ),
                 ))
             }
@@ -283,7 +277,7 @@ impl Qbittorrent {
             {
                 return Err(OperationError::new(
                     ErrorKind::InvalidInput,
-                    format!("the Indexer refused the link for {}: {error}", release.name),
+                    format!("the Indexer refused the link: {error}"),
                 ));
             }
             return Err(error.into());

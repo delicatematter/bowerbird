@@ -676,8 +676,9 @@ pub struct AdoptedProgress {
     /// Still without metadata, those that need a pick included.
     pub waiting: u32,
     pub needs_pick: u32,
-    /// In the Library with metadata and no Want: matched, or a fulfilled Want's.
-    pub matched: u32,
+    /// In the Library with metadata and no Want, however it got there: a scan's Title
+    /// matched since, or a fulfilled Want's. Not how many a scan adopted were matched.
+    pub library_matched: u32,
 }
 
 pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, StoreError> {
@@ -693,7 +694,7 @@ pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, Stor
             Ok(AdoptedProgress {
                 waiting: row.get(0)?,
                 needs_pick: row.get(1)?,
-                matched: row.get(2)?,
+                library_matched: row.get(2)?,
             })
         },
     )?)

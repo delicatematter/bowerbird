@@ -57,3 +57,52 @@ impl Operation for SettingsEffective {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use bowerbird_core::Caller;
+    use serde::Deserialize;
+
+    use super::*;
+    use crate::{Secret, Settings, SettingsSection};
+
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Radarr {
+        url: String,
+        api_key: Option<Secret>,
+        token: Option<Secret>,
+    }
+
+    impl SettingsSection for Radarr {
+        const KEY: &'static str = "radarr";
+    }
+
+    #[tokio::test]
+    async fn a_secret_s_origin_is_where_its_reference_was_set() {
+        // PATH is set wherever tests run, so the references resolve.
+        let file = "radarr:\n  url: http://radarr\n  api_key:\n    env: PATH\n";
+        let environment = [("BOWERBIRD_RADARR__TOKEN__ENV".to_owned(), "PATH".to_owned())];
+        let mut settings =
+            Settings::from_sources(Some((Path::new("s.yaml"), file)), environment, &[]).unwrap();
+        settings.section::<Radarr>().unwrap();
+        let operation = SettingsEffective(Arc::new(settings.finish().unwrap()));
+        let context = CallContext {
+            caller: Caller::Local,
+        };
+        let output = operation.call(context, NoInput {}).await.unwrap();
+        let origins = output.origins;
+        let file = Origin::File(PathBuf::from("s.yaml"));
+        assert_eq!(origins.get("radarr.api_key"), Some(&file), "{origins:?}");
+        let environment = Origin::Environment("BOWERBIRD_RADARR__TOKEN__ENV".to_owned());
+        assert_eq!(
+            origins.get("radarr.token"),
+            Some(&environment),
+            "{origins:?}"
+        );
+        assert!(!origins.contains_key("radarr.api_key.env"), "{origins:?}");
+        assert_eq!(output.settings["radarr"]["api_key"]["env"], "PATH");
+    }
+}
