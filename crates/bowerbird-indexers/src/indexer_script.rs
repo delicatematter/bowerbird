@@ -19,6 +19,22 @@ bowerbird_core::text_enum! {
     }
 }
 
+bowerbird_core::text_enum! {
+    /// How a script's site knows who is asking, besides a key its requests carry as a
+    /// marker.
+    #[derive(Default)]
+    pub enum SignIn ("sign-in") {
+        #[default]
+        None = "none",
+        /// A cookie pasted from a browser into the Indexer's `access.cookie`, sent as the
+        /// Cookie header on every Site request.
+        Cookie = "cookie",
+        /// The script's `login` describes a form sign-in; Bowerbird sends it and keeps the
+        /// Site session.
+        Form = "form",
+    }
+}
+
 /// A script per site: a header of data and the Rhai functions of the script protocol, in
 /// `config/indexer_scripts/<id>.yaml` or built in. The header is data so it can be checked
 /// before anything runs.
@@ -37,14 +53,30 @@ pub struct IndexerScript {
     pub search: Vec<Kind>,
     #[serde(default)]
     pub feed: FeedOrder,
+    #[serde(default)]
+    pub sign_in: SignIn,
     /// The site's categories to Kinds.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
     /// Rhai: `feed_request(feed)` and `search_request(query)` return a Site request,
     /// `parse(response)` a Listing page, optional `link_request(release)` the request
-    /// that fetches a link.
+    /// that fetches a link; with `sign_in: form`, `login(sign_in)` the sign-in's next
+    /// request, `()` once signed in.
     pub source: String,
 }
+
+impl IndexerScript {
+    /// The Access names an Indexer using it must give: its `access`, and `cookie` for a
+    /// cookie sign-in.
+    pub fn needs_access(&self) -> impl Iterator<Item = &str> {
+        let cookie = (self.sign_in == SignIn::Cookie && !self.access.iter().any(|a| a == COOKIE))
+            .then_some(COOKIE);
+        self.access.iter().map(String::as_str).chain(cookie)
+    }
+}
+
+/// The Access name a cookie sign-in reads.
+pub const COOKIE: &str = "cookie";
 
 impl ConfigKind for IndexerScript {
     const KEY: &'static str = "indexer_script";
@@ -82,11 +114,12 @@ impl ConfigKind for IndexerScript {
 }
 
 /// The functions the protocol calls, and when each is required.
-const FUNCTIONS: [(&str, Required); 4] = [
+const FUNCTIONS: [(&str, Required); 5] = [
     ("feed_request", Required::WithFeed),
     ("search_request", Required::WithSearch),
     ("parse", Required::Always),
     ("link_request", Required::Never),
+    ("login", Required::WithForm),
 ];
 
 #[derive(Clone, Copy)]
@@ -94,6 +127,7 @@ enum Required {
     Always,
     WithFeed,
     WithSearch,
+    WithForm,
     Never,
 }
 
@@ -110,6 +144,7 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
             Required::Always => true,
             Required::WithFeed => script.feed == FeedOrder::NewestFirst,
             Required::WithSearch => !script.search.is_empty(),
+            Required::WithForm => script.sign_in == SignIn::Form,
             Required::Never => false,
         };
         let found: Vec<usize> = defined
@@ -141,7 +176,7 @@ pub fn validate_indexer_script(
 }
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`.
-const BUILT_IN: [(&str, &str); 4] = [
+const BUILT_IN: [(&str, &str); 6] = [
     (
         "public-json",
         include_str!("../scripts/public-json/script.yaml"),
@@ -157,6 +192,14 @@ const BUILT_IN: [(&str, &str); 4] = [
     (
         "header-key-json",
         include_str!("../scripts/header-key-json/script.yaml"),
+    ),
+    (
+        "html-form",
+        include_str!("../scripts/html-form/script.yaml"),
+    ),
+    (
+        "json-cookie",
+        include_str!("../scripts/json-cookie/script.yaml"),
     ),
 ];
 
@@ -228,6 +271,7 @@ mod tests {
             access: vec!["Api-Key".to_owned()],
             search: vec![Kind::Film],
             feed: FeedOrder::NewestFirst,
+            sign_in: SignIn::Form,
             categories: BTreeMap::new(),
             source: "fn parse(response) { #{ listings: [] } }\nfn link_request(a, b) { () }"
                 .to_owned(),
@@ -246,6 +290,7 @@ mod tests {
                 "source: define fn feed_request(input): the header calls for it",
                 "source: define fn search_request(input): the header calls for it",
                 "source: link_request takes exactly one parameter",
+                "source: define fn login(input): the header calls for it",
             ]
         );
     }

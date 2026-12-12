@@ -1,0 +1,17 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "",
+    "headers": {
+      "content-length": "0",
+      "date": "Sat, 12 Dec 2026 19:32:21 GMT",
+      "location": "http://127.0.0.1:7981/fault/signed-out/sites/cookie/login.php?returnto=%2F"
+    },
+    "state": null,
+    "status": 302,
+    "url": "http://127.0.0.1:7981/fault/signed-out/sites/cookie/t.json"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

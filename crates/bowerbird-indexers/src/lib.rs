@@ -2,18 +2,22 @@
 //! contract (Listing, Listing page).
 
 mod host_functions;
+mod html;
 mod indexer_script;
 mod indexers;
 mod listing;
 mod operations;
 mod recent_responses;
 mod script_protocol;
+mod sign_in;
 mod site_request;
 mod stored_rate_limits;
 
 pub use host_functions::{XmlNode, register_host_functions};
+pub use html::HtmlNode;
 pub use indexer_script::{
-    FeedOrder, IndexerScript, IndexerScripts, built_in, check_source, validate_indexer_script,
+    COOKIE, FeedOrder, IndexerScript, IndexerScripts, SignIn, built_in, check_source,
+    validate_indexer_script,
 };
 pub use indexers::Indexers;
 pub use listing::{
@@ -26,6 +30,7 @@ pub use operations::{
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use script_protocol::ScriptIndexer;
+pub use sign_in::{SIGN_INS_PER_DAY, Sessions};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{MIGRATIONS, StoredRateLimits};
 
@@ -48,8 +53,7 @@ pub fn validate_indexer(
             )];
         };
         script
-            .access
-            .iter()
+            .needs_access()
             .filter(|name| !indexer.access.contains_key(*name))
             .map(|name| {
                 ValidationError::new(

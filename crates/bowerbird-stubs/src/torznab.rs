@@ -150,7 +150,12 @@ impl FeedClock {
     }
 }
 
-pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: FeedClock) -> Router {
+pub(crate) fn router(
+    catalogue: Arc<Catalogue>,
+    feed_every: Duration,
+    clock: FeedClock,
+    sessions: crate::sign_in_sites::SiteSessions,
+) -> Router {
     let stub = Arc::new(TorznabStub {
         catalogue,
         started: now(),
@@ -181,7 +186,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .fallback(not_found)
         .with_state(Arc::clone(&stub))
         .merge(busy)
-        .merge(crate::sites::router(stub))
+        .merge(crate::sites::router(stub, sessions))
 }
 
 struct Busy {

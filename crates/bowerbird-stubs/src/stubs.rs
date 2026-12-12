@@ -14,6 +14,7 @@ use crate::catalogue::{Catalogue, add_days};
 use crate::generated_catalogue::GeneratedCatalogue;
 use crate::jellyfin::JellyfinStub;
 use crate::qbittorrent::{QbittorrentStub, QbittorrentStubSettings};
+use crate::sign_in_sites::SiteSessions;
 use crate::torznab::FeedClock;
 
 #[derive(Debug, Clone)]
@@ -44,6 +45,7 @@ pub struct Stubs {
     pub sonarr: SocketAddr,
     feed_clock: FeedClock,
     feed_len: usize,
+    sessions: SiteSessions,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -118,6 +120,7 @@ impl Stubs {
         let host = settings.host;
         let feed_clock = FeedClock::default();
         let feed_len = crate::torznab::feed_entries(&catalogue).len();
+        let sessions = SiteSessions::default();
         Ok(Self {
             tmdb: serve("tmdb", (host, settings.tmdb_port).into(), tmdb).await?,
             torznab: serve(
@@ -127,6 +130,7 @@ impl Stubs {
                     Arc::clone(&catalogue),
                     settings.feed_every,
                     feed_clock.clone(),
+                    sessions.clone(),
                 ),
             )
             .await?,
@@ -156,7 +160,18 @@ impl Stubs {
             .await?,
             feed_clock,
             feed_len,
+            sessions,
         })
+    }
+
+    /// Every session cookie value the form site gave out: what a leak check looks for.
+    pub fn site_sessions(&self) -> Vec<String> {
+        self.sessions.given()
+    }
+
+    /// Sign-in forms the form site was sent, right or wrong.
+    pub fn site_sign_ins(&self) -> usize {
+        self.sessions.sign_ins()
     }
 
     /// How many Releases the Torznab Feed publishes before it starts over.

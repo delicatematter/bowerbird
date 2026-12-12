@@ -1149,7 +1149,7 @@ export type RecentResponse = {
   at: string;
   /** The body was cut at 256 KiB. */
   cut: boolean;
-  /** `feed_request` or `search_request`. */
+  /** `feed_request`, `search_request` or `login`. */
   function: string;
   request: SiteRequest;
   response: SiteResponse;

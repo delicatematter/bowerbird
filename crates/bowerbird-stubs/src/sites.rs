@@ -1,7 +1,8 @@
 //! Stub sites: the Torznab Stub's catalogue and Feed in the shapes real trackers use, for
 //! Indexer scripts to be written against. `/sites/rpc` is a JSON-RPC API with an API key,
 //! `/sites/rss/<passkey>` an RSS feed with a JSON search beside it, `/sites/public` plain
-//! JSON with magnets and no sign-in. `/fault/<fault>/sites/...` answers the same calls
+//! JSON with magnets and no sign-in; `/sites/form` and `/sites/cookie` sign in
+//! ([`crate::sign_in_sites`]). `/fault/<fault>/sites/...` answers the same calls
 //! misbehaving: see [`SiteFault`]. stubs.md has the table of shapes.
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use crate::magnet::Magnet;
+use crate::sign_in_sites::SiteSessions;
 use crate::torrent_file::torrent_file;
 use crate::torznab::{StubRelease, TorznabStub, escape, host};
 
@@ -48,6 +50,12 @@ pub enum SiteFault {
     /// `unlinked`: three Listings in four have no link, as when a site hides them from a
     /// signed-out visitor. Public site only.
     Unlinked,
+    /// `expired`: the first session the form site opens under it ends after one page, as
+    /// one left open overnight does.
+    Expired,
+    /// `second-factor`: the form site asks for a code from an authenticator app after
+    /// the password.
+    SecondFactor,
     /// `slow-<seconds>`: answers after that long.
     Slow(Duration),
 }
@@ -59,6 +67,8 @@ impl SiteFault {
             "reshaped" => Some(Self::Reshaped),
             "empty" => Some(Self::Empty),
             "unlinked" => Some(Self::Unlinked),
+            "expired" => Some(Self::Expired),
+            "second-factor" => Some(Self::SecondFactor),
             _ => word
                 .strip_prefix("slow-")
                 .and_then(|seconds| seconds.parse().ok())
@@ -67,13 +77,14 @@ impl SiteFault {
     }
 }
 
-struct Sites {
+pub(crate) struct Sites {
     stub: Arc<TorznabStub>,
     /// Every torrent a site listed, by its id: the only ones a link fetches.
     listed: Mutex<HashMap<u64, Magnet>>,
+    pub(crate) sessions: SiteSessions,
 }
 
-pub(crate) fn router(stub: Arc<TorznabStub>) -> Router {
+pub(crate) fn router(stub: Arc<TorznabStub>, sessions: SiteSessions) -> Router {
     let sites = Router::new()
         .route("/sites/rpc", post(rpc))
         .route("/sites/rpc/torrents/{id}", get(rpc_download))
@@ -81,7 +92,8 @@ pub(crate) fn router(stub: Arc<TorznabStub>) -> Router {
         .route("/sites/rss/download/{id}/{passkey}", get(rss_download))
         .route("/sites/rss/{passkey}", get(rss_feed))
         .route("/sites/public/torrents", get(public_torrents))
-        .route("/sites/public/torrent/{id}", get(public_download));
+        .route("/sites/public/torrent/{id}", get(public_download))
+        .merge(crate::sign_in_sites::routes());
     let faulty = Router::new().nest("/fault/{fault}", sites.clone());
     let linked = Router::new().nest("/links/{links}", sites.clone());
     sites
@@ -90,21 +102,25 @@ pub(crate) fn router(stub: Arc<TorznabStub>) -> Router {
         .with_state(Arc::new(Sites {
             stub,
             listed: Mutex::default(),
+            sessions,
         }))
 }
 
 /// One call's fault or link answer, and the base its links start from, which keeps them.
-struct Ask {
+pub(crate) struct Ask {
     fault: Option<SiteFault>,
     /// `/links/torrent/sites/...`: a link answers with a torrent file, not a redirect to
     /// a magnet.
     torrent_files: bool,
-    base: String,
+    pub(crate) base: String,
 }
 
 impl Ask {
     /// `Err` is the answer for an unknown fault; a slow fault has waited out on `Ok`.
-    async fn new(path: &HashMap<String, String>, headers: &HeaderMap) -> Result<Self, Response> {
+    pub(crate) async fn new(
+        path: &HashMap<String, String>,
+        headers: &HeaderMap,
+    ) -> Result<Self, Response> {
         let host = host(headers);
         if let Some(links) = path.get("links") {
             if links != "torrent" {
@@ -137,7 +153,7 @@ impl Ask {
         })
     }
 
-    fn is(&self, fault: SiteFault) -> bool {
+    pub(crate) fn is(&self, fault: SiteFault) -> bool {
         self.fault == Some(fault)
     }
 
@@ -148,13 +164,13 @@ impl Ask {
 }
 
 /// What a site lists: a page of Releases and how many there are in all.
-struct Found {
-    releases: Vec<StubRelease>,
-    total: usize,
+pub(crate) struct Found {
+    pub(crate) releases: Vec<StubRelease>,
+    pub(crate) total: usize,
 }
 
 impl Sites {
-    fn feed(&self, ask: &Ask, offset: usize, limit: usize) -> Found {
+    pub(crate) fn feed(&self, ask: &Ask, offset: usize, limit: usize) -> Found {
         if ask.is(SiteFault::Empty) {
             return Found::none();
         }
@@ -164,7 +180,7 @@ impl Sites {
         }
     }
 
-    fn search(
+    pub(crate) fn search(
         &self,
         ask: &Ask,
         mode: &str,
@@ -183,7 +199,7 @@ impl Sites {
     }
 
     /// The listed torrent's id and magnet; its link fetches it from now on.
-    fn list(&self, release: &StubRelease) -> (u64, Magnet) {
+    pub(crate) fn list(&self, release: &StubRelease) -> (u64, Magnet) {
         let magnet = Magnet::new(
             &release.name,
             release.bytes,
@@ -204,7 +220,7 @@ impl Sites {
 
     /// The listed torrent with a tracker carrying `key` when there is one: a redirect to
     /// its magnet, as the Torznab Stub's passkey links answer, or its torrent file.
-    fn download(&self, ask: &Ask, id: &str, key: Option<&str>) -> Response {
+    pub(crate) fn download(&self, ask: &Ask, id: &str, key: Option<&str>) -> Response {
         let magnet = id
             .parse::<u64>()
             .ok()
@@ -236,7 +252,7 @@ impl Found {
 }
 
 /// When a Release came out: to the second in the Feed, at noon UTC on its day otherwise.
-fn published(release: &StubRelease) -> Timestamp {
+pub(crate) fn published(release: &StubRelease) -> Timestamp {
     release.published_at.unwrap_or_else(|| {
         let days = (release.published)
             .since(jiff::civil::Date::constant(1970, 1, 1))
@@ -245,7 +261,7 @@ fn published(release: &StubRelease) -> Timestamp {
     })
 }
 
-fn category(release: &StubRelease) -> &'static str {
+pub(crate) fn category(release: &StubRelease) -> &'static str {
     match release.category {
         5070 => "TV/Anime",
         5000..6000 => "TV",
@@ -253,12 +269,15 @@ fn category(release: &StubRelease) -> &'static str {
     }
 }
 
-fn leechers(release: &StubRelease) -> u32 {
+pub(crate) fn leechers(release: &StubRelease) -> u32 {
     release.seeders / 4
 }
 
 /// What a search asks, in the Torznab Stub's terms: the text, then the ids.
-fn search_params(q: String, ids: [(&str, Option<String>); 3]) -> HashMap<String, String> {
+pub(crate) fn search_params(
+    q: String,
+    ids: [(&str, Option<String>); 3],
+) -> HashMap<String, String> {
     let mut params = HashMap::from([("q".to_owned(), q.trim().to_owned())]);
     for (key, value) in ids {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
@@ -269,12 +288,12 @@ fn search_params(q: String, ids: [(&str, Option<String>); 3]) -> HashMap<String,
 }
 
 /// No text and no id: the Feed.
-fn is_feed(params: &HashMap<String, String>) -> bool {
+pub(crate) fn is_feed(params: &HashMap<String, String>) -> bool {
     params.values().all(|value| value.is_empty())
 }
 
 /// `page` counted from 1, as these sites do.
-fn page_offset(page: Option<&String>, size: usize) -> usize {
+pub(crate) fn page_offset(page: Option<&String>, size: usize) -> usize {
     let page: usize = page.and_then(|p| p.parse().ok()).unwrap_or(1).max(1);
     (page - 1).saturating_mul(size)
 }

@@ -48,6 +48,10 @@ clap = { version = "4.6", features = ["string", "env"] }
 futures = "0.3"
 getrandom = "0.4"
 hmac = "0.13"
+# Pure Rust, spec HTML parsing for Indexer scripts' `html()`; rcdom only as the tree it
+# builds into, copied out at once (indexers.md).
+html5ever = "0.40"
+markup5ever_rcdom = "0.40"
 http = "1"
 # RFC 2822 parsing for feed dates; no time zone database needed.
 jiff = { version = "1", default-features = false, features = ["std"] }

@@ -15,14 +15,15 @@ use bowerbird_torznab::Indexer;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, LOCATION};
+use reqwest::header::{CONTENT_TYPE, COOKIE, HeaderMap, HeaderValue, LOCATION};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::indexer_script::{FeedOrder, IndexerScript};
+use crate::indexer_script::{self, FeedOrder, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
 use crate::recent_responses::RecentResponses;
+use crate::sign_in::{Jar, SIGN_IN_STEPS, SIGN_INS_PER_DAY, Sessions};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
@@ -39,6 +40,7 @@ pub struct ScriptIndexer {
     access: Access,
     hosts: Hosts,
     responses: RecentResponses,
+    sessions: Sessions,
 }
 
 impl ScriptIndexer {
@@ -49,6 +51,7 @@ impl ScriptIndexer {
         host: Arc<ScriptHost>,
         http: HttpClient,
         responses: RecentResponses,
+        sessions: Sessions,
     ) -> Result<Self, OperationError> {
         let compiled = host.compile(&script.source).map_err(|error| {
             OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
@@ -66,6 +69,15 @@ impl ScriptIndexer {
         for (name, secret) in &indexer.access {
             access = access.with(name, secret.expose());
         }
+        // Each value of a pasted cookie is marked too, should the site echo one alone;
+        // filling one of those markers gives the whole cookie, which nothing asks for.
+        if script.sign_in == SignIn::Cookie
+            && let Some(cookie) = indexer.access.get(indexer_script::COOKIE)
+        {
+            for value in Jar::pasted(cookie.expose()).values() {
+                access = access.with(indexer_script::COOKIE, value);
+            }
+        }
         Ok(Self {
             rate_limit_key: RateLimitKey::indexer(&indexer_id),
             indexer_id,
@@ -77,6 +89,7 @@ impl ScriptIndexer {
             access,
             hosts,
             responses,
+            sessions,
         })
     }
 
@@ -140,14 +153,30 @@ impl ScriptIndexer {
         feed: bool,
     ) -> Result<(Checked, Option<Value>), OperationError> {
         let request: SiteRequest = self.call(function, input).await?;
-        let response = self.send(&request).await?;
-        self.responses
-            .keep(&self.indexer_id, function, &request, &response);
-        let status = response.status;
+        // A form session the site ended is signed in again once, here, so the call that
+        // found it ended still gets its page.
+        let mut sign_in_again = self.script.sign_in == SignIn::Form;
+        let (status, parsed) = loop {
+            let used = self.cookies().await?;
+            let mut jar = used.clone();
+            let response = self.send(&request, jar.as_mut()).await?;
+            self.renew(used.as_ref(), jar.as_ref()).await;
+            self.responses
+                .keep(&self.indexer_id, function, &request, &response);
+            let parsed = self.call_raw::<Value>("parse", json!(response)).await?;
+            if let (true, Some(used), Err(error)) = (sign_in_again, &used, &parsed)
+                && thrown(error) == Some("signed_out")
+            {
+                sign_in_again = false;
+                self.session_ended(used).await;
+                continue;
+            }
+            break (response.status, parsed);
+        };
         let ok = (200..300).contains(&status);
         // On an error page a typed failure the script threw (`signed_out`) still wins, but
         // any other parse failure is the site's outage, not the script's fault.
-        let page = match self.call_raw::<Value>("parse", json!(response)).await? {
+        let page = match parsed {
             Ok(page) if ok => self.listing_page(page)?,
             Err(error) if ok || error.thrown.is_some() => {
                 return Err(self.script_failure("parse", error));
@@ -230,10 +259,26 @@ impl ScriptIndexer {
             Some((failure, message))
         });
         match typed {
-            Some(("signed_out", message)) => {
-                OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-                    .with_hint("check the Indexer's access: a key or cookie may have expired")
-            }
+            Some(("signed_out", message)) => match self.script.sign_in {
+                // Nothing renews a pasted cookie but the person who pasted it.
+                SignIn::Cookie => OperationError::new(
+                    ErrorKind::Forbidden,
+                    format!("signed out: the cookie is no longer accepted: {message}"),
+                )
+                .with_hint(
+                    "sign in to the site in a browser and paste its cookie into access.cookie",
+                ),
+                SignIn::Form => OperationError::new(
+                    ErrorKind::Forbidden,
+                    format!("signed out: the site ended a fresh session: {message}"),
+                )
+                .with_hint("sign in to the site in a browser to see why"),
+                SignIn::None => {
+                    OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
+                        .with_hint("check the Indexer's access: a key or cookie may have expired")
+                }
+            },
+            Some(("challenge", message)) => challenged(message),
             Some(("site_said", message)) => {
                 OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
             }
@@ -269,16 +314,35 @@ impl ScriptIndexer {
     /// Sends one Site request: only to the hosts, under the Rate limit, following no
     /// redirect, with markers filled on the wire alone. The answer comes back with every
     /// value swapped back to its marker.
-    async fn send(&self, request: &SiteRequest) -> Result<SiteResponse, OperationError> {
-        let response = self.send_raw(request).await?;
+    ///
+    /// `jar` goes as the Cookie header and takes what the site sets; its values are marked
+    /// like the Access, as are those the site just replaced.
+    async fn send(
+        &self,
+        request: &SiteRequest,
+        jar: Option<&mut Jar>,
+    ) -> Result<SiteResponse, OperationError> {
+        let response = self.send_raw(request, jar.as_deref()).await?;
+        let mut marking = self.access.clone();
+        if let Some(jar) = jar {
+            let before = jar.clone();
+            jar.take(response.headers());
+            let name = match self.script.sign_in {
+                SignIn::Cookie => indexer_script::COOKIE,
+                _ => SESSION,
+            };
+            for value in jar.values().chain(before.values()) {
+                marking = marking.with(name, value);
+            }
+        }
         let status = response.status().as_u16();
-        let url = self.access.mark(response.url().as_str());
+        let url = marking.mark(response.url().as_str());
         let headers = response
             .headers()
             .iter()
             .filter_map(|(name, value)| {
                 let value = value.to_str().ok()?;
-                Some((name.as_str().to_owned(), self.access.mark(value)))
+                Some((name.as_str().to_owned(), marking.mark(value)))
             })
             .collect();
         let body = read_body(response, self.host.settings().max_string_size).await?;
@@ -286,12 +350,16 @@ impl ScriptIndexer {
             status,
             url,
             headers,
-            body: self.access.mark(&String::from_utf8_lossy(&body)),
+            body: marking.mark(&String::from_utf8_lossy(&body)),
             state: request.state.clone(),
         })
     }
 
-    async fn send_raw(&self, request: &SiteRequest) -> Result<reqwest::Response, OperationError> {
+    async fn send_raw(
+        &self,
+        request: &SiteRequest,
+        jar: Option<&Jar>,
+    ) -> Result<reqwest::Response, OperationError> {
         let fill = |text: &str| self.access.fill_text(text);
         let mut url = Url::parse(&fill(&request.url)?).map_err(|_| {
             OperationError::new(
@@ -323,6 +391,9 @@ impl ScriptIndexer {
         let mut builder = self.http.request_unfollowed(method, url.as_str());
         for (name, value) in &request.headers {
             builder = builder.header(name.as_str(), fill(value)?);
+        }
+        if let Some(cookie) = jar.and_then(Jar::header) {
+            builder = builder.header(COOKIE, cookie);
         }
         let bodies = [
             request.body.is_some(),
@@ -367,7 +438,8 @@ impl ScriptIndexer {
             "url": self.indexer.url,
         });
         let request: SiteRequest = self.call("link_request", input).await?;
-        let response = self.send_raw(&request).await?;
+        let jar = self.cookies().await?;
+        let response = self.send_raw(&request, jar.as_ref()).await?;
         let status = response.status();
         if status.is_redirection() {
             let location = response
@@ -389,9 +461,208 @@ impl ScriptIndexer {
         read_torrent(response).await
     }
 
+    /// The cookies a Site request carries: the pasted one, or the Site session, signed in
+    /// first when there is none.
+    async fn cookies(&self) -> Result<Option<Jar>, OperationError> {
+        match self.script.sign_in {
+            SignIn::None => Ok(None),
+            SignIn::Cookie => Ok(self
+                .indexer
+                .access
+                .get(indexer_script::COOKIE)
+                .map(|cookie| Jar::pasted(cookie.expose()))),
+            SignIn::Form => self.session().await.map(Some),
+        }
+    }
+
+    async fn session(&self) -> Result<Jar, OperationError> {
+        let session = self.sessions.of(&self.indexer_id);
+        let mut session = session.lock().await;
+        session.for_access(&self.access);
+        if !session.cookies.is_empty() {
+            return Ok(session.cookies.clone());
+        }
+        if let Some(refused) = &session.refused {
+            return Err(refused.clone());
+        }
+        let day = bowerbird_core::date::now_seconds().div_euclid(86_400);
+        if !session.count_sign_in(day) {
+            return Err(OperationError::new(
+                ErrorKind::Forbidden,
+                format!("signed out: {SIGN_INS_PER_DAY} sign-ins today, each ended by the site"),
+            )
+            .with_hint(
+                "sign in to the site in a browser to see why; Bowerbird signs in again tomorrow, or once the Indexer's access changes",
+            ));
+        }
+        match self.sign_in().await {
+            Ok(jar) => {
+                session.cookies = jar.clone();
+                Ok(jar)
+            }
+            Err(SignInFailed { error, hold, spent }) => {
+                if hold {
+                    session.refused = Some(error.clone());
+                }
+                if !spent {
+                    session.uncount_sign_in();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// The script's `login` run to its end: each request it returns is sent, under the
+    /// Rate limit and to the Hosts alone, and the cookies set are kept.
+    async fn sign_in(&self) -> Result<Jar, SignInFailed> {
+        let mut jar = Jar::default();
+        let mut response = Value::Null;
+        for _ in 0..SIGN_IN_STEPS {
+            let input = json!({ "url": self.indexer.url, "response": response });
+            let next = match self.call_raw::<Option<SiteRequest>>("login", input).await? {
+                Ok(next) => next,
+                Err(error) => return Err(self.sign_in_failure(error)),
+            };
+            let Some(request) = next else {
+                if jar.is_empty() {
+                    return Err(SignInFailed::changed(
+                        OperationError::new(
+                            ErrorKind::Unavailable,
+                            "the site changed: the sign-in set no cookie",
+                        )
+                        .with_hint(REPAIR)
+                        .indexer_failing(FailingCause::Changed),
+                    ));
+                }
+                return Ok(jar);
+            };
+            let sent = self.send(&request, Some(&mut jar)).await?;
+            self.responses
+                .keep(&self.indexer_id, "login", &request, &sent);
+            response = json!(sent);
+        }
+        Err(SignInFailed::changed(
+            OperationError::new(
+                ErrorKind::Unavailable,
+                format!("the site changed: the sign-in took more than {SIGN_IN_STEPS} requests"),
+            )
+            .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed),
+        ))
+    }
+
+    /// A refused sign-in or a challenge is held: trying again would only count against
+    /// the account.
+    fn sign_in_failure(&self, error: ScriptError) -> SignInFailed {
+        let message = error
+            .thrown
+            .as_ref()
+            .and_then(|thrown| thrown.get("message")?.as_str())
+            .unwrap_or("")
+            .to_owned();
+        match thrown(&error) {
+            Some("signed_out") => SignInFailed {
+                error: OperationError::new(
+                    ErrorKind::Forbidden,
+                    format!("signed out: sign-in refused: {message}"),
+                )
+                .with_hint("check the user name and password in the Indexer's access"),
+                hold: true,
+                spent: true,
+            },
+            Some("challenge") => SignInFailed {
+                error: challenged(&message),
+                hold: true,
+                spent: true,
+            },
+            failure => {
+                let spent = failure != Some("site_said");
+                SignInFailed {
+                    error: self.script_failure("login", error),
+                    hold: false,
+                    spent,
+                }
+            }
+        }
+    }
+
+    /// Keeps what a site set on a Site request in the session, unless another call
+    /// replaced the session meanwhile.
+    async fn renew(&self, used: Option<&Jar>, now: Option<&Jar>) {
+        let (SignIn::Form, Some(used), Some(now)) = (self.script.sign_in, used, now) else {
+            return;
+        };
+        if used == now {
+            return;
+        }
+        let session = self.sessions.of(&self.indexer_id);
+        let mut session = session.lock().await;
+        if session.cookies == *used {
+            session.cookies = now.clone();
+        }
+    }
+
+    async fn session_ended(&self, used: &Jar) {
+        let session = self.sessions.of(&self.indexer_id);
+        let mut session = session.lock().await;
+        if session.cookies == *used {
+            session.cookies = Jar::default();
+        }
+    }
+
     fn redacted(&self, error: OperationError) -> OperationError {
         bowerbird_http::redact_error(error, &self.access)
     }
+}
+
+/// The marker name a Site session's values take; no Config gives it, so a request that
+/// carries one cannot be filled.
+const SESSION: &str = "session";
+
+struct SignInFailed {
+    error: OperationError,
+    /// Kept until the Access changes.
+    hold: bool,
+    /// Counts against the day's sign-ins. One that never got the site's answer (a
+    /// transport error, the site down) used nothing of the account.
+    spent: bool,
+}
+
+impl SignInFailed {
+    fn changed(error: OperationError) -> Self {
+        Self {
+            error,
+            hold: false,
+            spent: true,
+        }
+    }
+}
+
+/// A transport error or a failed script call: not spent.
+impl From<OperationError> for SignInFailed {
+    fn from(error: OperationError) -> Self {
+        Self {
+            error,
+            hold: false,
+            spent: false,
+        }
+    }
+}
+
+/// A second factor, a CAPTCHA or a browser check: Bowerbird never answers one.
+fn challenged(message: &str) -> OperationError {
+    OperationError::new(
+        ErrorKind::Forbidden,
+        format!("signed out: the site asks for {message}"),
+    )
+    .with_hint(
+        "Bowerbird never answers a second factor, CAPTCHA or browser check: turn it off for this account, or paste a cookie instead",
+    )
+}
+
+/// The typed failure a script threw, by name.
+fn thrown(error: &ScriptError) -> Option<&str> {
+    error.thrown.as_ref()?.get("failure")?.as_str()
 }
 
 /// The body, refused past `limit` bytes so a site cannot fill memory.
@@ -555,12 +826,20 @@ impl IndexerProtocol for ScriptIndexer {
                     .map_err(|e| self.redacted(e));
             }
             let within = |url: &Url| self.hosts.allow(url);
+            let mut headers = HeaderMap::new();
+            let jar = self.cookies().await.map_err(|e| self.redacted(e))?;
+            if let Some(cookie) = jar.as_ref().and_then(Jar::header)
+                && let Ok(mut value) = HeaderValue::from_str(&cookie)
+            {
+                value.set_sensitive(true);
+                headers.insert(COOKIE, value);
+            }
             self.http
                 .fetch_link_within(
                     &self.rate_limit_key,
                     &self.access,
                     &release.link,
-                    &HeaderMap::new(),
+                    &headers,
                     &within,
                 )
                 .await

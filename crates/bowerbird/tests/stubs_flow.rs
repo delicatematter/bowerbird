@@ -17,7 +17,8 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
     GeneratedCatalogue, JELLYFIN_CALLS_PATH, OUT_TODAY, OUT_TODAY_SEQUENCE, PACK_SEQUENCE,
-    QbittorrentStubSettings, REQUESTS_PATH, SITE_API_KEY, SITE_PASSKEY, StubSettings, Stubs, wait,
+    QbittorrentStubSettings, REQUESTS_PATH, SITE_API_KEY, SITE_COOKIE, SITE_PASSKEY, SITE_PASSWORD,
+    SITE_USER, StubSettings, Stubs, wait,
 };
 use serde_json::{Value, json};
 
@@ -255,6 +256,9 @@ impl Bowerbird {
         write("indexer_key", &format!("{INDEXER_KEY}\n"));
         write("site_api_key", &format!("{SITE_API_KEY}\n"));
         write("site_passkey", &format!("{SITE_PASSKEY}\n"));
+        write("site_user", &format!("{SITE_USER}\n"));
+        write("site_password", &format!("{SITE_PASSWORD}\n"));
+        write("site_cookie", &format!("{SITE_COOKIE}\n"));
         let log_level = match indexer {
             Indexer::Keyed(_) | Indexer::Script { .. } | Indexer::Limited { .. } => "debug",
             _ => "warn,bowerbird::serve=info",
@@ -753,6 +757,8 @@ placement_script: |
             "indexer_key",
             "site_api_key",
             "site_passkey",
+            "site_password",
+            "site_cookie",
             "seed_token",
         ];
         let mut dirs = vec![self.dir.clone()];
@@ -774,6 +780,25 @@ placement_script: |
     }
 
     /// Calls the Torznab Stub's port has taken: its Stub sites' too.
+    /// Every Stub site secret, and every session the form site gave out: what
+    /// [`Bowerbird::assert_nowhere`] looks for after a script Indexer ran.
+    async fn assert_no_site_secret(&self) {
+        let cookie_values = SITE_COOKIE
+            .split("; ")
+            .filter_map(|pair| pair.split_once('='));
+        let mut secrets: Vec<String> = [SITE_API_KEY, SITE_PASSKEY, SITE_PASSWORD, SITE_COOKIE]
+            .map(str::to_owned)
+            .into();
+        secrets.extend(
+            cookie_values
+                .map(|(_, value)| value.to_owned())
+                .filter(|value| value.len() >= 8),
+        );
+        secrets.extend(self.stubs.site_sessions());
+        let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
+        self.assert_nowhere(&secrets).await;
+    }
+
     async fn torznab_requests(&self) -> u64 {
         let url = format!("http://{}{REQUESTS_PATH}", self.stubs.torznab);
         let answer: Value = self
@@ -861,6 +886,10 @@ fn script_indexer(stubs: &Stubs, dir: &Path, script: &str, site: &str, rate_limi
     let access = match script {
         "json-rpc-tracker" => format!("access: {{api_key: {{file: '{data}/site_api_key'}}}}\n"),
         "rss-passkey" => format!("access: {{passkey: {{file: '{data}/site_passkey'}}}}\n"),
+        "html-form" => format!(
+            "access: {{username: {{file: '{data}/site_user'}}, password: {{file: '{data}/site_password'}}}}\n"
+        ),
+        "json-cookie" => format!("access: {{cookie: {{file: '{data}/site_cookie'}}}}\n"),
         _ => String::new(),
     };
     format!(
@@ -3717,14 +3746,107 @@ async fn a_script_indexer_places_a_film_and_a_show(script: &'static str, site: &
         !recent["responses"].as_array().unwrap().is_empty(),
         "{recent:#}"
     );
-    bowerbird
-        .assert_nowhere(&[SITE_API_KEY, SITE_PASSKEY])
-        .await;
+    bowerbird.assert_no_site_secret().await;
 }
 
 #[tokio::test]
 async fn the_json_rpc_script_places_a_film_and_a_show_by_its_link_request() {
     a_script_indexer_places_a_film_and_a_show("json-rpc-tracker", "sites/rpc").await;
+}
+
+/// #407: signed in on a form, its session cookie sent on every page and link and never
+/// shown.
+#[tokio::test]
+async fn the_html_form_script_signs_in_and_places_a_film_and_a_show() {
+    a_script_indexer_places_a_film_and_a_show("html-form", "sites/form/").await;
+}
+
+/// #407: a pasted cookie on every request and link.
+#[tokio::test]
+async fn the_json_cookie_script_places_a_film_and_a_show_with_a_pasted_cookie() {
+    a_script_indexer_places_a_film_and_a_show("json-cookie", "sites/cookie/").await;
+}
+
+/// #407: the site ends the first session after one page; Bowerbird signs in again
+/// within the call that found it ended, so nothing fails and the Indexer is never
+/// failing.
+#[tokio::test]
+async fn an_ended_form_session_signs_in_again_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "html-form", "fault/expired/sites/form/").await;
+    bowerbird.plain_1080p().await;
+    let film = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let film = bowerbird.call("want_add", film).await;
+    bowerbird.placed(&film["id"]).await;
+    bowerbird
+        .until("a second sign-in", async || {
+            match bowerbird.stubs.site_sign_ins() {
+                2 => Ok(()),
+                other => Err(format!("{other} sign-ins")),
+            }
+        })
+        .await;
+    bowerbird.rounds(2).await;
+    assert_eq!(
+        bowerbird.stubs.site_sign_ins(),
+        2,
+        "the second session lasts"
+    );
+    let failing = bowerbird
+        .call("event_list", json!({"name": "indexer_failing"}))
+        .await;
+    assert_eq!(failing["items"], json!([]), "{failing:#}");
+    bowerbird.assert_no_site_secret().await;
+}
+
+/// #407: a sign-in the site turns down marks the Indexer failing with the site's reason
+/// and is not tried again: another try would only count against the account.
+async fn a_turned_down_sign_in_is_failing_and_held(site: &'static str, reason: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "html-form", site).await;
+    bowerbird.failing_warning("signed out").await;
+    let failing = bowerbird
+        .call("event_list", json!({"name": "indexer_failing"}))
+        .await;
+    assert_eq!(failing["items"][0]["reason"], reason, "{failing:#}");
+    bowerbird.rounds(3).await;
+    assert_eq!(bowerbird.stubs.site_sign_ins(), 1, "held, not tried again");
+    bowerbird.assert_no_site_secret().await;
+}
+
+#[tokio::test]
+async fn a_wrong_password_marks_the_form_indexer_failing_once() {
+    a_turned_down_sign_in_is_failing_and_held(
+        "fault/signed-out/sites/form/",
+        "signed out: sign-in refused: Wrong user name or password.",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_second_factor_is_reported_never_attempted() {
+    a_turned_down_sign_in_is_failing_and_held(
+        "fault/second-factor/sites/form/",
+        "signed out: the site asks for a second factor",
+    )
+    .await;
+}
+
+/// #407: nothing renews a pasted cookie but the person, so the reason says so.
+#[tokio::test]
+async fn a_pasted_cookie_the_site_no_longer_takes_marks_the_indexer_failing() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "json-cookie", "fault/signed-out/sites/cookie/").await;
+    bowerbird.failing_warning("signed out").await;
+    let failing = bowerbird
+        .call("event_list", json!({"name": "indexer_failing"}))
+        .await;
+    assert_eq!(
+        failing["items"][0]["reason"],
+        "signed out: the cookie is no longer accepted: the site sent its sign-in page",
+        "{failing:#}"
+    );
+    bowerbird.assert_no_site_secret().await;
 }
 
 #[tokio::test]

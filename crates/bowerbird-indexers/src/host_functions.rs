@@ -18,6 +18,10 @@ pub fn register_host_functions(engine: &mut Engine) {
         .register_fn("json", |response: Map| parse_json(&body(&response)?))
         .register_fn("parse_xml", parse_xml)
         .register_fn("xml", |response: Map| parse_xml(&body(&response)?))
+        .register_fn("parse_html", |text: &str| crate::html::parse_html(text))
+        .register_fn("html", |response: Map| {
+            crate::html::parse_html(&body(&response)?)
+        })
         .register_fn("from_unix", from_unix)
         .register_fn("date", date)
         .register_fn("rfc2822", rfc2822)
@@ -34,8 +38,10 @@ pub fn register_host_functions(engine: &mut Engine) {
         .register_fn("access", |name: &str| SecretMarker::new(name).to_string())
         .register_fn("signed_out", |message: &str| failure("signed_out", message))
         .register_fn("site_said", |message: &str| failure("site_said", message))
-        .register_fn("changed", |message: &str| failure("changed", message));
+        .register_fn("changed", |message: &str| failure("changed", message))
+        .register_fn("challenge", |message: &str| failure("challenge", message));
     register_xml(engine);
+    crate::html::register_html(engine);
 }
 
 fn error(message: impl Into<String>) -> Box<EvalAltResult> {

@@ -16,7 +16,7 @@ const BODY_CAP: usize = 256 * 1024;
 /// values.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct RecentResponse {
-    /// `feed_request` or `search_request`.
+    /// `feed_request`, `search_request` or `login`.
     pub function: String,
     /// RFC 3339, UTC.
     pub at: String,

@@ -1,7 +1,8 @@
 //! The fixture harness: every built-in Indexer script against its recorded Site responses,
 //! in `scripts/<id>/fixtures/<case>.json`. A fixture is a Site response as
 //! `indexer_response` returns one (`function`, `response`) and what `parse` must yield:
-//! its Listings, `next` and what the contract check dropped, or a typed failure.
+//! its Listings, `next` and what the contract check dropped, or a typed failure. A
+//! `login` fixture yields the next Site request of the sign-in, `null` once signed in.
 //! `BOWERBIRD_WRITE_FIXTURES=1` rewrites each `yields` from the script as it is.
 //!
 //! For a new site: call `indexer_response`, save `function` and `response` as a case, run
@@ -29,7 +30,10 @@ use bowerbird_indexers::{
     Contract, Hosts, IndexerScript, IndexerScripts, Indexers, ListingPage, built_in,
 };
 use bowerbird_script::{ScriptHost, ScriptSettings};
-use bowerbird_stubs::{QbittorrentStubSettings, SITE_API_KEY, SITE_PASSKEY, StubSettings, Stubs};
+use bowerbird_stubs::{
+    QbittorrentStubSettings, SITE_API_KEY, SITE_COOKIE, SITE_PASSKEY, SITE_PASSWORD, SITE_USER,
+    StubSettings, Stubs,
+};
 use bowerbird_torznab::Indexer;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -51,17 +55,28 @@ fn host() -> ScriptHost {
 fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) -> Value {
     let compiled = host.compile(&script.source).unwrap();
     let response = &fixture["response"];
-    let parsed = match host.call::<Value, Value>(&compiled, "parse", response) {
+    let (function, input) = if fixture["function"] == "login" {
+        // The Indexer's url: the sign-in page's folder.
+        let url = response["url"].as_str().unwrap();
+        let folder = &url[..=url.rfind('/').unwrap()];
+        ("login", json!({ "url": folder, "response": response }))
+    } else {
+        ("parse", response.clone())
+    };
+    let parsed = match host.call::<Value, Value>(&compiled, function, &input) {
         Ok(parsed) => parsed,
         Err(error) => {
             let failure = error
                 .thrown
                 .as_ref()
                 .and_then(|t| t.get("failure").cloned());
-            assert!(failure.is_some(), "{id}: parse: {error}");
+            assert!(failure.is_some(), "{id}: {function}: {error}");
             return json!({ "failure": failure });
         }
     };
+    if function == "login" {
+        return json!({ "request": parsed });
+    }
     let page: ListingPage = serde_json::from_value(parsed)
         .unwrap_or_else(|error| panic!("{id}: parse: not a Listing page: {error}"));
     // Markers stand for values; any value fills them for the host check.
@@ -99,7 +114,8 @@ fn keys_in(text: &str) -> Vec<String> {
             token.bytes().any(|b| b.is_ascii_alphabetic())
                 && token.bytes().any(|b| b.is_ascii_digit())
                 && !(token.len() == 40 && token.bytes().all(|b| b.is_ascii_hexdigit()))
-                && ![SITE_API_KEY, SITE_PASSKEY].contains(token)
+                && ![SITE_API_KEY, SITE_PASSKEY, SITE_PASSWORD].contains(token)
+                && !SITE_COOKIE.contains(token)
         })
         .map(str::to_owned)
         .collect()
@@ -173,12 +189,18 @@ fn a_key_in_a_fixture_is_found_by_its_look() {
     assert_eq!(keys_in(&text), ["a3f9c2e81b7d4f6a9c0e2b5d8f1a4c7e"]);
 }
 
-/// The Stub sites each script is recorded against, by their Indexer `url` paths.
-const SITES: [(&str, &str, &str); 3] = [
-    ("public-json", "sites/public/", ""),
-    ("json-rpc-tracker", "sites/rpc", "api_key"),
-    ("rss-passkey", "sites/rss/", "passkey"),
+/// The Stub sites each script is recorded against, by their Indexer `url` paths, and the
+/// Access each needs.
+const SITES: [(&str, &str, &[&str]); 5] = [
+    ("public-json", "sites/public/", &[]),
+    ("json-rpc-tracker", "sites/rpc", &["api_key"]),
+    ("rss-passkey", "sites/rss/", &["passkey"]),
+    ("json-cookie", "sites/cookie/", &["cookie"]),
+    ("html-form", "sites/form/", &["username", "password"]),
 ];
+
+/// The form site's sign-in: recorded as its own cases, as a fault there ends in `login`.
+const FORM: &str = "html-form";
 
 fn query(kind: Kind, name: &str, ids: ExternalIds) -> SearchQuery {
     SearchQuery {
@@ -251,12 +273,31 @@ async fn record_fixtures() {
     .unwrap();
     stubs.hold_feed(Duration::from_secs(3600));
     let bound = stubs.torznab.to_string();
-    std::fs::write(downloads.path().join("api_key"), SITE_API_KEY).unwrap();
-    std::fs::write(downloads.path().join("passkey"), SITE_PASSKEY).unwrap();
+    for (name, value) in [
+        ("api_key", SITE_API_KEY),
+        ("passkey", SITE_PASSKEY),
+        ("cookie", SITE_COOKIE),
+        ("username", SITE_USER),
+        ("password", SITE_PASSWORD),
+    ] {
+        std::fs::write(downloads.path().join(name), value).unwrap();
+    }
 
     let mut items = BTreeMap::new();
     for (script, path, access) in SITES {
-        for fault in ["", "fault/signed-out/", "fault/reshaped/", "fault/empty/"] {
+        let faults: &[&str] = if script == FORM {
+            &[
+                "",
+                "fault/signed-out/",
+                "fault/reshaped/",
+                "fault/empty/",
+                "fault/expired/",
+                "fault/second-factor/",
+            ]
+        } else {
+            &["", "fault/signed-out/", "fault/reshaped/", "fault/empty/"]
+        };
+        for fault in faults {
             let id = if fault.is_empty() {
                 script.to_owned()
             } else {
@@ -268,8 +309,8 @@ async fn record_fixtures() {
                 "max_pages": 1,
                 "rate_limit": {"per_minute": 6000, "burst": 100},
             });
-            if !access.is_empty() {
-                indexer["access"] = json!({ access: {"file": downloads.path().join(access)} });
+            for name in access {
+                indexer["access"][*name] = json!({"file": downloads.path().join(name)});
             }
             let indexer: Indexer = serde_json::from_value(indexer).unwrap();
             items.insert(IndexerId::new(&id), indexer);
@@ -286,9 +327,10 @@ async fn record_fixtures() {
         let id = IndexerId::new(id);
         indexers.build_one(&id, &items[&id]).unwrap()
     };
-    let keep = |id: &str, case: &str| {
+    // `back` responses before the last.
+    let keep_back = |id: &str, back: usize, case: &str| {
         let recent = indexers.responses().of(&IndexerId::new(id));
-        let last = recent.first().unwrap();
+        let last = &recent[back];
         let fixture = json!({ "function": last.function, "response": last.response });
         let text = serde_json::to_string_pretty(&fixture)
             .unwrap()
@@ -298,11 +340,17 @@ async fn record_fixtures() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text + "\n").unwrap();
     };
+    let keep = |id: &str, case: &str| keep_back(id, 0, case);
 
     for (script, ..) in SITES {
         let indexer = built(script);
         let first = indexer.feed_page(None).await.unwrap();
         keep(script, "feed");
+        if script == FORM {
+            // The sign-in before it: the form, then the redirect that signs in.
+            keep_back(FORM, 2, "login-form");
+            keep_back(FORM, 1, "login-signed-in");
+        }
         if let Some(next) = &first.next {
             indexer.feed_page(Some(next)).await.unwrap();
             keep(script, "feed-page-2");
@@ -311,6 +359,9 @@ async fn record_fixtures() {
         keep(script, "search-film");
         indexer.search(&breaking_bad()).await.unwrap();
         keep(script, "search-show");
+        if script == FORM {
+            continue;
+        }
         for fault in ["signed-out", "reshaped", "empty"] {
             let id = format!("{script}-{fault}");
             let _ = built(&id).feed_page(None).await;
@@ -319,4 +370,20 @@ async fn record_fixtures() {
         let _ = built(&format!("{script}-reshaped")).search(&dune()).await;
         keep(&format!("{script}-reshaped"), "search-reshaped");
     }
+
+    let id = |fault: &str| format!("{FORM}-{fault}");
+    let _ = built(&id("signed-out")).feed_page(None).await;
+    keep(&id("signed-out"), "login-wrong-password");
+    let _ = built(&id("second-factor")).feed_page(None).await;
+    keep(&id("second-factor"), "login-second-factor");
+    let _ = built(&id("reshaped")).feed_page(None).await;
+    keep(&id("reshaped"), "login-reshaped");
+    let _ = built(&id("empty")).feed_page(None).await;
+    keep(&id("empty"), "feed-empty");
+    // The first session ends after one page: the next poll meets the sign-in redirect,
+    // signs in again (two Site requests) and reads its page.
+    let expired = built(&id("expired"));
+    expired.feed_page(None).await.unwrap();
+    expired.feed_page(None).await.unwrap();
+    keep_back(&id("expired"), 3, "feed-signed-out");
 }

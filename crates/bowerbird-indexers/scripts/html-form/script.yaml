@@ -1,0 +1,124 @@
+# A private tracker that signs in with a user name and password on an HTML form and lists
+# in HTML pages, e.g. http://127.0.0.1:7981/sites/form/ on the Stubs. Bowerbird sends the
+# sign-in `login` describes and keeps the session cookie; the script never sees it.
+#
+#   GET  login.php          a form with a hidden `token`
+#   POST login.php          token, username, password -> 302 and a session cookie; a
+#                           wrong password answers the form again with div.error, a
+#                           second factor with form#two-factor
+#   GET  torrents.php?search=&imdb=&cat=movies|tv&page=
+#                           div.torrents > div.torrent rows, 50 a page, a.next while there
+#                           are more; no search is the Feed, newest first
+#   a request without a session: 302 to login.php
+hosts: []
+access: [username, password]
+sign_in: form
+search: [film, show, daily_show, anime]
+feed: newest_first
+categories:
+  Movies: film
+  TV: show
+source: |
+  fn login(sign_in) {
+      let response = sign_in.response;
+      if response == () {
+          return #{ url: url(sign_in.url, "login.php"), state: "form" };
+      }
+      if response.state == "form" {
+          if response.status != 200 {
+              throw site_said("the sign-in form answered HTTP " + response.status);
+          }
+          let page = response.html();
+          if page.first(".g-recaptcha, .h-captcha") != () {
+              throw challenge("a CAPTCHA");
+          }
+          let token = page.attr("form#login input[name=token]", "value");
+          if token == () {
+              throw changed("the sign-in form has no token field");
+          }
+          return #{
+              method: "POST",
+              url: url(sign_in.url, "login.php"),
+              form: #{ token: token, username: access("username"), password: access("password") },
+              state: "sent",
+          };
+      }
+      // Signed in: a redirect away from the form, the session cookie with it.
+      if response.status == 302 {
+          if regex_match(response.headers.location ?? "", "login\\.php") {
+              throw signed_out("the site sent the sign-in back to its form");
+          }
+          return ();
+      }
+      let page = response.html();
+      if page.first("form#two-factor") != () {
+          throw challenge("a second factor");
+      }
+      let error = page.text("div.error");
+      if error != () && regex_match(error, "(?i)password") {
+          throw signed_out(error);
+      }
+      throw site_said(error ?? ("the sign-in answered HTTP " + response.status));
+  }
+
+  fn feed_request(feed) {
+      torrents(feed.url, #{}, feed.next)
+  }
+
+  fn search_request(query) {
+      let params = #{ cat: if query.kind == "film" { "movies" } else { "tv" } };
+      let tag = episode_tag(query);
+      if query.ids.imdb_id != () && query.absolute == () && query.air_date == () {
+          params.imdb = query.ids.imdb_id;
+          params.search = tag;
+      } else if tag != () {
+          params.search = query.name + " " + tag;
+      } else {
+          params.search = query.name;
+          if query.year != () {
+              params.search += " " + query.year;
+          }
+      }
+      torrents(query.url, params, query.next)
+  }
+
+  fn torrents(base, params, next) {
+      params.page = if next == () { 1 } else { next };
+      #{ url: url(base, "torrents.php", params), state: params.page }
+  }
+
+  fn parse(response) {
+      // Without a session the site sends its sign-in page; Bowerbird signs in again.
+      if response.status == 302 && regex_match(response.headers.location ?? "", "login\\.php") {
+          throw signed_out("the session ended");
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let page = response.html();
+      let list = page.first("div.torrents");
+      if list == () {
+          throw changed("no div.torrents on the page");
+      }
+      let base = response.url.split("torrents.php")[0];
+      let listings = [];
+      for row in list.select("div.torrent") {
+          let details = row.attr("a.name", "href");
+          let imdb = regex_captures(row.attr("a.imdb", "href") ?? "", "/(tt\\d+)");
+          listings.push(#{
+              name: row.attr("a.name", "title"),
+              link: url(base, row.attr("a.download", "href")),
+              info_url: url(base, details),
+              site_id: regex_captures(details, "id=(\\d+)")[1],
+              bytes: size(row.text("span.size")),
+              seeders: parse_int(row.text("span.seeders")),
+              leechers: parse_int(row.text("span.leechers")),
+              // The site's clock, Central European with no zone written.
+              published_at: date(row.text("span.added") + " +01:00", "%Y-%m-%d %H:%M:%S %:z"),
+              category: row.text("a.category"),
+              ids: #{ imdb_id: if imdb == () { () } else { imdb[1] } },
+          });
+      }
+      let more = page.first("div.pager a.next") != ();
+      #{ listings: listings, next: if more { response.state + 1 } }
+  }

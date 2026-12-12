@@ -1,0 +1,152 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "[{\"c\":14,\"ctime\":1204459200,\"files\":7,\"imdb-id\":\"tt99090374\",\"leechers\":30,\"name\":\"Breaking.Bad.S01.1080p.BluRay.x264-PLUME\",\"seeders\":120,\"size\":8869107466,\"t\":779025116769497585},{\"c\":7,\"ctime\":1202040000,\"files\":1,\"imdb-id\":\"tt99090374\",\"leechers\":25,\"name\":\"Breaking.Bad.S01E03.720p.WEB-DL.DDP5.1.x264-NESTLE\",\"seeders\":103,\"size\":257698037,\"t\":211064842968485392},{\"c\":7,\"ctime\":1202040000,\"files\":1,\"imdb-id\":\"tt99090374\",\"leechers\":45,\"name\":\"Breaking.Bad.S01E03.1080p.WEB-DL.DDP5.1.H.264-TWIG\",\"seeders\":180,\"size\":601295421,\"t\":735743943776428026},{\"c\":7,\"ctime\":1202040000,\"files\":1,\"imdb-id\":\"tt99090374\",\"leechers\":18,\"name\":\"Breaking.Bad.S01E03.1080p.BluRay.x264-PLUME\",\"seeders\":73,\"size\":1267015352,\"t\":351719560180963886},{\"c\":7,\"ctime\":1202040000,\"files\":1,\"imdb-id\":\"tt99090374\",\"leechers\":3,\"name\":\"Breaking.Bad.S01E03.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER\",\"seeders\":15,\"size\":6582037381,\"t\":64918729223311270},{\"c\":7,\"ctime\":1202040000,\"files\":1,\"imdb-id\":\"tt99090374\",\"leechers\":75,\"name\":\"Breaking.Bad.S01E03.1080p.HC.WEBRip.x264-MOSS\",\"seeders\":300,\"size\":332859965,\"t\":154650451384752410}]",
+    "headers": {
+      "content-length": "1121",
+      "content-type": "application/json",
+      "date": "Sat, 12 Dec 2026 19:32:21 GMT"
+    },
+    "state": null,
+    "status": 200,
+    "url": "http://127.0.0.1:7981/sites/cookie/t.json?cats=7%2C14&q=Breaking%20Bad%20S01E03"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 8869107466,
+        "category": "14",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 30,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/779025116769497585/Breaking.Bad.S01.1080p.BluRay.x264-PLUME.torrent",
+        "name": "Breaking.Bad.S01.1080p.BluRay.x264-PLUME",
+        "published_at": "2008-03-02T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 120,
+        "site_id": "779025116769497585",
+        "upload_factor": null
+      },
+      {
+        "bytes": 257698037,
+        "category": "7",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 25,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/211064842968485392/Breaking.Bad.S01E03.720p.WEB-DL.DDP5.1.x264-NESTLE.torrent",
+        "name": "Breaking.Bad.S01E03.720p.WEB-DL.DDP5.1.x264-NESTLE",
+        "published_at": "2008-02-03T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 103,
+        "site_id": "211064842968485392",
+        "upload_factor": null
+      },
+      {
+        "bytes": 601295421,
+        "category": "7",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 45,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/735743943776428026/Breaking.Bad.S01E03.1080p.WEB-DL.DDP5.1.H.264-TWIG.torrent",
+        "name": "Breaking.Bad.S01E03.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+        "published_at": "2008-02-03T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 180,
+        "site_id": "735743943776428026",
+        "upload_factor": null
+      },
+      {
+        "bytes": 1267015352,
+        "category": "7",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 18,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/351719560180963886/Breaking.Bad.S01E03.1080p.BluRay.x264-PLUME.torrent",
+        "name": "Breaking.Bad.S01E03.1080p.BluRay.x264-PLUME",
+        "published_at": "2008-02-03T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 73,
+        "site_id": "351719560180963886",
+        "upload_factor": null
+      },
+      {
+        "bytes": 6582037381,
+        "category": "7",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 3,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/64918729223311270/Breaking.Bad.S01E03.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER.torrent",
+        "name": "Breaking.Bad.S01E03.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+        "published_at": "2008-02-03T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 15,
+        "site_id": "64918729223311270",
+        "upload_factor": null
+      },
+      {
+        "bytes": 332859965,
+        "category": "7",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt99090374",
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 75,
+        "link": "http://127.0.0.1:7981/sites/cookie/download.php/154650451384752410/Breaking.Bad.S01E03.1080p.HC.WEBRip.x264-MOSS.torrent",
+        "name": "Breaking.Bad.S01E03.1080p.HC.WEBRip.x264-MOSS",
+        "published_at": "2008-02-03T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 300,
+        "site_id": "154650451384752410",
+        "upload_factor": null
+      }
+    ],
+    "next": null
+  }
+}

@@ -10,13 +10,38 @@
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `feed`, `categories`), checked when the Config item is written.
 **Over:** a script that fetches through a host function; a declarative Cardigann-like format.
 **Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are `indexers.feed_max_pages`, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
-**Revisit if:** a site needs a conversation the request/parse pair cannot describe (form login is planned as `login(step)`).
+**Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
 **Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over `script.max_string_size` (4 MiB, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
 **Revisit if:** a site transforms a secret in a way the marker transforms (below) do not cover.
+
+### Signing in: a pasted cookie, or a form `login` describes ([#407](https://github.com/delicatematter/bowerbird/issues/407))
+**Chose:** a header's `sign_in` names how its site knows who is asking. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only.
+
+| `sign_in` | The script declares | Bowerbird does | When it fails, a person |
+|---|---|---|---|
+| `none` | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Indexer's `access` |
+| `cookie` | nothing more; the Indexer gives `access.cookie`, the whole Cookie header from a browser | sends it on every Site request and link; each value of 8+ characters is marked too; `signed_out` is failing, "the cookie is no longer accepted" | signs in with a browser and pastes the new cookie |
+| `form` | `login(sign_in)`, typically: GET the form for its token, POST `access("username")` and `access("password")`, `()` on the redirect | runs `login` when it has no Site session, each request under the Rate limit and to the Hosts only; keeps the cookies set (marked `⟦access:session⟧`); on `signed_out` from `parse`, signs in again once and resends; `signed_out` from `login` (a wrong password) or a `challenge` is failing and held until the Indexer's `access` changes; at most `SIGN_INS_PER_DAY` (3) a UTC day, not counting one the site never answered (down, a 5xx, a `site_said`); a grab's link fetch does not sign in again after the site ended the session, so it fails until the next poll | fixes the password, or turns off the second factor or CAPTCHA for the account, or switches the Indexer to a pasted cookie |
+
+**Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again on the next poll.
+**Because:** a jar reqwest keeps would follow the client, not the Indexer, and send one site's session to another site sharing a host. A script that saw the cookie could leak it into a Listing. Sites lock accounts after a few failed sign-ins, so a wrong password is tried once; a second factor or a CAPTCHA needs a person by design, so Bowerbird never tries one. The day's cap stops a site that ends every session from turning each poll into a sign-in. The sign-in requests count against the daily quota like any other.
+**Revisit if:** a site sets its session through script on the page rather than Set-Cookie, or needs a sign-in field `login` cannot see (a JavaScript-computed token).
+
+### A Site session lives in memory alone
+**Chose:** the cookies a form sign-in got live in `Sessions`, per Indexer, shared by every build of it so a Config apply keeps them; a restart signs in again.
+**Over:** storing them encrypted; storing them hashed.
+**Because:** a hash cannot be replayed, and the cookie must go back to the site as it came. Encrypted at rest needs a key, and a key beside the database protects nothing the person who can read the database lacks. One sign-in per restart costs two Site requests of the day's quota.
+**Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
+
+### HTML pages read by a selector subset ([#407](https://github.com/delicatematter/bowerbird/issues/407))
+**Chose:** `response.html()` and `parse_html(text)` give a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters. This lifts #327's deferral of HTML host functions.
+**Over:** `scraper` (its `selectors` and `cssparser` are MPL-2.0, which deny.toml allows only per crate); regexes over the page; a full CSS engine.
+**Because:** private trackers that sign in with a form mostly list in HTML pages with no API, so a form sign-in is no use without them. html5ever parses as browsers do, so the sloppy HTML of such sites reads the same as in a browser. Pure Rust, no libc. Its tree builder takes time growing with the square of the nesting, and the 4 MiB body cap does not bound that; the pre-check does.
+**Revisit if:** a script needs a pseudo-class (`:nth-child`) or a sibling combinator; or rcdom, an unsupported test DOM, stops tracking html5ever's releases.
 
 ### A key echoed transformed is marked by every transform Bowerbird knows ([#385](https://github.com/delicatematter/bowerbird/issues/385))
 **Chose:** marking looks for each Access value of 8 or more characters as it is, base64, base64url, hex, SHA-1 and SHA-256 (lowercase hex), each plain or percent-encoded. It looks for all of them, always, for every Indexer. The marker names the transform (`⟦access:passkey:sha1⟧`), so filling applies it again.
@@ -33,6 +58,8 @@
 | `json-rpc-tracker` | `/sites/rpc`: JSON-RPC, API key | a key in a JSON body, torrents keyed by id sorted by `Time`, numbers as strings, offset paging, a 200 error mapped to `signed_out`, links stored without the key and `link_request` adding it |
 | `rss-passkey` | `/sites/rss`: RSS with the passkey in its path, JSON search | XML and JSON behind one `parse` by `state`, a passkey in every link kept as a marker, a search link built from the id, a 200 HTML page mapped to `signed_out`, a zone-less date |
 | `header-key-json` | none: a real tracker's wire shape, JSON with the key in a header | a repeated query parameter in the path, offset paging, a fixed-offset date, the key on the link only as a header |
+| `json-cookie` | `/sites/cookie`: JSON behind a pasted cookie | `sign_in: cookie`, a search by IMDb id in the text field, links built from the id and name, a 302 to the sign-in page mapped to `signed_out` |
+| `html-form` | `/sites/form`: HTML behind a form sign-in | `login` reading a hidden token, a wrong password, a second factor and a CAPTCHA told apart, HTML rows by selectors, paging by a Next link, a date in the site's own zone |
 
 **Over:** examples against made-up shapes no site serves, except a real wire shape that cannot be recorded here.
 **Because:** a script only proves itself against a site, and the flows need one per kind. Each Stub script's fixtures and `stubs_flow` case hold it to its site; a real-shape script is held only by its fixtures and a local test site (`tests/header_key_json.rs`).
@@ -61,7 +88,7 @@
 
 | Cause | Protocol | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
-| `refused` | both: 401, 403, Newznab 100 to 199; a script's `signed_out` | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
+| `refused` | both: 401, 403, Newznab 100 to 199; a script's `signed_out` or `challenge`; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
 | `changed` | script: `changed` | a Feed poll or search | no | a good poll or search |
 | `mostly_dropped` | script: more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
 | `link_refused` | both: 401, 403 on a Release link | a grab | yes | a grab |

@@ -1,0 +1,526 @@
+//! HTML for Indexer scripts: a parsed document and a small selector reader over it, for
+//! sites that list in HTML pages. Parsed as browsers do (html5ever), then copied into a
+//! tree of our own that is shared across threads and stays read-only.
+
+use std::sync::Arc;
+
+use html5ever::tendril::TendrilSink as _;
+use markup5ever_rcdom::{Handle, NodeData, RcDom};
+use rhai::{Array, Dynamic, Engine, EvalAltResult};
+
+/// Elements deeper than this are left out: real pages nest a few dozen deep, and the
+/// limit keeps copying and dropping the tree off the stack's edge.
+const MAX_DEPTH: usize = 256;
+/// html5ever's tree builder takes time growing with the square of the nesting, so a
+/// page nested past this is refused before it is parsed.
+const MAX_NESTING: usize = 2_000;
+/// Longer than any selector a script needs; one built from data would be a bug.
+const MAX_SELECTOR: usize = 256;
+
+/// An element of a parsed HTML document (the document itself is `#document`).
+#[derive(Debug, Clone)]
+pub struct HtmlNode(Arc<Element>);
+
+#[derive(Debug)]
+struct Element {
+    /// Its place in the document, for putting a selection back in document order.
+    order: usize,
+    name: String,
+    attributes: Vec<(String, String)>,
+    children: Vec<Child>,
+}
+
+#[derive(Debug)]
+enum Child {
+    Element(HtmlNode),
+    Text(String),
+}
+
+pub(crate) fn parse_html(text: &str) -> Result<HtmlNode, Box<EvalAltResult>> {
+    if nesting(text) > MAX_NESTING {
+        return Err(format!("not HTML a script can read: nested deeper than {MAX_NESTING}").into());
+    }
+    let dom =
+        html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default()).one(text);
+    let mut order = 0;
+    Ok(copy(
+        &dom.document,
+        "#document".to_owned(),
+        Vec::new(),
+        0,
+        &mut order,
+    ))
+}
+
+/// Elements pages leave open, or that the next one closes: not counted, so ordinary
+/// sloppy HTML counts shallow.
+const UNCOUNTED: &[&str] = &[
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+    "wbr", "p", "li", "dt", "dd", "tr", "two", "th", "option", "tbody", "thead", "tfoot",
+    "colgroup", "caption",
+];
+
+/// How deep `text` nests at most, by its tags alone: rough, but one pass.
+fn nesting(text: &str) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    for (at, _) in text.match_indices('<') {
+        let rest = &text[at + 1..];
+        let (closing, rest) = match rest.strip_prefix('/') {
+            Some(rest) => (true, rest),
+            None => (false, rest),
+        };
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        if name.is_empty() || UNCOUNTED.iter().any(|u| name.eq_ignore_ascii_case(u)) {
+            continue;
+        }
+        if closing {
+            depth = depth.saturating_sub(1);
+        } else {
+            depth += 1;
+            deepest = deepest.max(depth);
+        }
+    }
+    deepest
+}
+
+fn copy(
+    handle: &Handle,
+    name: String,
+    attributes: Vec<(String, String)>,
+    depth: usize,
+    order: &mut usize,
+) -> HtmlNode {
+    let at = *order;
+    *order += 1;
+    let mut children = Vec::new();
+    for child in handle.children.borrow().iter() {
+        match &child.data {
+            NodeData::Text { contents } => {
+                children.push(Child::Text(contents.borrow().to_string()))
+            }
+            NodeData::Element { name, attrs, .. } if depth < MAX_DEPTH => {
+                let attributes = attrs
+                    .borrow()
+                    .iter()
+                    .map(|a| (a.name.local.to_string(), a.value.to_string()))
+                    .collect();
+                let element = copy(child, name.local.to_string(), attributes, depth + 1, order);
+                children.push(Child::Element(element));
+            }
+            _ => {}
+        }
+    }
+    HtmlNode(Arc::new(Element {
+        order: at,
+        name,
+        attributes,
+        children,
+    }))
+}
+
+impl HtmlNode {
+    fn elements(&self) -> impl Iterator<Item = &HtmlNode> {
+        self.0.children.iter().filter_map(|child| match child {
+            Child::Element(element) => Some(element),
+            Child::Text(_) => None,
+        })
+    }
+
+    fn descendants(&self, found: &mut Vec<HtmlNode>) {
+        for child in self.elements() {
+            found.push(child.clone());
+            child.descendants(found);
+        }
+    }
+
+    fn attribute(&self, name: &str) -> Option<&str> {
+        let found = self.0.attributes.iter().find(|(key, _)| key == name);
+        found.map(|(_, value)| value.as_str())
+    }
+
+    /// Its text and its descendants', whitespace collapsed; scripts and styles left out.
+    fn text(&self) -> String {
+        fn gather(node: &HtmlNode, out: &mut String) {
+            if matches!(node.0.name.as_str(), "script" | "style") {
+                return;
+            }
+            for child in &node.0.children {
+                match child {
+                    Child::Text(text) => {
+                        out.push(' ');
+                        out.push_str(text);
+                    }
+                    Child::Element(element) => gather(element, out),
+                }
+            }
+        }
+        let mut raw = String::new();
+        gather(self, &mut raw);
+        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Every element below this one that `selector` matches, in document order.
+    fn select(&self, selector: &str) -> Result<Vec<HtmlNode>, Box<EvalAltResult>> {
+        let list = parse_selector(selector).map_err(|why| -> Box<EvalAltResult> {
+            format!("selector {selector:?}: {why}").into()
+        })?;
+        let mut found = Vec::new();
+        for complex in &list {
+            found.extend(complex.select(self));
+        }
+        found.sort_by_key(|node| node.0.order);
+        found.dedup_by_key(|node| node.0.order);
+        Ok(found)
+    }
+}
+
+/// `a, b`: either.
+type SelectorList = Vec<Complex>;
+
+/// `div.row > a[href^="details"]`: compounds joined by combinators, read left to right
+/// from the node selected on.
+struct Complex {
+    first: Compound,
+    rest: Vec<(Combinator, Compound)>,
+}
+
+#[derive(Clone, Copy)]
+enum Combinator {
+    Descendant,
+    Child,
+}
+
+#[derive(Default)]
+struct Compound {
+    tag: Option<String>,
+    ids: Vec<String>,
+    classes: Vec<String>,
+    attributes: Vec<AttributeTest>,
+}
+
+struct AttributeTest {
+    name: String,
+    test: Option<(Operator, String)>,
+}
+
+#[derive(Clone, Copy)]
+enum Operator {
+    Equals,
+    Word,
+    Prefix,
+    Suffix,
+    Contains,
+}
+
+impl Complex {
+    fn select(&self, scope: &HtmlNode) -> Vec<HtmlNode> {
+        let mut all = Vec::new();
+        scope.descendants(&mut all);
+        let mut selected: Vec<HtmlNode> =
+            all.into_iter().filter(|n| self.first.matches(n)).collect();
+        for (combinator, compound) in &self.rest {
+            let mut next = Vec::new();
+            for node in &selected {
+                match combinator {
+                    Combinator::Child => next.extend(node.elements().cloned()),
+                    Combinator::Descendant => node.descendants(&mut next),
+                }
+            }
+            next.retain(|node| compound.matches(node));
+            next.sort_by_key(|node| node.0.order);
+            next.dedup_by_key(|node| node.0.order);
+            selected = next;
+        }
+        selected
+    }
+}
+
+impl Compound {
+    fn matches(&self, node: &HtmlNode) -> bool {
+        let tag = self.tag.as_ref().is_none_or(|tag| node.0.name == *tag);
+        let classes = node.attribute("class").unwrap_or_default();
+        tag && self
+            .ids
+            .iter()
+            .all(|id| node.attribute("id") == Some(id.as_str()))
+            && self
+                .classes
+                .iter()
+                .all(|class| classes.split_whitespace().any(|c| c == class))
+            && self.attributes.iter().all(|test| {
+                let Some(value) = node.attribute(&test.name) else {
+                    return false;
+                };
+                match &test.test {
+                    None => true,
+                    Some((Operator::Equals, wanted)) => value == wanted,
+                    Some((Operator::Word, wanted)) => {
+                        value.split_whitespace().any(|word| word == wanted)
+                    }
+                    Some((Operator::Prefix, wanted)) => value.starts_with(wanted.as_str()),
+                    Some((Operator::Suffix, wanted)) => value.ends_with(wanted.as_str()),
+                    Some((Operator::Contains, wanted)) => value.contains(wanted.as_str()),
+                }
+            })
+    }
+}
+
+fn is_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
+}
+
+/// Tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (also `~=`, `^=`, `$=`, `*=`, the
+/// value bare or quoted), joined by a space or `>`, listed with `,`. No pseudo-classes.
+fn parse_selector(text: &str) -> Result<SelectorList, String> {
+    if text.len() > MAX_SELECTOR {
+        return Err(format!("longer than {MAX_SELECTOR} characters"));
+    }
+    let mut list = Vec::new();
+    for part in text.split(',') {
+        let mut rest = part.trim();
+        if rest.is_empty() {
+            return Err("an empty selector".to_owned());
+        }
+        let (first, after) = compound(rest)?;
+        rest = after;
+        let mut complex = Complex {
+            first,
+            rest: Vec::new(),
+        };
+        while !rest.is_empty() {
+            let trimmed = rest.trim_start();
+            let combinator = if let Some(after) = trimmed.strip_prefix('>') {
+                rest = after.trim_start();
+                Combinator::Child
+            } else {
+                rest = trimmed;
+                Combinator::Descendant
+            };
+            let (next, after) = compound(rest)?;
+            complex.rest.push((combinator, next));
+            rest = after;
+        }
+        list.push(complex);
+    }
+    Ok(list)
+}
+
+/// One compound off the front of `text`, and what follows it.
+fn compound(text: &str) -> Result<(Compound, &str), String> {
+    let mut found = Compound::default();
+    let mut rest = text;
+    let name_end = |s: &str| s.find(|c: char| !is_name(c)).unwrap_or(s.len());
+    if let Some(after) = rest.strip_prefix('*') {
+        rest = after;
+    } else {
+        let end = name_end(rest);
+        if end > 0 {
+            found.tag = Some(rest[..end].to_ascii_lowercase());
+            rest = &rest[end..];
+        }
+    }
+    let mut parts = found.tag.is_some() || rest.len() < text.len();
+    while let Some(c) = rest.chars().next() {
+        match c {
+            '.' | '#' => {
+                let end = name_end(&rest[1..]);
+                if end == 0 {
+                    return Err(format!("a name after {c}"));
+                }
+                let name = rest[1..=end].to_owned();
+                if c == '.' {
+                    found.classes.push(name);
+                } else {
+                    found.ids.push(name);
+                }
+                rest = &rest[end + 1..];
+            }
+            '[' => {
+                let close = rest.find(']').ok_or("an unclosed [")?;
+                found.attributes.push(attribute_test(&rest[1..close])?);
+                rest = &rest[close + 1..];
+            }
+            ' ' | '\t' | '\n' | '>' => break,
+            other => return Err(format!("{other:?} is not supported")),
+        }
+        parts = true;
+    }
+    if !parts {
+        return Err("nothing to match".to_owned());
+    }
+    Ok((found, rest))
+}
+
+fn attribute_test(inside: &str) -> Result<AttributeTest, String> {
+    let inside = inside.trim();
+    let Some(at) = inside.find(['=', '~', '^', '$', '*']) else {
+        if inside.is_empty() || !inside.chars().all(is_name) {
+            return Err(format!("[{inside}] is not an attribute"));
+        }
+        return Ok(AttributeTest {
+            name: inside.to_ascii_lowercase(),
+            test: None,
+        });
+    };
+    let name = inside[..at].trim();
+    let (operator, value) = match &inside[at..] {
+        rest if rest.starts_with('=') => (Operator::Equals, &rest[1..]),
+        rest if rest.starts_with("~=") => (Operator::Word, &rest[2..]),
+        rest if rest.starts_with("^=") => (Operator::Prefix, &rest[2..]),
+        rest if rest.starts_with("$=") => (Operator::Suffix, &rest[2..]),
+        rest if rest.starts_with("*=") => (Operator::Contains, &rest[2..]),
+        _ => return Err(format!("[{inside}]: an unknown operator")),
+    };
+    let value = value.trim();
+    let unquoted = ['"', '\'']
+        .iter()
+        .find_map(|q| value.strip_prefix(*q).and_then(|v| v.strip_suffix(*q)))
+        .unwrap_or(value);
+    if name.is_empty() || !name.chars().all(is_name) {
+        return Err(format!("[{inside}] is not an attribute"));
+    }
+    Ok(AttributeTest {
+        name: name.to_ascii_lowercase(),
+        test: Some((operator, unquoted.to_owned())),
+    })
+}
+
+fn or_unit(text: String) -> Dynamic {
+    if text.is_empty() {
+        Dynamic::UNIT
+    } else {
+        text.into()
+    }
+}
+
+pub(crate) fn register_html(engine: &mut Engine) {
+    engine
+        .register_type_with_name::<HtmlNode>("HtmlNode")
+        .register_get("name", |node: &mut HtmlNode| node.0.name.clone())
+        .register_fn(
+            "select",
+            |node: &mut HtmlNode, selector: &str| -> Result<Array, Box<EvalAltResult>> {
+                Ok(node
+                    .select(selector)?
+                    .into_iter()
+                    .map(Dynamic::from)
+                    .collect())
+            },
+        )
+        .register_fn(
+            "first",
+            |node: &mut HtmlNode, selector: &str| -> Result<Dynamic, Box<EvalAltResult>> {
+                let first = node.select(selector)?.into_iter().next();
+                Ok(first.map_or(Dynamic::UNIT, Dynamic::from))
+            },
+        )
+        .register_fn("text", |node: &mut HtmlNode| or_unit(node.text()))
+        .register_fn(
+            "text",
+            |node: &mut HtmlNode, selector: &str| -> Result<Dynamic, Box<EvalAltResult>> {
+                let first = node.select(selector)?.into_iter().next();
+                Ok(first.map_or(Dynamic::UNIT, |first| or_unit(first.text())))
+            },
+        )
+        .register_fn("attr", |node: &mut HtmlNode, name: &str| {
+            node.attribute(name)
+                .map_or(Dynamic::UNIT, |value| value.to_owned().into())
+        })
+        .register_fn(
+            "attr",
+            |node: &mut HtmlNode,
+             selector: &str,
+             name: &str|
+             -> Result<Dynamic, Box<EvalAltResult>> {
+                let first = node.select(selector)?.into_iter().next();
+                Ok(first
+                    .and_then(|first| first.attribute(name).map(str::to_owned))
+                    .map_or(Dynamic::UNIT, Dynamic::from))
+            },
+        );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = r#"<!DOCTYPE html><html><body>
+        <div id="list" class="torrents">
+          <div class="row new"><a class="title" href="details.php?id=1">Dune.2021</a>
+            <span class="size">1.4 GiB</span><td>stray</td></div>
+          <div class="row"><a class="title" href="details.php?id=2" title="B">B</a>
+            <p><a href="https://imdb.example/title/tt1">IMDb</a></p></div>
+          <script>var x = "not text";</script>
+        </div>
+        <form><input type="hidden" name="token" value='t0k'></form>"#;
+
+    fn names(nodes: &[HtmlNode]) -> Vec<String> {
+        nodes.iter().map(HtmlNode::text).collect()
+    }
+
+    #[test]
+    fn selectors_read_a_page_in_document_order() {
+        let doc = parse_html(PAGE).unwrap();
+        let rows = doc.select("#list > div.row").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            names(&doc.select("div.row a.title, .row.new .size").unwrap()),
+            ["Dune.2021", "1.4 GiB", "B"]
+        );
+        assert_eq!(
+            names(
+                &rows[1]
+                    .select(r#"a[href*="imdb.example/title/tt"]"#)
+                    .unwrap()
+            ),
+            ["IMDb"]
+        );
+        let token = doc.select("input[type=hidden][name='token']").unwrap();
+        assert_eq!(token[0].attribute("value"), Some("t0k"));
+        assert_eq!(doc.select("a[href^=details]").unwrap().len(), 2);
+        assert_eq!(doc.select("[title]").unwrap().len(), 1);
+        assert_eq!(doc.select("div > p > a").unwrap().len(), 1);
+        assert!(!doc.text().contains("not text"));
+    }
+
+    #[test]
+    fn unsupported_selectors_say_why() {
+        let doc = parse_html(PAGE).unwrap();
+        for (selector, why) in [
+            ("a:first-child", "':' is not supported"),
+            ("div, ", "an empty selector"),
+            ("a[href", "an unclosed ["),
+            ("a[href|=x]", "[href|=x] is not an attribute"),
+            ("div. x", "a name after ."),
+        ] {
+            let error = doc.select(selector).err().unwrap().to_string();
+            assert!(error.contains(why), "{selector}: {error}");
+        }
+    }
+
+    #[test]
+    fn deep_nesting_is_cut_or_refused() {
+        let deep = "<div>".repeat(MAX_NESTING);
+        let doc = parse_html(&deep).unwrap();
+        assert_eq!(
+            doc.select("div").unwrap().len(),
+            MAX_DEPTH - 2,
+            "under html, body"
+        );
+        let sloppy = "<ul><li><p>a".repeat(10_000);
+        assert!(parse_html(&sloppy).is_err(), "ul is counted");
+        let rows = "<tr><td>a<td>b".repeat(100_000);
+        assert!(parse_html(&rows).is_ok());
+        for open in ["<rb>", "<rt>", "<rp>", "<optgroup>"] {
+            assert!(parse_html(&open.repeat(100_000)).is_err(), "{open}");
+        }
+        let error = parse_html(&"<span>".repeat(100_000)).err().unwrap();
+        assert!(
+            error.to_string().contains("nested deeper than 2000"),
+            "{error}"
+        );
+    }
+}
