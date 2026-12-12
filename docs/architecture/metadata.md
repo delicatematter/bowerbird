@@ -19,10 +19,16 @@
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
 
 ### A Title a scan adopted is matched like a Want, by the worker
-**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, sharing the match pacer and backoff with Wants, which go first. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
+**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
 **Over:** a Want per adopted Title (a Want is a pending request, INVARIANTS.md 6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
 **Because:** a person's films should get Tags, ids and posters without asking (INVARIANTS.md 2, 13), but hundreds at once must not hammer the source (15). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
-**Revisit if:** a large first import takes too long at `start_spacing_seconds`; give adopted Titles their own pacer.
+**Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
+
+### Adopted Titles have their own budget, counted in requests
+**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at `tmdb.rate_limit.per_minute`; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `schedule_at`.
+**Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone.
+**Because:** a show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
+**Revisit if:** a second Metadata source has a different request shape: `calls` then belongs to the source.
 
 ### The metadata operations live in their own area crate
 **Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>`; `bowerbird-tmdb` only implements the trait.

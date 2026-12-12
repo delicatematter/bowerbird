@@ -30,6 +30,18 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     let oldest_age = oldest.map_or(0, |added| now.saturating_sub(added).max(0));
     metrics::gauge!("bowerbird_wants_oldest_age_seconds").set(oldest_age as f64);
 
+    let adopted = crate::want::adopted_progress(connection)?;
+    for (state, count) in [
+        (
+            "unmatched",
+            adopted.waiting.saturating_sub(adopted.needs_pick),
+        ),
+        ("needs_pick", adopted.needs_pick),
+        ("matched", adopted.matched),
+    ] {
+        metrics::gauge!("bowerbird_adopted_titles", "state" => state).set(f64::from(count));
+    }
+
     let parts = counts(
         connection,
         "SELECT part.state, count(*) FROM part JOIN title ON title.id = part.title_id

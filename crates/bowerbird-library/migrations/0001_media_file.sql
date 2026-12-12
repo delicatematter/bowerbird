@@ -17,6 +17,8 @@ CREATE TABLE media_file (
     gone_at TEXT,
     -- An Unchecked word when the file went in without its container read.
     unchecked TEXT,
+    -- 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file.
+    piece INTEGER,
     UNIQUE (root_id, path, part_id)
 ) STRICT;
 

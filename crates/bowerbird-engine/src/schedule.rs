@@ -232,6 +232,49 @@ impl Pacer {
     }
 }
 
+/// Calls to a service, refilled at `per_minute` up to `burst`: a token bucket. Spending may
+/// overdraw it, since a call's cost is known only after it (a show's seasons); the debt is
+/// waited out before the next.
+#[derive(Debug)]
+pub(crate) struct CallBudget {
+    /// Thousandths of a call gained per second.
+    refill: i64,
+    /// Thousandths of a call.
+    burst: i64,
+    available: i64,
+    /// Unix seconds of the last refill; `None` until first asked, so it starts full.
+    at: Option<i64>,
+}
+
+impl CallBudget {
+    pub fn new(per_minute: u32, burst: u32) -> Self {
+        let burst = i64::from(burst.max(1)) * 1000;
+        Self {
+            refill: (i64::from(per_minute.max(1)) * 1000 / 60).max(1),
+            burst,
+            available: burst,
+            at: None,
+        }
+    }
+
+    /// Whether one more call fits at `now`.
+    pub fn has_room(&mut self, now: i64) -> bool {
+        let elapsed = self.at.map_or(0, |at| now.saturating_sub(at).max(0));
+        self.available = self
+            .available
+            .saturating_add(elapsed.saturating_mul(self.refill))
+            .min(self.burst);
+        self.at = Some(self.at.map_or(now, |at| at.max(now)));
+        self.available >= 1000
+    }
+
+    pub fn spend(&mut self, calls: u32) {
+        self.available = self
+            .available
+            .saturating_sub(i64::from(calls).saturating_mul(1000));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::Kind;
@@ -434,5 +477,26 @@ mod tests {
         assert_eq!(pacer.take(100_000, 500), 2, "a long idle is not saved up");
         assert_eq!(pacer.take(200_000, 0), 0);
         assert!(pacer.ready(200_000), "nothing due spends nothing");
+    }
+
+    #[test]
+    fn a_call_budget_refills_by_the_minute_and_waits_out_an_overdraw() {
+        let mut budget = CallBudget::new(120, 3);
+        let mut spent = 0;
+        while budget.has_room(0) {
+            budget.spend(1);
+            spent += 1;
+        }
+        assert_eq!(spent, 3, "the burst, at once");
+        assert!(budget.has_room(1), "two a second come back");
+        budget.spend(5);
+        assert!(!budget.has_room(2), "a show's seasons overdrew it");
+        assert!(budget.has_room(4));
+        assert!(budget.has_room(1_000));
+        budget.spend(3);
+        assert!(
+            !budget.has_room(1_000),
+            "a long idle refills only the burst"
+        );
     }
 }

@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ConfigKind, ValidationError};
-use crate::id::{ConfigItemId, LibraryId, RootId};
+use crate::id::{ConfigItemId, LibraryId, ProfileId, RootId};
 use crate::storage::Storage;
 use crate::text_enum;
 
@@ -37,6 +37,15 @@ pub struct Library {
     /// Default on.
     #[serde(default = "default_auto_import")]
     pub auto_import: bool,
+    /// The Profile a Title the Library holds gets at the next scan once matched, when it has
+    /// none: adopted then or earlier. Its files are then upgraded as a Want's would be.
+    /// Default none: never upgraded. A Profile a person, a Want or a Takeover gave is never
+    /// replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adopted_profile: Option<ProfileId>,
+    /// Whether a show given `adopted_profile` follows new episodes. Default off.
+    #[serde(default)]
+    pub adopted_follow: bool,
 }
 
 /// A place on disk the Library spans.
@@ -103,6 +112,12 @@ impl ConfigKind for Library {
             errors.push(ValidationError::new(
                 "default_root",
                 format!("no Root named {}", self.default_root),
+            ));
+        }
+        if self.adopted_follow && self.adopted_profile.is_none() {
+            errors.push(ValidationError::new(
+                "adopted_follow",
+                "following fetches new episodes, which needs adopted_profile",
             ));
         }
         if self.max_gone_percent > 100 {
@@ -249,6 +264,8 @@ mod tests {
             max_gone_percent: 10,
             scan_interval_hours: 6.0,
             auto_import: true,
+            adopted_profile: None,
+            adopted_follow: false,
         }
     }
 

@@ -431,17 +431,21 @@ pub fn refresh_title(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
-    let (refreshed, logged) = refresh_in(&transaction, title_id, metadata, today)?;
+    let (refreshed, logged) =
+        refresh_in(&transaction, title_id, metadata, Announced::Later, today)?;
     transaction.commit()?;
     publish(bus, logged);
     Ok(refreshed)
 }
 
 /// [`refresh_title`] in the caller's transaction; publish the Events after commit.
+/// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
+/// match, so following a show never fetches its back catalogue.
 fn refresh_in(
     transaction: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
+    announced: Announced,
     today: &str,
 ) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
     let title = title(transaction, title_id)?;
@@ -475,16 +479,10 @@ fn refresh_in(
             parts: BTreeSet::new(),
         },
         future: title.follow,
+        specials: false,
     };
     let scope = want.as_ref().map_or(&followed, |want| &want.scope);
-    let mut refreshed = merge_parts(
-        transaction,
-        title_id,
-        scope,
-        metadata,
-        Announced::Later,
-        today,
-    )?;
+    let mut refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
     let mut logged = Vec::new();
     if want.is_none() && !title.removed {
         let new = parts(transaction, title_id)?
@@ -505,6 +503,7 @@ fn refresh_in(
                     parts: numbers,
                 },
                 future: true,
+                specials: false,
             };
             let id = WantId::generate();
             transaction.execute(
@@ -561,7 +560,7 @@ pub fn match_adopted(
         (title_id, &metadata.name, metadata.year),
     )?;
     set_kind(&transaction, title_id, metadata.kind)?;
-    let (_, mut logged) = refresh_in(&transaction, title_id, metadata, today)?;
+    let (_, mut logged) = refresh_in(&transaction, title_id, metadata, Announced::Before, today)?;
     let title = title(&transaction, title_id)?;
     logged.push(event_log::append(
         &transaction,
@@ -597,13 +596,66 @@ pub fn mark_adopted_needs_pick(
     Ok(())
 }
 
-/// Titles a scan adopted that no metadata source has filled in: in the Library with a file
-/// on disk, and no Want, whose match is the worker's other loop.
-const ADOPTED_UNMATCHED: &str = "title.metadata_at IS NULL AND title.removed_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id)
-    AND EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
-        WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
-        AND media_file.gone_at IS NULL)";
+/// In the Library with a file on disk. Macros, not consts, so `concat!` can build on them.
+macro_rules! in_library {
+    () => {
+        "title.removed_at IS NULL
+         AND EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
+             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
+             AND media_file.gone_at IS NULL)"
+    };
+}
+
+macro_rules! in_library_unwanted {
+    () => {
+        concat!(
+            in_library!(),
+            " AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id)"
+        )
+    };
+}
+
+/// In the Library with a file on disk, and no Want.
+const IN_LIBRARY_UNWANTED: &str = in_library_unwanted!();
+
+/// Titles a scan adopted that no metadata source has filled in: [`IN_LIBRARY_UNWANTED`]
+/// without metadata, whose match is the worker's other loop.
+const ADOPTED_UNMATCHED: &str = concat!("title.metadata_at IS NULL AND ", in_library_unwanted!());
+
+/// Gives `profile_id` to every matched Title the Library holds that has no Profile, and a
+/// show `follow`, through [`set_title_in`]; one logged `title_changed` each, to publish
+/// after commit. An unmatched or `needs_pick` Title is known only by a guessed name, so a
+/// Release for another film could fit it and replace the person's file: it waits until
+/// matched, and the next scan profiles it.
+pub fn give_adopted_profile(
+    transaction: &Connection,
+    profile_id: &ProfileId,
+    follow: bool,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let ids = {
+        let mut statement = transaction.prepare(concat!(
+            "SELECT id FROM title WHERE profile_id IS NULL AND metadata_at IS NOT NULL
+                 AND needs_pick = 0 AND ",
+            in_library!()
+        ))?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<Vec<TitleId>, _>>()?
+    };
+    let mut logged = Vec::with_capacity(ids.len());
+    for id in ids {
+        let kind = title(transaction, &id)?.kind;
+        let change = TitleChange {
+            profile_id: Some(profile_id.clone()),
+            follow: Some(follow && kind.is_show()),
+        };
+        let title = set_title_in(transaction, &id, &change)?;
+        logged.push(event_log::append(
+            transaction,
+            &Event::TitleChanged { title },
+        )?);
+    }
+    Ok(logged)
+}
 
 /// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
 /// waiting for a pick.
@@ -616,24 +668,30 @@ pub fn adopted_to_match(connection: &Connection) -> Result<Vec<Title>, StoreErro
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-/// How many Titles a scan adopted still wait for metadata, and of those how many need a pick.
+/// How far the worker has come with Titles a scan adopted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AdoptedUnmatched {
+pub struct AdoptedProgress {
+    /// Still without metadata, those that need a pick included.
     pub waiting: u32,
     pub needs_pick: u32,
+    /// In the Library with metadata and no Want: matched, or a fulfilled Want's.
+    pub matched: u32,
 }
 
-pub fn adopted_unmatched(connection: &Connection) -> Result<AdoptedUnmatched, StoreError> {
+pub fn adopted_progress(connection: &Connection) -> Result<AdoptedProgress, StoreError> {
     Ok(connection.query_row(
         &format!(
-            "SELECT count(*), coalesce(sum(title.needs_pick), 0) FROM title
-             WHERE {ADOPTED_UNMATCHED}"
+            "SELECT coalesce(sum({ADOPTED_UNMATCHED}), 0),
+                 coalesce(sum(({ADOPTED_UNMATCHED}) AND title.needs_pick), 0),
+                 coalesce(sum(title.metadata_at IS NOT NULL AND {IN_LIBRARY_UNWANTED}), 0)
+             FROM title"
         ),
         [],
         |row| {
-            Ok(AdoptedUnmatched {
+            Ok(AdoptedProgress {
                 waiting: row.get(0)?,
                 needs_pick: row.get(1)?,
+                matched: row.get(2)?,
             })
         },
     )?)
@@ -2171,6 +2229,7 @@ mod tests {
                     .collect(),
             },
             future,
+            specials: false,
         }
     }
 

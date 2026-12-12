@@ -13,7 +13,7 @@ use bowerbird_core::plugin::{DownloadClient, MetadataSource};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::{Engine, Indexers, Named, Plugins};
 use bowerbird_events::Events;
-use bowerbird_http::HttpClient;
+use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
@@ -92,7 +92,11 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &scripts,
     );
     bowerbird_rules::register(&mut registry, &profiles)?;
-    let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    // Adopted Titles never queue the metadata source's limit past what it allows.
+    let metadata_limit = http.rate_limit(&RateLimitKey::tmdb()).per_minute.max(1);
+    engine_settings.adopted_calls_per_minute =
+        engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let shadow = engine_settings.shadow;
     bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, shadow)?;
     bowerbird_takeover::register(

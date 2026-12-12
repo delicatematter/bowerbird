@@ -182,11 +182,14 @@ pub struct MatchAttemptListOutput {
     pub match_attempts: Vec<MatchAttempt>,
     /// Match attempts across every page.
     pub total: u32,
-    /// Titles a scan adopted that have no metadata yet; the worker matches a few at a time,
-    /// oldest first.
+    /// Titles a scan adopted that have no metadata yet; the worker matches them oldest
+    /// first, at `engine.adopted_calls_per_minute`.
     pub adopted_waiting: u32,
-    /// Of those, the ones whose name fits several Titles.
+    /// Of `adopted_waiting`, the ones whose name fits several Titles.
     pub adopted_needs_pick: u32,
+    /// Titles in the Library with metadata and no Want: those matched so far, and any a
+    /// fulfilled Want left.
+    pub adopted_matched: u32,
 }
 
 pub struct MatchAttemptList {
@@ -222,13 +225,14 @@ impl Operation for MatchAttemptList {
         let output = self
             .store
             .call(move |c| {
-                let adopted = want::adopted_unmatched(c)?;
+                let adopted = want::adopted_progress(c)?;
                 let (match_attempts, total) = match_attempt::list(c, filter)?;
                 Ok(MatchAttemptListOutput {
                     match_attempts,
                     total,
                     adopted_waiting: adopted.waiting,
                     adopted_needs_pick: adopted.needs_pick,
+                    adopted_matched: adopted.matched,
                 })
             })
             .await?;

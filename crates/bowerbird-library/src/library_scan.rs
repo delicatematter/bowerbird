@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
-use bowerbird_core::id::{PartId, RootId, TitleId};
+use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
 use bowerbird_core::plugin::{ContainerReader, Parser};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, LoggedEvent, NoInput,
@@ -23,7 +23,9 @@ use crate::episode_matcher::EpisodeMatcher;
 use crate::film_matcher::{
     FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
 };
-use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath};
+use crate::media_file::{
+    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath, Piece,
+};
 use crate::placement_script::PlacementScript;
 use crate::recognise;
 use crate::unmatched;
@@ -192,6 +194,8 @@ impl LibraryScan {
                 max_gone_percent: library.max_gone_percent,
                 confirm_gone,
                 auto_import,
+                adopted_profile: library.adopted_profile.clone(),
+                adopted_follow: library.adopted_follow,
             };
             self.bus.nudge(Nudge::Scan {
                 root_id: root_id.clone(),
@@ -255,11 +259,13 @@ impl Drop for Scanning<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Default)]
 struct ScanOptions {
     max_gone_percent: u8,
     confirm_gone: bool,
     auto_import: bool,
+    adopted_profile: Option<ProfileId>,
+    adopted_follow: bool,
 }
 
 impl LibraryScan {
@@ -349,6 +355,7 @@ impl LibraryScan {
                 Some(film) => walked.films.push(FoundFilm {
                     path: unplaced.path,
                     bytes: unplaced.bytes,
+                    rest: unplaced.rest,
                     film,
                     ids: clues.ids,
                 }),
@@ -495,7 +502,7 @@ fn commit_scan(
             options.max_gone_percent,
         )?;
     }
-    let adoption = record_scan(connection, bus, root_id, walked, &gone, options.auto_import)?;
+    let adoption = record_scan(connection, bus, root_id, walked, &gone, &options)?;
     Ok((adoption, gone))
 }
 
@@ -508,7 +515,7 @@ fn record_scan(
     root_id: &RootId,
     mut walked: Walked,
     gone: &[LibraryPath],
-    auto_import: bool,
+    options: &ScanOptions,
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
     leave_out_settled(&transaction, root_id, &mut walked)?;
@@ -517,8 +524,15 @@ fn record_scan(
         root_id,
         walked.films,
         walked.shows,
-        auto_import,
+        options.auto_import,
     )?;
+    // Every Root's Titles, not just this one's: Titles adopted before the setting was.
+    let profiled = match &options.adopted_profile {
+        Some(profile_id) => {
+            want::give_adopted_profile(&transaction, profile_id, options.adopted_follow)?
+        }
+        None => Vec::new(),
+    };
     adoption.known += walked.known_unplaced;
     adoption.unmatched.extend(walked.unmatched);
     let ignored = unmatched::ignored(&transaction, root_id)?;
@@ -528,6 +542,8 @@ fn record_scan(
     let lost = media_file::mark_gone(&transaction, root_id, gone)?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(close_back(&transaction)?);
+    let profiled_count = u32::try_from(profiled.len()).unwrap_or(u32::MAX);
+    logged.extend(profiled);
     transaction.execute(
         "DELETE FROM library_unmatched WHERE root_id = ?1",
         [root_id.as_str()],
@@ -556,6 +572,7 @@ fn record_scan(
         known: adoption.known,
         unmatched: u32::try_from(adoption.unmatched.len()).unwrap_or(u32::MAX),
         gone: u32::try_from(gone.len()).unwrap_or(u32::MAX),
+        profiled: profiled_count,
     };
     logged.push(event_log::append(&transaction, &event)?);
     transaction.commit()?;
@@ -697,6 +714,7 @@ struct Unplaced {
     folder: Option<String>,
     file: String,
     bytes: u64,
+    rest: Vec<Piece>,
     reason: Unmatchable,
 }
 
@@ -706,7 +724,8 @@ impl Walked {
         self.unmatched.push(Unmatched { path, reason });
     }
 
-    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64) {
+    /// `rest` are the film's other pieces when it is stored in several.
+    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, rest: Vec<Piece>) {
         let path = match folder {
             Some(folder) => format!("{folder}/{file}"),
             None => file.to_owned(),
@@ -716,6 +735,7 @@ impl Walked {
             Ok(film) => self.films.push(FoundFilm {
                 path,
                 bytes,
+                rest,
                 film,
                 ids: Default::default(),
             }),
@@ -725,6 +745,7 @@ impl Walked {
                     folder: folder.map(str::to_owned),
                     file: file.to_owned(),
                     bytes,
+                    rest,
                     reason,
                 });
             }
@@ -788,7 +809,7 @@ fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
                 walked.unmatched(name, Unmatchable::NoShowFolder);
                 continue;
             }
-            walked.film(None, name, entry.bytes);
+            walked.film(None, name, entry.bytes, Vec::new());
         }
     }
     Ok(walked)
@@ -825,10 +846,10 @@ fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
             !entry.is_dir && is_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
         })
         .collect();
-    // Largest first: that one is the film, any other is a second cut or a stray.
+    // Largest first: that one is the film, or the set it is a piece of; any other is a
+    // second cut or a stray.
     videos.sort_by_key(|entry| std::cmp::Reverse(entry.bytes));
-    let mut videos = videos.into_iter();
-    let Some(film) = videos.next() else {
+    if videos.is_empty() {
         let reason = if disc {
             Unmatchable::DiscFolder
         } else {
@@ -836,17 +857,76 @@ fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
         };
         walked.unmatched(name, reason);
         return;
-    };
-    for extra in videos {
+    }
+    let names: Vec<&str> = videos
+        .iter()
+        .map(|entry| entry.name.to_str().unwrap_or_default())
+        .collect();
+    let film = numbered_set(&names).unwrap_or_else(|| vec![0]);
+    let mut pieces = Vec::with_capacity(film.len());
+    let mut extras = Vec::new();
+    for (index, entry) in videos.into_iter().enumerate() {
+        let piece = film.iter().position(|&i| i == index);
+        match piece {
+            Some(at) => pieces.push((at, entry)),
+            None => extras.push(entry),
+        }
+    }
+    for extra in extras {
         let path = format!("{name}/{}", extra.name.to_string_lossy());
         walked.unmatched(path, Unmatchable::ExtraVideo);
     }
-    let Some(file) = film.name.to_str() else {
-        let path = format!("{name}/{}", film.name.to_string_lossy());
+    pieces.sort_by_key(|(at, _)| *at);
+    let mut pieces = pieces.into_iter().map(|(_, entry)| entry);
+    let Some(first) = pieces.next() else {
+        return;
+    };
+    let Some(file) = first.name.to_str() else {
+        let path = format!("{name}/{}", first.name.to_string_lossy());
         walked.unmatched(path, Unmatchable::NotUtf8);
         return;
     };
-    walked.film(Some(name), file, film.bytes);
+    let rest = pieces
+        .map(|entry| Piece {
+            path: LibraryPath::new(format!("{name}/{}", entry.name.to_string_lossy())),
+            bytes: entry.bytes,
+        })
+        .collect();
+    walked.film(Some(name), file, first.bytes, rest);
+}
+
+/// `cd1`, `CD 2`, `disc1`, `part.2`, `pt3`: a piece of a film stored in several files.
+static PIECE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?i)(?:^|[ ._\-\[(])(?P<word>cd|dis[ck]|dvd|part|pt)[ ._-]?(?P<number>\d{1,2})(?:$|[ ._\-\])])",
+    )
+});
+
+/// The pieces of the film `names[0]` (the largest video) is one of, by index in piece
+/// order: names alike but for one `cd1`-style mark, with the same word, numbered 1 to n
+/// with none missing or twice. `None` when it is no such set: anything less clear is
+/// never joined.
+fn numbered_set(names: &[&str]) -> Option<Vec<usize>> {
+    let piece = |name: &str| {
+        let found = PIECE.captures(name)?;
+        let mark = found.name("number")?;
+        let number: usize = mark.as_str().parse().ok()?;
+        let word = found.name("word")?.as_str().to_lowercase();
+        let rest = format!("{}{}", &name[..mark.start()], &name[mark.end()..]).to_lowercase();
+        Some((word, rest, number))
+    };
+    let (word, rest, _) = piece(names.first()?)?;
+    let mut set: Vec<(usize, usize)> = names
+        .iter()
+        .enumerate()
+        .filter_map(|(index, name)| {
+            let (w, r, number) = piece(name)?;
+            (w == word && r == rest).then_some((number, index))
+        })
+        .collect();
+    set.sort_unstable();
+    let numbered = set.iter().map(|(number, _)| *number).eq(1..=set.len());
+    (set.len() > 1 && numbered).then(|| set.into_iter().map(|(_, index)| index).collect())
 }
 
 /// A video in a show folder as walked, before the Episode matcher names its Parts; one
@@ -1046,7 +1126,11 @@ mod tests {
             .call(move |connection| {
                 let recorded = media_file::live_paths(connection, &root_id)?;
                 let gone = missing_from_disk(&root, recorded);
-                let adoption = record_scan(connection, &bus, &root_id, walked, &gone, auto_import)?;
+                let options = ScanOptions {
+                    auto_import,
+                    ..ScanOptions::default()
+                };
+                let adoption = record_scan(connection, &bus, &root_id, walked, &gone, &options)?;
                 let unmatched = adoption.unmatched.clone();
                 Ok((adoption, unmatched))
             })
@@ -1102,8 +1186,8 @@ mod tests {
         let mut events = bus.subscribe();
         let options = ScanOptions {
             max_gone_percent: 10,
-            confirm_gone: false,
             auto_import: true,
+            ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
         let (_, gone) = store
@@ -1243,6 +1327,7 @@ mod tests {
             known,
             unmatched: 5,
             gone: 0,
+            profiled: 0,
         };
         assert_eq!(events.try_recv().unwrap().event, summary(5, 0));
 
@@ -1526,6 +1611,8 @@ mod tests {
             max_gone_percent: 10,
             scan_interval_hours: 6.0,
             auto_import: true,
+            adopted_profile: None,
+            adopted_follow: false,
         };
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
@@ -1951,7 +2038,7 @@ mod tests {
             .unwrap();
         let s = |text: &str| text.to_owned();
         let on_disk = |path: &str| vec![path.to_owned()];
-        use PartState::{Available, Missing};
+        use PartState::{Available, Missing, Skipped};
         assert_eq!(
             parts,
             vec![
@@ -1977,11 +2064,12 @@ mod tests {
                     on_disk("Severance (2022)/Season 01/Severance - S01E02E03.mkv")
                 ),
                 (s("Severance"), Some(1), Some(4), Missing, vec![]),
+                // A whole show's Want leaves specials out.
                 (
                     s("Frieren: Beyond Journey's End"),
                     Some(0),
                     Some(1),
-                    Missing,
+                    Skipped,
                     vec![]
                 ),
                 (
@@ -2160,5 +2248,150 @@ mod tests {
         let again = &again.roots[&media];
         assert!(again.unmatched.is_empty(), "{:?}", again.unmatched);
         assert_eq!(again.known, 1, "the adopted file");
+    }
+
+    #[test]
+    fn a_numbered_set_is_one_film_and_nothing_less_clear_is() {
+        let set = |names: &[&str]| numbered_set(names);
+        assert_eq!(set(&["Heat cd2.avi", "Heat cd1.avi"]), Some(vec![1, 0]));
+        assert_eq!(
+            set(&[
+                "Heat.1995.Part.1.mkv",
+                "trailer.mkv",
+                "Heat.1995.Part.2.mkv"
+            ]),
+            Some(vec![0, 2])
+        );
+        assert_eq!(
+            set(&["Heat [DISC1].mkv", "Heat [disc2].mkv"]),
+            Some(vec![0, 1])
+        );
+        assert_eq!(set(&["Heat cd1.avi"]), None, "one piece is no set");
+        assert_eq!(set(&["Heat cd1.avi", "Heat cd3.avi"]), None, "cd2 missing");
+        assert_eq!(
+            set(&["Heat cd1.avi", "Heat part2.avi"]),
+            None,
+            "words differ"
+        );
+        assert_eq!(
+            set(&["Heat cd1.avi", "Ronin cd2.avi"]),
+            None,
+            "names differ"
+        );
+        assert_eq!(set(&["Heat cd1.avi", "Heat cd2.mkv"]), None, "kinds differ");
+        assert_eq!(set(&["Dune Part Two.mkv", "Dune.mkv"]), None);
+        assert_eq!(
+            set(&["Heat.mkv", "Heat cd1.avi", "Heat cd2.avi"]),
+            None,
+            "not the film"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_film_in_pieces_is_one_part_holding_every_piece() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        touch(&root, "Heat (1995)/Heat (1995) cd1.avi", 700);
+        touch(&root, "Heat (1995)/Heat (1995) cd2.avi", 690);
+        touch(&root, "Heat (1995)/Heat (1995)-trailer.avi", 50);
+        let settings = StoreSettings {
+            path: dir.path().join("bowerbird.db"),
+        };
+        let store = Store::new(settings, &[MIGRATIONS]);
+        let bus = EventBus::default();
+
+        let (adoption, _) = scan(&store, &bus, &root).await;
+
+        let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "Heat (1995)/Heat (1995) cd1.avi",
+                "Heat (1995)/Heat (1995) cd2.avi"
+            ]
+        );
+        assert_eq!(adoption.adopted[0].part_id, adoption.adopted[1].part_id);
+        let part_id = adoption.adopted[0].part_id.clone();
+        let file = store
+            .call(move |c| media_file::on_disk(c, &part_id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(file.bytes, 1390, "the set's size");
+
+        let (again, _) = scan(&store, &bus, &root).await;
+        assert!(again.adopted.is_empty(), "{:?}", again.adopted);
+    }
+
+    #[tokio::test]
+    async fn the_adopted_profile_goes_to_titles_without_one_and_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        touch(&root, "Heat (1995)/Heat (1995).mkv", 700);
+        touch(&root, "Dune (2021)/Dune (2021).mkv", 700);
+        touch(&root, "Severance/Season 01/Severance S01E01.mkv", 70);
+        touch(&root, "Arrival (2016)/Arrival (2016).mkv", 700);
+        touch(&root, "Solaris (1972)/Solaris (1972).mkv", 700);
+        let settings = StoreSettings {
+            path: dir.path().join("bowerbird.db"),
+        };
+        let store = Store::new(settings, &[MIGRATIONS]);
+        let bus = EventBus::default();
+        // Before the setting: adopted with no Profile, and one a person chose.
+        let (first, _) = scan(&store, &bus, &root).await;
+        let id = |name: &str| {
+            let adopted = first
+                .adopted
+                .iter()
+                .find(|a| a.path.as_str().starts_with(name));
+            adopted.unwrap().title_id.clone()
+        };
+        let (heat, dune) = (id("Heat"), id("Dune"));
+        let (arrival, solaris) = (id("Arrival"), id("Solaris"));
+        // Matched as the worker would, but Arrival, still waiting, and Solaris, a pick.
+        let picked = solaris.clone();
+        store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE title SET metadata_at = '2026-01-01T00:00:00Z'
+                     WHERE name NOT LIKE 'Arrival%'",
+                    [],
+                )?;
+                c.execute("UPDATE title SET needs_pick = 1 WHERE id = ?1", [&picked])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let chosen = dune.clone();
+        store
+            .call(move |c| {
+                let change = want::TitleChange {
+                    profile_id: Some(ProfileId::new("uhd")),
+                    follow: None,
+                };
+                want::set_title(c, &EventBus::default(), &chosen, &change)
+            })
+            .await
+            .unwrap();
+
+        let profiled = store
+            .call(|c| want::give_adopted_profile(c, &ProfileId::new("hd"), true))
+            .await
+            .unwrap();
+
+        assert_eq!(profiled.len(), 2, "Heat and the show");
+        let title = |id: TitleId| store.call(move |c| want::title(c, &id));
+        let heat = title(heat).await.unwrap();
+        assert_eq!(
+            (heat.profile_id.as_ref().map(ProfileId::as_str), heat.follow),
+            (Some("hd"), false),
+            "a film follows nothing"
+        );
+        let dune = title(dune).await.unwrap();
+        assert_eq!(dune.profile_id.as_ref().map(ProfileId::as_str), Some("uhd"));
+        for unmatched in [arrival, solaris] {
+            let title = title(unmatched).await.unwrap();
+            assert_eq!(title.profile_id, None, "{} is unmatched", title.name);
+        }
     }
 }

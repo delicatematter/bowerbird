@@ -65,3 +65,9 @@
 **Over:** `PartId`s.
 **Because:** a Want can be scoped when it is added, before any Part exists, and agents speak S01E04.
 **Revisit if:** a Kind without season numbering (anime, daily shows) needs choosing single Parts.
+
+### Specials are opt-in, by a flag on Scope
+**Chose:** `Scope::specials` (default off) lets season 0 into `"all"` and `future`; a chosen season 0 or special counts regardless. Takeover maps Sonarr's every season monitored, season 0 too, to `"all"` with `specials`, and season 0 unmonitored to plain `"all"`.
+**Over:** making `"all"` mean seasons 1 and up with no way back but listing season 0; a Selection variant.
+**Because:** specials are mostly extras, and indexers rarely carry them, so a whole-show request kept them missing forever. A flag keeps `"all"` for the common case, and the old meaning is one field away.
+**Revisit if:** people ask for specials on most shows.

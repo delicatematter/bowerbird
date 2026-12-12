@@ -1706,3 +1706,72 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         "one Event a run that changed something"
     );
 }
+
+/// #255: a film taken in from disk in two pieces is left alone until the Library names an
+/// `adopted_profile`; the next scan gives it that Profile, and a better Release from the
+/// Feed replaces both pieces.
+#[tokio::test]
+async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::QuietFeed,
+        AfterPlacing::Keep,
+        false,
+        false,
+    )
+    .await;
+    let folder = bowerbird.dir.join("films").join("Dune (2021)");
+    std::fs::create_dir_all(&folder).unwrap();
+    let pieces = [
+        "Dune (2021)/Dune (2021) [WEBDL-720p] cd1.mkv",
+        "Dune (2021)/Dune (2021) [WEBDL-720p] cd2.mkv",
+    ];
+    for piece in pieces {
+        std::fs::write(bowerbird.dir.join("films").join(piece), b"video").unwrap();
+    }
+    bowerbird.call("library_scan", json!({})).await;
+    let started = Instant::now();
+    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
+        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let listed = bowerbird.call("title_list", json!({})).await;
+    let title_id = listed["titles"][0]["title"]["id"].clone();
+    assert_eq!(bowerbird.media_files(&title_id).await, pieces, "one film");
+    // Several Feed rounds bring the 1080p Release; with no Profile nothing takes it.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let jobs = bowerbird
+        .call("job_list", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(jobs["jobs"], json!([]), "left alone");
+
+    let library = bowerbird
+        .call("config_get", json!({"kind": "library", "id": "library"}))
+        .await;
+    let mut item = library["item"].clone();
+    item["adopted_profile"] = json!("1080p");
+    bowerbird
+        .config_apply(json!([{"kind": "library", "id": "library", "item": item}]))
+        .await;
+    bowerbird.call("library_scan", json!({})).await;
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
+
+    let started = Instant::now();
+    let files = loop {
+        let files = bowerbird.media_files(&title_id).await;
+        if files.len() == 1 && files[0].contains("1080p") {
+            break files;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "not upgraded: {files:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
+    for piece in pieces {
+        assert!(!bowerbird.dir.join("films").join(piece).exists(), "{piece}");
+    }
+}

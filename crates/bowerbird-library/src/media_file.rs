@@ -51,10 +51,19 @@ impl fmt::Display for LibraryPath {
 pub struct FoundFilm {
     pub path: LibraryPath,
     pub bytes: u64,
+    /// A film stored in several files (`cd1`, `cd2`): the pieces after `path`, in order.
+    pub rest: Vec<Piece>,
     pub film: Identified,
     /// What the file carries inside it, or beside it; an id finds a Title its name would
     /// not, such as one under a translated name.
     pub ids: ExternalIds,
+}
+
+/// One file of a film stored in several.
+#[derive(Debug, Clone)]
+pub struct Piece {
+    pub path: LibraryPath,
+    pub bytes: u64,
 }
 
 /// A show folder and the episode files found in it.
@@ -137,25 +146,38 @@ pub fn adopt(
         };
         let part_id = want::film_part(connection, &title_id)?;
         want::set_part_state(connection, &part_id, PartState::Available)?;
-        let media_file_id = record(
-            connection,
-            &NewMediaFile {
-                part_id: part_id.clone(),
-                root_id: root_id.clone(),
-                path: file.path.clone(),
-                bytes: file.bytes,
-                quality: file.film.parsed.quality,
-                revision: file.film.parsed.revision,
-                unchecked: unchecked_on_disk(&file.path),
-            },
-        )?;
-        adoption.adopted.push(Adopted {
+        let first = Piece {
             path: file.path,
-            media_file_id,
-            title_id,
-            part_id,
-            title_created,
-        });
+            bytes: file.bytes,
+        };
+        let pieces = file.rest.len() + 1;
+        for (index, piece) in std::iter::once(first).chain(file.rest).enumerate() {
+            let media_file_id = record(
+                connection,
+                &NewMediaFile {
+                    part_id: part_id.clone(),
+                    root_id: root_id.clone(),
+                    path: piece.path.clone(),
+                    bytes: piece.bytes,
+                    quality: file.film.parsed.quality,
+                    revision: file.film.parsed.revision,
+                    unchecked: unchecked_on_disk(&piece.path),
+                },
+            )?;
+            if pieces > 1 {
+                connection.execute(
+                    "UPDATE media_file SET piece = ?2 WHERE id = ?1",
+                    (&media_file_id, u32::try_from(index + 1).unwrap_or(u32::MAX)),
+                )?;
+            }
+            adoption.adopted.push(Adopted {
+                path: piece.path,
+                media_file_id,
+                title_id: title_id.clone(),
+                part_id: part_id.clone(),
+                title_created,
+            });
+        }
     }
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
@@ -431,7 +453,7 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (root_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
              quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
-             gone_at = NULL, unchecked = excluded.unchecked,
+             gone_at = NULL, unchecked = excluded.unchecked, piece = NULL,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
@@ -461,6 +483,25 @@ pub fn live(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>,
     )
 }
 
+/// The Part's file as Decide weighs it: the newest live one, or a film stored in pieces
+/// as one file, their sizes summed.
+pub fn on_disk(connection: &Connection, part_id: &PartId) -> Result<Option<MediaFile>, StoreError> {
+    let Some(mut file) = live(connection, part_id)?.into_iter().next() else {
+        return Ok(None);
+    };
+    let pieces: Option<i64> = connection.query_row(
+        "SELECT sum(bytes) FROM media_file
+         WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL AND piece IS NOT NULL
+             AND EXISTS (SELECT 1 FROM media_file WHERE id = ?2 AND piece IS NOT NULL)",
+        (part_id, &file.id),
+        |row| row.get(0),
+    )?;
+    if let Some(bytes) = pieces.and_then(|bytes| u64::try_from(bytes).ok()) {
+        file.bytes = bytes;
+    }
+    Ok(Some(file))
+}
+
 /// The live media files of every Part of the Title, by Part.
 pub fn live_of_title(
     connection: &Connection,
@@ -471,7 +512,7 @@ pub fn live_of_title(
         "SELECT media_file.id, part_id, root_id, path, bytes, quality, revision, unchecked
          FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
-         ORDER BY part.season, part.number, part.id, media_file.id DESC",
+         ORDER BY part.season, part.number, part.id, media_file.piece, media_file.id DESC",
         title_id.as_str(),
     )
 }

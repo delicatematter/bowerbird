@@ -87,6 +87,8 @@ fn placement(path: PathBuf) -> PlacementScript {
         max_gone_percent: 10,
         scan_interval_hours: 6.0,
         auto_import: true,
+        adopted_profile: None,
+        adopted_follow: false,
     };
     let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
     let scripts = Arc::new(ScriptHost::new(Default::default()));
@@ -98,6 +100,7 @@ struct Harness {
     store: Store,
     bus: EventBus,
     settings: EngineSettings,
+    catalogue: Arc<dyn MetadataSource>,
 }
 
 impl Harness {
@@ -121,6 +124,7 @@ impl Harness {
             store,
             bus: EventBus::default(),
             settings,
+            catalogue: catalogue(),
         }
     }
 
@@ -129,7 +133,7 @@ impl Harness {
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         let indexers: Arc<dyn Indexers> = Arc::new(BTreeMap::new);
         let plugins = Plugins {
-            metadata_source: catalogue(),
+            metadata_source: self.catalogue.clone(),
             indexers,
             profiles: Profiles::new(watch::channel(Arc::new(BTreeMap::new())).1, &scripts),
             download_client: None,
@@ -382,34 +386,79 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     assert_eq!(listed["adopted_waiting"], 1);
 }
 
-/// A minute apart and one per poll: a large library never bursts at the metadata source,
-/// goes oldest first, and a restart carries on with what is left.
+/// #255: a library of a thousand films fills in within minutes on the default budget, oldest
+/// first, never faster than it, and a Want added meanwhile is matched at its own pace.
 #[tokio::test]
-async fn a_large_library_is_matched_a_few_at_a_time_oldest_first() {
-    let h = Harness::new(60);
-    let ids = [
-        h.adopt("Die Hard", 1988, ExternalIds::default()).await,
-        h.adopt("Dune", 2021, ExternalIds::default()).await,
-        h.adopt("Dune", 1984, ExternalIds::default()).await,
-    ];
-    let matched = || async {
-        let mut matched = Vec::new();
-        for id in &ids {
-            matched.push(h.title(id).await.ids.tmdb_id.is_some());
-        }
-        matched
+async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
+    let mut h = Harness::new(60);
+    let mut titles = vec![film("Dune", 2021, 438_631, "tt1160419")];
+    for n in 0..650 {
+        let name = format!("Film {n}");
+        titles.push(film(
+            &name,
+            2000,
+            1_000_000 + n,
+            &format!("tt{}", 9_000_000 + n),
+        ));
+    }
+    h.catalogue = Arc::new(FakeMetadataSource { titles });
+    let mut ids = Vec::new();
+    for n in 0..650 {
+        ids.push(
+            h.adopt(&format!("Film {n}"), 2000, ExternalIds::default())
+                .await,
+        );
+    }
+    let waiting = || async {
+        let progress = h.store.call(|c| want::adopted_progress(c)).await.unwrap();
+        progress.waiting
     };
-    let at = now();
     let engine = h.engine();
+    let at = now();
 
-    engine.schedule_at(at).await;
-    assert_eq!(matched().await, [true, false, false]);
-    engine.schedule_at(at + 30).await;
-    assert_eq!(matched().await, [true, false, false], "a minute apart");
-    engine.schedule_at(at + 60).await;
-    assert_eq!(matched().await, [true, true, false]);
+    let mut want = None;
+    let mut done = None;
+    for second in 0..=20 * 60 {
+        engine.schedule_at(at + second).await;
+        if second == 60 {
+            assert!(waiting().await > 500, "a burst, then the budget's pace");
+            want = Some(h.want_dune().await);
+        }
+        if second == 60 + 70 {
+            let want = want.clone().unwrap();
+            let matched = h.store.call(move |c| want::get(c, &want)).await;
+            assert!(matched.unwrap().matched, "the Want was not starved");
+        }
+        if second % 30 == 0 && waiting().await == 0 {
+            done = Some(second);
+            break;
+        }
+    }
+    let done = done.expect("all matched within twenty minutes");
+    // Two calls each (a search, then the film) at 100 a minute, after a burst of 10.
+    assert!((12 * 60..=14 * 60).contains(&done), "matched at {done} s");
+    let first = h.title(&ids[0]).await;
+    assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
+}
 
-    let restarted = h.engine();
-    restarted.schedule_at(at + 120).await;
-    assert_eq!(matched().await, [true, true, true]);
+impl Harness {
+    async fn want_dune(&self) -> bowerbird_core::id::WantId {
+        let bus = self.bus.clone();
+        let added = self
+            .store
+            .call(move |c| {
+                let new = NewWant {
+                    kind: Kind::Film,
+                    name: "Dune".into(),
+                    year: Some(2021),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new("hd"),
+                };
+                want::add(c, &bus, new)
+            })
+            .await
+            .unwrap();
+        added.id
+    }
 }

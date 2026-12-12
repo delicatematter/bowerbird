@@ -118,10 +118,22 @@
 **Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the worker matches the Title in its turn, and the UI calls `title_refresh` at once so the person sees the result.
 **Over:** asking people to rename files so the next scan places them; fetching metadata inside `library_adopt`.
 **Because:** Bowerbird never renames what exists (INVARIANTS.md 13), and the library crate does not reach the metadata source; `bowerbird-metadata` depends on it, not the other way round.
-**Revisit if:** the worker matches adopted Titles soon enough (#255) that the UI's `title_refresh` call can go.
+**Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
 **Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event.
 **Over:** a `scanning` flag in `root_list`.
 **Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Roots. A page opened mid-scan misses the start; it sees the result when the scan ends.
 **Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.
+
+### What the Library holds gets a Profile at each scan
+**Chose:** each scan gives `library.adopted_profile` (and `adopted_follow` to a show) to every matched Title with a live file and no Profile, from any Root, in its own transaction, one `title_changed` each.
+**Over:** setting it only when a Title is created; an operation that applies it to earlier ones.
+**Because:** one pass covers new and earlier Titles, and a Title with no Profile is one nobody chose for: `want_add`, `title_set` and a Takeover's monitored items always set one, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that profiles it. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Profile keeps it when the setting changes.
+**Revisit if:** a Takeover's unmonitored items must stay without a Profile: today a scan gives them the adopted one.
+
+### A film in numbered pieces is one film with several files
+**Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, every piece is a media file of the film's one Part (`piece` 1..n); Decide weighs their summed size, and an upgrade retires every live file of the Part.
+**Over:** the largest piece as the film, the rest `extra_video`; joining files by name similarity.
+**Because:** an upgrade retired one piece and left the other on disk. Anything less clear (a gap, two words, another name) stays the largest file plus extras: joining two different films would delete one on upgrade.
+**Revisit if:** sets show up loose at a Root's top level, which the walk does not join; or two films numbered alike share a folder (`Deathly Hallows Part 1`, `Part 2`), which it joins as one.

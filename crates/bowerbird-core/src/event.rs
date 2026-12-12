@@ -183,6 +183,9 @@ pub enum Event {
         /// Media files found missing from disk and marked gone.
         #[serde(default)]
         gone: u32,
+        /// Titles given the Library's `adopted_profile`, from any Root.
+        #[serde(default)]
+        profiled: u32,
     },
     /// A person said what a file the scan left alone is: it is a media file of `title` now.
     LibraryAdopted {

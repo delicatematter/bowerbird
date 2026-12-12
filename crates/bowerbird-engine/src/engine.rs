@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, Unchecked, Workspace,
-    unchecked,
+    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, Unchecked,
+    Workspace, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
@@ -34,7 +34,7 @@ use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome,
 use crate::match_attempt;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
-use crate::schedule::{self, Comb, LastRefresh, Pacer, Searched};
+use crate::schedule::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
@@ -67,6 +67,8 @@ pub(crate) struct Inner {
     comb: Mutex<Comb>,
     /// Matches and refreshes both ask the metadata source, so they share its spacing.
     match_pacer: Mutex<Pacer>,
+    /// Adopted Titles' matches, paced apart: a whole library waits behind no Want.
+    adopted_budget: Mutex<CallBudget>,
     /// This process's last refresh of each show.
     refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
@@ -171,6 +173,7 @@ impl Engine {
                 comb: Mutex::default(),
                 indexer_settings,
                 match_pacer: Mutex::new(settings.pacer()),
+                adopted_budget: Mutex::new(settings.adopted_budget()),
                 refreshed: Mutex::default(),
                 watches: Mutex::default(),
                 shadow_forgotten: AtomicBool::new(false),
@@ -207,6 +210,18 @@ impl Engine {
                 library.probe_roots(&mut probes).await;
                 library.scan_when_due(&mut scanned).await;
                 tokio::time::sleep(poll).await;
+            }
+        });
+        // Apart too, every second: a large library fills in at the budget's pace, not one
+        // batch per poll.
+        let adopted = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let now = bowerbird_core::date::now_seconds();
+                if let Err(error) = adopted.match_adopted(now).await {
+                    tracing::error!(%error, "matching adopted Titles");
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         });
         let engine = self.clone();
@@ -629,45 +644,60 @@ impl Engine {
             .await
     }
 
-    /// Titles a scan adopted get their metadata as a Want's would, oldest first and paced
-    /// with Want matches, so a large library reaches the metadata source a few at a time.
-    /// Who still waits is in the store, so a restart resumes where it stopped.
+    /// Titles a scan adopted get their metadata as a Want's would, oldest first, as fast as
+    /// their own call budget allows. Wants and show refreshes ask first in `schedule_at`, and
+    /// the budget stays below the source's rate limit, so they are never queued behind a
+    /// library. A Title that failed waits out its own backoff; the rest go on. Who still
+    /// waits is in the store, so a restart resumes where it stopped.
     async fn match_adopted(&self, now: i64) -> Result<(), StoreError> {
-        let mut pacer = self.inner.match_pacer.lock().await;
-        if !pacer.ready(now) {
+        // The worker's own loop and `schedule_at` both call this; one at a time.
+        let Ok(mut budget) = self.inner.adopted_budget.try_lock() else {
+            return Ok(());
+        };
+        if !budget.has_room(now) {
             return Ok(());
         }
         let backoff = self.inner.settings.match_backoff();
         let (adopted, tried) = self
             .inner
             .store
-            .call(|c| {
-                match_attempt::sweep(c)?;
-                Ok((want::adopted_to_match(c)?, match_attempt::tried(c)?))
-            })
+            // No sweep here: `match_pending` sweeps, and a second one in the same second
+            // would drop the attempt a Want added that second just recorded.
+            .call(|c| Ok((want::adopted_to_match(c)?, match_attempt::tried(c)?)))
             .await?;
         // Oldest adopted first rather than most overdue: a library fills in the order it
         // was taken in.
-        let due: Vec<Title> = adopted
-            .into_iter()
-            .filter(|title| {
-                tried.get(&title.id).is_none_or(|tried| {
-                    schedule::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
-                })
+        let due = adopted.into_iter().filter(|title| {
+            tried.get(&title.id).is_none_or(|tried| {
+                schedule::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
             })
-            .collect();
-        let taken = pacer.take(now, due.len());
-        drop(pacer);
-        for title in due.into_iter().take(taken) {
-            self.match_one_adopted(title).await?;
+        });
+        for title in due {
+            if !budget.has_room(now) {
+                break;
+            }
+            // Charged whatever the outcome: a failure retried every second would spend the
+            // source's whole rate limit.
+            let (calls, result) = self.match_one_adopted(title).await;
+            budget.spend(calls);
+            result?;
         }
         Ok(())
     }
 
-    async fn match_one_adopted(&self, title: Title) -> Result<(), StoreError> {
+    /// The metadata source calls it took, and how matching went.
+    async fn match_one_adopted(&self, title: Title) -> (u32, Result<(), StoreError>) {
         let source = self.inner.plugins.metadata_source.as_ref();
         let found = bowerbird_metadata::find(source, &title).await;
-        let title_id = title.id;
+        let calls = bowerbird_metadata::calls(&title, &found);
+        (calls, self.settle_adopted(title.id, found).await)
+    }
+
+    async fn settle_adopted(
+        &self,
+        title_id: TitleId,
+        found: Result<TitleMetadata, NoMatch>,
+    ) -> Result<(), StoreError> {
         let unmatched = match found {
             Ok(metadata) => {
                 let bus = self.inner.bus.clone();
@@ -694,7 +724,15 @@ impl Engine {
                         candidates: Vec::new(),
                         needs_pick: false,
                     },
-                    Err(error) => return Err(error),
+                    // Backs off like a miss, so the Titles behind it go on.
+                    Err(error) => {
+                        let reason = error.to_string();
+                        self.inner
+                            .store
+                            .call(move |c| match_attempt::record(c, &title_id, &reason, &[]))
+                            .await?;
+                        return Err(error);
+                    }
                 }
             }
             Err(unmatched) => unmatched,
@@ -715,7 +753,8 @@ impl Engine {
                 }
                 Ok(())
             })
-            .await
+            .await?;
+        Ok(())
     }
 
     async fn refresh_shows(&self, now: i64) -> Result<(), StoreError> {
@@ -2619,7 +2658,7 @@ pub(crate) fn decide_inputs(
         .iter()
         .filter(|part| part.state == PartState::Available);
     for part in available {
-        let Some(file) = media_file::live(connection, &part.id)?.into_iter().next() else {
+        let Some(file) = media_file::on_disk(connection, &part.id)? else {
             continue;
         };
         let others = media_file::sharing(connection, &file)?;
@@ -2731,7 +2770,7 @@ fn on_disk(
     connection: &rusqlite::Connection,
     part_id: &bowerbird_core::id::PartId,
 ) -> Result<Option<Quality>, StoreError> {
-    let Some(file) = media_file::live(connection, part_id)?.into_iter().next() else {
+    let Some(file) = media_file::on_disk(connection, part_id)? else {
         return Ok(None);
     };
     let others = media_file::sharing(connection, &file)?.len();

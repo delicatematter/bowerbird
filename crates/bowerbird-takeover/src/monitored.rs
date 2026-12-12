@@ -42,14 +42,21 @@ pub struct EpisodeMonitoring {
 impl ShowMonitoring {
     /// A monitored season with every episode monitored is a chosen season, which also takes
     /// episodes announced later; otherwise its monitored episodes are chosen one by one.
-    /// Every season whole is `"all"`. Following is `future`.
+    /// Every season whole is `"all"`, with `specials` when season 0 is whole too; season 0
+    /// left out entirely still counts as whole. Following is `future`.
     pub fn scope(&self) -> Scope {
         let mut seasons = BTreeSet::new();
         let mut parts = BTreeSet::new();
-        let mut whole = !self.seasons.is_empty();
+        let mut whole = self.seasons.iter().any(|season| season.number != 0);
+        let mut specials = false;
         for season in &self.seasons {
             if season.monitored && season.episodes.iter().all(|e| e.monitored) {
                 seasons.insert(season.number);
+                specials |= season.number == 0;
+                continue;
+            }
+            let none = !season.monitored && season.episodes.iter().all(|e| !e.monitored);
+            if season.number == 0 && none {
                 continue;
             }
             whole = false;
@@ -60,14 +67,17 @@ impl ShowMonitoring {
                 });
             }
         }
-        let selection = if whole {
-            Selection::All
-        } else {
-            Selection::Chosen { seasons, parts }
-        };
+        if whole {
+            return Scope {
+                selection: Selection::All,
+                future: self.follow,
+                specials,
+            };
+        }
         Scope {
-            selection,
+            selection: Selection::Chosen { seasons, parts },
             future: self.follow,
+            specials: false,
         }
     }
 
@@ -111,6 +121,7 @@ mod tests {
                     .collect(),
             },
             future,
+            specials: false,
         }
     }
 
@@ -127,6 +138,7 @@ mod tests {
                 Scope {
                     selection: Selection::All,
                     future: true,
+                    specials: false,
                 },
             ),
             (
@@ -135,7 +147,31 @@ mod tests {
                     vec![season(0, false, &[false]), season(1, true, &[true, true])],
                     true,
                 ),
-                chosen(&[1], &[], true),
+                Scope {
+                    selection: Selection::All,
+                    future: true,
+                    specials: false,
+                },
+            ),
+            (
+                "specials monitored with every season",
+                show(
+                    vec![season(0, true, &[true]), season(1, true, &[true, true])],
+                    false,
+                ),
+                Scope {
+                    selection: Selection::All,
+                    future: false,
+                    specials: true,
+                },
+            ),
+            (
+                "one special monitored is chosen by episode",
+                show(
+                    vec![season(0, false, &[false, true]), season(1, true, &[true])],
+                    false,
+                ),
+                chosen(&[1], &[(0, 2)], false),
             ),
             (
                 "one season monitored, new ones not",

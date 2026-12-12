@@ -6,7 +6,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schedule::{Backoff, Pacer, RefreshIntervals};
+use crate::schedule::{Backoff, CallBudget, Pacer, RefreshIntervals};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -37,6 +37,10 @@ pub struct EngineSettings {
     pub refresh_interval_hours: u64,
     /// The same for a show the metadata source says has ended: it rarely changes.
     pub ended_refresh_interval_hours: u64,
+    /// Metadata source calls a minute for matching Titles a scan adopted, apart from the
+    /// spacing above so a large library fills in within minutes. `main` caps it at the
+    /// source's rate limit; the default leaves Wants and show refreshes room.
+    pub adopted_calls_per_minute: u32,
     /// After this many Releases refused in a row for a Part, it goes `needs_help` and is
     /// not searched until its Refusals are cleared.
     pub max_failures: u32,
@@ -61,6 +65,7 @@ impl Default for EngineSettings {
             start_spacing_seconds: 60,
             refresh_interval_hours: 24,
             ended_refresh_interval_hours: 7 * 24,
+            adopted_calls_per_minute: 100,
             max_failures: 3,
             delete_removed_files: false,
             place_unchecked: false,
@@ -89,6 +94,11 @@ impl EngineSettings {
             seconds(spacing),
             usize::try_from(per_tick).unwrap_or(usize::MAX),
         )
+    }
+
+    /// A few calls at once at most: the source's own burst is for Wants.
+    pub(crate) fn adopted_budget(&self) -> CallBudget {
+        CallBudget::new(self.adopted_calls_per_minute, 10)
     }
 
     /// A hardlinked Workspace file is the seeding file: a Processor changing it would

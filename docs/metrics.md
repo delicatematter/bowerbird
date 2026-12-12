@@ -6,6 +6,7 @@
 |---|---|---|
 | `bowerbird_wants` | `state`: `unmatched`, `needs_pick`, `matched` | How much is asked for, and how much waits on metadata or a pick? |
 | `bowerbird_wants_oldest_age_seconds` | | How long has the oldest request waited? |
+| `bowerbird_adopted_titles` | `state`: `unmatched`, `needs_pick`, `matched` | How far has the worker come filling in metadata for what the Library held (no Want)? |
 | `bowerbird_parts` | `state`: every Part state | How much is missing, not out yet, needs help, available? |
 | `bowerbird_warnings` | `kind` | How many questions wait for a person? |
 | `bowerbird_library_titles` | `kind`: film, series, daily_show, anime | How big is the Library (Titles with an available Part)? |

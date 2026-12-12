@@ -8,8 +8,8 @@ use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::title::Title;
 
-// Serialized by hand only to leave `scope.future` out for a film, which has no Parts
-// announced later.
+// Serialized by hand only to leave `scope.future` and `scope.specials` out for a film,
+// which has no Parts announced later.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
@@ -51,6 +51,8 @@ impl Serialize for Want {
             selection: &'a Selection,
             #[serde(skip_serializing_if = "Option::is_none")]
             future: Option<bool>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            specials: Option<bool>,
         }
         Shown {
             id: &self.id,
@@ -58,6 +60,7 @@ impl Serialize for Want {
             scope: ShownScope {
                 selection: &self.scope.selection,
                 future: self.title.kind.is_show().then_some(self.scope.future),
+                specials: self.title.kind.is_show().then_some(self.scope.specials),
             },
             profile_id: &self.profile_id,
             matched: self.matched,
@@ -98,6 +101,15 @@ pub struct Scope {
     #[serde(default = "default_future")]
     #[schemars(skip_serializing_if = "is_film_scope")]
     pub future: bool,
+    /// Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
+    /// rarely what a request for a whole show means. A chosen season 0 or special counts
+    /// either way. Only a show has it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub specials: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 /// Only for the schema: whether `future` is shown depends on the Want's Kind.
@@ -118,6 +130,7 @@ impl Default for Scope {
         Self {
             selection: Selection::All,
             future: true,
+            specials: false,
         }
     }
 }
@@ -209,8 +222,9 @@ pub enum Announced {
 
 impl Scope {
     pub fn includes(&self, part: &Part, announced: Announced) -> bool {
+        let in_whole = self.specials || part.season != Some(0);
         let selected = match &self.selection {
-            Selection::All => announced == Announced::Before,
+            Selection::All => in_whole && announced == Announced::Before,
             Selection::Chosen { seasons, parts } => part.season.is_some_and(|season| {
                 seasons.contains(&season)
                     || part
@@ -218,7 +232,7 @@ impl Scope {
                         .is_some_and(|number| parts.contains(&PartNumber { season, number }))
             }),
         };
-        selected || (self.future && announced == Announced::Later)
+        selected || (in_whole && self.future && announced == Announced::Later)
     }
 
     /// The state `part` takes under this Scope: `skipped` outside it. Inside, it keeps its
@@ -385,6 +399,7 @@ mod tests {
                     .collect(),
             },
             future,
+            specials: false,
         }
     }
 
@@ -439,6 +454,7 @@ mod tests {
             let all = Scope {
                 selection: Selection::All,
                 future,
+                specials: false,
             };
             assert!(all.includes(&part, Before), "future {future}");
             assert_eq!(all.includes(&part, Later), future, "future {future}");
@@ -471,6 +487,23 @@ mod tests {
         let scope = chosen(&[], &[], true);
         assert!(!scope.includes(&episode(1, 1, Missing), Before));
         assert!(scope.includes(&episode(5, 1, Missing), Later));
+    }
+
+    #[test]
+    fn specials_join_a_whole_show_only_when_asked_or_chosen() {
+        let special = episode(0, 1, Missing);
+        assert!(!Scope::default().includes(&special, Before));
+        assert!(!Scope::default().includes(&special, Later), "nor follow");
+        let with = scope(r#"{"selection": "all", "specials": true}"#);
+        assert!(with.includes(&special, Before) && with.includes(&special, Later));
+        assert!(with.includes(&episode(1, 1, Missing), Before));
+        assert!(chosen(&[0], &[], false).includes(&special, Before));
+        assert!(chosen(&[], &[(0, 1)], false).includes(&special, Before));
+        assert!(!chosen(&[1], &[], true).includes(&special, Later));
+        assert_eq!(
+            serde_json::to_value(&with).unwrap(),
+            serde_json::json!({"selection": "all", "future": true, "specials": true})
+        );
     }
 
     #[test]

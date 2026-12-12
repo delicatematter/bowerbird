@@ -491,6 +491,8 @@ export type LoggedEvent = {
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   name: "library_scanned";
+  /** Titles given the Library's `adopted_profile`, from any Root. */
+  profiled: number;
   root_id: string;
   /** Titles that got a newly adopted media file. */
   titles: number;
@@ -930,6 +932,12 @@ export type Scope = {
    */
   future?: boolean;
   selection: Selection;
+  /**
+   * Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
+   * rarely what a request for a whole show means. A chosen season 0 or special counts
+   * either way. Only a show has it.
+   */
+  specials?: boolean;
 };
 
 /**
@@ -943,6 +951,12 @@ export type ScopeInput = {
    */
   future?: boolean;
   selection?: Selection;
+  /**
+   * Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
+   * rarely what a request for a whole show means. A chosen season 0 or special counts
+   * either way. Only a show has it.
+   */
+  specials?: boolean;
 };
 
 export type ScriptCheckCall = {
@@ -1435,11 +1449,16 @@ export type LibraryUnmatchedOutput = {
 };
 
 export type MatchAttemptListOutput = {
-  /** Of those, the ones whose name fits several Titles. */
+  /**
+   * Titles in the Library with metadata and no Want: those matched so far, and any a
+   * fulfilled Want left.
+   */
+  adopted_matched: number;
+  /** Of `adopted_waiting`, the ones whose name fits several Titles. */
   adopted_needs_pick: number;
   /**
-   * Titles a scan adopted that have no metadata yet; the worker matches a few at a time,
-   * oldest first.
+   * Titles a scan adopted that have no metadata yet; the worker matches them oldest
+   * first, at `engine.adopted_calls_per_minute`.
    */
   adopted_waiting: number;
   match_attempts: MatchAttempt[];

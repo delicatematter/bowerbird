@@ -275,6 +275,7 @@ fn want_again(
             selection,
             // Wanting again what was lost does not follow the show.
             future: false,
+            specials: false,
         },
         profile_id,
     };
