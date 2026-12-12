@@ -392,6 +392,12 @@ function describe(event: LoggedEvent) {
       );
     case "onboarding_skipped":
       return <>Onboarding skipped</>;
+    case "settings_saved":
+      return (
+        <>
+          Settings saved: <code>{event.keys.join(", ")}</code>
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

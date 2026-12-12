@@ -1,11 +1,14 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use bowerbird_settings::{Field, SavedSettings, fields_of};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::config::{Applied, Change, Config, ConfigError, Item, KindItems, Plan};
+use crate::config::{Applied, Change, Config, ConfigError, Item, KindItems, Plan, PlannedChange};
 
 /// Register after every kind is claimed: each operation holds a copy of `config`.
 pub fn register(registry: &mut Registry, config: &Config) -> Result<(), RegistryError> {
@@ -15,6 +18,19 @@ pub fn register(registry: &mut Registry, config: &Config) -> Result<(), Registry
         .register(ConfigGet(config.clone()))?
         .register(ConfigPlan(config.clone()))?
         .register(ConfigApply(config.clone()))?;
+    Ok(())
+}
+
+/// After [`register`] and once the settings are finished: one save covers both.
+pub fn register_save(
+    registry: &mut Registry,
+    config: &Config,
+    settings: &Arc<SavedSettings>,
+) -> Result<(), RegistryError> {
+    registry.register(SettingsSave {
+        config: config.clone(),
+        settings: Arc::clone(settings),
+    })?;
     Ok(())
 }
 
@@ -39,6 +55,8 @@ pub struct ConfigSchemaInput {
 pub struct ConfigSchemaOutput {
     /// JSON Schema (draft 2020-12) of one item, by kind.
     pub kinds: BTreeMap<String, Value>,
+    /// The same as Fields, one per top-level key, by kind.
+    pub fields: BTreeMap<String, Vec<Field>>,
 }
 
 pub struct ConfigSchema(Config);
@@ -64,7 +82,18 @@ impl Operation for ConfigSchema {
                 .map(|(kind, schema)| (kind.to_owned(), schema))
                 .collect(),
         };
-        Ok(ConfigSchemaOutput { kinds })
+        let fields = kinds
+            .iter()
+            .map(|(kind, schema)| {
+                let empty = Map::new();
+                let definitions = schema
+                    .get("$defs")
+                    .and_then(Value::as_object)
+                    .unwrap_or(&empty);
+                (kind.clone(), fields_of(schema, definitions, "", None))
+            })
+            .collect();
+        Ok(ConfigSchemaOutput { kinds, fields })
     }
 }
 
@@ -174,5 +203,117 @@ impl Operation for ConfigApply {
             .0
             .apply(input.changes, input.base, &context.caller)
             .await?)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSaveInput {
+    /// Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A secret is a
+    /// reference, {env: NAME} or {file: PATH}, never its value.
+    #[serde(default)]
+    pub values: BTreeMap<String, Value>,
+    /// Dotted keys set back to their default.
+    #[serde(default)]
+    pub reset: Vec<String>,
+    /// Config items to create, replace or delete, as config_plan takes them.
+    #[serde(default)]
+    pub config: Vec<Change>,
+}
+
+/// Why one value was refused: a setting, or a Config item's field.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SaveFieldError {
+    /// Set for a Config item.
+    pub kind: Option<String>,
+    pub id: Option<ConfigItemId>,
+    /// Dotted path; empty for the whole item.
+    pub field: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SettingsSaveOutput {
+    /// Nothing was written while any are here.
+    pub errors: Vec<SaveFieldError>,
+    /// The settings keys saved: they apply at the next start.
+    pub settings: Vec<String>,
+    /// The Config items written: they apply at once.
+    pub config: Vec<PlannedChange>,
+}
+
+pub struct SettingsSave {
+    config: Config,
+    settings: Arc<SavedSettings>,
+}
+
+impl Operation for SettingsSave {
+    const NAME: &'static str = "settings_save";
+    const DESCRIPTION: &'static str = "Save settings and Config items in one go: all or nothing, every refused value by its key. Saved settings go to settings.saved.yaml under paths.data_dir, over settings.yaml and under the environment and flags, and apply at the next start; Config items apply at once. settings_get and config_schema describe every key.";
+    type Input = SettingsSaveInput;
+    type Output = SettingsSaveOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: SettingsSaveInput,
+    ) -> Result<SettingsSaveOutput, OperationError> {
+        let mut errors = Vec::new();
+        let prepared = if input.values.is_empty() && input.reset.is_empty() {
+            None
+        } else {
+            let settings = Arc::clone(&self.settings);
+            let checked =
+                tokio::task::spawn_blocking(move || settings.prepare(input.values, input.reset))
+                    .await
+                    .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+            match checked {
+                Ok(prepared) => Some(prepared),
+                Err(refused) => {
+                    errors.extend(refused.into_iter().map(|error| SaveFieldError {
+                        kind: None,
+                        id: None,
+                        field: error.field,
+                        message: error.message,
+                    }));
+                    None
+                }
+            }
+        };
+        if !input.config.is_empty() {
+            let config = self.config.clone();
+            let changes = input.config.clone();
+            let plan = blocking(move || config.plan(changes)).await?;
+            errors.extend(plan.errors.into_iter().map(|error| SaveFieldError {
+                kind: Some(error.kind),
+                id: Some(error.id),
+                field: error.field,
+                message: error.message,
+            }));
+        }
+        if !errors.is_empty() {
+            return Ok(SettingsSaveOutput {
+                errors,
+                settings: Vec::new(),
+                config: Vec::new(),
+            });
+        }
+        let saved = self
+            .config
+            .save(
+                input.config,
+                Arc::clone(&self.settings),
+                prepared,
+                &context.caller,
+            )
+            .await?;
+        Ok(SettingsSaveOutput {
+            errors,
+            settings: saved.settings,
+            config: saved
+                .applied
+                .map(|applied| applied.changes)
+                .unwrap_or_default(),
+        })
     }
 }

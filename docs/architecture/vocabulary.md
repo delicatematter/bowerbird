@@ -398,16 +398,19 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names; it takes one input and returns one output. |
-| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, environment and flags; flags win over env, env over file. `Settings` is the loader that sections are claimed from. Not the UI's Settings (`/settings/<page>`), whose subpages are in Settings subpage. |
+| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, Saved settings, environment and flags; flags win over env, env over saved, saved over file. `Settings` is the loader that sections are claimed from. Not the UI's Settings (`/settings/<page>`), whose subpages are in Settings subpage. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key, e.g. `ServeSettings` at `serve`. A crate claims one or more. |
 | Data dir | `PathsSettings::data_dir` | `paths.data_dir` | The directory every relative path in the Settings starts from. |
 | Secret | `Secret`, `SecretRef`, `SECRET_VALUE_REFUSED` | `secret` | A setting or Config field given by reference (`env` or `file`), resolved when it loads and never printed. Anything else, a value above all, is refused without being quoted back. |
 | Secret input | | `writeOnly` | An Operation input the CLI never takes as a flag, marked `writeOnly: true` in its schema. |
 | Effective settings | `Effective` | `settings_effective` | The Settings after every section is claimed: merged values with defaults, the Origin of each, and the composed schema. |
-| Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
+| Origin | `Origin` | `origin` | Where a setting's value came from: default, file, saved, environment or flag. |
+| Saved settings | `SavedSettings`, `SAVED_FILE`, `Event::SettingsSaved` | `settings_get`, `settings_save`, `settings.saved.yaml`, `settings_saved`, `restart` | Settings changed through `settings_save` (a Settings subpage or an agent), kept in `settings.saved.yaml` under the Data dir and read at the next start. `restart` lists the saved keys the running process does not use yet. |
+| Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `locked` | One key of a settings section or Config kind as an input sees it, read from its JSON Schema: YAML key, shape (`text`, `integer`, `number`, `switch`, `choice`, `secret`, `list`, `map`, `group`, `any`), default, choices or range. A `locked` Field names why no operation changes it: a section's `LOCKED` key, or one the environment or a flag sets. |
+| Draft | `DraftProvider`, `useDraft` (UI) | | A Settings subpage's unsaved edits, settings and Config items alike, sent in one `settings_save`. |
 | Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
-| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, the Library, Webhooks, Webhook sinks, Jellyfin sinks), changed only by plan and apply: Bowerbird writes the files, agents never touch them (#159 9.6). Read-only in the UI. Crate `bowerbird-config`. |
+| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, the Library, Webhooks, Webhook sinks, Jellyfin sinks), changed only by plan and apply, or `settings_save`: Bowerbird writes the files, agents never touch them (#159 9.6). Edited as Fields on the Settings subpages. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. `config_list` returns each with its items. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id`, `text` | One file in a Config kind's folder; its id is the file name without `.yaml`. Read as data (`item`) and as the file (`text`). |
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |
@@ -415,7 +418,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Plan base | `Plan::base` | `base` | A hash of the files a Config plan read. `config_apply` takes it back and refuses with `conflict` if any of them changed since, so a change made in between is never overwritten. |
 | Config action | `ConfigAction` | `action` | What a change does to an item: `create`, `update` or `delete`. |
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
-| Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
+| Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape, into a recorder made fresh for each read so a series removed from Config drops out; listed in [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |

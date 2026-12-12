@@ -2,9 +2,10 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import type { LevelSummary, ProfileCheckOutput, ProfileListOutput, ProfileSummary } from "../types";
-import { gbRange, hoursWords, qualityLabel } from "../words";
+import { gbRange, qualityLabel } from "../words";
+import { ConfigKind, type Seed } from "./SettingsBlocks";
 
-/** Each Profile as it is written: its Levels best first, with a box to try a release name. */
+/** Each Profile as fields, its Levels as rows. Saving a built-in one makes a Config Profile of its id. */
 export function Profiles() {
   const loaded = useLoad(
     "profile_list:full",
@@ -18,9 +19,45 @@ export function Profiles() {
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && loaded.value.profiles.map((profile) => <ProfileCard key={profile.id} profile={profile} />)}
+      {loaded.status === "ready" && (
+        <ConfigKind
+          kind="profile"
+          seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
+          extra={(id) => {
+            const profile = loaded.value.profiles.find((p) => p.id === id);
+            return (
+              profile && (
+                <>
+                  <p className="muted">{levelsLine(profile)}</p>
+                  <Check profile={profile.id} />
+                </>
+              )
+            );
+          }}
+        />
+      )}
     </section>
   );
+}
+
+/** A built-in Profile as a Config item would hold it. */
+function seed(profile: ProfileSummary): Seed {
+  return {
+    id: profile.id,
+    label: "Built in",
+    item: {
+      description: profile.description,
+      except: profile.except,
+      choose_after_hours: profile.choose_after_hours,
+      tolerance_percent: profile.tolerance_percent,
+      levels: profile.levels.map((level) => ({
+        resolution: level.resolution,
+        min_gb_per_hour: level.min_gb_per_hour ?? null,
+        target_gb_per_hour: level.target_gb_per_hour ?? null,
+        max_gb_per_hour: level.max_gb_per_hour ?? null,
+      })),
+    },
+  };
 }
 
 function perHourRange(level: LevelSummary): string {
@@ -39,76 +76,6 @@ function levelsLine(profile: ProfileSummary): string {
       return `${level.resolution === "any" ? "any resolution" : level.resolution} ${size}`;
     })
     .join(" · ");
-}
-
-function ProfileCard({ profile }: { profile: ProfileSummary }) {
-  return (
-    <section className="panel profile">
-      <div className="panel-head">
-        <h2>{profile.id}</h2>
-        <span className="muted">{profile.origin === "builtin" ? "Built in" : "Config"}</span>
-      </div>
-      <p>{levelsLine(profile)}</p>
-      <dl className="fields">
-        <dt>Chooses</dt>
-        <dd>
-          {profile.choose_after_hours > 0
-            ? `${hoursWords(profile.choose_after_hours)} after the first better release`
-            : "at once"}
-        </dd>
-        <dt>On target</dt>
-        <dd>within {profile.tolerance_percent}% of the target</dd>
-      </dl>
-      <table className="list levels">
-        <thead>
-          <tr>
-            <th>Level</th>
-            <th>Resolution</th>
-            <th>GB/h</th>
-            <th>Target</th>
-            <th>Two-hour film</th>
-            <th>On target, two hours</th>
-          </tr>
-        </thead>
-        <tbody>
-          {profile.levels.map((level, index) => (
-            <tr key={index}>
-              <td className="muted">{index + 1}</td>
-              <td className="level-name">{level.resolution}</td>
-              <td>{perHourRange(level)}</td>
-              <td>
-                {level.two_hours.largest
-                  ? "largest"
-                  : level.target_gb_per_hour == null
-                    ? "none"
-                    : `${level.target_gb_per_hour} GB/h`}
-              </td>
-              <td>
-                {level.two_hours.largest
-                  ? "largest"
-                  : gbRange(level.two_hours.min_gb, level.two_hours.max_gb, " GB")}
-                {level.two_hours.target_gb != null && `, target ${level.two_hours.target_gb} GB`}
-              </td>
-              <td>
-                {level.two_hours.largest || level.two_hours.on_target_min_gb == null
-                  ? "any size"
-                  : gbRange(level.two_hours.on_target_min_gb, level.two_hours.on_target_max_gb, " GB")}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {profile.except && (
-        <details className="profile-details">
-          <summary>Except</summary>
-          <pre>
-            <code>{profile.except}</code>
-          </pre>
-        </details>
-      )}
-      <Check profile={profile.id} />
-    </section>
-  );
 }
 
 function Check({ profile }: { profile: string }) {

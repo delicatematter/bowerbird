@@ -7,7 +7,9 @@
 // a Title leaving it live, and the search bar (#346): what Bowerbird knows at once, the
 // metadata source's answer held back until those rows show, then merged with each title once;
 // the add dialog (#368) preselecting the Profile last used, adding, and a second dialog
-// preselecting the one just used; and Kestrel Point's Choosing table, best first.
+// preselecting the one just used; Kestrel Point's Choosing table, best first; and Settings
+// fields (#389): a value of each shape changed, saved, read back, one reset to its default,
+// and an Indexer's key applied.
 // `--shots <dir>` saves screenshots. Needs the playground's Library folder (`--library`) to
 // put files on disk. Usage: playground/README.md.
 import { spawn } from "node:child_process";
@@ -45,6 +47,20 @@ const MOVED = [
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The value under a dotted key. */
+const at = (tree, key) => key.split(".").reduce((value, part) => value?.[part], tree);
+
+/** Page code that opens a folded Settings panel. */
+const unfold = (panel) => `document.querySelector(${JSON.stringify(`${panel} button.fold[aria-expanded=false]`)})?.click() ?? true`;
+
+/** Page code that sets an input or select as typing would, so React sees it. */
+const typeIn = (selector, value) => `((el) => {
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ${JSON.stringify(value)});
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  return true;
+})(document.querySelector(${JSON.stringify(selector)}))`;
 
 class Cdp {
   constructor(ws) {
@@ -462,6 +478,65 @@ async function main() {
     check(releases[0].best && releases.filter((r) => r.best).length === 1, "the first row is the one best");
     check(releases.every((r) => !r.level.startsWith("level")), `each Level reads as its range: ${releases.map((r) => r.level)}`);
     await one.shot("want-choosing.png");
+
+    // #389: every setting a field. One value of each shape on three subpages, saved, read
+    // back after a reload, one reset to its default, and an Indexer's key applied at once.
+    await one.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    const unsaved = (await one.call("settings_get")).values;
+    const edits = [
+      { page: "downloads", key: "downloads.give_up_after_minutes", input: "input", value: "3", expect: 3 },
+      { page: "downloads", key: "downloads.after_placing", input: "select", value: "remove", expect: "remove" },
+      { page: "metadata", key: "radarr_metadata.url", input: "input", value: "http://mirror.invalid/v1", expect: "http://mirror.invalid/v1" },
+      { page: "library", key: "engine.delete_removed_files", input: "input[type=checkbox]", click: true, expect: !at(unsaved, "engine.delete_removed_files") },
+    ];
+    for (const page of [...new Set(edits.map((edit) => edit.page))]) {
+      await one.load(`/settings/${page}`);
+      for (const edit of edits.filter((e) => e.page === page)) {
+        const field = `[data-key="${edit.key}"]`;
+        await one.until(`${edit.key}'s section`, `!!document.querySelector('[data-section="${edit.key.split(".")[0]}"]')`);
+        await one.evaluate(unfold(`[data-section="${edit.key.split(".")[0]}"]`));
+        await one.until(`${edit.key}'s field`, `!!document.querySelector('${field} ${edit.input}')`);
+        await one.evaluate(edit.click ? `document.querySelector('${field} ${edit.input}').click()` : typeIn(`${field} ${edit.input}`, edit.value));
+        await one.until(`${edit.key} marked changed`, `document.querySelector('${field}').classList.contains('changed') && !!document.querySelector('${field} .changed-mark')`);
+      }
+      const colour = await one.evaluate(
+        `getComputedStyle(document.querySelector('.field.changed')).borderLeftColor === getComputedStyle(document.querySelector('.changed-count')).color`,
+      );
+      check(colour, `${page}: a changed value shows in the changed colour, and is marked`);
+      check(await one.evaluate("document.querySelectorAll('.save-bar.top button.primary, .save-bar.bottom button.primary').length === 2"), `${page}: Save at the top and at the bottom`);
+      await one.evaluate("document.querySelector('.save-bar.top button.primary').click()");
+      await one.until(`${page} saved`, "!document.querySelector('.save-bar') && !document.querySelector('.field.changed')");
+    }
+    await one.load("/settings/downloads");
+    await one.until("the saved value after a reload", `document.querySelector('[data-key="downloads.give_up_after_minutes"] input')?.value === '3'`);
+    const saved = (await one.call("settings_get")).values;
+    for (const edit of edits) check(at(saved, edit.key) === edit.expect, `${edit.key} reads back ${JSON.stringify(edit.expect)}`);
+    check((await one.call("settings_get")).restart.includes("downloads.give_up_after_minutes"), "a saved setting waits for a restart");
+
+    await one.load("/settings/metadata");
+    const reset = `[data-key="radarr_metadata.url"] button.reset`;
+    await one.until("the reset button", `!!document.querySelector('${reset}') && !document.querySelector('${reset}').disabled`);
+    await one.evaluate(`document.querySelector('${reset}').click()`);
+    await one.evaluate("document.querySelector('.save-bar.bottom button.primary').click()");
+    await one.until("the reset saved", "!document.querySelector('.save-bar')");
+    const urlField = (await one.call("settings_get")).fields.find((f) => f.key === "radarr_metadata").fields.find((f) => f.key === "radarr_metadata.url");
+    check(at((await one.call("settings_get")).values, "radarr_metadata.url") === urlField.default, `reset returns ${urlField.default}`);
+    await one.call("settings_save", { values: Object.fromEntries(edits.map((edit) => [edit.key, at(unsaved, edit.key)])) });
+
+    await one.load("/settings/indexers");
+    const maxPages = `[data-item="indexer/stubs"] [data-key="max_pages"] input`;
+    await one.until("the stubs Indexer", `!!document.querySelector('[data-item="indexer/stubs"]')`);
+    await one.evaluate(unfold('[data-item="indexer/stubs"]'));
+    await one.until("the stubs Indexer's max_pages", `!!document.querySelector('${maxPages}')`);
+    const indexerBefore = (await one.call("config_get", { kind: "indexer", id: "stubs" })).item;
+    await one.evaluate(typeIn(maxPages, "4"));
+    await one.until("the Indexer marked changed", `document.querySelector('[data-item="indexer/stubs"]').classList.contains('changed')`);
+    await one.evaluate("document.querySelector('.save-bar.top button.primary').click()");
+    await one.until("the Indexer saved", "!document.querySelector('.save-bar')");
+    const indexers = await one.call("config_list", { kind: "indexer" });
+    const stubs = indexers.kinds[0].items.find((item) => item.id === "stubs");
+    check(stubs.item.max_pages === 4 && stubs.errors.length === 0, "an Indexer's key edited as a field is applied");
+    await one.call("settings_save", { config: [{ kind: "indexer", id: "stubs", item: indexerBefore }] });
 
     // Keys, on a phone-wide window.
     await one.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: true });

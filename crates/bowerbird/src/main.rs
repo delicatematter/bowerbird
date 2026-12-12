@@ -7,6 +7,8 @@ mod schedule_work;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
+#[cfg(test)]
+mod settings_save;
 mod system;
 #[cfg(test)]
 mod ui_types;
@@ -16,8 +18,9 @@ mod writes;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
+use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
-use bowerbird_core::{EventBus, Registry};
+use bowerbird_core::{EventBus, Registry, ValidationError};
 use bowerbird_engine::{Engine, Indexers, Named, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
@@ -181,13 +184,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config)?;
     bowerbird_config::register(&mut registry, &config)?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
-    // Caught here rather than at the first Workspace, Download or poll.
-    let mut invalid = engine_settings.validate();
-    invalid.extend(download_settings.validate());
-    invalid.extend(indexer_settings.validate());
-    if let Some(error) = invalid.first() {
-        anyhow::bail!("{}: {}", error.field, error.message);
-    }
+    let profile_check = profiles.clone();
     let engine = Engine::new(
         engine_settings,
         download_settings,
@@ -212,7 +209,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
-    bowerbird_settings::register(&mut registry, settings.finish()?)?;
+    let saved = Arc::new(
+        bowerbird_settings::SavedSettings::new(settings.finish()?)
+            .with_check(default_profile_check(profile_check)),
+    );
+    bowerbird_settings::register(&mut registry, &saved)?;
+    bowerbird_config::register_save(&mut registry, &config, &saved)?;
     Ok(App {
         registry,
         auth,
@@ -227,6 +229,21 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
 /// they call under. Every source's section is claimed, used or not, so a switch back
 /// keeps its settings valid. A source with no key of its own raises a
 /// `metadata_unavailable` Warning while it refuses or is down.
+/// `wants.default_profile` must name a Profile; settings alone cannot see Profiles.
+fn default_profile_check(profiles: Profiles) -> bowerbird_settings::SettingsCheck {
+    Box::new(move |next| {
+        let id = next
+            .configured
+            .get("wants")
+            .and_then(|wants| wants.get("default_profile"))
+            .and_then(|id| id.as_str());
+        match profiles.get(&ProfileId::new(id.unwrap_or_default())) {
+            Ok(_) => Vec::new(),
+            Err(error) => vec![ValidationError::new("wants.default_profile", error.message)],
+        }
+    })
+}
+
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,

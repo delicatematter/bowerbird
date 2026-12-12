@@ -55,6 +55,12 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 
 `ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. `--max 5 --list` prints the copy inventory. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
 
+### Settings subpages edit through Fields and one Draft
+**Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.
+**Over:** a form per page; saving each field as it changes.
+**Because:** the project (#389): everything a field, keys as in YAML, one Save. Folding keeps a page with many items within a few screens. Built-in Profiles show as items too: saving one makes a Config Profile of its id.
+**Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
+
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library"; code and JSON keep Title, Part and the state names.
 **Over:** showing the vocabulary's terms and state names as they are.

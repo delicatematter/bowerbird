@@ -105,6 +105,13 @@ pub enum Event {
         by: String,
         changes: Vec<ConfigChange>,
     },
+    /// `settings_save` saved these settings; they apply at the next start.
+    SettingsSaved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        /// Dotted keys, without their values.
+        keys: Vec<String>,
+    },
     /// Decide chose the Release a Job grabs; not in shadow mode.
     ReleaseChosen {
         job_id: JobId,
@@ -337,6 +344,7 @@ impl Event {
             Self::ScheduleRan { .. } => "schedule_ran",
             Self::ScheduleChanged { .. } => "schedule_changed",
             Self::OnboardingSkipped { .. } => "onboarding_skipped",
+            Self::SettingsSaved { .. } => "settings_saved",
         }
     }
 }

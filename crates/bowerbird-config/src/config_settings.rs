@@ -21,6 +21,7 @@ impl Default for ConfigSettings {
 
 impl bowerbird_settings::SettingsSection for ConfigSettings {
     const KEY: &'static str = "config";
+    const LOCKED: &'static [(&'static str, &'static str)] = &[("dir", "points at other Config")];
 
     fn resolve_paths(&mut self, data_dir: &Path) {
         self.dir = data_dir.join(&self.dir);

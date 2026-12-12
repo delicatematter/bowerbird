@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { call } from "../api";
 import { MetadataNotice } from "../attribution";
 import { useLoad } from "../common";
+import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import type { User, WarningListOutput } from "../types";
 import { Account } from "./Account";
@@ -109,8 +110,16 @@ function Subpage(props: { page: SettingsPage; title: string; children?: ReactNod
   );
 }
 
-/** One subpage: its own blocks, its Config items, then its settings. */
-export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
+/** One subpage: its own blocks, its Config items, then its settings, all saved by one Save. */
+export function SettingsSubpage(props: { page: SettingsPage; user: User; onChanged: () => void }) {
+  return (
+    <DraftProvider key={props.page}>
+      <Blocks {...props} />
+    </DraftProvider>
+  );
+}
+
+function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
   switch (page) {
     case "library":
       return (
@@ -127,7 +136,6 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
       return (
         <>
           <Profiles />
-          <ConfigItems page={page} />
           <SettingValues page={page} />
         </>
       );

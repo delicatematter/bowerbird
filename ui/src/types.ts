@@ -295,6 +295,39 @@ export type Feed = {
   seen: number;
 };
 
+/**
+ * One key of a settings section or a Config kind, read from its JSON Schema, so a page
+ * draws an input for it without naming the key.
+ */
+export type Field = {
+  /** For `choice`. */
+  choices: string[];
+  /** The value when the key is left out; absent when it has none. */
+  default: unknown;
+  /** For `group`. */
+  fields: Field[];
+  /** For `list` and `map`. */
+  item: Field | null;
+  /**
+   * The YAML key, dotted from the section (`http.indexer_rate_limit.burst`) or the
+   * item (`naming.file`). Empty for a List's or Map's `item`.
+   */
+  key: string;
+  /** Why no operation changes it; absent when one can. */
+  locked: string | null;
+  maximum: number | null;
+  minimum: number | null;
+  /** Takes null: the key unset. */
+  nullable: boolean;
+  /** A regular expression a `text` value matches. */
+  pattern: string | null;
+  /** An item without it is refused. */
+  required: boolean;
+  /** A saved value takes effect only at the next start. */
+  restart: boolean;
+  shape: Shape;
+};
+
 /** One field that differs. Objects are compared key by key; arrays and scalars whole. */
 export type FieldDiff = {
   /** Null when the field is removed. */
@@ -621,6 +654,12 @@ export type LoggedEvent = {
   by: string;
   changes: ConfigChange[];
   name: "config_applied";
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  /** Dotted keys, without their values. */
+  keys: string[];
+  name: "settings_saved";
 } | {
   job_id: JobId;
   name: "release_chosen";
@@ -1299,6 +1338,16 @@ export type Running = {
   minutes: number;
 };
 
+/** Why one value was refused: a setting, or a Config item's field. */
+export type SaveFieldError = {
+  /** Dotted path; empty for the whole item. */
+  field: string;
+  id: ConfigItemId | null;
+  /** Set for a Config item. */
+  kind: string | null;
+  message: string;
+};
+
 /** Why a scan refused a Root, changing nothing in it. */
 export type ScanRefusal = {
   /** RFC 3339, UTC. */
@@ -1443,6 +1492,9 @@ export type SearchQuery = {
  * Parts combine; an empty choice with `future` on is "future only".
  */
 export type Selection = AllWord | Chosen;
+
+/** What a Field holds, and so which input edits it. */
+export type Shape = "text" | "integer" | "number" | "switch" | "choice" | "secret" | "list" | "map" | "group" | "any";
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
@@ -2083,6 +2135,8 @@ export type ConfigPlanOutput = {
 };
 
 export type ConfigSchemaOutput = {
+  /** The same as Fields, one per top-level key, by kind. */
+  fields: Record<string, Field[]>;
   /** JSON Schema (draft 2020-12) of one item, by kind. */
   kinds: Record<string, unknown>;
 };
@@ -2368,6 +2422,29 @@ export type SettingsEffectiveOutput = {
   origins: Record<string, string>;
   /** Every section with defaults filled in. Secrets show as their reference. */
   settings: Record<string, unknown>;
+};
+
+export type SettingsGetOutput = {
+  /** One `group` per section. */
+  fields: Field[];
+  /** Where each value that is not a default came from, by dotted key. */
+  origins: Record<string, string>;
+  /** Keys whose saved value the running process does not use until it restarts. */
+  restart: string[];
+  /**
+   * Every section as the next start reads it, before paths resolve. Secrets show as
+   * their reference.
+   */
+  values: Record<string, unknown>;
+};
+
+export type SettingsSaveOutput = {
+  /** The Config items written: they apply at once. */
+  config: PlannedChange[];
+  /** Nothing was written while any are here. */
+  errors: SaveFieldError[];
+  /** The settings keys saved: they apply at the next start. */
+  settings: string[];
 };
 
 export type SettingsSchemaOutput = Record<string, unknown>;
@@ -3277,6 +3354,20 @@ export type ScriptCheckInput = {
 };
 
 export type SettingsEffectiveInput = Record<string, never>;
+
+export type SettingsGetInput = Record<string, never>;
+
+export type SettingsSaveInput = {
+  /** Config items to create, replace or delete, as config_plan takes them. */
+  config?: Change[];
+  /** Dotted keys set back to their default. */
+  reset?: string[];
+  /**
+   * Dotted key to its new value, e.g. `{"http.timeout_seconds": 60}`. A secret is a
+   * reference, {env: NAME} or {file: PATH}, never its value.
+   */
+  values?: Record<string, unknown>;
+};
 
 export type SettingsSchemaInput = Record<string, never>;
 

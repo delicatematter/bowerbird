@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::ValidationError;
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde::Serialize;
@@ -35,16 +36,30 @@ pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     /// flag that still sets one is refused with that message rather than "unknown field".
     const MOVED: &'static [(&'static str, &'static str)] = &[];
 
+    /// Keys under this section that no operation may change, each with why: the file,
+    /// environment and flags still set them.
+    const LOCKED: &'static [(&'static str, &'static str)] = &[];
+
+    /// Checks serde cannot express. Each error's `field` is the full dotted key.
+    fn validate(&self) -> Vec<ValidationError> {
+        Vec::new()
+    }
+
     /// Join each relative path onto `data_dir` (`Path::join` keeps absolute ones), so a
     /// deployment sets one directory instead of every path.
     fn resolve_paths(&mut self, _data_dir: &Path) {}
 }
+
+/// Saved settings live here, under `paths.data_dir`.
+pub const SAVED_FILE: &str = "settings.saved.yaml";
 
 /// Where a value came from, so an error points at what to fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
     Default,
     File(PathBuf),
+    /// Saved through `settings_save`.
+    Saved(PathBuf),
     Environment(String),
     Flag(String),
 }
@@ -54,6 +69,7 @@ impl fmt::Display for Origin {
         match self {
             Self::Default => f.write_str("default"),
             Self::File(path) => write!(f, "file {}", path.display()),
+            Self::Saved(path) => write!(f, "saved {}", path.display()),
             Self::Environment(name) => write!(f, "environment {name}"),
             Self::Flag(key) => write!(f, "flag --set {key}"),
         }
@@ -91,17 +107,46 @@ struct Override {
 /// The merged sources, before and while sections are claimed; [`Effective`] is the result.
 #[derive(Debug)]
 pub struct Settings {
-    file: Map<String, Value>,
-    file_origin: Option<Origin>,
-    overrides: Vec<Override>,
+    sources: Sources,
     generator: SchemaGenerator,
-    claimed: BTreeMap<&'static str, (Value, Value)>,
+    claimed: BTreeMap<&'static str, Claimed>,
     data_dir: PathBuf,
 }
 
+/// What a section is built from, kept so a save can build every section again.
+#[derive(Debug, Clone, Default)]
+struct Sources {
+    file: Map<String, Value>,
+    file_origin: Option<Origin>,
+    /// Over the file, under the environment and flags.
+    saved: Map<String, Value>,
+    /// Where saves go; none for settings that are only defaults.
+    saved_path: Option<PathBuf>,
+    overrides: Vec<Override>,
+    /// Each section claimed after `paths`, in claim order.
+    claims: Vec<Claim>,
+}
+
+type Claim = fn(&mut Settings) -> Result<(), Vec<SettingsError>>;
+
+fn claim<S: SettingsSection>(settings: &mut Settings) -> Result<(), Vec<SettingsError>> {
+    settings.claim::<S>().map(drop)
+}
+
+#[derive(Debug)]
+struct Claimed {
+    /// With paths resolved: what the process runs with.
+    effective: Value,
+    /// As set, before paths resolve: what a page edits.
+    configured: Value,
+    default: Value,
+    schema: Value,
+    locked: &'static [(&'static str, &'static str)],
+}
+
 impl Settings {
-    /// Reads `file` (or [`DEFAULT_FILE`] if present), the process environment and `--set`
-    /// flags. Blocks on file I/O.
+    /// Reads `file` (or [`DEFAULT_FILE`] if present), the process environment, `--set`
+    /// flags and the saved settings in `paths.data_dir`. Blocks on file I/O.
     pub fn load(file: Option<&Path>, flags: &[String]) -> Result<Self, SettingsError> {
         let (path, named) = match file {
             Some(path) => (path, true),
@@ -122,7 +167,9 @@ impl Settings {
         let environment = std::env::vars_os().filter_map(|(name, value)| {
             Some((name.into_string().ok()?, value.into_string().ok()?))
         });
-        Self::from_sources(file, environment, flags)
+        let mut settings = Self::from_sources(file, environment, flags)?;
+        settings.read_saved()?;
+        Ok(settings)
     }
 
     pub fn from_sources(
@@ -130,26 +177,10 @@ impl Settings {
         environment: impl IntoIterator<Item = (String, String)>,
         flags: &[String],
     ) -> Result<Self, SettingsError> {
-        let mut settings = Self {
-            file: Map::new(),
-            file_origin: None,
-            overrides: Vec::new(),
-            generator: SchemaGenerator::default(),
-            claimed: BTreeMap::new(),
-            data_dir: PathBuf::new(),
-        };
+        let mut sources = Sources::default();
         if let Some((path, text)) = file {
-            let syntax = |message: String| SettingsError::Syntax {
-                path: path.to_owned(),
-                message,
-            };
-            settings.file = match serde_saphyr::from_str::<Value>(text) {
-                Ok(Value::Object(map)) => map,
-                Ok(Value::Null) => Map::new(),
-                Ok(_) => return Err(syntax("expected a mapping of sections".to_owned())),
-                Err(error) => return Err(syntax(error.to_string())),
-            };
-            settings.file_origin = Some(Origin::File(path.to_owned()));
+            sources.file = parse_map(path, text)?;
+            sources.file_origin = Some(Origin::File(path.to_owned()));
         }
         let mut environment: Vec<(String, String)> = environment
             .into_iter()
@@ -164,7 +195,7 @@ impl Settings {
                 .split(ENV_SEPARATOR)
                 .map(str::to_lowercase)
                 .collect();
-            settings.overrides.push(Override {
+            sources.overrides.push(Override {
                 path,
                 raw,
                 origin: Origin::Environment(name),
@@ -178,16 +209,44 @@ impl Settings {
                     message: "expected section.key=value".to_owned(),
                 });
             };
-            settings.overrides.push(Override {
+            sources.overrides.push(Override {
                 path: key.split('.').map(str::to_owned).collect(),
                 raw: raw.to_owned(),
                 origin: Origin::Flag(key.to_owned()),
             });
         }
+        Self::claim_paths(sources)
+    }
+
+    fn claim_paths(sources: Sources) -> Result<Self, SettingsError> {
+        let mut settings = Self {
+            sources,
+            generator: SchemaGenerator::default(),
+            claimed: BTreeMap::new(),
+            data_dir: PathBuf::new(),
+        };
         // First, so every later section resolves its paths against it.
         let paths: PathsSettings = settings.section()?;
         settings.data_dir = paths.data_dir;
         Ok(settings)
+    }
+
+    /// Reads [`SAVED_FILE`] under `paths.data_dir`, if it is there, and saves go to it.
+    /// Blocks on file I/O.
+    pub fn read_saved(&mut self) -> Result<(), SettingsError> {
+        let path = self.data_dir.join(SAVED_FILE);
+        match fs::read_to_string(&path) {
+            Ok(text) => {
+                let mut saved = parse_map(&path, &text)?;
+                // It lives under data_dir, so it cannot move it.
+                saved.remove(PathsSettings::KEY);
+                self.sources.saved = saved;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(SettingsError::Read { path, error }),
+        }
+        self.sources.saved_path = Some(path);
+        Ok(())
     }
 
     /// No file, environment or flags: every section at its defaults, with `data_dir` `.`.
@@ -204,19 +263,48 @@ impl Settings {
     /// Claims section `S`: its merged, typed value. Call once per section, before
     /// [`Settings::finish`].
     pub fn section<S: SettingsSection>(&mut self) -> Result<S, SettingsError> {
+        self.claim::<S>().map_err(|mut errors| errors.remove(0))
+    }
+
+    /// [`Self::section`] with every error, never none.
+    fn claim<S: SettingsSection>(&mut self) -> Result<S, Vec<SettingsError>> {
         if self.claimed.contains_key(S::KEY) {
-            return Err(SettingsError::Invalid {
+            return Err(vec![SettingsError::Invalid {
                 key: S::KEY.to_owned(),
                 origin: Origin::Default,
                 message: "section claimed twice".to_owned(),
-            });
+            }]);
+        }
+        if S::KEY != PathsSettings::KEY {
+            self.sources.claims.push(claim::<S>);
         }
         let schema = self.generator.subschema_for::<S>().to_value();
         let definitions = self.generator.definitions().clone();
-        let mut tree = self.file.get(S::KEY).cloned().unwrap_or_else(|| json!({}));
-        let overrides = self.overrides.iter().filter(|o| o.path[0] == S::KEY);
+        let mut tree = self
+            .sources
+            .file
+            .get(S::KEY)
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        // A key set inside a section the file leaves out starts from the default around it,
+        // so `limit.burst` alone does not lose `limit.per_minute`.
+        let default = serde_json::to_value(S::default()).unwrap_or(Value::Null);
+        if let Some(saved) = self.sources.saved.get(S::KEY) {
+            let mut paths = Vec::new();
+            leaf_paths(saved, &mut Vec::new(), &mut paths);
+            for path in &paths {
+                fill_parents(&mut tree, &default, path);
+            }
+            merge(&mut tree, saved.clone());
+        }
+        let overrides = self
+            .sources
+            .overrides
+            .iter()
+            .filter(|o| o.path[0] == S::KEY);
         for item in overrides {
             let path = &item.path[1..];
+            fill_parents(&mut tree, &default, path);
             let value = if wants_string(&schema, &definitions, path) {
                 Value::String(item.raw.clone())
             } else {
@@ -227,11 +315,11 @@ impl Settings {
         }
         if let Some((moved, to)) = S::MOVED.iter().find(|(key, _)| tree.get(key).is_some()) {
             let key = format!("{}.{moved}", S::KEY);
-            return Err(SettingsError::Invalid {
+            return Err(vec![SettingsError::Invalid {
                 origin: self.origin_of(&key),
                 message: (*to).to_owned(),
                 key,
-            });
+            }]);
         }
         let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
@@ -240,28 +328,58 @@ impl Settings {
                     key = format!("{key}.{segment}");
                 }
             }
-            SettingsError::Invalid {
+            vec![SettingsError::Invalid {
                 origin: self.origin_of(&key),
                 message: error.into_inner().to_string(),
                 key,
-            }
+            }]
         })?;
+        let invalid: Vec<SettingsError> = section
+            .validate()
+            .into_iter()
+            .map(|error| SettingsError::Invalid {
+                origin: self.origin_of(&error.field),
+                key: error.field,
+                message: error.message,
+            })
+            .collect();
+        if !invalid.is_empty() {
+            return Err(invalid);
+        }
+        let value = |section: &S| {
+            serde_json::to_value(section).map_err(|error| {
+                vec![SettingsError::Invalid {
+                    key: S::KEY.to_owned(),
+                    origin: Origin::Default,
+                    message: error.to_string(),
+                }]
+            })
+        };
+        let configured = value(&section)?;
+        let default = value(&S::default())?;
         section.resolve_paths(&self.data_dir);
-        let effective = serde_json::to_value(&section).map_err(|error| SettingsError::Invalid {
-            key: S::KEY.to_owned(),
-            origin: Origin::Default,
-            message: error.to_string(),
-        })?;
-        self.claimed.insert(S::KEY, (effective, schema));
+        let effective = value(&section)?;
+        self.claimed.insert(
+            S::KEY,
+            Claimed {
+                effective,
+                configured,
+                default,
+                schema,
+                locked: S::LOCKED,
+            },
+        );
         Ok(section)
     }
 
     /// Fails on any section no crate claimed, then fixes the effective settings.
     pub fn finish(mut self) -> Result<Effective, SettingsError> {
         let given = self
+            .sources
             .file
             .keys()
-            .chain(self.overrides.iter().map(|o| &o.path[0]));
+            .chain(self.sources.saved.keys())
+            .chain(self.sources.overrides.iter().map(|o| &o.path[0]));
         for key in given {
             if let Some((_, removed)) = REMOVED.iter().find(|(name, _)| name == key) {
                 return Err(SettingsError::Invalid {
@@ -281,12 +399,30 @@ impl Settings {
         }
         let origins = self.origins();
         let mut settings = Map::new();
+        let mut configured = Map::new();
+        let mut defaults = Map::new();
         let mut properties = Map::new();
-        for (key, (effective, schema)) in std::mem::take(&mut self.claimed) {
-            settings.insert(key.to_owned(), effective);
-            properties.insert(key.to_owned(), schema);
+        let mut locked = BTreeMap::new();
+        for (key, claimed) in std::mem::take(&mut self.claimed) {
+            settings.insert(key.to_owned(), claimed.effective);
+            configured.insert(key.to_owned(), claimed.configured);
+            defaults.insert(key.to_owned(), claimed.default);
+            properties.insert(key.to_owned(), claimed.schema);
+            for (inner, why) in claimed.locked {
+                locked.insert(format!("{key}.{inner}"), (*why).to_owned());
+            }
         }
+        // Saved values could not move what `paths` decides.
+        locked.insert(
+            "paths.data_dir".to_owned(),
+            "holds the saved settings".to_owned(),
+        );
         let origins = secrets_by_their_key(origins, &settings);
+        for (key, origin) in &origins {
+            if matches!(origin, Origin::Environment(_) | Origin::Flag(_)) {
+                locked.insert(key.clone(), format!("set by {origin}"));
+            }
+        }
         let mut schema = Map::new();
         schema.insert(
             "$schema".to_owned(),
@@ -303,20 +439,34 @@ impl Settings {
             settings,
             origins,
             schema,
+            configured,
+            defaults,
+            locked,
+            sources: self.sources,
         })
     }
 
     /// Dotted key to where its value came from; keys not listed are defaults.
     fn origins(&self) -> BTreeMap<String, Origin> {
         let mut origins = BTreeMap::new();
-        if let Some(origin) = &self.file_origin {
-            for (key, value) in &self.file {
+        if let Some(origin) = &self.sources.file_origin {
+            for (key, value) in &self.sources.file {
                 leaves(key, value, &mut |key| {
                     origins.insert(key, origin.clone());
                 });
             }
         }
-        for item in &self.overrides {
+        if let Some(path) = &self.sources.saved_path {
+            let origin = Origin::Saved(path.clone());
+            for (key, value) in &self.sources.saved {
+                leaves(key, value, &mut |key| {
+                    let inside = format!("{key}.");
+                    origins.retain(|k: &String, _| !k.starts_with(&inside));
+                    origins.insert(key, origin.clone());
+                });
+            }
+        }
+        for item in &self.sources.overrides {
             let key = item.path.join(".");
             origins.retain(|k: &String, _| !k.starts_with(&format!("{key}.")));
             origins.insert(key, item.origin.clone());
@@ -345,12 +495,107 @@ impl Settings {
     }
 }
 
+fn parse_map(path: &Path, text: &str) -> Result<Map<String, Value>, SettingsError> {
+    let syntax = |message: String| SettingsError::Syntax {
+        path: path.to_owned(),
+        message,
+    };
+    match serde_saphyr::from_str::<Value>(text) {
+        Ok(Value::Object(map)) => Ok(map),
+        Ok(Value::Null) => Ok(Map::new()),
+        Ok(_) => Err(syntax("expected a mapping of sections".to_owned())),
+        Err(error) => Err(syntax(error.to_string())),
+    }
+}
+
+fn leaf_paths(value: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    match value {
+        Value::Object(map) if !map.is_empty() => {
+            for (key, inner) in map {
+                at.push(key.clone());
+                leaf_paths(inner, at, out);
+                at.pop();
+            }
+        }
+        _ => out.push(at.clone()),
+    }
+}
+
+/// Each mapping above `path` that `tree` lacks, copied from `default`.
+fn fill_parents(tree: &mut Value, default: &Value, path: &[String]) {
+    for end in 1..path.len() {
+        let parent = &path[..end];
+        let missing = get(tree, parent).is_none_or(Value::is_null);
+        if let Some(value @ Value::Object(_)) = get(default, parent).filter(|_| missing) {
+            set(tree, parent, value.clone());
+        }
+    }
+}
+
+fn get<'a>(tree: &'a Value, path: &[String]) -> Option<&'a Value> {
+    path.iter()
+        .try_fold(tree, |value, segment| value.get(segment))
+}
+
+/// `over` into `tree`, key by key; anything but two mappings is replaced whole.
+fn merge(tree: &mut Value, over: Value) {
+    match (tree, over) {
+        (Value::Object(tree), Value::Object(over)) => {
+            for (key, value) in over {
+                match tree.get_mut(&key) {
+                    Some(inner) => merge(inner, value),
+                    None => {
+                        tree.insert(key, value);
+                    }
+                }
+            }
+        }
+        (tree, over) => *tree = over,
+    }
+}
+
 /// Settings once every section is claimed: what the settings operations serve.
 #[derive(Debug, Clone)]
 pub struct Effective {
     pub settings: Map<String, Value>,
     pub origins: BTreeMap<String, Origin>,
     pub schema: Map<String, Value>,
+    /// As set, before paths resolve against `data_dir`.
+    pub configured: Map<String, Value>,
+    pub defaults: Map<String, Value>,
+    /// Dotted key to why no operation may change it or anything under it.
+    pub locked: BTreeMap<String, String>,
+    sources: Sources,
+}
+
+impl Effective {
+    pub fn saved(&self) -> &Map<String, Value> {
+        &self.sources.saved
+    }
+
+    pub fn saved_path(&self) -> Option<&Path> {
+        self.sources.saved_path.as_deref()
+    }
+
+    /// Every section built again from the same file, environment and flags over `saved`:
+    /// what the next start would run with, or every error it would stop on. Blocks on
+    /// reading secret files.
+    pub fn with_saved(&self, saved: Map<String, Value>) -> Result<Self, Vec<SettingsError>> {
+        let mut sources = self.sources.clone();
+        sources.saved = saved;
+        let claims = std::mem::take(&mut sources.claims);
+        let mut settings = Settings::claim_paths(sources).map_err(|error| vec![error])?;
+        let mut errors = Vec::new();
+        for claim in claims {
+            if let Err(mut more) = claim(&mut settings) {
+                errors.append(&mut more);
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+        settings.finish().map_err(|error| vec![error])
+    }
 }
 
 /// A secret's reference (`{env: NAME}`) is one value: its origin goes under the secret's
@@ -368,13 +613,9 @@ fn secrets_by_their_key(
         .into_iter()
         .map(|(key, origin)| {
             let secret = key.rsplit_once('.').filter(|(parent, field)| {
-                matches!(*field, "env" | "file")
-                    && value_at(parent)
-                        .and_then(Value::as_object)
-                        .is_some_and(|reference| {
-                            reference.len() == 1
-                                && reference.get(*field).is_some_and(Value::is_string)
-                        })
+                value_at(parent)
+                    .and_then(secret_reference)
+                    .is_some_and(|kind| kind == *field)
             });
             match secret {
                 Some((parent, _)) => (parent.to_owned(), origin),
@@ -382,6 +623,13 @@ fn secrets_by_their_key(
             }
         })
         .collect()
+}
+
+/// `env` or `file` when `value` is a secret's reference, `{env: NAME}` or `{file: PATH}`.
+pub(crate) fn secret_reference(value: &Value) -> Option<&str> {
+    let map = value.as_object().filter(|map| map.len() == 1)?;
+    let (kind, name) = map.iter().next()?;
+    (matches!(kind.as_str(), "env" | "file") && name.is_string()).then_some(kind.as_str())
 }
 
 fn leaves(key: &str, value: &Value, visit: &mut impl FnMut(String)) {

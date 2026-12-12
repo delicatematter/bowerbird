@@ -1,22 +1,27 @@
-// What a Settings subpage shows of Config and settings.yaml: only the keys and Config kinds
-// `settings-homes.json` gives it. Read-only: Config changes go through the API (#159 9.6).
+// What a Settings subpage edits of Config and the settings: only the keys and Config kinds
+// `settings-homes.json` gives it, each drawn from its Field.
+import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { FieldEditor, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import type {
   ConfigListOutput,
+  ConfigSchemaOutput,
+  Field,
   Item,
-  KindItems,
   RootListOutput,
   RootStatus,
-  SettingsEffectiveOutput,
+  SettingsGetOutput,
 } from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
 
 export type SettingsPage = keyof typeof HOMES;
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+const saved = (change: LiveMessage) =>
+  change.kind === "event" && ["config_applied", "settings_saved"].includes(change.event.name);
 
 /** The page whose prefix is the longest `key` falls under; the Rust test `settings_homes` holds every key to one. */
 export function homeOf(key: string): SettingsPage | undefined {
@@ -31,53 +36,63 @@ export function homeOf(key: string): SettingsPage | undefined {
   return best?.page;
 }
 
-/** Every setting homed on `page`, by section, with its value and where it came from. */
+/** Whether `field`, or any key under it, is homed on `page`. */
+function homedOn(field: Field, page: SettingsPage): boolean {
+  if (field.shape === "group" && field.fields.length > 0) return field.fields.some((child) => homedOn(child, page));
+  return homeOf(field.key) === page;
+}
+
+/** Every setting homed on `page`, by section, as fields. */
 export function SettingValues({ page }: { page: SettingsPage }) {
   return HOMES[page].settings.length === 0 ? null : <Values page={page} />;
 }
 
 function Values({ page }: { page: SettingsPage }) {
-  const loaded = useLoad(
-    "settings_effective",
-    () => call<SettingsEffectiveOutput>("settings_effective", {}),
-    configApplied,
-  );
+  const loaded = useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
+  const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { settings, origins } = loaded.value;
-  const sections = Object.entries(settings)
-    .map(([section, value]) => [section, leaves(section, value).filter(([key]) => homeOf(key) === page)] as const)
-    .filter(([, keys]) => keys.length > 0);
+  const { fields, values, origins, restart } = loaded.value;
+  const read = (key: string) => {
+    const original = at(values, key);
+    const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
+    if (above === undefined) return { value: original, original };
+    return { value: at(draft.settings[above], key.slice(above.length + 1)), original };
+  };
+  const access: Access = {
+    read,
+    write: (key, value) => draft.setSetting(key, value, at(values, key)),
+    errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
+    shows: (field) => homedOn(field, page),
+    note: (field) => (
+      <>
+        {restart.includes(field.key) && <span className="pill pill-wait">restart needed</span>}
+        {origins[field.key] && (
+          <span className="muted setting-origin" title={origins[field.key]}>
+            {origins[field.key].replace(/\S*\/(?=[^/\s]+$)/, "")}
+          </span>
+        )}
+      </>
+    ),
+  };
+  const sections = fields.filter((section) => homedOn(section, page));
   return (
     <>
       <h2 className="section-title">
         Settings <span className="muted">· settings.yaml</span>
       </h2>
-      {sections.map(([section, keys]) => (
-        <div key={section} className="panel">
-          <div className="panel-head">
-            <h2>{section}</h2>
-          </div>
-          <dl className="settings-list">
-            {keys.map(([key, leaf]) => (
-              <div key={key} data-setting={key}>
-                <dt>
-                  <code>{key.slice(section.length + 1) || section}</code>
-                </dt>
-                <dd>
-                  <span className="setting-value">{valueWords(leaf)}</span>
-                  <span className="muted setting-origin">{originOf(key, origins)}</span>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+      {sections.map((section) => (
+        <Fold key={section.key} className="panel settings-form" data={{ "data-section": section.key }} open={sections.length <= 5} title={<code>{section.key}</code>}>
+          {section.fields.map((field) => (
+            <FieldEditor key={field.key} field={field} access={access} />
+          ))}
+        </Fold>
       ))}
     </>
   );
 }
 
-/** The Config items of `page`'s kinds, as their files hold them. */
+/** The Config items of `page`'s kinds, each a set of fields. */
 export function ConfigItems({ page }: { page: SettingsPage }) {
   return (
     <>
@@ -88,105 +103,183 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
   );
 }
 
-function ConfigKind({ kind }: { kind: string }) {
-  const loaded = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  return (
-    <>
-      {loaded.value.kinds.map((items) => (
-        <Kind key={items.kind} kind={items} />
-      ))}
-    </>
-  );
-}
+/** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
+export type Seed = { id: string; item: unknown; label: string };
 
-function Kind({ kind }: { kind: KindItems }) {
+/** Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item. */
+export function ConfigKind(props: { kind: string; seeds?: Seed[]; extra?: (id: string) => ReactNode }) {
+  const { kind } = props;
+  const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
+  const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
+  const draft = useDraft();
+  const [adding, setAdding] = useState("");
+  if (list.status === "loading" || schema.status === "loading") return <Loading />;
+  if (list.status === "failed") return <ErrorBox error={list.error} />;
+  if (schema.status === "failed") return <ErrorBox error={schema.error} />;
+  const fields = schema.value.fields[kind] ?? [];
+  const found = list.value.kinds[0];
+  const folder = found?.folder ?? kind;
+  const onDisk = new Map((found?.items ?? []).map((item) => [item.id, item]));
+  const seeds = new Map((props.seeds ?? []).map((seed) => [seed.id, seed]));
+  const added = Object.values(draft.items)
+    .filter((d) => d.kind === kind && !onDisk.has(d.id) && !seeds.has(d.id))
+    .map((d) => d.id);
+  const ids = [...new Set([...onDisk.keys(), ...seeds.keys(), ...added])];
+  const blank = () => {
+    const out: Record<string, unknown> = {};
+    for (const field of fields) {
+      const value = defaults(field);
+      if (value !== null || field.required) out[field.key] = value;
+    }
+    return out;
+  };
+  const add = () => {
+    const id = adding.trim();
+    if (!id || ids.includes(id)) return;
+    draft.setItem(kind, id, blank(), undefined);
+    setAdding("");
+  };
   return (
     <>
       <h2 className="section-title">
-        {CONFIG_KIND_LABEL[kind.kind] ?? kind.kind.replaceAll("_", " ")}{" "}
-        <span className="muted">· config/{kind.folder}/</span>
+        {CONFIG_KIND_LABEL[kind] ?? kind.replaceAll("_", " ")} <span className="muted">· config/{folder}/</span>
       </h2>
-      {kind.items.length === 0 ? (
-        <Empty title="None set up" />
-      ) : (
-        kind.items.map((item) => <ItemPanel key={item.id} item={item} folder={kind.folder} />)
-      )}
+      {ids.length === 0 && <Empty title="None set up" />}
+      {ids.map((id) => (
+        <ItemPanel
+          key={id}
+          kind={kind}
+          id={id}
+          folder={folder}
+          fields={fields}
+          file={onDisk.get(id)}
+          seed={seeds.get(id)}
+          open={ids.length === 1}
+          extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
+        />
+      ))}
+      <div className="toolbar add-item">
+        <input
+          type="text"
+          aria-label={`New ${kind} id`}
+          placeholder="id"
+          value={adding}
+          onChange={(event) => setAdding(event.target.value)}
+        />
+        <button type="button" disabled={adding.trim() === "" || ids.includes(adding.trim())} onClick={add}>
+          Add
+        </button>
+      </div>
     </>
   );
 }
 
-function ItemPanel({ item, folder }: { item: Item; folder: string }) {
+/** A panel whose body its heading shows and hides; edits stay in the Draft while hidden. */
+function Fold(props: {
+  className: string;
+  data: Record<string, string>;
+  open: boolean;
+  title: ReactNode;
+  side?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(props.open);
   return (
-    <div className="panel">
+    <div className={props.className} {...props.data}>
       <div className="panel-head">
-        <h2>{item.id}</h2>
-        <span className="muted">
-          <code>
-            {folder}/{item.id}.yaml
-          </code>
-          {item.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
-        </span>
+        <h2>
+          <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <span aria-hidden="true">{open ? "▾" : "▸"}</span> {props.title}
+          </button>
+        </h2>
+        {props.side}
       </div>
-      {item.errors.length > 0 && (
+      {open && props.children}
+    </div>
+  );
+}
+
+function ItemPanel(props: {
+  open: boolean;
+  kind: string;
+  id: string;
+  folder: string;
+  fields: Field[];
+  file?: Item;
+  seed?: Seed;
+  extra?: ReactNode;
+}) {
+  const { kind, id, fields, file, seed } = props;
+  const draft = useDraft();
+  const drafted = draft.items[`${kind}/${id}`];
+  // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
+  const original = file ? (file.item ?? null) : seed ? seed.item : undefined;
+  const item = drafted ? drafted.item : original;
+  const removed = drafted !== undefined && drafted.item === null;
+  const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
+  const access: Access = {
+    read: (key) => ({ value: at(item, key), original: at(original, key) }),
+    write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
+    errorOf: (key) => errors.find((error) => error.field === key)?.message,
+  };
+  const remove = () => {
+    // A new item is only dropped: null against null leaves no draft.
+    draft.setItem(kind, id, null, file ? original : null);
+  };
+  return (
+    <Fold
+      className={`panel config-item${drafted ? " changed" : ""}`}
+      data={{ "data-item": `${kind}/${id}` }}
+      open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0}
+      title={id}
+      side={
+        <span className="muted">
+          {file ? (
+            <code>
+              {props.folder}/{id}.yaml
+            </code>
+          ) : seed ? (
+            seed.label
+          ) : (
+            "new"
+          )}
+          {file && file.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
+          {removed && <span className="pill pill-trouble">removed</span>}{" "}
+          {removed ? (
+            <button type="button" className="link" onClick={() => draft.setItem(kind, id, original, original)}>
+              Undo
+            </button>
+          ) : (
+            (file || !seed) && (
+              <button type="button" className="link" aria-label={`Remove ${kind} ${id}`} onClick={remove}>
+                Remove
+              </button>
+            )
+          )}
+        </span>
+      }
+    >
+      {file && file.errors.length > 0 && (
         <ul className="config-errors">
-          {item.errors.map((error, index) => (
+          {file.errors.map((error, index) => (
             <li key={index}>
               {error.field && <code>{error.field}</code>} {error.message}
             </li>
           ))}
         </ul>
       )}
-      {item.text == null ? (
-        <p className="trouble">Hidden: a secret's value is in the file</p>
-      ) : (
-        <pre className="config-text">{item.text}</pre>
-      )}
-    </div>
+      {errors
+        .filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
+        .map((error, index) => (
+          <p key={index} className="field-error">
+            {error.field && <code>{error.field}</code>} {error.message}
+          </p>
+        ))}
+      {!removed && (file?.item !== null || drafted) && fields.map((field) => <FieldEditor key={field.key} field={field} access={access} />)}
+      {!removed && file && file.item === null && !drafted && <p className="trouble">not valid YAML</p>}
+      {props.extra}
+    </Fold>
   );
-}
-
-/** Every value under `key` with its dotted key; lists stay one value. */
-function leaves(key: string, value: unknown): [string, unknown][] {
-  if (value !== null && typeof value === "object" && !Array.isArray(value) && secretWords(value) == null) {
-    const entries = Object.entries(value);
-    if (entries.length > 0) return entries.flatMap(([name, inner]) => leaves(`${key}.${name}`, inner));
-  }
-  return [[key, value]];
-}
-
-/** "secret in environment variable X": a secret arrives as its reference, never its value. */
-function secretWords(value: unknown): string | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length !== 1 || typeof entries[0][1] !== "string") return null;
-  const [kind, name] = entries[0];
-  if (kind === "env") return `secret in environment variable ${name}`;
-  if (kind === "file") return `secret in file ${name}`;
-  return null;
-}
-
-function valueWords(value: unknown): string {
-  if (value == null) return "not set";
-  const secret = secretWords(value);
-  if (secret) return secret;
-  if (typeof value === "string") return value === "" ? "empty" : value;
-  if (Array.isArray(value)) {
-    if (value.length === 0) return "none";
-    if (value.every((item) => typeof item !== "object" || item === null)) return value.join(", ");
-  }
-  if (typeof value === "object" && Object.keys(value).length === 0) return "none";
-  return JSON.stringify(value);
-}
-
-/** The origin of `key` or of the nearest section above it that has one: a file, the environment or a flag. */
-function originOf(key: string, origins: Record<string, string>): string {
-  for (let at = key; at.length > 0; at = at.slice(0, Math.max(0, at.lastIndexOf(".")))) {
-    if (origins[at]) return `from ${origins[at]}`;
-    if (!at.includes(".")) break;
-  }
-  return "default";
 }
 
 /** Each place on disk, and how a file gets there. */

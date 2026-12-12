@@ -18,6 +18,8 @@ html {
   --done: #3fb67a;
   --trouble: #f06a5a;
   --radius: 8px;
+  /* A value edited and not yet saved. */
+  --changed: #ffc53d;
 
   color-scheme: dark;
   background: var(--bg);
@@ -61,7 +63,8 @@ h2 {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
   background: var(--surface);
@@ -1745,4 +1748,210 @@ tr.arrived {
     min-width: 0;
     flex: 1;
   }
+}
+
+/* Settings fields: a key, its input, and what is beside it. */
+.settings-page {
+  position: relative;
+}
+
+.save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.save-bar.top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+}
+
+.save-bar.bottom {
+  margin-top: 1rem;
+}
+
+.changed-count {
+  color: var(--changed);
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(10rem, 16rem) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.3rem 0 0.3rem 0.5rem;
+  border-top: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  font-size: 0.9rem;
+}
+
+.field.changed {
+  border-left-color: var(--changed);
+}
+
+.field.changed .field-key code,
+.changed-mark {
+  color: var(--changed);
+}
+
+.changed-mark {
+  margin-left: 0.35rem;
+  font-size: 0.7rem;
+}
+
+.field-key {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-top: 0.35rem;
+}
+
+.field-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  min-width: 0;
+}
+
+.field-value > input[type="text"],
+.secret input,
+.map-row input:not(.map-key) {
+  flex: 1;
+  min-width: min(12rem, 100%);
+  max-width: 36rem;
+}
+
+.field-value > select {
+  min-width: 12rem;
+}
+
+.field-value textarea,
+.any-input textarea {
+  width: 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+.any-input {
+  flex: 1;
+}
+
+.field-value input[type="number"] {
+  width: 9rem;
+}
+
+.number,
+.secret,
+.list-row {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.list-input,
+.map-input {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.map-row {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.map-key {
+  width: 10rem;
+}
+
+.item-editor {
+  flex: 1 1 20rem;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+  padding-left: 0.5rem;
+}
+
+.field-error {
+  color: var(--trouble);
+  font-size: 0.85rem;
+}
+
+.field.invalid {
+  border-left-color: var(--trouble);
+}
+
+.field-group {
+  margin: 0;
+  padding: 0.3rem 0 0.3rem 1rem;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+.field-group legend {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+
+.field-group .field {
+  border-top: none;
+}
+
+button.reset,
+button.remove {
+  padding: 0.1rem 0.5rem;
+  line-height: 1.4;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.list.rows td {
+  padding: 0.2rem 0.4rem 0.2rem 0;
+}
+
+.list.rows input[type="number"] {
+  width: 7rem;
+}
+
+.config-item.changed {
+  border-color: var(--changed);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+
+  .save-bar.top {
+    position: static;
+    margin-bottom: 0.75rem;
+  }
+}
+
+.panel h2 button.fold {
+  color: var(--text);
+  font-weight: inherit;
 }

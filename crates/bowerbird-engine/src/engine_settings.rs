@@ -95,8 +95,7 @@ impl EngineSettings {
             .collect()
     }
 
-    /// Settings sections have no validate hook, so `main.rs` calls this at startup.
-    pub fn validate(&self) -> Vec<ValidationError> {
+    fn invalid(&self) -> Vec<ValidationError> {
         const KEY: &str = "engine.workspace_storage";
         let mut errors = self.workspace_storage.validate(KEY);
         let explicit = self.workspace_storage.placement_methods.as_deref();
@@ -123,6 +122,10 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
+
+    fn validate(&self) -> Vec<ValidationError> {
+        self.invalid()
+    }
     const MOVED: &'static [(&'static str, &'static str)] = &[
         (
             "refresh_interval_hours",
@@ -170,7 +173,7 @@ mod tests {
             settings(FilesystemPreset::Zfs, None).workspace_methods(),
             [BlockShare, Copy]
         );
-        let explicit = settings(FilesystemPreset::Zfs, Some(vec![Hardlink, Copy])).validate();
+        let explicit = settings(FilesystemPreset::Zfs, Some(vec![Hardlink, Copy])).invalid();
         let fields: Vec<&str> = explicit.iter().map(|e| e.field.as_str()).collect();
         assert_eq!(fields, ["engine.workspace_storage.placement_methods"]);
     }

@@ -20,6 +20,7 @@ impl Default for StoreSettings {
 
 impl bowerbird_settings::SettingsSection for StoreSettings {
     const KEY: &'static str = "store";
+    const LOCKED: &'static [(&'static str, &'static str)] = &[("path", "points at another store")];
 
     fn resolve_paths(&mut self, data_dir: &Path) {
         self.path = data_dir.join(&self.path);

@@ -33,6 +33,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("schedule_list", "one per built-in Schedule"),
     ("script_check", "one script"),
     ("settings_effective", "settings, written by a person"),
+    ("settings_get", "one Field per setting, a fixed set"),
     ("sink_list", "Config, written by a person"),
     ("tag_list", "one Title"),
     ("title_get", "one Title"),

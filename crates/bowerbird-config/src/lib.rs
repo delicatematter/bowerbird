@@ -12,8 +12,8 @@ mod text_diff;
 
 pub use config::{
     Applied, Change, Config, ConfigError, Item, ItemError, KindItems, KindReceiver, Plan,
-    PlannedChange,
+    PlannedChange, Saved,
 };
 pub use config_settings::ConfigSettings;
 pub use diff::FieldDiff;
-pub use operations::register;
+pub use operations::{register, register_save};

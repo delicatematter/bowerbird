@@ -6,7 +6,15 @@ const CHANGE = "bowerbird:navigate";
 // Ours: the browser restores before a page has drawn what it had.
 history.scrollRestoration = "manual";
 
+/** Asked before leaving by a link: false stays. One at a time, set by a page with unsaved changes. */
+let leaving: (() => boolean) | null = null;
+
+export function setLeaveGuard(guard: (() => boolean) | null) {
+  leaving = guard;
+}
+
 export function navigate(to: string) {
+  if (leaving && !leaving()) return;
   // Back to this entry returns to where the person was.
   history.replaceState({ scroll: window.scrollY }, "");
   history.pushState(null, "", to);

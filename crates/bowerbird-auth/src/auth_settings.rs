@@ -33,6 +33,12 @@ impl Default for AuthSettings {
 
 impl SettingsSection for AuthSettings {
     const KEY: &'static str = "auth";
+    const LOCKED: &'static [(&'static str, &'static str)] = &[
+        ("password", "could lock everyone out"),
+        ("oidc", "could lock everyone out"),
+        ("public_url", "could lock everyone out"),
+        ("seed", "signs in without a password"),
+    ];
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

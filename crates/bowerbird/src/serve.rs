@@ -42,6 +42,7 @@ impl Default for ServeSettings {
 
 impl SettingsSection for ServeSettings {
     const KEY: &'static str = "serve";
+    const LOCKED: &'static [(&'static str, &'static str)] = &[("listen", "could leave no way in")];
 }
 
 /// What runs in the background while `serve` does.

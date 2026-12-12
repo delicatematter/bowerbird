@@ -49,6 +49,10 @@ impl Default for DownloadSettings {
 
 impl SettingsSection for DownloadSettings {
     const KEY: &'static str = "downloads";
+
+    fn validate(&self) -> Vec<ValidationError> {
+        self.invalid()
+    }
 }
 
 impl DownloadSettings {
@@ -63,8 +67,7 @@ impl DownloadSettings {
         Duration::try_from_secs_f64(self.give_up_after_minutes * 60.0).unwrap_or(Duration::MAX)
     }
 
-    /// Settings sections have no validate hook, so `main.rs` calls this at startup.
-    pub fn validate(&self) -> Vec<ValidationError> {
+    fn invalid(&self) -> Vec<ValidationError> {
         let positive = |value: f64| value.is_finite() && value > 0.0;
         let checks = [
             (

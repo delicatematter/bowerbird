@@ -68,8 +68,7 @@ impl IndexerSettings {
         i64::from(self.seen_days) * 86_400
     }
 
-    /// Settings sections have no validate hook, so `main.rs` calls this at startup.
-    pub fn validate(&self) -> Vec<ValidationError> {
+    fn invalid(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         for (key, value, zero) in [
             ("comb_per_hour", self.comb_per_hour, true),
@@ -114,6 +113,10 @@ fn seconds(seconds: f64) -> i64 {
 
 impl SettingsSection for IndexerSettings {
     const KEY: &'static str = "indexers";
+
+    fn validate(&self) -> Vec<ValidationError> {
+        self.invalid()
+    }
     const MOVED: &'static [(&'static str, &'static str)] = &[
         (
             "feed_interval_minutes",

@@ -1,21 +1,55 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Registry, RegistryError};
+use bowerbird_core::{
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::saved::{SaveError, SavedSettings, SettingsView};
 use crate::{Effective, Origin};
 
-/// Register last: `effective` comes from [`crate::Settings::finish`], after every crate
-/// claimed its section.
-pub fn register(registry: &mut Registry, effective: Effective) -> Result<(), RegistryError> {
-    let effective = Arc::new(effective);
+/// Register last: `saved` holds what [`crate::Settings::finish`] gave, after every crate
+/// claimed its section. `settings_save` is `bowerbird-config`'s: one save covers both.
+pub fn register(registry: &mut Registry, saved: &Arc<SavedSettings>) -> Result<(), RegistryError> {
+    let effective = Arc::new(saved.running().clone());
     registry
         .register(SettingsSchema(Arc::clone(&effective)))?
-        .register(SettingsEffective(effective))?;
+        .register(SettingsEffective(effective))?
+        .register(SettingsGet(Arc::clone(saved)))?;
     Ok(())
+}
+
+impl From<SaveError> for OperationError {
+    fn from(error: SaveError) -> Self {
+        match error {
+            SaveError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
+                .with_hint("read settings_get again and save once more"),
+            SaveError::NoFile | SaveError::Io { .. } => {
+                Self::new(ErrorKind::Unavailable, error.to_string())
+                    .with_hint("check that paths.data_dir exists and is writable")
+            }
+            SaveError::Serialize(_) | SaveError::Poisoned => {
+                Self::new(ErrorKind::Internal, error.to_string())
+            }
+        }
+    }
+}
+
+pub struct SettingsGet(pub Arc<SavedSettings>);
+
+impl Operation for SettingsGet {
+    const NAME: &'static str = "settings_get";
+    const DESCRIPTION: &'static str = "Every setting as a Field (its YAML key, shape, default, choices or range, and whether it is locked or waits for a restart), with the values the next start reads, where each came from, and the keys saved since this process started. Change them with settings_save.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = SettingsView;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<SettingsView, OperationError> {
+        Ok(self.0.view()?)
+    }
 }
 
 pub struct SettingsSchema(Arc<Effective>);

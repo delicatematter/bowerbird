@@ -12,7 +12,7 @@ use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
     ValidationError,
 };
-use bowerbird_settings::SecretRef;
+use bowerbird_settings::{Prepared, SaveError, SavedSettings, SecretRef};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -51,6 +51,8 @@ pub enum ConfigError {
     Serialize(String),
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error(transparent)]
+    Settings(#[from] SaveError),
 }
 
 fn describe(errors: &[ItemError]) -> String {
@@ -75,6 +77,7 @@ impl From<ConfigError> for OperationError {
             ConfigError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
                 .with_hint("check that the config directory in settings exists and is writable"),
             ConfigError::Store(error) => error.into(),
+            ConfigError::Settings(error) => error.into(),
             ConfigError::Duplicate(_) | ConfigError::Serialize(_) => {
                 Self::new(ErrorKind::Internal, error.to_string())
             }
@@ -150,6 +153,15 @@ pub struct Applied {
     /// The `config_applied` Event in the event log; absent when nothing changed.
     pub event_id: Option<EventId>,
     pub changes: Vec<PlannedChange>,
+}
+
+/// What [`Config::save`] wrote.
+#[derive(Debug)]
+pub struct Saved {
+    /// `None` when it had no Config changes.
+    pub applied: Option<Applied>,
+    /// The settings keys saved.
+    pub settings: Vec<String>,
 }
 
 /// One file as it is on disk.
@@ -389,6 +401,65 @@ impl Config {
         self.store
             .call(move |connection| Ok(config.apply_blocking(connection, changes, &base, by)))
             .await?
+    }
+
+    /// Applies `changes` and then writes the settings `prepared` checked, inside the
+    /// store's call as [`Self::apply`] is. Check both first: an error in either would
+    /// otherwise leave the other written.
+    pub async fn save(
+        &self,
+        changes: Vec<Change>,
+        settings: Arc<SavedSettings>,
+        prepared: Option<Prepared>,
+        by: &Caller,
+    ) -> Result<Saved, ConfigError> {
+        let config = self.clone();
+        let by = by.to_string();
+        self.store
+            .call(move |connection| {
+                Ok(config.save_blocking(connection, changes, &settings, prepared, by))
+            })
+            .await?
+    }
+
+    fn save_blocking(
+        &self,
+        connection: &mut Connection,
+        changes: Vec<Change>,
+        settings: &SavedSettings,
+        prepared: Option<Prepared>,
+        by: String,
+    ) -> Result<Saved, ConfigError> {
+        // Saves run one at a time inside the store's call, so what passes here still
+        // holds at the commit below: Config is never applied for settings that then fail.
+        if let Some(prepared) = &prepared {
+            settings.can_commit(prepared)?;
+        }
+        let applied = if changes.is_empty() {
+            None
+        } else {
+            let base = self.plan(changes.clone())?.base;
+            Some(self.apply_blocking(connection, changes, &base, by.clone())?)
+        };
+        let Some(prepared) = prepared else {
+            return Ok(Saved {
+                applied,
+                settings: Vec::new(),
+            });
+        };
+        let keys = settings.commit(prepared)?;
+        let transaction = connection.transaction().map_err(StoreError::from)?;
+        let event = Event::SettingsSaved {
+            by,
+            keys: keys.clone(),
+        };
+        let logged = event_log::append(&transaction, &event)?;
+        transaction.commit().map_err(StoreError::from)?;
+        self.bus.publish(logged);
+        Ok(Saved {
+            applied,
+            settings: keys,
+        })
     }
 
     fn apply_blocking(

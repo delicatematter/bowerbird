@@ -1,0 +1,574 @@
+// Inputs drawn from a Field (settings_get, config_schema), so no page names a key. A page's
+// edits wait in one Draft until its Save sends them all in one settings_save.
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { call, type OperationError } from "./api";
+import { ErrorBox, announceChange, toOperationError } from "./common";
+import { setLeaveGuard } from "./router";
+import type { Field, SaveFieldError, SettingsSaveOutput } from "./types";
+import { sizeLabel } from "./words";
+
+/** The value under a dotted `key`; `""` is `tree` itself. */
+export function at(tree: unknown, key: string): unknown {
+  if (key === "") return tree;
+  let value = tree;
+  for (const part of key.split(".")) {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+    value = (value as Record<string, unknown>)[part];
+  }
+  return value;
+}
+
+/** `tree` with `value` under `key`, copying only the mappings on the way. */
+export function withAt(tree: unknown, key: string, value: unknown): unknown {
+  if (key === "") return value;
+  const [head, ...rest] = key.split(".");
+  const map = tree !== null && typeof tree === "object" && !Array.isArray(tree) ? (tree as Record<string, unknown>) : {};
+  return { ...map, [head]: withAt(map[head], rest.join("."), value) };
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+/** Equal as values: key order and a missing key against null do not count. */
+export const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
+
+const lastKey = (key: string) => key.slice(key.lastIndexOf(".") + 1);
+
+// ---- The Draft: every unsaved edit on a page.
+
+type ItemDraft = { kind: string; id: string; item: unknown };
+
+type Draft = {
+  /** Settings by dotted key; a key's draft covers every key under it. */
+  settings: Record<string, unknown>;
+  /** Whole Config items by `kind/id`; null deletes. */
+  items: Record<string, ItemDraft>;
+  errors: SaveFieldError[];
+  setSetting: (key: string, value: unknown, original: unknown) => void;
+  setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
+};
+
+const DraftContext = createContext<Draft | null>(null);
+
+export function useDraft(): Draft {
+  const draft = useContext(DraftContext);
+  if (!draft) throw new Error("useDraft outside DraftProvider");
+  return draft;
+}
+
+const LEAVE = "Leave without saving?";
+
+/** Holds one page's edits, and its Save buttons at the top right and at the bottom. */
+export function DraftProvider({ children }: { children: ReactNode }) {
+  const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [items, setItems] = useState<Record<string, ItemDraft>>({});
+  const [errors, setErrors] = useState<SaveFieldError[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<OperationError>();
+  const changes = Object.keys(settings).length + Object.keys(items).length;
+
+  useEffect(() => {
+    if (changes === 0) return;
+    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", unload);
+    setLeaveGuard(() => window.confirm(LEAVE));
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      setLeaveGuard(null);
+    };
+  }, [changes]);
+
+  const setSetting = (key: string, value: unknown, original: unknown) =>
+    setSettings((draft) => {
+      const next = { ...draft };
+      const above = Object.keys(next).find((k) => key.startsWith(`${k}.`));
+      if (above) {
+        next[above] = withAt(next[above], key.slice(above.length + 1), value);
+        return next;
+      }
+      for (const k of Object.keys(next)) if (k.startsWith(`${key}.`)) delete next[k];
+      if (same(value, original)) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+
+  const setItem = (kind: string, id: string, item: unknown, original: unknown) =>
+    setItems((draft) => {
+      const next = { ...draft };
+      const name = `${kind}/${id}`;
+      if (original !== undefined && same(item, original)) delete next[name];
+      else next[name] = { kind, id, item };
+      return next;
+    });
+
+  const save = () => {
+    setSaving(true);
+    setFailed(undefined);
+    const config = Object.values(items).map(({ kind, id, item }) => ({ kind, id, item }));
+    call<SettingsSaveOutput>("settings_save", { values: settings, config })
+      .then((saved) => {
+        setErrors(saved.errors);
+        if (saved.errors.length === 0) {
+          setSettings({});
+          setItems({});
+          announceChange();
+        }
+      })
+      .catch((error: unknown) => setFailed(toOperationError(error)))
+      .finally(() => setSaving(false));
+  };
+
+  const bar = (where: string) =>
+    changes > 0 && (
+      <div className={`save-bar ${where}`}>
+        <span className="changed-count">{changes} changed</span>
+        <button type="button" className="primary" disabled={saving} onClick={save}>
+          Save
+        </button>
+      </div>
+    );
+
+  return (
+    <DraftContext.Provider value={{ settings, items, errors, setSetting, setItem }}>
+      {bar("top")}
+      {failed && <ErrorBox error={failed} />}
+      {children}
+      {errors.length > 0 && <p className="trouble">{errors.length} not saved</p>}
+      {bar("bottom")}
+    </DraftContext.Provider>
+  );
+}
+
+// ---- One editor per Field.
+
+/** How an editor reads and writes values by a Field's key, and what it shows beside one. */
+export type Access = {
+  read: (key: string) => { value: unknown; original: unknown };
+  write: (key: string, value: unknown) => void;
+  errorOf: (key: string) => string | undefined;
+  /** Origin, restart: values beside the input. */
+  note?: (field: Field) => ReactNode;
+  /** Whether to draw a Field: a page draws only the keys it holds. */
+  shows?: (field: Field) => boolean;
+  disabled?: boolean;
+};
+
+/** A Field and everything under it, labelled with its YAML key. */
+export function FieldEditor({ field, access, label }: { field: Field; access: Access; label?: string }) {
+  if (access.shows && !access.shows(field)) return null;
+  const name = label ?? lastKey(field.key);
+  const read = access.read(field.key);
+  // A key left out holds its default, so the input shows that and not unset.
+  const fallback = (v: unknown) => (v === undefined && field.default != null ? field.default : v);
+  const value = fallback(read.value);
+  const original = fallback(read.original);
+  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} />;
+  const changed = !same(value, original);
+  const disabled = access.disabled || field.locked != null;
+  const error = access.errorOf(field.key);
+  return (
+    <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
+      <span className="field-key">
+        <code>{name}</code>
+        {changed && <ChangedMark />}
+      </span>
+      <div className="field-value">
+        <Input field={field} value={value} disabled={disabled} label={field.key} onChange={(v) => access.write(field.key, v)} />
+        {simple(field) && (!field.required || field.default != null) && (
+          <ResetButton field={field} value={value} disabled={disabled} onReset={() => access.write(field.key, field.default ?? null)} />
+        )}
+        {field.locked && (
+          <span className="pill pill-off" title={field.locked}>
+            locked
+          </span>
+        )}
+        {access.note?.(field)}
+        {error && <span className="field-error">{error}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ChangedMark() {
+  return (
+    <span className="changed-mark" title="changed">
+      ●<span className="visually-hidden"> changed</span>
+    </span>
+  );
+}
+
+const simple = (field: Field) => ["text", "integer", "number", "choice", "switch"].includes(field.shape);
+
+function ResetButton(props: { field: Field; value: unknown; disabled: boolean; onReset: () => void }) {
+  const fallback = props.field.default ?? null;
+  const shown = fallback === null ? "unset" : String(fallback);
+  return (
+    <button
+      type="button"
+      className="reset"
+      aria-label={`Reset ${props.field.key} to default`}
+      title={`default: ${shown}`}
+      disabled={props.disabled || same(props.value, fallback)}
+      onClick={props.onReset}
+    >
+      ↺
+    </button>
+  );
+}
+
+function Group({ field, access, name, value }: { field: Field; access: Access; name: string; value: unknown }) {
+  const unset = value === null || value === undefined;
+  const disabled = access.disabled || field.locked != null;
+  return (
+    <fieldset className="field-group" data-key={field.key}>
+      <legend>
+        <code>{name}:</code>
+        {field.nullable && (
+          <button
+            type="button"
+            className="link"
+            disabled={disabled}
+            onClick={() => access.write(field.key, unset ? defaults(field) : null)}
+          >
+            {unset ? "Set" : "Unset"}
+          </button>
+        )}
+        {field.locked && (
+          <span className="pill pill-off" title={field.locked}>
+            locked
+          </span>
+        )}
+      </legend>
+      {unset ? (
+        <span className="muted">not set</span>
+      ) : (
+        field.fields.map((child) => <FieldEditor key={child.key} field={child} access={access} />)
+      )}
+    </fieldset>
+  );
+}
+
+/** A new value for `field`: its default, else each key's default, else empty. */
+export function defaults(field: Field): unknown {
+  if (field.default !== null && field.default !== undefined) return field.default;
+  switch (field.shape) {
+    case "group": {
+      const out: Record<string, unknown> = {};
+      for (const child of field.fields) {
+        const value = defaults(child);
+        if (value !== null || child.required) out[lastKey(child.key)] = value;
+      }
+      return out;
+    }
+    case "text":
+      return field.nullable ? null : "";
+    case "integer":
+    case "number":
+      return field.nullable ? null : (field.minimum ?? 0);
+    case "switch":
+      return field.nullable ? null : false;
+    case "choice":
+      return field.nullable ? null : (field.choices[0] ?? "");
+    case "secret":
+      return field.nullable ? null : { env: "" };
+    case "list":
+      return [];
+    case "map":
+      return {};
+    default:
+      return null;
+  }
+}
+
+const UNIT = /_(ms|seconds|minutes|hours|days|bytes|percent)$|_per_(minute|hour)$|^per_(minute|hour)$/;
+
+function unitOf(key: string): string | undefined {
+  const match = UNIT.exec(lastKey(key));
+  if (!match) return undefined;
+  if (lastKey(key).endsWith("_gb_per_hour")) return "GB/h";
+  if (match[2] || match[3]) return `per ${match[2] ?? match[3]}`;
+  return match[1] === "percent" ? "%" : match[1];
+}
+
+/** The input for one value; `label` names it for a screen reader. */
+function Input(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const { field, value, disabled, label, onChange } = props;
+  switch (field.shape) {
+    case "text": {
+      const text = typeof value === "string" ? value : "";
+      const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
+      const set = (next: string) => onChange(next === "" && field.nullable ? null : next);
+      return text.includes("\n") ? (
+        <textarea aria-label={label} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
+      ) : (
+        <input type="text" aria-label={label} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
+      );
+    }
+    case "integer":
+    case "number":
+      return <NumberInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+    case "switch":
+      return (
+        <label className="switch">
+          <input type="checkbox" role="switch" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+          <span>{value === true ? "on" : value === false ? "off" : "unset"}</span>
+        </label>
+      );
+    case "choice":
+      return (
+        <select aria-label={label} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
+          {(field.nullable || typeof value !== "string") && <option value="">unset</option>}
+          {field.choices.map((choice) => (
+            <option key={choice} value={choice}>
+              {choice}
+            </option>
+          ))}
+        </select>
+      );
+    case "secret":
+      return <SecretInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+    case "list":
+      return <ListInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+    case "map":
+      return <MapInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+    case "group":
+      return <ItemEditor field={field} value={value} disabled={disabled} onChange={onChange} />;
+    default:
+      return <AnyInput value={value} disabled={disabled} label={label} onChange={onChange} />;
+  }
+}
+
+function NumberInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const { field, value, onChange } = props;
+  const [text, setText] = useState(value == null ? "" : String(value));
+  // A value set from outside, by a reset or a reload, replaces what was typed.
+  useEffect(() => {
+    if (Number(text) !== value || (text === "" && value != null)) setText(value == null ? "" : String(value));
+  }, [value]);
+  const unit = unitOf(field.key);
+  return (
+    <span className="number">
+      <input
+        type="number"
+        aria-label={props.label}
+        value={text}
+        min={field.minimum ?? undefined}
+        max={field.maximum ?? undefined}
+        step={field.shape === "integer" ? 1 : "any"}
+        placeholder={typeof field.default === "number" ? String(field.default) : field.nullable ? "unset" : undefined}
+        disabled={props.disabled}
+        onChange={(event) => {
+          setText(event.target.value);
+          const raw = event.target.value.trim();
+          onChange(raw === "" ? null : Number(raw));
+        }}
+      />
+      {unit && <span className="muted">{unit}</span>}
+      {unit === "bytes" && typeof value === "number" && <span className="muted">{sizeLabel(value)}</span>}
+    </span>
+  );
+}
+
+function SecretInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const reference = props.value !== null && typeof props.value === "object" ? (props.value as Record<string, unknown>) : {};
+  const kind = "file" in reference ? "file" : "env" in reference ? "env" : "";
+  const name = typeof reference[kind] === "string" ? (reference[kind] as string) : "";
+  return (
+    <span className="secret">
+      <select
+        aria-label={`${props.label} from`}
+        value={kind}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.target.value === "" ? null : { [e.target.value]: name })}
+      >
+        {(props.field.nullable || kind === "") && <option value="">unset</option>}
+        <option value="env">env</option>
+        <option value="file">file</option>
+      </select>
+      {kind !== "" && (
+        <input
+          type="text"
+          aria-label={`${props.label} ${kind}`}
+          value={name}
+          placeholder={kind === "env" ? "NAME" : "/path"}
+          disabled={props.disabled}
+          onChange={(e) => props.onChange({ [kind]: e.target.value })}
+        />
+      )}
+    </span>
+  );
+}
+
+const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret"].includes(field.shape);
+
+function ListInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const items = Array.isArray(props.value) ? props.value : [];
+  const item = props.field.item;
+  if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
+    return <AnyInput value={props.value} disabled={props.disabled} label={props.label} onChange={props.onChange} />;
+  }
+  const set = (index: number, next: unknown) => props.onChange(items.map((old, i) => (i === index ? next : old)));
+  const remove = (index: number) => props.onChange(items.filter((_, i) => i !== index));
+  const add = <AddButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange([...items, defaults(item)])} />;
+  if (item.shape === "group") {
+    return (
+      <div className="table-scroll">
+        <table className="list rows">
+          <thead>
+            <tr>
+              {item.fields.map((column) => (
+                <th key={column.key}>
+                  <code>{column.key}</code>
+                </th>
+              ))}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row, index) => (
+              <tr key={index}>
+                {item.fields.map((column) => (
+                  <td key={column.key}>
+                    <Input
+                      field={column}
+                      value={at(row, column.key)}
+                      disabled={props.disabled}
+                      label={`${props.label} ${index + 1} ${column.key}`}
+                      onChange={(v) => set(index, withAt(row, column.key, v))}
+                    />
+                  </td>
+                ))}
+                <td>
+                  <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {add}
+      </div>
+    );
+  }
+  return (
+    <div className="list-input">
+      {items.map((entry, index) => (
+        <span key={index} className="list-row">
+          <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
+          <RemoveButton label={`${props.label} ${index + 1}`} disabled={props.disabled} onRemove={() => remove(index)} />
+        </span>
+      ))}
+      {add}
+    </div>
+  );
+}
+
+function MapInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const map = props.value !== null && typeof props.value === "object" && !Array.isArray(props.value) ? (props.value as Record<string, unknown>) : {};
+  const [adding, setAdding] = useState("");
+  const item = props.field.item;
+  if (!item) return <AnyInput value={props.value} disabled={props.disabled} label={props.label} onChange={props.onChange} />;
+  const entries = Object.entries(map);
+  const rename = (from: string, to: string) =>
+    props.onChange(Object.fromEntries(entries.map(([key, value]) => [key === from ? to : key, value])));
+  const add = () => {
+    const key = adding.trim();
+    if (!key || key in map) return;
+    props.onChange({ ...map, [key]: defaults(item) });
+    setAdding("");
+  };
+  return (
+    <div className="map-input">
+      {entries.map(([key, value], index) => (
+        <div key={index} className="map-row">
+          <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
+          <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} onChange={(v) => props.onChange({ ...map, [key]: v })} />
+          <RemoveButton
+            label={`${props.label}.${key}`}
+            disabled={props.disabled}
+            onRemove={() => props.onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))}
+          />
+        </div>
+      ))}
+      <span className="map-row">
+        <input type="text" className="map-key" aria-label={`${props.label} new key`} placeholder="key" value={adding} disabled={props.disabled} onChange={(e) => setAdding(e.target.value)} />
+        <button type="button" disabled={props.disabled || adding.trim() === "" || adding.trim() in map} onClick={add}>
+          Add
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** A group inside a list row or a map entry: its keys under it, saved with the whole. */
+function ItemEditor(props: { field: Field; value: unknown; disabled: boolean; onChange: (value: unknown) => void }) {
+  const access: Access = {
+    read: (key) => ({ value: at(props.value, key), original: at(props.value, key) }),
+    write: (key, v) => props.onChange(withAt(props.value, key, v)),
+    errorOf: () => undefined,
+    disabled: props.disabled,
+  };
+  return (
+    <div className="item-editor">
+      {props.field.fields.map((child) => (
+        <FieldEditor key={child.key} field={child} access={access} />
+      ))}
+    </div>
+  );
+}
+
+/** What no other input can say, as JSON. */
+function AnyInput(props: { value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+  const shown = JSON.stringify(props.value ?? null, null, 2);
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState(false);
+  useEffect(() => {
+    setText(shown);
+    setBad(false);
+  }, [shown]);
+  return (
+    <span className="any-input">
+      <textarea
+        aria-label={props.label}
+        value={text}
+        rows={Math.min(16, text.split("\n").length)}
+        disabled={props.disabled}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          try {
+            props.onChange(JSON.parse(text));
+            setBad(false);
+          } catch {
+            setBad(true);
+          }
+        }}
+      />
+      {bad && <span className="field-error">not JSON</span>}
+    </span>
+  );
+}
+
+function AddButton(props: { label: string; disabled: boolean; onAdd: () => void }) {
+  return (
+    <button type="button" aria-label={`Add to ${props.label}`} disabled={props.disabled} onClick={props.onAdd}>
+      Add
+    </button>
+  );
+}
+
+function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
+  const id = useId();
+  return (
+    <button type="button" id={id} className="remove" aria-label={`Remove ${props.label}`} title="Remove" disabled={props.disabled} onClick={props.onRemove}>
+      ×
+    </button>
+  );
+}

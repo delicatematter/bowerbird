@@ -39,6 +39,10 @@ const WRITES: &[(&str, &str)] = &[
     ("library_ignore", "event library_ignored"),
     ("config_apply", "event config_applied"),
     ("root_add", "event config_applied"),
+    (
+        "settings_save",
+        "event settings_saved; config_applied when it changes Config items",
+    ),
     ("onboarding_skip", "event onboarding_skipped"),
     ("schedule_set", "event schedule_changed"),
     (
