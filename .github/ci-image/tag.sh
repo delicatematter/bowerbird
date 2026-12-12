@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the CI image's tag: a hash of everything that decides what is in it. The image
-# carries it as BOWERBIRD_CI_IMAGE, so ci.yml can tell when its pinned image is stale.
+# carries it as CI_IMAGE_TAG, so ci.yml can tell when its pinned image is stale.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 {

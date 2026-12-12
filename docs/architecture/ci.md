@@ -20,10 +20,16 @@
 **Revisit if:** server runs a registry mirror or a crate cache; then point the job at it.
 
 ### Rebuilding the image is part of the PR that changes it
-**Chose:** the PR that changes the image's inputs builds it and pins the new `tag@digest` by hand; a stale pin fails CI. (`BOWERBIRD_CI_IMAGE` in the image is a CI marker, not a Bowerbird setting.)
+**Chose:** the PR that changes the image's inputs builds it and pins the new `tag@digest` by hand; a stale pin fails CI.
 **Over:** the workflow committing the new digest itself (every change is a PR), or a floating tag (runs would not be reproducible).
-**Because:** a pinned digest makes a run repeatable, and the check makes a stale pin loud instead of silently re-downloading the toolchain. Every push to such a PR rebuilds and moves the tag; any of those digests is fine to pin, since the digest is what ci.yml runs.
+**Because:** a pinned digest makes a run repeatable, and the check makes a stale pin loud instead of silently re-downloading the toolchain.
 **Revisit if:** bumps get frequent enough that a bot opening the pin PR pays.
+
+### A published tag is not rebuilt
+**Chose:** ci-image.yml asks ghcr.io whether the tag exists and, if so, prints its digest and stops. `workflow_dispatch` always rebuilds.
+**Over:** rebuilding on every push to a PR that touches the inputs.
+**Because:** a rebuild holds one of server's runner slots for ~4 minutes and moves the tag off the digest the PR already pinned. The base image has no crane, so the check is curl against the registry's token endpoint.
+**Revisit if:** the build becomes reproducible, so a rebuild yields the same digest.
 
 ### GitHub's cache for Rust builds, one entry per job
 **Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job before each main run.

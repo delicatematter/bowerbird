@@ -36,7 +36,7 @@ jobs:
     # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
     # crane assembles and pushes the image.
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:952368defe2e9a6d@sha256:da88187be9e87d5d03da2985d4e02f1d0b67cc296f26b442cc8dd558d32bb0e5
+      image: ghcr.io/delicatematter/bowerbird-ci:c8246aee031a0b74@sha256:c51ec2603224b59e578b0a9aca54f960768450cb5e041d66cef16eec1e371f28
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

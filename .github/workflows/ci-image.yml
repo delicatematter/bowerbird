@@ -1,8 +1,8 @@
 name: ci-image
 
-# Publishes ghcr.io/delicatematter/bowerbird-ci:<tag.sh>, the job container of ci.yml and
-# image.yml: the runner image with the toolchain baked in. Built by the PR that changes its
-# inputs; that PR then pins the new digest (docs/architecture/ci.md).
+# Publishes the CI image, ghcr.io/delicatematter/bowerbird-ci:<tag.sh>: the runner image with
+# the toolchain baked in, the job container of ci.yml and image.yml. The PR that changes its
+# inputs builds it and pins the digest (docs/architecture/ci.md).
 on:
   pull_request:
     paths:
@@ -27,7 +27,7 @@ env:
 
 jobs:
   image:
-    name: CI job image
+    name: CI image
     runs-on: server
     timeout-minutes: 30
     container:
@@ -38,10 +38,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The first build of a tag is the one that stays: a PR may already pin its digest.
+      # workflow_dispatch rebuilds anyway.
+      - name: skip if the tag is published
+        id: published
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(.github/ci-image/tag.sh)
+          repo=${IMAGE#ghcr.io/}
+          token=$(curl -fsS -u "$GITHUB_ACTOR:$GHCR_TOKEN" "https://ghcr.io/token?scope=repository:$repo:pull" \
+            | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+          status=$(curl -sS -I -o /dev/null -D "$RUNNER_TEMP/head" -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/$repo/manifests/$tag")
+          case $status in
+            404) echo "$IMAGE:$tag is not published yet: building" ;;
+            200)
+              digest=$(tr -d '\r' < "$RUNNER_TEMP/head" | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p')
+              [ -n "$digest" ] || { echo "::error::HEAD $IMAGE:$tag answered 200 without a digest"; exit 1; }
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+              echo "Image: $IMAGE:$tag@$digest (published already, not rebuilt)" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::HEAD $IMAGE:$tag answered $status"; exit 1 ;;
+          esac
+
       # No Docker: install into this container, then take every file the install created or
       # changed as one layer on top of BASE. -cnewer, not -newer: dpkg and tar keep the
       # packaged mtimes.
       - name: install
+        if: ${{ !steps.published.outputs.digest }}
         run: |
           sudo touch "$RUNNER_TEMP/before"
           sleep 1
@@ -59,6 +86,7 @@ jobs:
       # Assembled in a registry inside the job and only copied to ghcr.io: ghcr.io may not
       # serve a manifest right after it is pushed (image.yml has the same note).
       - name: push
+        if: ${{ !steps.published.outputs.digest }}
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -73,7 +101,7 @@ jobs:
             --env RUSTUP_HOME=/usr/local/rustup \
             --env CARGO_HOME=/usr/local/cargo \
             --env PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            --env BOWERBIRD_CI_IMAGE="$tag" \
+            --env CI_IMAGE_TAG="$tag" \
             -l org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             -l org.opencontainers.image.revision="$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
