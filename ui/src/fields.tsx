@@ -48,7 +48,7 @@ const lastKey = (key: string) => key.slice(key.lastIndexOf(".") + 1);
 type ItemDraft = { kind: string; id: string; item: unknown };
 
 type Draft = {
-  /** Settings by dotted key; a key's draft covers every key under it. */
+  /** Settings by dotted key; a key's draft covers every key under it. Undefined resets it. */
   settings: Record<string, unknown>;
   /** Whole Config items by `kind/id`; null deletes. */
   items: Record<string, ItemDraft>;
@@ -96,7 +96,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
         return next;
       }
       for (const k of Object.keys(next)) if (k.startsWith(`${key}.`)) delete next[k];
-      if (same(value, original)) delete next[key];
+      if (value === undefined ? original === undefined : same(value, original)) delete next[key];
       else next[key] = value;
       return next;
     });
@@ -114,7 +114,9 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     setSaving(true);
     setFailed(undefined);
     const config = Object.values(items).map(({ kind, id, item }) => ({ kind, id, item }));
-    call<SettingsSaveOutput>("settings_save", { values: settings, config })
+    const values = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
+    const reset = Object.keys(settings).filter((key) => settings[key] === undefined);
+    call<SettingsSaveOutput>("settings_save", { values, reset, config })
       .then((saved) => {
         setErrors(saved.errors);
         if (saved.errors.length === 0) {
@@ -153,7 +155,10 @@ export function DraftProvider({ children }: { children: ReactNode }) {
 /** How an editor reads and writes values by a Field's key, and what it shows beside one. */
 export type Access = {
   read: (key: string) => { value: unknown; original: unknown };
+  /** `undefined` drops the key, so it follows its default. */
   write: (key: string, value: unknown) => void;
+  /** Stored, even if equal to its default: a reset still has something to remove. */
+  pinned?: (key: string) => boolean;
   errorOf: (key: string) => string | undefined;
   /** Origin, restart: values beside the input. */
   note?: (field: Field) => ReactNode;
@@ -184,7 +189,7 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
       <div className="field-value">
         <Input field={field} value={value} disabled={disabled} label={field.key} onChange={(v) => access.write(field.key, v)} />
         {simple(field) && (!field.required || field.default != null) && (
-          <ResetButton field={field} value={value} disabled={disabled} onReset={() => access.write(field.key, field.default ?? null)} />
+          <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {field.locked && (
           <span className="pill pill-off" title={field.locked}>
@@ -208,7 +213,7 @@ function ChangedMark() {
 
 const simple = (field: Field) => ["text", "integer", "number", "choice", "switch"].includes(field.shape);
 
-function ResetButton(props: { field: Field; value: unknown; disabled: boolean; onReset: () => void }) {
+function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
   const fallback = props.field.default ?? null;
   const shown = fallback === null ? "unset" : String(fallback);
   return (
@@ -217,7 +222,7 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; o
       className="reset"
       aria-label={`Reset ${props.field.key} to default`}
       title={`default: ${shown}`}
-      disabled={props.disabled || same(props.value, fallback)}
+      disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
       onClick={props.onReset}
     >
       ↺

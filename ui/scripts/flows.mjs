@@ -521,6 +521,8 @@ async function main() {
     await one.until("the reset saved", "!document.querySelector('.save-bar')");
     const urlField = (await one.call("settings_get")).fields.find((f) => f.key === "radarr_metadata").fields.find((f) => f.key === "radarr_metadata.url");
     check(at((await one.call("settings_get")).values, "radarr_metadata.url") === urlField.default, `reset returns ${urlField.default}`);
+    const origins = (await one.call("settings_get")).origins;
+    check(!("radarr_metadata.url" in origins), `reset leaves no saved value: ${origins["radarr_metadata.url"]}`);
     await one.call("settings_save", { values: Object.fromEntries(edits.map((edit) => [edit.key, at(unsaved, edit.key)])) });
 
     await one.load("/settings/indexers");
@@ -536,6 +538,13 @@ async function main() {
     const indexers = await one.call("config_list", { kind: "indexer" });
     const stubs = indexers.kinds[0].items.find((item) => item.id === "stubs");
     check(stubs.item.max_pages === 4 && stubs.errors.length === 0, "an Indexer's key edited as a field is applied");
+    const maxPagesReset = `[data-item="indexer/stubs"] [data-key="max_pages"] button.reset`;
+    await one.until("max_pages' reset button", `!!document.querySelector('${maxPagesReset}') && !document.querySelector('${maxPagesReset}').disabled`);
+    await one.evaluate(`document.querySelector('${maxPagesReset}').click()`);
+    await one.evaluate("document.querySelector('.save-bar.top button.primary').click()");
+    await one.until("the Indexer's reset saved", "!document.querySelector('.save-bar')");
+    const resetItem = (await one.call("config_get", { kind: "indexer", id: "stubs" })).item;
+    check(!("max_pages" in resetItem), `an Indexer's reset key leaves its file: max_pages ${resetItem.max_pages}`);
     await one.call("settings_save", { config: [{ kind: "indexer", id: "stubs", item: indexerBefore }] });
 
     // Keys, on a phone-wide window.

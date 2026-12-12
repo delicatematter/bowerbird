@@ -61,7 +61,9 @@ function Values({ page }: { page: SettingsPage }) {
   };
   const access: Access = {
     read,
-    write: (key, value) => draft.setSetting(key, value, at(values, key)),
+    // A key with no origin holds its default, so a reset of it is no change.
+    write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
+    pinned: (key) => !!origins[key]?.startsWith("saved ") && !(key in draft.settings),
     errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
     shows: (field) => homedOn(field, page),
     note: (field) => (
@@ -220,6 +222,7 @@ function ItemPanel(props: {
   const access: Access = {
     read: (key) => ({ value: at(item, key), original: at(original, key) }),
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
+    pinned: (key) => at(item, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
   };
   const remove = () => {
