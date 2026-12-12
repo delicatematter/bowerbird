@@ -63,7 +63,7 @@
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
 | `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477) |
-| `tracker_two` | `[form, cookie]` | the settings' | by hand (#469) |
+| `tracker_two` | `[form, cookie]` | the settings' | sign-in form recorded; sign-in and search unproven (#469) |
 | `tracker_three` | `[form]` | the settings' | by hand (#470); fetching a Release: #472 |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
