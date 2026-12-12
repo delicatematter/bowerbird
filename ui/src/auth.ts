@@ -4,7 +4,7 @@ import type { User } from "./types";
 
 /** What `GET /auth/session` says; mirrors `SessionState` in crates/bowerbird-auth/src/routes.rs. */
 export type SessionState = {
-  /** No user and no OIDC yet: only setup works. */
+  /** No user yet: only setup, or a first OIDC sign-in, works. */
   setup: boolean;
   /** Email and password sign-in is on. */
   password: boolean;
@@ -33,8 +33,8 @@ async function post(path: string, body?: object): Promise<void> {
   }
 }
 
-export const setup = (email: string, display_name: string, password: string) =>
-  post("/auth/setup", { email, display_name, password });
+/** The display name defaults to the email's local part. */
+export const setup = (email: string, password: string) => post("/auth/setup", { email, password });
 
 export const signIn = (email: string, password: string) => post("/auth/sign-in", { email, password });
 

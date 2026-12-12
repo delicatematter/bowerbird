@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
-import type { Token, TokenAddOutput, TokenListOutput, User } from "../types";
+import { session } from "../auth";
+import type { Token, TokenAddOutput, TokenListOutput, User, UserListOutput } from "../types";
 import { dateLabel } from "../words";
 
-/** Your display name, and your Tokens: create, revoke, the value shown once. */
+/** Your display name, how people sign in and who can, and your Tokens: create, revoke, the value shown once. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
   return (
     <section>
@@ -13,6 +14,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
         <span className="muted">{user.email}</span>
       </div>
       <DisplayName user={user} onChanged={onChanged} />
+      <Users />
       <Tokens />
     </section>
   );
@@ -41,6 +43,53 @@ function DisplayName({ user, onChanged }: { user: User; onChanged: () => void })
       </button>
       {error && <ErrorBox error={error} />}
     </form>
+  );
+}
+
+function Users() {
+  const methods = useLoad("session:methods", session, false);
+  // No Event touches users; `reload` still re-reads.
+  const people = useLoad("user_list", () => call<UserListOutput>("user_list", {}), () => false);
+  return (
+    <>
+      <h2 className="section-head">Sign-in</h2>
+      {methods.status === "ready" && (
+        <p className="muted">
+          People sign in{" "}
+          {[
+            methods.value.password && "with an email and password",
+            methods.value.oidc && `through ${methods.value.oidc} (single sign-on)`,
+          ]
+            .filter(Boolean)
+            .join(", or ")}
+          , as set under <code>auth</code> in the settings file.
+        </p>
+      )}
+      {people.status === "loading" && <Loading />}
+      {people.status === "failed" && <ErrorBox error={people.error} />}
+      {people.status === "ready" && (
+        <table>
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Name</th>
+              <th>Signs in</th>
+              <th>Added</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.value.users.map((person) => (
+              <tr key={person.id}>
+                <td>{person.email}</td>
+                <td>{person.display_name ?? <span className="muted">not chosen yet</span>}</td>
+                <td>{person.password ? "with a password" : "through single sign-on"}</td>
+                <td className="muted">{dateLabel(person.added_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
   );
 }
 

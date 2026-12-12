@@ -12,11 +12,10 @@ pub struct AuthSettings {
     pub public_url: Option<String>,
     /// Sign in with an email and password. Without OIDC this must stay on.
     pub password: bool,
-    /// Sign in through an OpenID Connect provider. Its first sign-in is the first user,
-    /// so no setup step is needed.
+    /// Sign in through an OpenID Connect provider. Until a user exists, its first sign-in
+    /// can also be how setup ends.
     pub oidc: Option<OidcSettings>,
-    /// A user, and optionally a Token, made sure of at every start. For test setups such as
-    /// the playground.
+    /// A user, a Token, or both, made sure of at every start. For tests and scripts.
     pub seed: Option<SeedSettings>,
 }
 
@@ -59,7 +58,10 @@ fn default_provider_name() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SeedSettings {
-    pub email: String,
+    /// The user to make sure of. Without one, no user is seeded, setup still shows, and the
+    /// Token belongs to nobody.
+    #[serde(default)]
+    pub email: Option<String>,
     #[serde(default)]
     pub display_name: Option<String>,
     /// Set as the user's password at every start.

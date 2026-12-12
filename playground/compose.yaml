@@ -46,8 +46,7 @@ services:
       JELLYFIN_API_KEY: any-key
       RADARR_API_KEY: any-key
       SONARR_API_KEY: any-key
-      # Test credentials for the seeded user, not secrets.
-      PLAYGROUND_PASSWORD: playground
+      # The seeded Token: a test value, not a secret.
       PLAYGROUND_TOKEN: bbt_playground-test-token
     volumes:
       - ./settings.yaml:/playground/settings.yaml:ro

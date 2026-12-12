@@ -28,15 +28,18 @@ pub enum Caller {
     Webhook { name: String },
     /// Signed in through a Session or a Token.
     User(UserId),
+    /// The Token of `auth.seed` when it names no User: tests and scripts before setup.
+    Seed,
 }
 
-/// How an Event names who caused it: `local`, `webhook <name>` or a user id.
+/// How an Event names who caused it: `local`, `webhook <name>`, a user id or `seed`.
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Local => f.write_str("local"),
             Self::Webhook { name } => write!(f, "webhook {name}"),
             Self::User(id) => write!(f, "{id}"),
+            Self::Seed => f.write_str("seed"),
         }
     }
 }

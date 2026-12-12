@@ -8,7 +8,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bowerbird_core::{Caller, ErrorKind, OperationError};
+use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -24,9 +24,21 @@ use crate::value::TokenValue;
 /// Keep in step with `bowerbird_ui::SERVER_PREFIXES`.
 pub const AUTH_PATH: &str = "/auth";
 const SESSION_PATH: &str = "/auth/session";
-const SETUP_PATH: &str = "/auth/setup";
+/// The one write anyone may make, and only while no user exists.
+pub const SETUP_PATH: &str = "/auth/setup";
 const SIGN_IN_PATH: &str = "/auth/sign-in";
 const SIGN_OUT_PATH: &str = "/auth/sign-out";
+
+/// Every route that answers without a Session or Token. Only [`SETUP_PATH`] adds anything
+/// but a Session; a test in `bowerbird::serve` holds this list fixed.
+pub const ANONYMOUS_PATHS: &[&str] = &[
+    SESSION_PATH,
+    SETUP_PATH,
+    SIGN_IN_PATH,
+    SIGN_OUT_PATH,
+    oidc::START_PATH,
+    oidc::CALLBACK_PATH,
+];
 /// The UI's sign-in page, where a failed OIDC sign-in lands with `?error=`.
 const SIGN_IN_PAGE: &str = "/sign-in";
 const SESSION_COOKIE: &str = "bowerbird_session";
@@ -52,7 +64,7 @@ pub fn router(auth: Auth) -> Router {
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
     let caller = match credential(request.headers()) {
         Some(credential) => match auth.verify(&credential).await {
-            Ok(Some(user_id)) => Caller::User(user_id),
+            Ok(Some(caller)) => caller,
             Ok(None) => {
                 return refuse(
                     "the credential is unknown, revoked or expired",
@@ -135,7 +147,7 @@ fn session_cookie(auth: &Auth, value: &TokenValue) -> (header::HeaderName, Strin
 /// What the UI needs before it can show anything.
 #[derive(Debug, Serialize)]
 struct SessionState {
-    /// No user exists and OIDC is off: only setup works.
+    /// No user exists: only setup, or a first OIDC sign-in, works.
     setup: bool,
     /// Email and password sign-in is on.
     password: bool,
@@ -151,17 +163,10 @@ async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
         Err(error) => return failure(error.into()),
     };
     let user = match cookie(&headers, SESSION_COOKIE) {
-        Some(value) => {
-            let credential = Credential::Session(TokenValue::new(value));
-            match auth.verify(&credential).await {
-                Ok(Some(user_id)) => match auth.user(user_id).await {
-                    Ok(user) => Some(user),
-                    Err(error) => return failure(error.into()),
-                },
-                Ok(None) => None,
-                Err(error) => return failure(error.into()),
-            }
-        }
+        Some(value) => match auth.session_user(&TokenValue::new(value)).await {
+            Ok(user) => user,
+            Err(error) => return failure(error.into()),
+        },
         None => None,
     };
     let state = SessionState {
@@ -202,7 +207,8 @@ fn signed_in(auth: &Auth, value: &TokenValue) -> Response {
 #[serde(deny_unknown_fields)]
 struct SetupInput {
     email: Email,
-    display_name: String,
+    #[serde(default)]
+    display_name: Option<String>,
     password: String,
 }
 
@@ -212,8 +218,11 @@ async fn setup(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let input: SetupInput = body(&headers, &bytes)?;
-    let display_name = operations::non_empty("display_name", &input.display_name)?;
-    operations::long_enough(&input.password)?;
+    let display_name = input
+        .display_name
+        .map(|name| operations::non_empty("display_name", &name))
+        .transpose()?;
+    operations::password_given(&input.password)?;
     let email = input.email.clone();
     match auth.setup(input.email, display_name, input.password).await {
         Ok(Some(value)) => {
@@ -372,6 +381,7 @@ mod tests {
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
+    use bowerbird_core::Caller;
     use bowerbird_store::{Store, StoreSettings};
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
@@ -520,9 +530,9 @@ mod tests {
         let forged = send(&app, "GET", "/api/x", &forged, None).await;
         assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
 
-        let short = json!({"email": "ada@example.com", "display_name": "Ada", "password": "short"});
-        let short = send(&app, "POST", SETUP_PATH, &[], Some(short)).await;
-        assert_eq!(short.status, StatusCode::UNPROCESSABLE_ENTITY);
+        let empty = json!({"email": "ada@example.com", "password": ""});
+        let empty = send(&app, "POST", SETUP_PATH, &[], Some(empty)).await;
+        assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
         let input =
             json!({"email": "Ada@Example.com", "display_name": "Ada", "password": "correct horse"});
         let plain = [(header::CONTENT_TYPE, "text/plain".to_owned())];
@@ -654,7 +664,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn oidc_sign_in_adds_its_user_and_needs_no_setup() {
+    async fn a_first_oidc_sign_in_adds_its_user_and_ends_setup() {
         let issuer = issuer("Ada@Example.com").await;
         let url = issuer.lock().unwrap().url.clone();
         let dir = tempfile::tempdir().unwrap();
@@ -662,12 +672,15 @@ mod tests {
         let app = app(&auth);
 
         let state = send(&app, "GET", SESSION_PATH, &[], None).await.json();
-        assert_eq!(state["setup"], json!(false), "OIDC needs no setup");
+        assert_eq!(state["setup"], json!(true), "no user yet");
         assert_eq!(state["password"], json!(false));
         assert_eq!(state["oidc"], json!("Stub"));
         let password = json!({"email": "ada@example.com", "password": "correct horse"});
         let password = send(&app, "POST", SIGN_IN_PATH, &[], Some(password)).await;
         assert_eq!(password.status, StatusCode::UNAUTHORIZED, "password is off");
+        let setup = json!({"email": "ada@example.com", "password": "correct horse"});
+        let setup = send(&app, "POST", SETUP_PATH, &[], Some(setup)).await;
+        assert_eq!(setup.status, StatusCode::FORBIDDEN, "so is setting one up");
 
         let back = oidc_sign_in(&app, &issuer).await;
         assert_eq!(back.location(), "/");
@@ -677,6 +690,7 @@ mod tests {
             .json();
         assert_eq!(state["user"]["email"], json!("ada@example.com"));
         assert_eq!(state["user"]["display_name"], Value::Null, "asked next");
+        assert_eq!(state["setup"], json!(false));
 
         issuer.lock().unwrap().email = "eve@example.org".into();
         let refused = oidc_sign_in(&app, &issuer).await;

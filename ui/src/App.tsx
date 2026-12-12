@@ -7,7 +7,7 @@ import { startLive, useLiveDown } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
 import { useOnDiskWaiting } from "./pages/OnDisk";
-import { ChooseName, Setup, SignIn } from "./pages/SignIn";
+import { ChooseName, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
@@ -30,10 +30,17 @@ export function App() {
     if (location.pathname === "/sign-in") navigate("/");
     recheck();
   };
+  const { path } = useLocation();
+  const setupNeeded = loaded.status === "ready" ? loaded.value.setup : undefined;
+  // While no user exists every address is the setup page; once one does, it leads to the Library.
+  useEffect(() => {
+    if (setupNeeded === true && path !== SETUP_PAGE) redirect(SETUP_PAGE);
+    if (setupNeeded === false && path === SETUP_PAGE) redirect("/");
+  }, [setupNeeded, path]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const state: SessionState = loaded.value;
-  if (state.setup) return <Setup onDone={signedIn} />;
+  if (state.setup) return <Setup state={state} onDone={recheck} />;
   if (!state.user) return <SignIn state={state} onDone={signedIn} />;
   if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
   return <Shell user={state.user} onChanged={recheck} />;

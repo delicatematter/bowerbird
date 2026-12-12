@@ -1,8 +1,7 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::id::UserId;
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::{Caller, ErrorKind, OperationError};
 use bowerbird_settings::Secret;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
@@ -66,8 +65,6 @@ struct Inner {
     password: bool,
     oidc: Option<Oidc>,
     seed: Option<Seed>,
-    // Only ever goes from false to true: removing the last user must not reopen setup.
-    configured: AtomicBool,
     // Each Argon2 run holds 19 MiB and a blocking thread, and sign-in is unauthenticated: a
     // burst would exhaust memory and starve the store's blocking calls. Excess waits here.
     hashing: Semaphore,
@@ -84,30 +81,55 @@ const SEED_TOKEN: &str = "seed";
 
 #[derive(Debug, Clone)]
 struct Seed {
+    /// `None`: the Token belongs to nobody and signs in as [`Caller::Seed`].
+    user: Option<SeedUser>,
+    token: Option<ValueHash>,
+}
+
+#[derive(Debug, Clone)]
+struct SeedUser {
     email: Email,
     display_name: Option<String>,
     password: Option<Secret>,
-    token: Option<ValueHash>,
 }
 
 impl Seed {
     fn new(settings: SeedSettings) -> Result<Self, AuthError> {
-        let email = settings
-            .email
-            .parse()
-            .map_err(|error| AuthError::Settings(format!("seed.email: {error}")))?;
         let token = settings.token.map(|token| TokenValue::new(token.expose()));
         if token.as_ref().is_some_and(|token| !token.is_token()) {
             return Err(AuthError::Settings(format!(
                 "seed.token must start with {TOKEN_PREFIX}"
             )));
         }
+        let user = match settings.email {
+            Some(email) => Some(SeedUser {
+                email: email
+                    .parse()
+                    .map_err(|error| AuthError::Settings(format!("seed.email: {error}")))?,
+                display_name: settings.display_name,
+                password: settings.password,
+            }),
+            None if settings.password.is_some() || settings.display_name.is_some() => {
+                return Err(AuthError::Settings(
+                    "seed.password and seed.display_name need seed.email".into(),
+                ));
+            }
+            None if token.is_none() => {
+                return Err(AuthError::Settings(
+                    "seed needs an email, a token or both".into(),
+                ));
+            }
+            None => None,
+        };
         Ok(Self {
-            email,
-            display_name: settings.display_name,
-            password: settings.password,
+            user,
             token: token.map(|token| token.hash()),
         })
+    }
+
+    /// The Token that belongs to nobody, kept in memory only.
+    fn unowned_token(&self) -> Option<&ValueHash> {
+        self.token.as_ref().filter(|_| self.user.is_none())
     }
 }
 
@@ -148,7 +170,6 @@ impl Auth {
                     .is_some_and(|url| url.scheme() == "https"),
                 public_host: public_url.and_then(|url| url.host_str().map(str::to_owned)),
                 password: settings.password,
-                configured: AtomicBool::new(oidc.is_some()),
                 oidc,
                 seed,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
@@ -182,48 +203,51 @@ impl Auth {
         self.inner.public_host.as_deref()
     }
 
-    /// No user exists and OIDC is off, so nobody could sign in: until setup creates the
-    /// first user, it is the only thing that works over HTTP.
+    /// Exactly while no user exists. Tokens, the seed's included, are not users.
     pub async fn setup_needed(&self) -> Result<bool, StoreError> {
-        if self.inner.configured.load(Ordering::Relaxed) {
-            return Ok(false);
-        }
         let any = self
             .store()
             .call(|connection| user::any(connection))
             .await?;
-        if any {
-            self.mark_configured();
-        }
         Ok(!any)
     }
 
-    pub(crate) fn mark_configured(&self) {
-        self.inner.configured.store(true, Ordering::Relaxed);
-    }
-
-    /// The user the credential signs in as; `None` if it is unknown, revoked or expired.
-    pub async fn verify(&self, credential: &Credential) -> Result<Option<UserId>, StoreError> {
-        match credential {
+    /// Who the credential signs in as; `None` if it is unknown, revoked or expired.
+    pub async fn verify(&self, credential: &Credential) -> Result<Option<Caller>, StoreError> {
+        let user_id = match credential {
             Credential::Session(value) => {
                 let hash = value.hash();
                 self.store()
                     .call(move |connection| session::verify(connection, &hash))
-                    .await
+                    .await?
             }
             Credential::Token(value) if value.is_token() => {
                 let hash = value.hash();
+                let seed = self.inner.seed.as_ref().and_then(Seed::unowned_token);
+                if seed == Some(&hash) {
+                    return Ok(Some(Caller::Seed));
+                }
                 self.store()
                     .call(move |connection| token::verify(connection, &hash))
-                    .await
+                    .await?
             }
-            Credential::Token(_) => Ok(None),
-        }
+            Credential::Token(_) => None,
+        };
+        Ok(user_id.map(Caller::User))
     }
 
-    pub(crate) async fn user(&self, user_id: UserId) -> Result<User, StoreError> {
+    /// The user a Session signs in as; `None` if it is unknown or expired.
+    pub(crate) async fn session_user(
+        &self,
+        value: &TokenValue,
+    ) -> Result<Option<User>, StoreError> {
+        let hash = value.hash();
         self.store()
-            .call(move |connection| user::by_id(connection, &user_id))
+            .call(move |connection| {
+                session::verify(connection, &hash)?
+                    .map(|user_id| user::by_id(connection, &user_id))
+                    .transpose()
+            })
             .await
     }
 
@@ -254,18 +278,26 @@ impl Auth {
         }
     }
 
-    /// Creates the first user and signs them in; `None` once any user exists.
+    /// Creates the first user and signs them in; `None` once any user exists. Without a
+    /// display name they are called by their email's local part.
     pub async fn setup(
         &self,
         email: Email,
-        display_name: String,
+        display_name: Option<String>,
         password: String,
     ) -> Result<Option<TokenValue>, AuthError> {
+        if !self.password() {
+            return Err(AuthError::Refused(
+                "password sign-in is off: sign in through the provider instead".into(),
+            ));
+        }
         if !self.setup_needed().await? {
             return Ok(None);
         }
         let hash = self.hash_password(password).await?;
-        // Checked again inside the one store call: two people racing to set up get one user.
+        let display_name = display_name.unwrap_or_else(|| email.local_part().to_owned());
+        // Checked again inside one store call, which holds the store's one connection: of
+        // two racing setups, one adds the user and the other finds it.
         let added = self
             .store()
             .call(move |connection| {
@@ -283,7 +315,6 @@ impl Auth {
         let Some(user) = added else {
             return Ok(None);
         };
-        self.mark_configured();
         Ok(Some(self.start_session(user.id).await?))
     }
 
@@ -306,13 +337,17 @@ impl Auth {
                 }
             })
             .await?;
-        self.mark_configured();
         Ok(user.id)
     }
 
-    /// Makes sure of `auth.seed`: its user, password and Token.
+    /// Makes sure of `auth.seed`: its user, password and Token. A Token without a user is
+    /// held in memory only.
     pub async fn seed(&self) -> Result<(), AuthError> {
-        let Some(seed) = self.inner.seed.clone() else {
+        let Some(Seed {
+            user: Some(seed),
+            token,
+        }) = self.inner.seed.clone()
+        else {
             return Ok(());
         };
         let hash = match &seed.password {
@@ -335,13 +370,12 @@ impl Auth {
                 if let Some(hash) = hash {
                     user::keep_sessions_set_password(connection, &user_id, &hash)?;
                 }
-                if let Some(token) = seed.token {
+                if let Some(token) = token {
                     token::put(connection, &user_id, SEED_TOKEN, &token)?;
                 }
                 Ok(())
             })
             .await?;
-        self.mark_configured();
         Ok(())
     }
 
@@ -392,33 +426,42 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn fresh(dir: &tempfile::TempDir) -> Auth {
+    fn with(dir: &tempfile::TempDir, settings: AuthSettings) -> Auth {
         let store = Store::new(
             StoreSettings {
                 path: dir.path().join("test.db"),
             },
             &[MIGRATIONS],
         );
-        Auth::new(AuthSettings::default(), store).unwrap()
+        Auth::new(settings, store).unwrap()
+    }
+
+    fn fresh(dir: &tempfile::TempDir) -> Auth {
+        with(dir, AuthSettings::default())
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {
         let auth = fresh(dir);
         let value = auth
-            .setup(
-                email("ada@example.com"),
-                "Ada".into(),
-                "correct horse".into(),
-            )
+            .setup(email("ada@example.com"), None, "correct horse".into())
             .await
             .unwrap()
             .unwrap();
-        let user = auth
-            .verify(&Credential::Session(value))
-            .await
-            .unwrap()
-            .unwrap();
+        let caller = auth.verify(&Credential::Session(value)).await.unwrap();
+        let Some(Caller::User(user)) = caller else {
+            panic!("setup signs in a user: {caller:?}");
+        };
         (auth, user)
+    }
+
+    fn signed_in(user: &UserId) -> Option<Caller> {
+        Some(Caller::User(user.clone()))
+    }
+
+    /// `Secret` has no constructor outside settings loading.
+    fn secret(path: &std::path::Path, value: &str) -> Secret {
+        std::fs::write(path, value).unwrap();
+        serde_json::from_value(serde_json::json!({"file": path})).unwrap()
     }
 
     #[tokio::test]
@@ -426,24 +469,107 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let auth = fresh(&dir);
         assert!(auth.setup_needed().await.unwrap(), "fresh");
-        auth.setup(
-            email("ada@example.com"),
-            "Ada".into(),
-            "correct horse".into(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        // Any password but an empty one: the operator's choice.
+        auth.setup(email("Root@Root.local"), None, "root".into())
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!auth.setup_needed().await.unwrap(), "a user exists");
+        let root = auth
+            .sign_in(email("root@root.local"), "root".into())
+            .await
+            .unwrap();
+        assert!(root.is_some(), "the email is normalised");
         let again = auth
-            .setup(
-                email("eve@example.com"),
-                "Eve".into(),
-                "correct horse".into(),
-            )
+            .setup(email("eve@example.com"), None, "correct horse".into())
             .await
             .unwrap();
         assert!(again.is_none(), "setup runs once");
+    }
+
+    #[tokio::test]
+    async fn of_two_racing_setups_one_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = fresh(&dir);
+        let (ada, eve) = tokio::join!(
+            auth.setup(email("ada@example.com"), None, "a".into()),
+            auth.setup(email("eve@example.com"), None, "e".into()),
+        );
+        let won = [ada.unwrap(), eve.unwrap()]
+            .iter()
+            .filter(|session| session.is_some())
+            .count();
+        assert_eq!(won, 1);
+        let users = auth
+            .store()
+            .call(|connection| user::list(connection))
+            .await
+            .unwrap();
+        assert_eq!(users.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_restart_keeps_the_user_and_a_wiped_store_sets_up_again() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(auth(&dir).await);
+        let restarted = fresh(&dir);
+        assert!(!restarted.setup_needed().await.unwrap());
+        let signed_in = restarted
+            .sign_in(email("ada@example.com"), "correct horse".into())
+            .await
+            .unwrap();
+        assert!(signed_in.is_some());
+        let wiped = tempfile::tempdir().unwrap();
+        assert!(fresh(&wiped).setup_needed().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_seeded_user_needs_no_setup_and_a_seeded_token_alone_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = secret(&dir.path().join("token"), "bbt_seed-test");
+        let alone = SeedSettings {
+            email: None,
+            display_name: None,
+            password: None,
+            token: Some(token.clone()),
+        };
+        let auth = with(
+            &dir,
+            AuthSettings {
+                seed: Some(alone),
+                ..AuthSettings::default()
+            },
+        );
+        auth.seed().await.unwrap();
+        assert!(auth.setup_needed().await.unwrap(), "a Token is not a user");
+        let presented = Credential::Token(TokenValue::new("bbt_seed-test"));
+        assert_eq!(auth.verify(&presented).await.unwrap(), Some(Caller::Seed));
+        let other = Credential::Token(TokenValue::new("bbt_other"));
+        assert_eq!(auth.verify(&other).await.unwrap(), None);
+
+        let seeded = tempfile::tempdir().unwrap();
+        let user = SeedSettings {
+            email: Some("test@example.com".into()),
+            display_name: None,
+            password: None,
+            token: Some(token),
+        };
+        let auth = with(
+            &seeded,
+            AuthSettings {
+                seed: Some(user),
+                ..AuthSettings::default()
+            },
+        );
+        auth.seed().await.unwrap();
+        assert!(!auth.setup_needed().await.unwrap());
+        assert!(
+            matches!(
+                auth.verify(&presented).await.unwrap(),
+                Some(Caller::User(_))
+            ),
+            "a seeded user owns the Token"
+        );
     }
 
     #[tokio::test]
@@ -466,7 +592,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let session = Credential::Session(value.clone());
-        assert_eq!(auth.verify(&session).await.unwrap(), Some(ada.clone()));
+        assert_eq!(auth.verify(&session).await.unwrap(), signed_in(&ada));
         let forged = Credential::Session(TokenValue::session().unwrap());
         assert_eq!(auth.verify(&forged).await.unwrap(), None);
         // A Session's value is not a Token's, even though both are random strings.
@@ -506,7 +632,7 @@ mod tests {
             .await
             .unwrap();
         let credential = Credential::Token(value.clone());
-        assert_eq!(auth.verify(&credential).await.unwrap(), Some(ada));
+        assert_eq!(auth.verify(&credential).await.unwrap(), signed_in(&ada));
         let as_session = Credential::Session(value);
         assert_eq!(auth.verify(&as_session).await.unwrap(), None);
 
@@ -535,8 +661,8 @@ mod tests {
         let token = Credential::Token(value);
         assert_eq!(auth.verify(&token).await.unwrap(), None);
         assert!(
-            !auth.setup_needed().await.unwrap(),
-            "removing the last user does not reopen setup"
+            auth.setup_needed().await.unwrap(),
+            "with no user left, setup shows again"
         );
     }
 }

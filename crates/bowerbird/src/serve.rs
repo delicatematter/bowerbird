@@ -236,8 +236,60 @@ mod tests {
         }
     }
 
+    fn setup(email: &str) -> Request<Body> {
+        let input = json!({"email": email, "password": "root"});
+        Request::post(bowerbird_auth::SETUP_PATH)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(input.to_string()))
+            .unwrap()
+    }
+
+    /// Setup is the one write anyone may make. A new route here is a decision for
+    /// docs/architecture/auth.md, not a line to add.
+    #[test]
+    fn anonymous_paths_are_fixed() {
+        assert_eq!(
+            bowerbird_auth::ANONYMOUS_PATHS,
+            [
+                "/auth/session",
+                bowerbird_auth::SETUP_PATH,
+                "/auth/sign-in",
+                "/auth/sign-out",
+                "/auth/oidc",
+                "/auth/oidc/callback",
+            ]
+        );
+    }
+
+    /// A seeded Token is nobody: setup still shows, and the Token still calls.
+    #[tokio::test]
+    async fn a_seeded_token_calls_while_setup_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "bbt_seed-test").unwrap();
+        let flags = [
+            format!("paths.data_dir={}", dir.path().display()),
+            format!("auth.seed={{token: {{file: '{}'}}}}", token.display()),
+        ];
+        let settings = Settings::from_sources(None, [], &flags).unwrap();
+        let crate::App {
+            registry,
+            auth,
+            events,
+            ..
+        } = crate::app(settings).unwrap();
+        auth.seed().await.unwrap();
+        let router = surfaces(Arc::new(registry), auth, &[], events.live_router());
+        let (status, body) = send(&router, operation("user_list", Some("bbt_seed-test"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains(r#""users":[]"#), "{body}");
+        let state = Request::get("/auth/session").body(Body::empty()).unwrap();
+        let (_, body) = send(&router, state).await;
+        assert!(body.contains(r#""setup":true"#), "{body}");
+    }
+
     /// Every operation over REST and MCP refuses a caller without credentials, before setup
-    /// and after.
+    /// and after; setup works once.
     #[tokio::test]
     async fn no_operation_is_reachable_without_signing_in() {
         let dir = tempfile::tempdir().unwrap();
@@ -272,10 +324,12 @@ mod tests {
                 refused(name, send(&router, mcp_call(name)).await);
             }
             if stage == "before setup" {
-                let input = json!({"email": "ada@example.com", "password": "correct horse"});
-                registry.call(local(), "user_add", input).await.unwrap();
+                let (status, body) = send(&router, setup("ada@example.com")).await;
+                assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
             }
         }
+        let (status, body) = send(&router, setup("eve@example.com")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "setup works once: {body}");
 
         let input = json!({"name": "agent", "user": "ada@example.com"});
         let added = registry.call(local(), "token_add", input).await.unwrap();

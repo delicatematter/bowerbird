@@ -3,11 +3,8 @@
 paths:
   data_dir: /tmp/bowerbird-playground/data
 auth:
-  # A test user and Token, so nobody has to set up. Test values: see README.md.
+  # A Token for scripts that belongs to nobody, so the UI still opens on setup. README.md.
   seed:
-    email: test@playground.invalid
-    display_name: Tester
-    password: {env: PLAYGROUND_PASSWORD}
     token: {env: PLAYGROUND_TOKEN}
 http:
   per_host_interval_ms: 0

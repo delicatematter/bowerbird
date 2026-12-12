@@ -2996,7 +2996,7 @@ export type TokenAddInput = {
 };
 
 export type TokenListInput = {
-  /** Whose Tokens. Defaults to the caller's own; from the CLI, everyone's. */
+  /** Whose Tokens. Defaults to the caller's own; from the CLI or the seed Token, everyone's. */
   user?: Email | null;
 };
 
@@ -3008,7 +3008,7 @@ export type UserAddInput = {
   /** Asked for at their first sign-in when left out. */
   display_name?: string | null;
   email: Email;
-  /** At least 8 characters. Without one the user signs in through OIDC only. */
+  /** Any but empty. Without one the user signs in through OIDC only. */
   password?: string | null;
 };
 
@@ -3023,7 +3023,7 @@ export type UserSetInput = {
   display_name?: string | null;
   /** The user to change. Defaults to the caller; required from the CLI. */
   email?: Email | null;
-  /** A new password, at least 8 characters. Signs the user out everywhere. */
+  /** A new password, any but empty. Signs the user out everywhere. */
   password?: string | null;
 };
 

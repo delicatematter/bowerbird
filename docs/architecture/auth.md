@@ -12,14 +12,20 @@
 **Because:** the project wants nobody anonymous. `Local` gives nothing new: whoever runs the binary on the host already reads the store and the settings file.
 **Revisit if:** a proxy's identity should become the Caller.
 
-### First boot shows setup to whoever opens it
-**Chose:** with no user and no OIDC, only `POST /auth/setup` works; it creates the first user (email, display name, password) and signs them in, once. With OIDC configured there is no setup step: the first OIDC sign-in is the first user. `serve` binds any address in either state. Once a user exists a process never goes back to setup, even if the last user is removed.
-**Over:** a setup code printed to the log, or refusing a non-loopback address until a user exists.
-**Because:** a product decision. The one-way latch means removing users never reopens a running server; a restart with no user does, and `serve` warns when it starts that way off loopback.
+### First run is the one anonymous write
+**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again whenever no user is left, after a wipe or removing the last one. The seed Token has full rights, user and Token management included.
+**Over:** a one-time code printed to the log, or refusing a non-loopback address until a user exists.
+**Because:** the project asked for the simple path (#351) and the service is not exposed to the internet. Invariant 3 still holds for everything else: every operation, the Live stream and MCP refuse anonymous calls while setup shows. `serve` warns when it starts that way off loopback.
 **Revisit if:** an instance is reachable by people the operator does not trust.
 
+### Setup sets up no sign-in method
+**Chose:** the setup page offers the methods `auth` already turns on: email and password, and the OIDC button when `auth.oidc` is set. OIDC stays in the settings file.
+**Over:** typing a provider's settings into the setup page.
+**Because:** settings are read at start and hold secrets only as `{env}` or `{file}` references; no operation writes them.
+**Revisit if:** settings become writable through an operation.
+
 ### No lockouts, recovery or email
-**Chose:** a minimum password length (8) and nothing else. A forgotten password is reset on the host: `bowerbird user-set --email <email> --password-stdin`, which also ends that user's Sessions.
+**Chose:** any password but an empty one, and nothing else. A forgotten password is reset on the host: `bowerbird user-set --email <email> --password-stdin`, which also ends that user's Sessions.
 **Over:** lockouts, password rules, reset mails.
 **Because:** the project's call, as above. Argon2id and the hashing limit below already make guessing slow.
 **Revisit if:** sign-in is reachable from the internet.
@@ -41,10 +47,10 @@
 **Over:** Argon2 for Tokens too.
 **Because:** a slow hash defends guessable secrets; a random 256-bit value is not guessable, and verifying runs on every request.
 
-### Test setups seed a user from settings
-**Chose:** `auth.seed` makes sure of one user, their password and a Token named `seed` at every `serve` start, with the values as `{env}` or `{file}` references.
-**Over:** a CLI step before `serve`, or `token_add` taking a chosen value.
-**Because:** the playground image has no shell to run a step in, and its Token must be a known test value. A reference keeps settings free of secrets, and no operation ever accepts a Token's value.
+### Test setups seed from settings
+**Chose:** `auth.seed` makes sure of a user, their password and a Token named `seed` at every `serve` start, with the values as `{env}` or `{file}` references. Without `email` the Token belongs to nobody: it is held in memory, calls as `Caller::Seed`, and setup still shows.
+**Over:** a CLI step before `serve`, or `token_add` taking a chosen value; for the Token alone, a hidden user to own it.
+**Because:** the playground image has no shell to run a step in, and its Token must be a known test value. A reference keeps settings free of secrets, and no operation ever accepts a Token's value. A hidden user would end setup, which the playground must show.
 **Revisit if:** a test needs more than one seeded user.
 
 ### OIDC by hand, ID token unsigned

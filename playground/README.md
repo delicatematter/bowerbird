@@ -4,12 +4,12 @@ Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Rad
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
-open http://localhost:7979   # sign in; type a name in the search bar (/) and want it
+open http://localhost:7979   # set up; type a name in the search bar (/) and want it
 BOWERBIRD_TOKEN=bbt_playground-test-token bowerbird want-add --server http://localhost:7979 ...
 docker compose down -v       # stop and forget everything
 ```
 
-Sign in as `test@playground.invalid` with password `playground`, or send the Token `bbt_playground-test-token`. These are test values, set by `auth.seed` in `settings.yaml` from the compose file's environment.
+The first open lands on setup, and so does every start with the data wiped (`down -v`). Set up with the playground's test account: email `root@root.local`, password `root`, a playground-only value. Scripts send the Token `bbt_playground-test-token`, which `auth.seed` in `settings.yaml` gives from the compose file's environment; it belongs to nobody, so it works before setup too.
 
 `docker compose pull` instead of `--build` runs the published `:main` images (amd64).
 
@@ -61,11 +61,11 @@ The Radarr Stub holds The Matrix and Fight Club as on disk, Toy Story and Up as 
 
 Four pages in the header: Library, Wants, Activity and Settings. The Library is what is held: a film wanted with nothing on disk is on Wants only, and joins the Library when its first file is placed. Settings is a side list of subpages, each at `/settings/<page>`: Library, On disk, Profiles, Indexers, Downloads, Metadata, Sign-in and Tokens, Connections, Backups, Takeover, Warnings and Advanced; every setting and Config item shows on one of them. Open Warnings show as lines at the top of the Library; one opens at `/settings/warnings/<id>`, where it is answered, and × dismisses it. The search bar (`/` from any page) lists what Bowerbird holds or wants and the TMDB Stub's films and shows; `+ Want` wants one with the default Profile, ▾ chooses the Profile and, for a show, its kind and episodes.
 
-`node ui/scripts/flows.mjs --url http://localhost:7979 --library <the media Root's folder> --shots <dir>` checks this in headless Chrome: four pages, every old address redirecting, a Warning raised on disk appearing in two browsers without a reload and dismissed from both by one, Arrival wanted with nothing on disk on Wants and not in the Library until a file of it is dropped in, every Settings subpage within three screens, and the search bar wanting Dune (1984) once in two clicks. Run it on a fresh playground: it wants Arrival and Dune (1984).
+`node ui/scripts/flows.mjs --url http://localhost:7979 --password root --library <the media Root's folder> --shots <dir>` checks this in headless Chrome: four pages, every old address redirecting, a Warning raised on disk appearing in two browsers without a reload and dismissed from both by one, Arrival wanted with nothing on disk on Wants and not in the Library until a file of it is dropped in, every Settings subpage within three screens, and the search bar wanting Dune (1984) once in two clicks. Run it on a fresh playground: it wants Arrival and Dune (1984).
 
 ## Pages never wait on Loading
 
-`node ui/scripts/stall.mjs --url http://localhost:7979 --tabs 8` moves headless Chrome (a scratch profile) through every page twenty times in each of eight tabs. It fails when any call takes over a second or the browser holds other than one Live stream. `--hide-others --pause-ms 49000` puts all tabs but the first in the background and waits before moving, the case that stalled in #262. It needs Chrome and a running playground, so CI does not run it.
+`node ui/scripts/stall.mjs --url http://localhost:7979 --password root --tabs 8` moves headless Chrome (a scratch profile) through every page twenty times in each of eight tabs. It fails when any call takes over a second or the browser holds other than one Live stream. `--hide-others --pause-ms 49000` puts all tabs but the first in the background and waits before moving, the case that stalled in #262. It needs Chrome and a running playground, so CI does not run it.
 
 ## Without Docker
 
@@ -73,7 +73,7 @@ From the repository root, in two shells:
 
 ```sh
 cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20
-TMDB_API_KEY=any JELLYFIN_API_KEY=any RADARR_API_KEY=any SONARR_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
+TMDB_API_KEY=any JELLYFIN_API_KEY=any RADARR_API_KEY=any SONARR_API_KEY=any PLAYGROUND_TOKEN=bbt_playground-test-token \
   cargo run -p bowerbird -- --settings playground/settings.yaml \
   --set config.dir=$PWD/playground/config serve
 ```

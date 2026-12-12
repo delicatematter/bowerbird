@@ -308,7 +308,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
-| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or a Token. HTTP has no Caller without one of these, so nothing runs. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or a Token. `Seed`: the Token of a Seed without a User. HTTP has no Caller without one of these, so nothing runs. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | Page | `Page`, `Offset`, `Limit`, `bowerbird_core::page` | `offset`, `limit`, `items`, `total`, `next_offset` | How every list operation answers a long list: it takes `offset` (default 0) and `limit` (1 to 500, default 100) and answers `items` with `total` across every page and `next_offset`, null on the last. Not a UI page. A list that stays short says why in `UNPAGED` (`crates/bowerbird/src/lists.rs`). |
@@ -323,8 +323,8 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
 | Display name | | `display_name` | What the UI calls a User, chosen at their first sign-in and changed with `user_set`. |
 | Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in adds its User from the verified email. |
-| Setup | | `/auth/setup` | Creating the first User on a fresh Bowerbird with no OIDC. Until then nothing else works over HTTP. |
-| Seed | `SeedSettings` | `auth.seed` | A User, password and Token that settings make sure of at every start, for the playground and tests. |
+| Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User, by email and password or a first OIDC sign-in, whenever no User exists. The one write without a Session or Token; until it is done every UI address is the setup page (`/setup`) and nothing else works over HTTP. |
+| Seed | `SeedSettings` | `auth.seed` | A User, password and Token that settings make sure of at every start, for the playground and tests. A seeded Token without a User belongs to nobody and leaves Setup to do. |
 | Session | | `session` | One sign-in to the UI, carried by the `bowerbird_session` cookie. |
 | Token | `Token`, `TokenId` | `token`, `token_id`, `token_add`, `token_list`, `token_remove` | A bearer credential for REST, MCP and the CLI's `--server` that signs in as its User; agents use these. Its value is shown once and stored hashed. |
 | Token value | `TokenValue`, `ValueHash` | `value`, `value_hash` | The random secret behind a Session or a Token. A Token's starts with `bbt_`. |

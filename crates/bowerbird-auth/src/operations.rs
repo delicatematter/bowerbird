@@ -7,7 +7,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Auth, AuthError};
-use crate::password;
 use crate::token::{self, Token};
 use crate::user::{self, Email, NewUser, User};
 use crate::value::TokenValue;
@@ -27,7 +26,7 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
 /// Managing credentials needs someone accountable: never a Webhook.
 fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
     match context.caller {
-        Caller::Local | Caller::User(_) => Ok(()),
+        Caller::Local | Caller::User(_) | Caller::Seed => Ok(()),
         Caller::Webhook { .. } => Err(OperationError::new(
             ErrorKind::Unauthenticated,
             "managing users and Tokens needs a signed-in caller",
@@ -46,7 +45,7 @@ impl Subject {
         match (email, &context.caller) {
             (Some(email), _) => Ok(Self::Email(email)),
             (None, Caller::User(user_id)) => Ok(Self::Id(user_id.clone())),
-            (None, Caller::Local | Caller::Webhook { .. }) => {
+            (None, Caller::Local | Caller::Webhook { .. } | Caller::Seed) => {
                 Err(OperationError::new(ErrorKind::InvalidInput, "which user?")
                     .with_hint("pass email"))
             }
@@ -83,21 +82,19 @@ pub(crate) fn non_empty(field: &str, text: &str) -> Result<String, OperationErro
     Ok(text.to_owned())
 }
 
-pub(crate) fn long_enough(password: &str) -> Result<(), OperationError> {
-    if password.chars().count() < password::MIN_LENGTH {
+/// Any password but an empty one: how long is the project's call (#351).
+pub(crate) fn password_given(password: &str) -> Result<(), OperationError> {
+    if password.is_empty() {
         return Err(OperationError::new(
             ErrorKind::InvalidInput,
-            format!(
-                "password is shorter than {} characters",
-                password::MIN_LENGTH
-            ),
+            "password is empty",
         ));
     }
     Ok(())
 }
 
 async fn hash(auth: &Auth, password: String) -> Result<String, OperationError> {
-    long_enough(&password)?;
+    password_given(&password)?;
     Ok(auth.hash_password(password).await?)
 }
 
@@ -108,7 +105,7 @@ pub struct UserAddInput {
     /// Asked for at their first sign-in when left out.
     #[serde(default)]
     pub display_name: Option<String>,
-    /// At least 8 characters. Without one the user signs in through OIDC only.
+    /// Any but empty. Without one the user signs in through OIDC only.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -158,7 +155,6 @@ impl Operation for UserAdd {
             .call(move |connection| user::add(connection, new))
             .await
             .map_err(|error| conflict(error, message))?;
-        self.auth.mark_configured();
         Ok(user)
     }
 }
@@ -203,7 +199,7 @@ pub struct UserSetInput {
     /// The name the web UI shows for the user.
     #[serde(default)]
     pub display_name: Option<String>,
-    /// A new password, at least 8 characters. Signs the user out everywhere.
+    /// A new password, any but empty. Signs the user out everywhere.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub password: Option<String>,
@@ -342,7 +338,7 @@ impl Operation for TokenAdd {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TokenListInput {
-    /// Whose Tokens. Defaults to the caller's own; from the CLI, everyone's.
+    /// Whose Tokens. Defaults to the caller's own; from the CLI or the seed Token, everyone's.
     #[serde(default)]
     pub user: Option<Email>,
 }
@@ -370,7 +366,7 @@ impl Operation for TokenList {
     ) -> Result<TokenListOutput, OperationError> {
         require_signed_in(&context)?;
         let subject = match (input.user, &context.caller) {
-            (None, Caller::Local) => None,
+            (None, Caller::Local | Caller::Seed) => None,
             (user, _) => Some(Subject::of(user, &context)?),
         };
         let tokens = self

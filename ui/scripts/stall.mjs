@@ -14,8 +14,9 @@ const { values: opts } = parseArgs({
     tabs: { type: "string", default: "1" },
     rounds: { type: "string", default: "20" },
     "limit-ms": { type: "string", default: "1000" },
-    email: { type: "string", default: "test@playground.invalid" },
-    password: { type: "string", default: "playground" },
+    email: { type: "string", default: "root@root.local" },
+    // No default: the playground README gives its test password.
+    password: { type: "string" },
     chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
     "debug-port": { type: "string", default: "9333" },
     "hide-others": { type: "boolean", default: false },
@@ -23,6 +24,7 @@ const { values: opts } = parseArgs({
     verbose: { type: "boolean", default: false },
   },
 });
+if (!opts.password) throw new Error("--password: the playground README gives it");
 const BASE = opts.url.replace(/\/$/, "");
 const TABS = Number(opts.tabs);
 const ROUNDS = Number(opts.rounds);
@@ -210,11 +212,11 @@ async function settle(tab) {
 }
 
 async function signIn(tab) {
-  const status = await tab.evaluate(`fetch("/auth/sign-in", {
+  const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
     method: "POST", headers: {"content-type": "application/json"},
     body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-  }).then((r) => r.status)`);
-  if (status >= 400) throw new Error(`sign-in answered ${status}`);
+  })).then((r) => r.status)`);
+  if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
   await tab.send("Page.reload");
   await settle(tab);
 }

@@ -12,8 +12,9 @@ import { parseArgs } from "node:util";
 const { values: opts } = parseArgs({
   options: {
     url: { type: "string", default: "http://127.0.0.1:7979" },
-    email: { type: "string", default: "test@playground.invalid" },
-    password: { type: "string", default: "playground" },
+    email: { type: "string", default: "root@root.local" },
+    // No default: the playground README gives its test password.
+    password: { type: "string" },
     chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
     "debug-port": { type: "string", default: "9334" },
     // Extra paths, e.g. a Title page: /titles/title_…
@@ -22,6 +23,7 @@ const { values: opts } = parseArgs({
     "limit-ms": { type: "string", default: "500" },
   },
 });
+if (!opts.password) throw new Error("--password: the playground README gives it");
 const BASE = opts.url.replace(/\/$/, "");
 const PAGES = [
   "/",
@@ -176,11 +178,11 @@ async function main() {
     await tab.send("Runtime.enable");
     await tab.send("Page.navigate", { url: `${BASE}/` });
     await settle(tab);
-    const status = await tab.evaluate(`fetch("/auth/sign-in", {
+    const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
       method: "POST", headers: {"content-type": "application/json"},
       body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-    }).then((r) => r.status)`);
-    if (status >= 400) throw new Error(`sign-in answered ${status}`);
+    })).then((r) => r.status)`);
+    if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
     tab.requests.clear();
     const loadStart = Date.now();
     await tab.send("Page.reload");

@@ -17,7 +17,7 @@ pub use auth::{Auth, AuthError, Credential, MIGRATIONS};
 pub use auth_settings::{AuthSettings, OidcSettings, SeedSettings};
 pub use bowerbird_core::id::TokenId;
 pub use operations::register;
-pub use routes::{AUTH_PATH, authenticate, router};
+pub use routes::{ANONYMOUS_PATHS, AUTH_PATH, SETUP_PATH, authenticate, router};
 pub use token::Token;
 pub use user::{Email, User};
 pub use value::TokenValue;
