@@ -420,7 +420,7 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape, into a recorder made fresh for each read so a series removed from Config drops out; listed in [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |
-| Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process and lost at a restart, for example an answer that must be searched in Rust (`searched_titles`, 24 h) or a short reuse (`sonarr_episodes`, 10 min). |
+| Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process and lost at a restart, such as an answer that must be searched in Rust (`searched_titles`, 24 h). |
 | File cache | `FileCache` | `file_cache` | Responses fetched from outside, kept on disk by URL with expiry and a sweep. |
 | Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
