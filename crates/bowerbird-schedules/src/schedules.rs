@@ -217,7 +217,7 @@ impl Schedules {
         &self,
         now: i64,
     ) -> Result<(Vec<JoinHandle<ScheduleRun>>, Option<i64>), StoreError> {
-        let rows = self.rows().await?;
+        let rows = self.rows(now).await?;
         let mut started = Vec::new();
         let mut next = None::<i64>;
         for row in rows {
@@ -405,7 +405,7 @@ impl Schedules {
     /// Runs a process stopped in the middle of: ended as failed, so none shows running.
     /// One whose lock another process holds is still going and stays.
     async fn end_interrupted(&self) -> Result<(), OperationError> {
-        for row in self.rows().await? {
+        for row in self.rows(date::now_seconds()).await? {
             let Some(lock) = self.take_lock(row.name).await? else {
                 continue;
             };
@@ -473,7 +473,7 @@ impl Schedules {
 
     /// Every built-in Schedule, seeded on first sight, in [`BUILT_IN`]'s order.
     pub async fn list(&self) -> Result<Vec<Schedule>, StoreError> {
-        let rows = self.rows().await?;
+        let rows = self.rows(date::now_seconds()).await?;
         let mut schedules = Vec::new();
         for row in rows {
             schedules.push(self.schedule(row).await?);
@@ -584,16 +584,16 @@ impl Schedules {
     }
 
     async fn row(&self, id: &ScheduleId) -> Result<Row, StoreError> {
-        let rows = self.rows().await?;
+        let rows = self.rows(date::now_seconds()).await?;
         rows.into_iter()
             .find(|row| row.id == *id)
             .ok_or_else(|| StoreError::NotFound(format!("Schedule {id}")))
     }
 
-    /// Seeds any built-in Schedule the store has not seen, then reads them all.
-    async fn rows(&self) -> Result<Vec<Row>, StoreError> {
+    /// Seeds any built-in Schedule the store has not seen, due at `now`, then reads them
+    /// all. A run's `now` seeds, so what it seeds is due in that same run.
+    async fn rows(&self, now: i64) -> Result<Vec<Row>, StoreError> {
         let defaults: Vec<BuiltIn> = self.inner.defaults.iter().map(|(d, _)| *d).collect();
-        let now = date::now_seconds();
         let stored = self
             .inner
             .store

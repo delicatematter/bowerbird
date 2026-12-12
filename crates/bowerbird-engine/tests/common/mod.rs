@@ -52,10 +52,7 @@ impl World {
     /// mounted, where the Guard places nothing.
     pub fn with_roots(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>) -> Self {
         let dir = TempDir::new().unwrap();
-        let store = Store::new(
-            dir.path().join("bowerbird.db"),
-            &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-        );
+        let store = bowerbird_store::testing::store(&dir);
         let roots = roots(dir.path());
         for (_, path) in &roots {
             if !path.exists() {

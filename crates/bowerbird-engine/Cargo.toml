@@ -27,6 +27,7 @@ bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-placer.workspace = true
 bowerbird-process.workspace = true
 bowerbird-script.workspace = true
+bowerbird-store = { workspace = true, features = ["testing"] }
 futures.workspace = true
 metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true

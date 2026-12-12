@@ -31,12 +31,7 @@ macro_rules! area {
 pub const OTHERS: &[Migrations] = &[
     area!("events", "0001_sink_cursor.sql"),
     area!("auth", "0001_auth.sql"),
-    Migrations {
-        area: "engine",
-        steps: &[include_str!(
-            "../../bowerbird-engine/migrations/0001_job.sql"
-        )],
-    },
+    area!("engine", "0001_job.sql"),
     area!("library", "0001_media_file.sql"),
     area!("schedules", "0001_schedule.sql"),
     area!("onboarding", "0001_onboarding.sql"),
