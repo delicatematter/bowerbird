@@ -344,7 +344,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 type Running = Record<string, boolean>;
 
 /** Which Roots are being scanned, from the Live stream's `scan` nudges. */
-function useScanning(): Running {
+export function useScanning(): Running {
   const [running, setRunning] = useState<Running>({});
   useEffect(
     () =>
@@ -357,6 +357,28 @@ function useScanning(): Running {
     [],
   );
   return running;
+}
+
+/** A Root's scan: running, refused, or what the last one found. */
+export function ScanState({ root, running }: { root: RootStatus; running: boolean }) {
+  const last = root.last_scan;
+  if (running) return <span className="pill pill-busy">Scanning…</span>;
+  if (root.refused) {
+    return (
+      <span className="trouble">
+        Scan refused <Ago at={root.refused.at} />
+      </span>
+    );
+  }
+  if (!last) return <span className="muted">Not scanned yet</span>;
+  return (
+    <>
+      {scanWords(last)}{" "}
+      <span className="muted">
+        · scanned <Ago at={last.at} />
+      </span>
+    </>
+  );
 }
 
 function Scans() {
@@ -395,7 +417,6 @@ function Scans() {
       <ul className="disk-roots">
         {ids.map((id) => {
           const root = roots.value.roots[id];
-          const last = root?.last_scan;
           const refused = running[id] ? undefined : root?.refused;
           return (
             <li key={id}>
@@ -404,22 +425,7 @@ function Scans() {
                 <code className="cell-note">{roots.value.roots[id]?.path}</code>
               </span>
               <span className="disk-root-state" role="status">
-                {running[id] ? (
-                  <span className="pill pill-busy">Scanning…</span>
-                ) : refused ? (
-                  <span className="trouble">
-                    Scan refused <Ago at={refused.at} />
-                  </span>
-                ) : last ? (
-                  <>
-                    {scanWords(last)}{" "}
-                    <span className="muted">
-                      · scanned <Ago at={last.at} />
-                    </span>
-                  </>
-                ) : (
-                  <span className="muted">Not scanned yet</span>
-                )}
+                {root && <ScanState root={root} running={!!running[id]} />}
               </span>
               <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
                 Scan

@@ -32,7 +32,7 @@ const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
 const RESERVED_ENV: [&str; 3] = [SETTINGS_ENV, SERVER_ENV, TOKEN_ENV];
 const SERVER_ENV: &str = "BOWERBIRD_SERVER";
 
-pub async fn run() -> anyhow::Result<()> {
+pub async fn run() -> anyhow::Result<crate::Exit> {
     let args: Vec<String> = std::env::args_os()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
@@ -52,6 +52,7 @@ pub async fn run() -> anyhow::Result<()> {
                 engine,
                 schedules,
                 store,
+                saved,
             },
     } = match loaded {
         Ok(loaded) => loaded,
@@ -89,13 +90,17 @@ pub async fn run() -> anyhow::Result<()> {
                 &events,
                 &crate::serve::Workers { engine, schedules },
                 serve_settings,
+                &saved,
                 &observability,
             )
             .await
         }
-        MCP => Ok(bowerbird_mcp::McpServer::new(registry)
-            .serve_stdio()
-            .await?),
+        MCP => {
+            bowerbird_mcp::McpServer::new(registry)
+                .serve_stdio()
+                .await?;
+            Ok(crate::Exit::Done)
+        }
         operation => {
             let name = operation.replace('-', "_");
             let spec = registry
@@ -116,7 +121,7 @@ pub async fn run() -> anyhow::Result<()> {
                 }
             };
             println!("{}", serde_json::to_string_pretty(&output)?);
-            Ok(())
+            Ok(crate::Exit::Done)
         }
     }
 }

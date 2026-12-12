@@ -40,7 +40,7 @@ pub struct SettingsGet(pub Arc<SavedSettings>);
 
 impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
-    const DESCRIPTION: &'static str = "Every setting as a Field (its YAML key, shape, default, choices or range, and whether it is locked or waits for a restart), with the values the next start reads, where each came from, and the keys saved since this process started. Change them with settings_save.";
+    const DESCRIPTION: &'static str = "Every setting as a Field (its YAML key, shape, default, choices or range, and whether it is locked), with the saved values, where each came from, and whether `serve` is restarting to apply a save. Change them with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsView;
@@ -77,7 +77,7 @@ pub struct SettingsEffective(Arc<Effective>);
 
 impl Operation for SettingsEffective {
     const NAME: &'static str = "settings_effective";
-    const DESCRIPTION: &'static str = "The settings this process runs with, after file, saved settings, environment and flags, and where each value came from. settings_get shows what the next start reads.";
+    const DESCRIPTION: &'static str = "The settings this process runs with, after file, saved settings, environment and flags, and where each value came from. settings_get shows what was saved.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsEffectiveOutput;

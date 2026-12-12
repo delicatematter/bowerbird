@@ -3,15 +3,13 @@
 
 mod built_in;
 mod operations;
-mod schedule_settings;
 mod schedules;
 
 use bowerbird_store::Migrations;
 
 pub use built_in::{BUILT_IN, BuiltIn};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};
-pub use schedule_settings::{ScheduleDefault, ScheduleSettings};
-pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, SchedulesError, Work, work};
+pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, Work, work};
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "schedules",

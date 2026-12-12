@@ -236,8 +236,10 @@ pub struct SaveFieldError {
 pub struct SettingsSaveOutput {
     /// Nothing was written while any are here.
     pub errors: Vec<SaveFieldError>,
-    /// The settings keys saved: they apply at the next start.
+    /// The settings keys saved.
     pub settings: Vec<String>,
+    /// `serve` is restarting to apply the save; settings_get says when done.
+    pub restarting: bool,
     /// The Config items written: they apply at once.
     pub config: Vec<PlannedChange>,
 }
@@ -249,7 +251,7 @@ pub struct SettingsSave {
 
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "Save settings and Config items in one go: all or nothing, every refused value by its key. Saved settings go to settings.saved.yaml under paths.data_dir, over settings.yaml and under the environment and flags, and apply at the next start; Config items apply at once. settings_get and config_schema describe every key.";
+    const DESCRIPTION: &'static str = "Save settings and Config items in one go: all or nothing, every refused value by its key. Saved settings go to settings.saved.yaml under paths.data_dir, over settings.yaml and under the environment and flags; a running `serve` restarts itself to apply them (`restarting`). Config items apply at once, without a restart. settings_get and config_schema describe every key.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
 
@@ -295,6 +297,7 @@ impl Operation for SettingsSave {
             return Ok(SettingsSaveOutput {
                 errors,
                 settings: Vec::new(),
+                restarting: false,
                 config: Vec::new(),
             });
         }
@@ -310,6 +313,7 @@ impl Operation for SettingsSave {
         Ok(SettingsSaveOutput {
             errors,
             settings: saved.settings,
+            restarting: self.settings.restarting(),
             config: saved
                 .applied
                 .map(|applied| applied.changes)

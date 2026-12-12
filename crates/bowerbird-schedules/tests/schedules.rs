@@ -10,9 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
 use bowerbird_core::{ErrorKind, EventBus, OperationError, date};
-use bowerbird_schedules::{
-    BUILT_IN, Outcome, Run, Schedule, ScheduleRun, ScheduleSettings, Schedules, work,
-};
+use bowerbird_schedules::{BUILT_IN, Outcome, Run, Schedule, ScheduleRun, Schedules, work};
 use bowerbird_store::Store;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
@@ -57,13 +55,7 @@ fn harness_in(dir: Arc<TempDir>) -> Harness {
             }
         })
     };
-    let schedules = Schedules::new(
-        store.clone(),
-        EventBus::default(),
-        ScheduleSettings::default(),
-        works,
-    )
-    .unwrap();
+    let schedules = Schedules::new(store.clone(), EventBus::default(), works);
     Harness {
         dir,
         store,
@@ -397,14 +389,4 @@ async fn a_bad_time_or_an_off_next_run_is_refused() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind, ErrorKind::InvalidInput);
-}
-
-#[test]
-fn an_unknown_default_is_refused_naming_the_known_ones() {
-    let Err(error) = serde_json::from_str::<ScheduleSettings>(
-        r#"{"defaults": {"library_scna": {"on": false}}}"#,
-    ) else {
-        panic!("an unknown default loaded");
-    };
-    assert!(error.to_string().contains("library_scan"), "{error}");
 }

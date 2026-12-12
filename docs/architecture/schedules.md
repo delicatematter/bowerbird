@@ -16,10 +16,10 @@
 **Over:** queueing every missing Part at each run.
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 
-### Kept in the store; defaults from settings
-**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`, overridden by `schedules.defaults.<name>` (`on`, `when`) in settings. `schedule_set` changes it at once, no restart.
-**Over:** Schedules as Config items, or as settings read every start.
-**Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds: changing it later moves nothing already stored, so a setup that wants another sets it before first start.
+### Kept in the store; defaults built in
+**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`. `schedule_set` changes it at once, no restart.
+**Over:** Schedules as Config items, settings read every start, or a settings key per default.
+**Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds the store, so a saved one would change nothing.
 **Revisit if:** operators want Schedules in Git; then a Config kind, with `schedule_set` writing it.
 
 ### Every N minutes, hours or days

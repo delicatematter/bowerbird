@@ -161,3 +161,8 @@
 **Over:** `bowerbird-library` depending on `bowerbird-config`.
 **Because:** adding a Root writes the Library's Config item, and the Library crate reads Config only through what the binary hands it.
 **Revisit if:** a second crate needs Config writes about Roots.
+
+### The worker scans a Root as soon as Config adds it
+**Chose:** the worker's probe loop wakes on every Library change; a Root it had not seen, or whose path changed, is probed and then scanned alone. A start scans nothing: the `library_scan` Schedule does.
+**Over:** the Settings page calling `library_scan` after its save.
+**Because:** a Root added by `root_add`, `config_apply` or an agent is scanned the same way, and a page that closes mid-save leaves no path unscanned. The page shows the scan from its `scan` nudges and `root_list`.

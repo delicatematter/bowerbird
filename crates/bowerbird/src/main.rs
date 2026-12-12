@@ -49,6 +49,7 @@ struct App {
     engine: Engine,
     schedules: Schedules,
     store: Store,
+    saved: Arc<bowerbird_settings::SavedSettings>,
 }
 
 /// Every crate with operations exposes `register`; add one line here per crate, passing
@@ -195,9 +196,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
-        settings.section()?,
         schedule_work::works(engine.clone(), retention),
-    )?;
+    );
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(
         webhooks,
@@ -222,6 +222,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         engine,
         schedules,
         store,
+        saved,
     })
 }
 
@@ -311,9 +312,37 @@ fn plugins(
     }
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    cli::run().await
+/// How the process ends: `serve` restarts to apply saved settings.
+enum Exit {
+    Done,
+    Restart,
+}
+
+fn main() -> anyhow::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let exit = runtime.block_on(cli::run());
+    // A blocking task (a scan's walk) gets a moment, not a hang.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(5));
+    match exit? {
+        Exit::Done => Ok(()),
+        Exit::Restart => restart(),
+    }
+}
+
+/// Runs this binary again in this process, with the same arguments and environment, so it
+/// reads every setting afresh. The PID stays: a container or a systemd unit sees no exit.
+fn restart() -> anyhow::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+    // `current_exe` reads "<path> (deleted)" once the binary is replaced on disk; the
+    // link itself still runs it.
+    #[cfg(target_os = "linux")]
+    let binary = std::path::PathBuf::from("/proc/self/exe");
+    #[cfg(not(target_os = "linux"))]
+    let binary = std::env::current_exe()?;
+    let error = std::process::Command::new(&binary)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    Err(anyhow::anyhow!("restarting {}: {error}", binary.display()))
 }
 
 #[cfg(test)]

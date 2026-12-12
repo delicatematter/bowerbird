@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use bowerbird_core::{ValidationError, confined};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use tokio::sync::watch;
 
-use crate::SecretRef;
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, SettingsError};
 
@@ -20,6 +20,8 @@ pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
     check: Check,
+    /// Whether a save made the next start differ from what this process runs with.
+    restart: watch::Sender<bool>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,8 +52,9 @@ pub struct SettingsView {
     pub values: Map<String, Value>,
     /// Where each value that is not a default came from, by dotted key.
     pub origins: BTreeMap<String, String>,
-    /// Keys whose saved value the running process does not use until it restarts.
-    pub restart: Vec<String>,
+    /// A save changed a value this process runs with, and `serve` is restarting to apply
+    /// it.
+    pub restarting: bool,
 }
 
 impl SavedSettings {
@@ -65,7 +68,19 @@ impl SavedSettings {
             next: Mutex::new(running.clone()),
             running,
             check: Box::new(check),
+            restart: watch::Sender::new(false),
         }
+    }
+
+    /// Turns true once a save changes a value this process runs with. `serve` holds one
+    /// and restarts on it; without a holder nothing restarts and the next start applies it.
+    pub fn restart(&self) -> watch::Receiver<bool> {
+        self.restart.subscribe()
+    }
+
+    /// Whether a save is waiting on a restart that a `serve` in this process is making.
+    pub fn restarting(&self) -> bool {
+        *self.restart.borrow() && self.restart.receiver_count() > 0
     }
 
     pub fn running(&self) -> &Effective {
@@ -82,7 +97,7 @@ impl SavedSettings {
                 .iter()
                 .map(|(key, origin)| (key.clone(), origin.to_string()))
                 .collect(),
-            restart: changed(&self.running.configured, &next.configured),
+            restarting: self.restarting(),
         })
     }
 
@@ -172,6 +187,10 @@ impl SavedSettings {
         );
         write_atomically(&path, &text)?;
         *next = prepared.next;
+        // Latched: once `serve` is going down, a save back to the running values still
+        // answers `restarting`.
+        let restart = self.restarting() || next.configured != self.running.configured;
+        self.restart.send_replace(restart);
         Ok(prepared.keys)
     }
 }
@@ -271,33 +290,6 @@ fn remove_path(tree: &mut Map<String, Value>, key: &str) {
         remove_path(map, rest);
         if map.is_empty() {
             tree.remove(head);
-        }
-    }
-}
-
-/// Dotted keys of every leaf that differs; a secret's reference and a list are one leaf.
-fn changed(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
-    let mut keys = BTreeSet::new();
-    for (key, value) in before {
-        leaves(key, value, &mut keys);
-    }
-    for (key, value) in after {
-        leaves(key, value, &mut keys);
-    }
-    keys.into_iter()
-        .filter(|key| value_at(before, key) != value_at(after, key))
-        .collect()
-}
-
-fn leaves(key: &str, value: &Value, out: &mut BTreeSet<String>) {
-    match value {
-        Value::Object(map) if !map.is_empty() && !SecretRef::is_reference(value) => {
-            for (child, inner) in map {
-                leaves(&format!("{key}.{child}"), inner, out);
-            }
-        }
-        _ => {
-            out.insert(key.to_owned());
         }
     }
 }
@@ -404,32 +396,42 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_value_outlasts_a_restart_and_waits_for_it() {
+    fn a_saved_value_outlasts_a_restart_and_makes_serve_restart() {
         let dir = tempfile::tempdir().unwrap();
         let saved = start(dir.path());
+        let restart = saved.restart();
+        save(&saved, json!({"radarr.workers": 1}), &[]).unwrap();
+        assert!(
+            !*restart.borrow(),
+            "the value it runs with: nothing to restart for"
+        );
         save(
             &saved,
             json!({"radarr.workers": 5, "radarr.url": "http://saved"}),
             &[],
         )
         .unwrap();
+        assert!(*restart.borrow());
         let view = saved.view().unwrap();
         assert_eq!(view.values["radarr"]["workers"], 5);
-        assert_eq!(view.restart, ["radarr.url", "radarr.workers"]);
+        assert!(view.restarting);
         assert!(
             view.origins["radarr.url"].starts_with("saved "),
             "{:?}",
             view.origins
         );
+        drop(restart);
+        assert!(!saved.view().unwrap().restarting, "no serve holds it");
 
         let restarted = start(dir.path());
+        let _serve = restarted.restart();
         let view = restarted.view().unwrap();
         assert_eq!(
             view.values["radarr"]["url"], "http://saved",
             "saved wins over the file"
         );
         assert_eq!(view.values["radarr"]["workers"], 5);
-        assert!(view.restart.is_empty(), "{:?}", view.restart);
+        assert!(!view.restarting);
     }
 
     #[test]

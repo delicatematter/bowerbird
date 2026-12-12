@@ -6,6 +6,7 @@ import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { FieldEditor, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
+import { ScanState, useScanning } from "./OnDisk";
 import type {
   ConfigListOutput,
   ConfigSchemaOutput,
@@ -52,7 +53,7 @@ function Values({ page }: { page: SettingsPage }) {
   const draft = useDraft();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { fields, values, origins, restart } = loaded.value;
+  const { fields, values, origins } = loaded.value;
   const read = (key: string) => {
     const original = at(values, key);
     const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
@@ -68,7 +69,6 @@ function Values({ page }: { page: SettingsPage }) {
     shows: (field) => homedOn(field, page),
     note: (field) => (
       <>
-        {restart.includes(field.key) && <span className="pill pill-wait">restart needed</span>}
         {origins[field.key] && (
           <span className="muted setting-origin" title={origins[field.key]}>
             {origins[field.key].replace(/\S*\/(?=[^/\s]+$)/, "")}
@@ -306,21 +306,26 @@ function ItemPanel(props: {
   );
 }
 
-/** Each place on disk, and how a file gets there. */
+/** Each place on disk, how a file gets there, and its scan. */
 export function Roots() {
-  const loaded = useLoad("root_list", () => call<RootListOutput>("root_list"), configApplied);
+  const loaded = useLoad(
+    "root_list",
+    () => call<RootListOutput>("root_list"),
+    (change) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
+  );
+  const running = useScanning();
   return (
     <>
       <h2 className="section-title">Places on disk</h2>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        Object.entries(loaded.value.roots).map(([id, root]) => <RootPanel key={id} id={id} root={root} />)}
+        Object.entries(loaded.value.roots).map(([id, root]) => <RootPanel key={id} id={id} root={root} scanning={!!running[id]} />)}
     </>
   );
 }
 
-function RootPanel({ id, root }: { id: string; root: RootStatus }) {
+function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scanning: boolean }) {
   const { probe, storage } = root;
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
@@ -353,11 +358,17 @@ function RootPanel({ id, root }: { id: string; root: RootStatus }) {
           <>
             <dt>Method</dt>
             <dd>
-              {root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
-              {fromConfig && <span className="muted"> · from Config</span>}
+              {root.effective_methods.length === 0
+                ? "Read-only"
+                : root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
+              {fromConfig && root.effective_methods.length > 0 && <span className="muted"> · from Config</span>}
             </dd>
           </>
         )}
+        <dt>Scan</dt>
+        <dd role="status">
+          <ScanState root={root} running={scanning} />
+        </dd>
       </dl>
     </div>
   );

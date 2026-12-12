@@ -13,10 +13,10 @@ serde-saphyr = { workspace = true, features = ["serialize"] }
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

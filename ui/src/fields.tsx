@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useId, useState, type ReactNode }
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError } from "./common";
 import { setLeaveGuard } from "./router";
-import type { Field, SaveFieldError, SettingsSaveOutput } from "./types";
+import type { Field, SaveFieldError, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { sizeLabel } from "./words";
 
 /** The value under a dotted `key`; `""` is `tree` itself. */
@@ -67,6 +67,16 @@ export function useDraft(): Draft {
 
 const LEAVE = "Leave without saving?";
 
+/** Until the new process answers `restarting: false`; a minute without one is a failed restart. */
+async function restarted(): Promise<void> {
+  for (let tries = 0; tries < 60; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const view = await call<SettingsGetOutput>("settings_get", {}).catch(() => undefined);
+    if (view && !view.restarting) return;
+  }
+  throw new Error("Restart failed");
+}
+
 /** Holds one page's edits, and its Save buttons at the top right and at the bottom. */
 export function DraftProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Record<string, unknown>>({});
@@ -74,6 +84,7 @@ export function DraftProvider({ children }: { children: ReactNode }) {
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
+  const [restarting, setRestarting] = useState(false);
   const changes = Object.keys(settings).length + Object.keys(items).length;
 
   useEffect(() => {
@@ -124,19 +135,32 @@ export function DraftProvider({ children }: { children: ReactNode }) {
           setItems({});
           announceChange();
         }
+        if (saved.restarting) {
+          setRestarting(true);
+          void restarted()
+            .then(announceChange)
+            .catch((error: unknown) => setFailed(toOperationError(error)))
+            .finally(() => setRestarting(false));
+        }
       })
       .catch((error: unknown) => setFailed(toOperationError(error)))
       .finally(() => setSaving(false));
   };
 
   const bar = (where: string) =>
-    changes > 0 && (
+    restarting ? (
+      <div className={`save-bar ${where}`}>
+        <span className="pill pill-busy">Restarting…</span>
+      </div>
+    ) : (
+      changes > 0 && (
       <div className={`save-bar ${where}`}>
         <span className="changed-count">{changes} changed</span>
         <button type="button" className="primary" disabled={saving} onClick={save}>
           Save
         </button>
       </div>
+      )
     );
 
   return (
@@ -160,7 +184,7 @@ export type Access = {
   /** Stored, even if equal to its default: a reset still has something to remove. */
   pinned?: (key: string) => boolean;
   errorOf: (key: string) => string | undefined;
-  /** Origin, restart: values beside the input. */
+  /** Origin: values beside the input. */
   note?: (field: Field) => ReactNode;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;

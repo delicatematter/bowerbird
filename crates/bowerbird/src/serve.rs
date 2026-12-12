@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
 use axum::Router;
@@ -14,7 +15,7 @@ use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_schedules::Schedules;
-use bowerbird_settings::SettingsSection;
+use bowerbird_settings::{SavedSettings, SettingsSection};
 use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,10 @@ pub struct Workers {
     pub schedules: Schedules,
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "what `cli::run` built, passed once"
+)]
 pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
@@ -54,8 +59,9 @@ pub async fn serve(
     events: &Events,
     workers: &Workers,
     settings: ServeSettings,
+    saved: &SavedSettings,
     observability: &Observability,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<crate::Exit> {
     let listen = settings.listen;
     // Before binding, so a bad path or a failed migration fails the process, not a request
     // after the pod is Ready.
@@ -80,16 +86,32 @@ pub async fn serve(
     // The bound address, so `serve.listen` with port 0 says which port it got.
     let listen = listener.local_addr().unwrap_or(listen);
     tracing::info!(%listen, "serving");
+    // Held until the last answer is sent: while one is, a save answers `restarting`.
+    let holder = saved.restart();
+    let mut saved_restart = holder.clone();
+    let restart = Arc::new(AtomicBool::new(false));
     axum::serve(listener, router)
         .with_graceful_shutdown({
             let close_live = events.live_closer();
+            let restart = Arc::clone(&restart);
             async move {
-                shutdown_signal().await;
+                tokio::select! {
+                    () = shutdown_signal() => {}
+                    Ok(_) = saved_restart.wait_for(|restart| *restart) => {
+                        tracing::info!("restarting to apply saved settings");
+                        restart.store(true, Ordering::Relaxed);
+                    }
+                }
                 close_live();
             }
         })
         .await?;
-    Ok(())
+    drop(holder);
+    Ok(if restart.load(Ordering::Relaxed) {
+        crate::Exit::Restart
+    } else {
+        crate::Exit::Done
+    })
 }
 
 /// REST, MCP and the Live stream behind sign-in, the sign-in routes, and the UI. The UI's

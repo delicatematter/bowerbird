@@ -21,7 +21,7 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    NewMediaFile, PlacementScript, RootChoice, media_file, naming, root_storage,
+    NewMediaFile, PlacementScript, RootChoice, gauges, media_file, naming, root_storage,
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
@@ -248,11 +248,19 @@ impl Engine {
         let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
         // Apart from Jobs: probing a slow disk never holds them up.
         let library = self.clone();
+        let mut changes = self.inner.placement.config().clone();
+        // Read now: a path added from here on is one to scan.
+        let mut probes = RootProbes {
+            library: self.inner.placement.library(),
+            ..RootProbes::default()
+        };
         tokio::spawn(async move {
-            let mut probes = RootProbes::default();
             loop {
                 library.probe_roots(&mut probes).await;
-                tokio::time::sleep(poll).await;
+                tokio::select! {
+                    Ok(()) = changes.changed() => {}
+                    () = tokio::time::sleep(poll) => {}
+                }
             }
         });
         // Apart too, every second: a large library fills in at the budget's pace, not one
@@ -290,17 +298,31 @@ impl Engine {
     /// Probes each Root at startup, again whenever the Library's Config changes, and a Root
     /// that failed as soon as its folder appears, or else every ten minutes (a disk mounted
     /// later). A missing folder is created first when the Root has never held a file. A
-    /// failure is logged once until it changes.
+    /// failure is logged once until it changes. A path added since `probes.library` is
+    /// scanned once probed, unless the Library was never scanned: then Onboarding's First
+    /// scan step scans it, after Import (import.md).
     async fn probe_roots(&self, probes: &mut RootProbes) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.placement.library() else {
             return;
         };
+        let mut added = Vec::new();
         if probes.library.as_ref() != Some(&library) {
             probes.roots.retain(|id, _| library.roots.contains_key(id));
             for last in probes.roots.values_mut() {
                 last.due = true;
             }
+            let before = probes.library.as_ref();
+            added = library
+                .roots
+                .iter()
+                .filter(|(id, root)| {
+                    before
+                        .and_then(|before| before.root(id))
+                        .is_none_or(|was| was.path != root.path)
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
             probes.library = Some(library.clone());
         }
         for (root_id, root) in &library.roots {
@@ -379,6 +401,32 @@ impl Engine {
                 tracing::error!(root = %root_id, %error, "recording a Root's probe");
             }
         }
+        if added.is_empty() {
+            return;
+        }
+        match self.inner.store.call(|c| gauges::scanned_before(c)).await {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::error!(%error, "reading whether the Library was scanned");
+                return;
+            }
+        }
+        // Apart, so probing goes on while a large Root is walked. A refusal also raises a
+        // Warning; either way the Root waits for the next `library_scan`.
+        let scan = self.inner.scan.clone();
+        tokio::spawn(async move {
+            for root_id in added {
+                let input = LibraryScanInput {
+                    root_id: Some(root_id.clone()),
+                    ..LibraryScanInput::default()
+                };
+                if let Err(error) = scan.scan(input).await {
+                    tracing::info!(root = %root_id, %error,
+                        "an added Root was not scanned; it waits for the next Library scan");
+                }
+            }
+        });
     }
 
     /// Only for a Root that never held a file: for one that did, a missing folder is a

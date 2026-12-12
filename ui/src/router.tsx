@@ -6,8 +6,20 @@ const CHANGE = "bowerbird:navigate";
 // Ours: the browser restores before a page has drawn what it had.
 history.scrollRestoration = "manual";
 
-/** Asked before leaving by a link: false stays. One at a time, set by a page with unsaved changes. */
+/** Asked before leaving by a link or Back: false stays. One at a time, set by a page with unsaved changes. */
 let leaving: (() => boolean) | null = null;
+let shown = location.pathname + location.search;
+
+// Registered before any page's listener, so a declined Back reaches none of them. The
+// browser has already moved; pushing the shown address back undoes it.
+window.addEventListener("popstate", (event) => {
+  if (leaving && !leaving()) {
+    event.stopImmediatePropagation();
+    history.pushState(null, "", shown);
+    return;
+  }
+  shown = location.pathname + location.search;
+});
 
 export function setLeaveGuard(guard: (() => boolean) | null) {
   leaving = guard;
@@ -18,6 +30,7 @@ export function navigate(to: string) {
   // Back to this entry returns to where the person was.
   history.replaceState({ scroll: window.scrollY }, "");
   history.pushState(null, "", to);
+  shown = location.pathname + location.search;
   window.dispatchEvent(new Event(CHANGE));
   window.scrollTo(0, 0);
 }
@@ -25,6 +38,7 @@ export function navigate(to: string) {
 /** Swaps this history entry's address for `to`: an old address, so Back skips it. */
 export function redirect(to: string) {
   history.replaceState(history.state, "", to);
+  shown = location.pathname + location.search;
   window.dispatchEvent(new Event(CHANGE));
 }
 

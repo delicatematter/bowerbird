@@ -72,6 +72,11 @@ impl PlacementScript {
         Library::of(&self.libraries.borrow()).cloned()
     }
 
+    /// Changes as Config applies them.
+    pub fn config(&self) -> &KindReceiver<Library> {
+        &self.libraries
+    }
+
     /// The Root for `title`. A Title with files already in a Root (`current`) stays there,
     /// so a show never splits across Roots when its Tags change. `None` without a Library.
     /// CPU-bound up to the script's wall-time limit.

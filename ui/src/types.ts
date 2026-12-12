@@ -2461,8 +2461,11 @@ export type SettingsGetOutput = {
   fields: Field[];
   /** Where each value that is not a default came from, by dotted key. */
   origins: Record<string, string>;
-  /** Keys whose saved value the running process does not use until it restarts. */
-  restart: string[];
+  /**
+   * A save changed a value this process runs with, and `serve` is restarting to apply
+   * it.
+   */
+  restarting: boolean;
   /**
    * Every section as the next start reads it, before paths resolve. Secrets show as
    * their reference.
@@ -2475,7 +2478,9 @@ export type SettingsSaveOutput = {
   config: PlannedChange[];
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
-  /** The settings keys saved: they apply at the next start. */
+  /** `serve` is restarting to apply the save; settings_get says when done. */
+  restarting: boolean;
+  /** The settings keys saved. */
   settings: string[];
 };
 

@@ -108,6 +108,19 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     Ok(())
 }
 
+/// Whether the Library was ever scanned: a Root's scan logged, or a `library_scan` run. The
+/// run table, not `schedule_ran`: a run that changed nothing logs no Event. Until then
+/// Onboarding times the first scan, after Import.
+pub fn scanned_before(connection: &Connection) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'library_scanned')
+             OR EXISTS (SELECT 1 FROM schedule_run JOIN schedule ON schedule.id = schedule_id
+                 WHERE schedule.name = 'library_scan')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 /// Each Root's latest `library_scanned`; its duration is not logged.
 fn logged_scans(connection: &Connection) -> Result<BTreeMap<RootId, TimedScan>, StoreError> {
     let mut statement = connection.prepare(

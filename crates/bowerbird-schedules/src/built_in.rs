@@ -1,5 +1,5 @@
-//! The one place a Schedule's default lives. `schedules.defaults` overrides one for an
-//! install; either only seeds the store the first time it sees the Schedule.
+//! The one place a Schedule's default lives. It only seeds the store the first time it sees
+//! the Schedule; `schedule_set` changes it after.
 
 use bowerbird_core::schedule::TimeUnit::{Days, Hours, Minutes};
 use bowerbird_core::schedule::{ScheduleName, When};

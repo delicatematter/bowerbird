@@ -7,13 +7,11 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core = { workspace = true, features = ["sqlite"] }
-bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

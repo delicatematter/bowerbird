@@ -760,14 +760,12 @@ name = "bowerbird-schedules"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-settings",
  "bowerbird-store",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
 ]

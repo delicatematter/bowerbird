@@ -166,6 +166,11 @@ impl World {
 
 /// A Library of `roots`, the first the default, with no Placement script.
 pub fn placement(roots: &[(&str, PathBuf)]) -> PlacementScript {
+    PlacementScript::new(&scripts(), watch::channel(library(roots)).1)
+}
+
+/// The Config items of [`placement`]'s Library.
+pub fn library(roots: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     let library = Library {
         roots: roots
             .iter()
@@ -185,8 +190,7 @@ pub fn placement(roots: &[(&str, PathBuf)]) -> PlacementScript {
         adopted_profile: None,
         adopted_follow: false,
     };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    PlacementScript::new(&scripts(), watch::channel(Arc::new(items)).1)
+    Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]))
 }
 
 pub fn scripts() -> Arc<ScriptHost> {

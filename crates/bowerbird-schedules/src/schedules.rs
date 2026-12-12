@@ -17,7 +17,6 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use crate::built_in::{BUILT_IN, BuiltIn};
-use crate::schedule_settings::ScheduleSettings;
 
 /// Runs kept per Schedule.
 const KEEP_RUNS: i64 = 10;
@@ -60,12 +59,6 @@ where
     Fut: Future<Output = Result<Outcome, String>> + Send + 'static,
 {
     Arc::new(move |run| Box::pin(f(run)))
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum SchedulesError {
-    #[error("schedules.defaults.{0}.when: {1}")]
-    BadDefault(ScheduleName, String),
 }
 
 /// A Schedule as the operations answer it.
@@ -133,31 +126,13 @@ struct Inner {
 
 impl Schedules {
     /// `works` gives each built-in Schedule its work.
-    pub fn new(
-        store: Store,
-        bus: EventBus,
-        settings: ScheduleSettings,
-        works: impl Fn(ScheduleName) -> Work,
-    ) -> Result<Self, SchedulesError> {
-        let mut defaults = BUILT_IN.to_vec();
-        for (name, given) in settings.defaults {
-            let Some(default) = defaults.iter_mut().find(|d| d.name == name) else {
-                continue;
-            };
-            if let Some(when) = given.when {
-                when.check()
-                    .map_err(|why| SchedulesError::BadDefault(name, why))?;
-                default.when = when;
-            }
-            if let Some(on) = given.on {
-                default.on = on;
-            }
-        }
-        let defaults = defaults
-            .into_iter()
+    pub fn new(store: Store, bus: EventBus, works: impl Fn(ScheduleName) -> Work) -> Self {
+        let defaults = BUILT_IN
+            .iter()
+            .copied()
             .map(|default| (default, works(default.name)))
             .collect();
-        Ok(Self {
+        Self {
             inner: Arc::new(Inner {
                 database: store.path().to_owned(),
                 store,
@@ -166,7 +141,7 @@ impl Schedules {
                 running: Mutex::default(),
                 wake: Notify::new(),
             }),
-        })
+        }
     }
 
     /// For the life of the process; only `serve` starts it, before it answers a call. A
