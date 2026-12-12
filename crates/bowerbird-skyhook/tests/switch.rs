@@ -15,7 +15,7 @@ use bowerbird_core::{
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_skyhook::{Skyhook, SkyhookSettings};
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreSettings, warning};
+use bowerbird_store::{Store, warning};
 
 struct World {
     skyhook: Skyhook,
@@ -40,9 +40,7 @@ async fn world() -> World {
         ..SkyhookSettings::default()
     };
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
     );
     World {

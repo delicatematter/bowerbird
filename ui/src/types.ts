@@ -329,8 +329,6 @@ export type Field = {
   pattern: string | null;
   /** An item without it is refused. */
   required: boolean;
-  /** A saved value takes effect only at the next start. */
-  restart: boolean;
   shape: Shape;
 };
 
@@ -1006,6 +1004,11 @@ export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
 export type PlannedChange = {
   action: ConfigAction;
   /**
+   * The file's comments below its top are lost: a rewrite keeps only the comment block
+   * the file starts with.
+   */
+  comments_lost: boolean;
+  /**
    * The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
    * unchanged lines left out. Empty when a secret's value would show in it.
    */
@@ -1013,8 +1016,6 @@ export type PlannedChange = {
   fields: FieldDiff[];
   id: ConfigItemId;
   kind: string;
-  /** What the rewrite loses, such as comments in a hand-written file. */
-  warnings: string[];
 };
 
 /**
@@ -2360,20 +2361,6 @@ export type RootListOutput = {
   roots: Record<string, RootStatus>;
 };
 
-export type ScheduleGetOutput = {
-  description: string;
-  id: ScheduleId;
-  name: ScheduleName;
-  /** RFC 3339, UTC. Absent while off. */
-  next_run_at: string | null;
-  on: boolean;
-  /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
-  running_since: string | null;
-  /** The last few, newest first; the first may still be running. */
-  runs: ScheduleRun[];
-  when: When;
-};
-
 export type ScheduleListOutput = {
   schedules: Schedule[];
 };
@@ -2455,7 +2442,6 @@ export type SystemInfoOutput = {
    * `BOWERBIRD_COMMIT`.
    */
   commit: string;
-  name: string;
   version: string;
 };
 
@@ -3324,11 +3310,6 @@ export type RootAddInput = {
 };
 
 export type RootListInput = Record<string, never>;
-
-export type ScheduleGetInput = {
-  /** As schedule_list gives it. */
-  schedule_id: ScheduleId;
-};
 
 export type ScheduleListInput = Record<string, never>;
 

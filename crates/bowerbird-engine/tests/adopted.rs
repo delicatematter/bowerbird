@@ -24,7 +24,7 @@ use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreSettings, WantSettings};
+use bowerbird_store::{Store, WantSettings};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -108,9 +108,7 @@ impl Harness {
     fn new(start_spacing_seconds: u64) -> Self {
         let dir = TempDir::new().unwrap();
         let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
+            dir.path().join("bowerbird.db"),
             &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
         );
         let settings = EngineSettings {

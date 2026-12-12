@@ -345,7 +345,7 @@ impl ScriptIndexer {
                 Some((name.as_str().to_owned(), marking.mark(value)))
             })
             .collect();
-        let body = read_body(response, self.host.settings().max_string_size).await?;
+        let body = read_body(response, self.host.limits().max_string_size).await?;
         Ok(SiteResponse {
             status,
             url,

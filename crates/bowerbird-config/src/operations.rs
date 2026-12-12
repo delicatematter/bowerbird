@@ -175,7 +175,7 @@ pub struct ConfigPlan(Config);
 
 impl Operation for ConfigPlan {
     const NAME: &'static str = "config_plan";
-    const DESCRIPTION: &'static str = "Preview of config_apply: each item's field diff and file diff, warnings such as comments a rewrite drops, every validation error by field, and the base to apply it with. Writes nothing. A secret is a reference, {env: NAME} or {file: PATH}, never its value.";
+    const DESCRIPTION: &'static str = "Preview of config_apply: each item's field diff and file diff, whether a rewrite drops the file's comments, every validation error by field, and the base to apply it with. Writes nothing. A secret is a reference, {env: NAME} or {file: PATH}, never its value.";
     const READ_ONLY: bool = true;
     type Input = ConfigPlanInput;
     type Output = Plan;

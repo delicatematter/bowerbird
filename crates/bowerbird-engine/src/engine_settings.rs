@@ -126,17 +126,6 @@ impl SettingsSection for EngineSettings {
     fn validate(&self) -> Vec<ValidationError> {
         self.invalid()
     }
-    const MOVED: &'static [(&'static str, &'static str)] = &[
-        (
-            "refresh_interval_hours",
-            "moved to the title_refresh Schedule: set it with schedule_set, or its default \
-             with schedules.defaults.title_refresh",
-        ),
-        (
-            "ended_refresh_interval_hours",
-            "gone: the title_refresh Schedule refreshes an ended show at most once a week",
-        ),
-    ];
 
     fn resolve_paths(&mut self, data_dir: &Path) {
         self.workspace_dir = data_dir.join(&self.workspace_dir);

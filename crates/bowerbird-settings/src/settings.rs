@@ -11,25 +11,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use crate::PathsSettings;
+use crate::{PathsSettings, SecretRef};
 
 /// Read when no file is named and it exists; a named file must exist.
 pub const DEFAULT_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
-/// Sections Bowerbird no longer has, with the message to refuse each.
-const REMOVED: &[(&str, &str)] = &[
-    (
-        "backups",
-        "Backups were removed; back up paths.data_dir with Bowerbird stopped, or from a \
-         filesystem snapshot, and delete this section",
-    ),
-    (
-        "takeover",
-        "Takeover was removed; import from Radarr and Sonarr in setup, or with import_run, \
-         and delete this section",
-    ),
-];
 
 /// One crate's part of the settings, under its own top-level key.
 ///
@@ -38,10 +25,6 @@ const REMOVED: &[(&str, &str)] = &[
 pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
     const KEY: &'static str;
-
-    /// Keys this section no longer takes, each with where it went: a file, variable or
-    /// flag that still sets one is refused with that message rather than "unknown field".
-    const MOVED: &'static [(&'static str, &'static str)] = &[];
 
     /// Keys under this section that no operation may change, each with why: the file,
     /// environment and flags still set them.
@@ -127,8 +110,8 @@ struct Sources {
     file_origin: Option<Origin>,
     /// Over the file, under the environment and flags.
     saved: Map<String, Value>,
-    /// Where saves go; none for settings that are only defaults.
-    saved_path: Option<PathBuf>,
+    /// [`SAVED_FILE`] under `data_dir`: where saves go.
+    saved_path: PathBuf,
     overrides: Vec<Override>,
     /// Each section claimed after `paths`, in claim order.
     claims: Vec<Claim>,
@@ -174,11 +157,10 @@ impl Settings {
         let environment = std::env::vars_os().filter_map(|(name, value)| {
             Some((name.into_string().ok()?, value.into_string().ok()?))
         });
-        let mut settings = Self::from_sources(file, environment, flags)?;
-        settings.read_saved()?;
-        Ok(settings)
+        Self::from_sources(file, environment, flags)
     }
 
+    /// [`Self::load`] from given sources. Blocks on reading the saved settings.
     pub fn from_sources(
         file: Option<(&Path, &str)>,
         environment: impl IntoIterator<Item = (String, String)>,
@@ -222,7 +204,9 @@ impl Settings {
                 origin: Origin::Flag(key.to_owned()),
             });
         }
-        Self::claim_paths(sources)
+        let mut settings = Self::claim_paths(sources)?;
+        settings.read_saved()?;
+        Ok(settings)
     }
 
     fn claim_paths(sources: Sources) -> Result<Self, SettingsError> {
@@ -234,32 +218,35 @@ impl Settings {
         };
         // First, so every later section resolves its paths against it.
         let paths: PathsSettings = settings.section()?;
+        settings.sources.saved_path = paths.data_dir.join(SAVED_FILE);
         settings.data_dir = paths.data_dir;
         Ok(settings)
     }
 
-    /// Reads [`SAVED_FILE`] under `paths.data_dir`, if it is there, and saves go to it.
-    /// Blocks on file I/O.
-    pub fn read_saved(&mut self) -> Result<(), SettingsError> {
-        let path = self.data_dir.join(SAVED_FILE);
-        match fs::read_to_string(&path) {
+    fn read_saved(&mut self) -> Result<(), SettingsError> {
+        let path = &self.sources.saved_path;
+        match fs::read_to_string(path) {
             Ok(text) => {
-                let mut saved = parse_map(&path, &text)?;
+                let mut saved = parse_map(path, &text)?;
                 // It lives under data_dir, so it cannot move it.
                 saved.remove(PathsSettings::KEY);
                 self.sources.saved = saved;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(SettingsError::Read { path, error }),
+            Err(error) => {
+                return Err(SettingsError::Read {
+                    path: path.clone(),
+                    error,
+                });
+            }
         }
-        self.sources.saved_path = Some(path);
         Ok(())
     }
 
-    /// No file, environment or flags: every section at its defaults, with `data_dir` `.`.
-    /// For the schema only; nothing here reflects the deployment.
+    /// No file, environment, flags or saved settings: every section at its defaults, with
+    /// `data_dir` `.`. For the schema only; nothing here reflects the deployment.
     pub fn defaults() -> Result<Self, SettingsError> {
-        Self::from_sources(None, [], &[])
+        Self::claim_paths(Sources::default())
     }
 
     /// `paths.data_dir`, which relative paths in every section resolve against.
@@ -319,14 +306,6 @@ impl Settings {
                     .unwrap_or_else(|_| Value::String(item.raw.clone()))
             };
             set(&mut tree, path, value);
-        }
-        if let Some((moved, to)) = S::MOVED.iter().find(|(key, _)| tree.get(key).is_some()) {
-            let key = format!("{}.{moved}", S::KEY);
-            return Err(vec![SettingsError::Invalid {
-                origin: self.origin_of(&key),
-                message: (*to).to_owned(),
-                key,
-            }]);
         }
         let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
             let mut key = S::KEY.to_owned();
@@ -388,13 +367,6 @@ impl Settings {
             .chain(self.sources.saved.keys())
             .chain(self.sources.overrides.iter().map(|o| &o.path[0]));
         for key in given {
-            if let Some((_, removed)) = REMOVED.iter().find(|(name, _)| name == key) {
-                return Err(SettingsError::Invalid {
-                    key: key.clone(),
-                    origin: self.origin_of(key),
-                    message: (*removed).to_owned(),
-                });
-            }
             if !self.claimed.contains_key(key.as_str()) {
                 let known: Vec<&str> = self.claimed.keys().copied().collect();
                 return Err(SettingsError::Invalid {
@@ -463,15 +435,13 @@ impl Settings {
                 });
             }
         }
-        if let Some(path) = &self.sources.saved_path {
-            let origin = Origin::Saved(path.clone());
-            for (key, value) in &self.sources.saved {
-                leaves(key, value, &mut |key| {
-                    let inside = format!("{key}.");
-                    origins.retain(|k: &String, _| !k.starts_with(&inside));
-                    origins.insert(key, origin.clone());
-                });
-            }
+        let origin = Origin::Saved(self.sources.saved_path.clone());
+        for (key, value) in &self.sources.saved {
+            leaves(key, value, &mut |key| {
+                let inside = format!("{key}.");
+                origins.retain(|k: &String, _| !k.starts_with(&inside));
+                origins.insert(key, origin.clone());
+            });
         }
         for item in &self.sources.overrides {
             let key = item.path.join(".");
@@ -580,8 +550,8 @@ impl Effective {
         &self.sources.saved
     }
 
-    pub fn saved_path(&self) -> Option<&Path> {
-        self.sources.saved_path.as_deref()
+    pub fn saved_path(&self) -> &Path {
+        &self.sources.saved_path
     }
 
     /// Every section built again from the same file, environment and flags over `saved`:
@@ -619,24 +589,15 @@ fn secrets_by_their_key(
     origins
         .into_iter()
         .map(|(key, origin)| {
-            let secret = key.rsplit_once('.').filter(|(parent, field)| {
-                value_at(parent)
-                    .and_then(secret_reference)
-                    .is_some_and(|kind| kind == *field)
-            });
+            let secret = key
+                .rsplit_once('.')
+                .filter(|(parent, _)| value_at(parent).is_some_and(SecretRef::is_reference));
             match secret {
                 Some((parent, _)) => (parent.to_owned(), origin),
                 None => (key, origin),
             }
         })
         .collect()
-}
-
-/// `env` or `file` when `value` is a secret's reference, `{env: NAME}` or `{file: PATH}`.
-pub(crate) fn secret_reference(value: &Value) -> Option<&str> {
-    let map = value.as_object().filter(|map| map.len() == 1)?;
-    let (kind, name) = map.iter().next()?;
-    (matches!(kind.as_str(), "env" | "file") && name.is_string()).then_some(kind.as_str())
 }
 
 fn leaves(key: &str, value: &Value, visit: &mut impl FnMut(String)) {
@@ -822,44 +783,34 @@ mod tests {
         s.section::<ServeSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
         assert!(message.starts_with("store (from file s.yaml)"), "{message}");
-        let message = settings("backups:\n  keep: 3\n", &[], &[])
-            .finish()
-            .unwrap_err()
-            .to_string();
-        assert!(message.contains("Backups were removed"), "{message}");
-        let message = settings("takeover: {sonarr: {}}\n", &[], &[])
-            .finish()
-            .unwrap_err()
-            .to_string();
-        assert!(message.contains("import_run"), "{message}");
     }
 
     #[test]
     fn relative_paths_resolve_against_data_dir() {
         #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
         #[serde(default, deny_unknown_fields)]
-        struct StoreSettings {
+        struct ExampleSettings {
             path: PathBuf,
             absolute: PathBuf,
         }
-        impl SettingsSection for StoreSettings {
-            const KEY: &'static str = "store";
+        impl SettingsSection for ExampleSettings {
+            const KEY: &'static str = "example";
             fn resolve_paths(&mut self, data_dir: &Path) {
                 self.path = data_dir.join(&self.path);
                 self.absolute = data_dir.join(&self.absolute);
             }
         }
         let mut s = settings(
-            "store:\n  path: s.db\n  absolute: /elsewhere/s.db\n",
+            "example:\n  path: s.db\n  absolute: /elsewhere/s.db\n",
             &[("BOWERBIRD_PATHS__DATA_DIR", "/data")],
             &[],
         );
-        let store: StoreSettings = s.section().unwrap();
-        assert_eq!(store.path, PathBuf::from("/data/s.db"));
-        assert_eq!(store.absolute, PathBuf::from("/elsewhere/s.db"));
+        let example: ExampleSettings = s.section().unwrap();
+        assert_eq!(example.path, PathBuf::from("/data/s.db"));
+        assert_eq!(example.absolute, PathBuf::from("/elsewhere/s.db"));
         let effective = s.finish().unwrap();
         assert_eq!(effective.settings["paths"]["data_dir"], json!("/data"));
-        assert_eq!(effective.settings["store"]["path"], json!("/data/s.db"));
+        assert_eq!(effective.settings["example"]["path"], json!("/data/s.db"));
     }
 
     #[test]

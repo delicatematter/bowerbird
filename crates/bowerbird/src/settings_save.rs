@@ -11,8 +11,7 @@ fn start(data_dir: &Path) -> crate::App {
         "BOWERBIRD_PATHS__DATA_DIR".to_owned(),
         data_dir.display().to_string(),
     )];
-    let mut settings = Settings::from_sources(None, environment, &[]).expect("settings load");
-    settings.read_saved().expect("no saved file yet is fine");
+    let settings = Settings::from_sources(None, environment, &[]).expect("settings load");
     crate::app(settings).expect("app builds")
 }
 

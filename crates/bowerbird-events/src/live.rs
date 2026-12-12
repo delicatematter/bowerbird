@@ -262,7 +262,6 @@ mod tests {
     use axum::http::{Request, StatusCode};
     use bowerbird_core::id::IndexerId;
     use bowerbird_core::{Event, Nudge};
-    use bowerbird_store::StoreSettings;
     use futures::StreamExt as _;
     use tower::ServiceExt as _;
 
@@ -277,12 +276,7 @@ mod tests {
 
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
-            &[crate::MIGRATIONS],
-        );
+        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::MIGRATIONS]);
         let bus = EventBus::default();
         let live = Live::new(store.clone(), bus.clone());
         Fixture {

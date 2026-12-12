@@ -29,7 +29,7 @@ A change that moves one of these behaviours updates its row.
 | 1.10 | `want::IN_LIBRARY` in `want::titles` (#340) | `titles_filter_page_and_count` | Partly: CI does not run the UI |
 | 1.11 | `TitleFilter` in `want::titles`; `Library` (`ui/src/pages/Library.tsx`) | none: local run (#456) | None |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
-| 2.2 | `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`) | `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`; `the_old_form_is_refused_with_a_way_out` | last meeting Level taken |
+| 2.2 | `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`) | `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers` | last meeting Level taken |
 | 2.3 | `CompiledProfile::upgrade` | `better_is_a_higher_level_or_on_target_where_the_file_is_not`; `better_is_a_higher_level_or_on_target_once`; `a_higher_level_replaces_a_lower_once_choosing_time_passed` (`bowerbird-engine/tests/choosing.rs`) | lower Level better; same Level better when the file is on target |
 | 2.4 | `CompiledProfile::fit`, the on-target test | `nothing_outside_every_levels_range_meets_one`; `on_target_is_within_the_tolerance`; `the_edge_of_the_tolerance_is_on_target` and every examples row of choosing.md (`bowerbird-engine/tests/choosing.rs`) | tolerance `<=` made `<` |
 | 2.5 | | `a_file_on_target_is_never_replaced_within_its_level`; `closer_but_still_off_target_replaces_nothing`; `a_proper_of_what_is_held_is_not_better` | also 2.3 |

@@ -42,20 +42,6 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    pub fn did(said: impl Into<String>) -> Self {
-        Self {
-            said: said.into(),
-            nothing: false,
-        }
-    }
-
-    pub fn nothing(said: impl Into<String>) -> Self {
-        Self {
-            said: said.into(),
-            nothing: true,
-        }
-    }
-
     pub fn nothing_if(nothing: bool, said: impl Into<String>) -> Self {
         Self {
             said: said.into(),
@@ -115,6 +101,8 @@ pub struct ScheduleRun {
 struct Row {
     id: ScheduleId,
     name: ScheduleName,
+    description: &'static str,
+    work: Work,
     on: bool,
     when: When,
     next_run_at: Option<i64>,
@@ -134,8 +122,7 @@ pub struct Schedules {
 struct Inner {
     store: Store,
     bus: EventBus,
-    defaults: Vec<BuiltIn>,
-    works: Mutex<HashMap<ScheduleName, Work>>,
+    defaults: Vec<(BuiltIn, Work)>,
     /// This process's runs, by name, each holding its Schedule's lock file, which keeps
     /// out any other run, in this process or another on the same store.
     running: Mutex<HashMap<ScheduleName, Running>>,
@@ -145,10 +132,12 @@ struct Inner {
 }
 
 impl Schedules {
+    /// `works` gives each built-in Schedule its work.
     pub fn new(
         store: Store,
         bus: EventBus,
         settings: ScheduleSettings,
+        works: impl Fn(ScheduleName) -> Work,
     ) -> Result<Self, SchedulesError> {
         let mut defaults = BUILT_IN.to_vec();
         for (name, given) in settings.defaults {
@@ -164,33 +153,20 @@ impl Schedules {
                 default.on = on;
             }
         }
+        let defaults = defaults
+            .into_iter()
+            .map(|default| (default, works(default.name)))
+            .collect();
         Ok(Self {
             inner: Arc::new(Inner {
                 database: store.path().to_owned(),
                 store,
                 bus,
                 defaults,
-                works: Mutex::default(),
                 running: Mutex::default(),
                 wake: Notify::new(),
             }),
         })
-    }
-
-    pub fn attach(&self, name: ScheduleName, work: Work) {
-        if let Ok(mut works) = self.inner.works.lock() {
-            works.insert(name, work);
-        }
-    }
-
-    /// Built-in Schedules no work was attached to.
-    pub fn unattached(&self) -> Vec<ScheduleName> {
-        let works = self.inner.works.lock();
-        BUILT_IN
-            .iter()
-            .map(|built_in| built_in.name)
-            .filter(|name| works.as_ref().is_ok_and(|works| !works.contains_key(name)))
-            .collect()
     }
 
     /// For the life of the process; only `serve` starts it, before it answers a call. A
@@ -282,15 +258,7 @@ impl Schedules {
         now: i64,
         by: Option<String>,
     ) -> Result<JoinHandle<ScheduleRun>, OperationError> {
-        let work = self
-            .inner
-            .works
-            .lock()
-            .ok()
-            .and_then(|works| works.get(&row.name).cloned())
-            .ok_or_else(|| {
-                OperationError::new(ErrorKind::Internal, format!("{}: no work", row.name))
-            })?;
+        let work = Arc::clone(&row.work);
         let run_id = ScheduleRunId::generate();
         // The lock alone keeps runs apart, in this process too: each take opens the file anew.
         let Some(lock) = self.take_lock(row.name).await? else {
@@ -513,11 +481,6 @@ impl Schedules {
         Ok(schedules)
     }
 
-    pub async fn get(&self, id: &ScheduleId) -> Result<Schedule, StoreError> {
-        let row = self.row(id).await?;
-        self.schedule(row).await
-    }
-
     /// Switches a Schedule on or off, retimes it, or moves its next run. Turned on or
     /// retimed without `next_run_at`, it next runs one `when` from now.
     pub async fn set(
@@ -608,15 +571,9 @@ impl Schedules {
             None => self.running_elsewhere(row.name, &runs).await,
         };
         let running_since = since.map(date::timestamp);
-        let description = self
-            .inner
-            .defaults
-            .iter()
-            .find(|d| d.name == row.name)
-            .map_or("", |d| d.description);
         Ok(Schedule {
             id: row.id,
-            description: description.to_owned(),
+            description: row.description.to_owned(),
             name: row.name,
             on: row.on,
             when: row.when,
@@ -635,9 +592,10 @@ impl Schedules {
 
     /// Seeds any built-in Schedule the store has not seen, then reads them all.
     async fn rows(&self) -> Result<Vec<Row>, StoreError> {
-        let defaults = self.inner.defaults.clone();
+        let defaults: Vec<BuiltIn> = self.inner.defaults.iter().map(|(d, _)| *d).collect();
         let now = date::now_seconds();
-        self.inner
+        let stored = self
+            .inner
             .store
             .call(move |c| {
                 for default in &defaults {
@@ -658,21 +616,28 @@ impl Schedules {
                         },
                     )?;
                     let (id, on, timing, next_run_at) = row;
-                    rows.push(Row {
-                        id,
-                        name: default.name,
-                        on,
-                        when: serde_json::from_str(&timing)?,
-                        next_run_at,
-                    });
+                    let when: When = serde_json::from_str(&timing)?;
+                    rows.push((id, on, when, next_run_at));
                 }
                 Ok(rows)
             })
-            .await
+            .await?;
+        let rows = stored.into_iter().zip(&self.inner.defaults);
+        Ok(rows
+            .map(|((id, on, when, next_run_at), (default, work))| Row {
+                id,
+                name: default.name,
+                description: default.description,
+                work: Arc::clone(work),
+                on,
+                when,
+                next_run_at,
+            })
+            .collect())
     }
 }
 
-/// A new Schedule runs at once, as its loop did before it was a Schedule.
+/// A new Schedule runs at once.
 fn seed(c: &Connection, default: &BuiltIn, now: i64) -> Result<(), StoreError> {
     let known = c
         .query_row(
@@ -714,7 +679,7 @@ fn overlap(name: ScheduleName, since: Option<i64>) -> OperationError {
         ErrorKind::Conflict,
         format!("{name} is running since {since}; two runs never overlap"),
     )
-    .with_hint("schedule_get says when it ends")
+    .with_hint("schedule_list shows its running_since until it ends")
 }
 
 fn runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {

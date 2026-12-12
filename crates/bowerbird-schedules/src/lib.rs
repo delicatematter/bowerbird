@@ -1,5 +1,5 @@
 //! Schedules: recurring work a person or agent switches off and retimes. The work itself
-//! lives in other crates; the binary attaches it to each built-in Schedule by name.
+//! lives in other crates; the binary hands it to [`Schedules::new`].
 
 mod built_in;
 mod operations;
@@ -15,8 +15,5 @@ pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, SchedulesErr
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "schedules",
-    steps: &[
-        include_str!("../migrations/0001_schedule.sql"),
-        include_str!("../migrations/0002_drop_backup_schedule.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_schedule.sql")],
 };

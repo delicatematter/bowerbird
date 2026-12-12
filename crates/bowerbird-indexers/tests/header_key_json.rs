@@ -15,7 +15,7 @@ use bowerbird_core::plugin::{FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_indexers::{IndexerScript, IndexerScripts, Indexers};
-use bowerbird_script::{ScriptHost, ScriptSettings};
+use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_torznab::Indexer;
 use serde_json::json;
 use tempfile::TempDir;
@@ -94,7 +94,7 @@ impl Run {
             .unwrap();
             indexers.insert(IndexerId::new(id), indexer);
         }
-        let mut host = ScriptHost::new(ScriptSettings::default());
+        let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let none: BTreeMap<IndexerScriptId, IndexerScript> = BTreeMap::new();
         let http = HttpClient::new(&HttpSettings {

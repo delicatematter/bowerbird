@@ -40,10 +40,8 @@
   "advanced": {
     "settings": [
       "paths",
-      "store",
       "config",
       "cache",
-      "script",
       "observability",
       "events",
       "jobs",

@@ -13,7 +13,7 @@ use bowerbird_core::id::{WebhookId, WebhookSinkId};
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_events::{Events, Webhook, WebhookSink, signature};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_store::{Store, StoreSettings};
+use bowerbird_store::Store;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
@@ -54,9 +54,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     // Starts empty: the Webhook arrives as an apply would bring it, after the router is built.
     let (webhooks, webhooks_receiver) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_events::MIGRATIONS],
     );
     let bus = EventBus::default();

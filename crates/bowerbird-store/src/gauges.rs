@@ -104,8 +104,8 @@ mod tests {
     use metrics_exporter_prometheus::PrometheusBuilder;
 
     use super::*;
+    use crate::Store;
     use crate::want::{self, NewWant};
-    use crate::{Store, StoreSettings};
 
     fn temp_path() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bowerbird-{}-gauges", std::process::id()));
@@ -162,7 +162,7 @@ mod tests {
     #[tokio::test]
     async fn a_scrape_counts_wants_and_parts_by_state() {
         let path = temp_path();
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let store = Store::new(path.clone(), &[]);
         let recorder = PrometheusBuilder::new().build_recorder();
         let handle = recorder.handle();
         store

@@ -4,9 +4,9 @@
 mod check;
 mod error;
 mod host;
-mod script_settings;
+mod script_limits;
 
 pub use check::{ScriptCheck, ScriptCheckCall, ScriptCheckInput, ScriptCheckOutput, register};
 pub use error::{ScriptError, ScriptErrorKind};
 pub use host::{Script, ScriptFunction, ScriptHost};
-pub use script_settings::ScriptSettings;
+pub use script_limits::ScriptLimits;

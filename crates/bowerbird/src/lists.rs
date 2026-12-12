@@ -30,7 +30,6 @@ const UNPAGED: &[(&str, &str)] = &[
     ("release_explain", "the Releases given"),
     ("release_parse", "one name"),
     ("root_list", "Config, written by a person"),
-    ("schedule_get", "one Schedule's last few runs"),
     ("schedule_list", "one per built-in Schedule"),
     ("script_check", "one script"),
     ("settings_effective", "settings, written by a person"),

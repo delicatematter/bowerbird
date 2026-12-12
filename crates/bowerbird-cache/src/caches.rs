@@ -16,7 +16,8 @@ use crate::memory_cache::MemoryCache;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CacheSettings {
-    /// Each File cache is a directory under this one. Relative to paths.data_dir.
+    /// Each File cache is a directory under this one: `cache/` under paths.data_dir.
+    #[serde(skip)]
     pub dir: PathBuf,
     /// Cap per File cache. Enforced by the sweep, oldest files first, so a cache can
     /// overshoot until the next one.
@@ -39,7 +40,7 @@ impl bowerbird_settings::SettingsSection for CacheSettings {
     const KEY: &'static str = "cache";
 
     fn resolve_paths(&mut self, data_dir: &Path) {
-        self.dir = data_dir.join(&self.dir);
+        self.dir = data_dir.join("cache");
     }
 }
 

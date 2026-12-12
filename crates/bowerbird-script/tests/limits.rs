@@ -1,12 +1,12 @@
 use std::time::{Duration, Instant};
 
 use bowerbird_core::{CallContext, Caller, Operation, Registry};
-use bowerbird_script::{ScriptCheck, ScriptError, ScriptErrorKind, ScriptHost, ScriptSettings};
+use bowerbird_script::{ScriptCheck, ScriptError, ScriptErrorKind, ScriptHost, ScriptLimits};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 fn host() -> ScriptHost {
-    ScriptHost::new(ScriptSettings::default())
+    ScriptHost::new(ScriptLimits::default())
 }
 
 fn run(host: &ScriptHost, source: &str, input: Value) -> Result<Value, ScriptError> {
@@ -76,9 +76,9 @@ fn compiled_once_called_many_times() {
 
 #[test]
 fn runaway_loop_hits_the_operation_limit() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_operations: 10_000,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     let error = limit_error(&host, "fn main(x) { loop {} }");
     assert!(error.hint.is_some(), "an agent needs a hint: {error:?}");
@@ -90,10 +90,10 @@ fn runaway_loop_hits_the_operation_limit() {
 
 #[test]
 fn wall_time_stops_a_script_under_the_operation_limit() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_operations: u64::MAX,
         max_wall_time_ms: 50,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     let started = Instant::now();
     let error = limit_error(&host, "fn main(x) { loop {} }");
@@ -111,9 +111,9 @@ fn deep_recursion_hits_the_call_depth_limit() {
 
 #[test]
 fn growing_a_string_hits_the_size_limit() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_string_size: 100,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     limit_error(
         &host,
@@ -123,18 +123,18 @@ fn growing_a_string_hits_the_size_limit() {
 
 #[test]
 fn growing_an_array_hits_the_size_limit() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_array_size: 100,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     limit_error(&host, "fn main(x) { let a = []; loop { a.push(1); } }");
 }
 
 #[test]
 fn returning_an_oversized_map_hits_the_size_limit() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_map_size: 100,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     limit_error(
         &host,
@@ -234,9 +234,9 @@ async fn script_check_reports_instead_of_failing() {
 
 #[test]
 fn oversized_input_is_refused_before_the_script_runs() {
-    let host = ScriptHost::new(ScriptSettings {
+    let host = ScriptHost::new(ScriptLimits {
         max_array_size: 3,
-        ..ScriptSettings::default()
+        ..ScriptLimits::default()
     });
     let error = run(&host, "fn main(x) { x }", json!([1, 2, 3, 4])).expect_err("must refuse");
     assert_eq!(error.kind, ScriptErrorKind::Input, "{error:?}");

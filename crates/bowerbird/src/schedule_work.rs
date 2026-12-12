@@ -2,121 +2,126 @@
 
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_engine::{Engine, Polls};
-use bowerbird_schedules::{Outcome, Run, Schedules, work};
+use bowerbird_schedules::{Outcome, Run, Work, work};
 use bowerbird_store::Retention;
 
-pub fn attach(schedules: &Schedules, engine: &Engine, retention: &Retention) {
-    let e = engine.clone();
-    schedules.attach(
-        ScheduleName::FeedPoll,
-        work(move |run: Run| {
-            let engine = e.clone();
-            async move { polled(engine.follow(run.started_at).await) }
-        }),
-    );
-    let e = engine.clone();
-    schedules.attach(
-        ScheduleName::MissingSearch,
-        work(move |run: Run| {
-            let engine = e.clone();
-            async move {
-                match engine.search_missing(run.started_at, run.asked).await {
-                    Ok(Some(due)) => Ok(Outcome::nothing_if(
-                        due == 0,
-                        format!("{} due", count(due, "missing Part")),
-                    )),
-                    Ok(None) => Ok(Outcome::nothing("skipped: every Indexer has a Feed")),
-                    Err(error) => Err(error.to_string()),
-                }
+pub fn works(engine: Engine, retention: Retention) -> impl Fn(ScheduleName) -> Work {
+    move |name| match name {
+        ScheduleName::FeedPoll => feed_poll(engine.clone()),
+        ScheduleName::MissingSearch => missing_search(engine.clone()),
+        ScheduleName::LibraryScan => library_scan(engine.clone()),
+        ScheduleName::TitleRefresh => title_refresh(engine.clone()),
+        ScheduleName::Retention => prune(retention.clone()),
+    }
+}
+
+fn feed_poll(e: Engine) -> Work {
+    work(move |run: Run| {
+        let engine = e.clone();
+        async move { polled(engine.follow(run.started_at).await) }
+    })
+}
+
+fn missing_search(e: Engine) -> Work {
+    work(move |run: Run| {
+        let engine = e.clone();
+        async move {
+            match engine.search_missing(run.started_at, run.asked).await {
+                Ok(Some(due)) => Ok(Outcome::nothing_if(
+                    due == 0,
+                    format!("{} due", count(due, "missing Part")),
+                )),
+                Ok(None) => Ok(Outcome::nothing_if(
+                    true,
+                    "skipped: every Indexer has a Feed",
+                )),
+                Err(error) => Err(error.to_string()),
             }
-        }),
-    );
-    let e = engine.clone();
-    schedules.attach(
-        ScheduleName::LibraryScan,
-        work(move |_: Run| {
-            let engine = e.clone();
-            async move {
-                let Some(scanned) = engine.scan_library().await.map_err(|e| e.message)? else {
-                    return Ok(Outcome::nothing("no Root"));
-                };
-                let roots = scanned.roots.values();
-                let (mut adopted, mut gone, mut unmatched, mut refused) = (0, 0, 0, 0);
-                for root in roots {
-                    adopted += root.adopted;
-                    gone += root.gone;
-                    unmatched += root.unmatched;
-                    refused += usize::from(root.refused.is_some());
-                }
-                let mut said = format!(
-                    "{adopted} adopted, {gone} gone, {unmatched} not recognised in {}",
-                    count(scanned.roots.len(), "Root")
-                );
-                if refused > 0 {
-                    said.push_str(&format!(", {refused} refused"));
-                }
-                Ok(Outcome::nothing_if(
-                    adopted == 0 && gone == 0 && refused == 0,
-                    said,
-                ))
+        }
+    })
+}
+
+fn library_scan(e: Engine) -> Work {
+    work(move |_: Run| {
+        let engine = e.clone();
+        async move {
+            let Some(scanned) = engine.scan_library().await.map_err(|e| e.message)? else {
+                return Ok(Outcome::nothing_if(true, "no Root"));
+            };
+            let roots = scanned.roots.values();
+            let (mut adopted, mut gone, mut unmatched, mut refused) = (0, 0, 0, 0);
+            for root in roots {
+                adopted += root.adopted;
+                gone += root.gone;
+                unmatched += root.unmatched;
+                refused += usize::from(root.refused.is_some());
             }
-        }),
-    );
-    let e = engine.clone();
-    schedules.attach(
-        ScheduleName::TitleRefresh,
-        work(move |run: Run| {
-            let engine = e.clone();
-            async move {
-                let shows = engine
-                    .refresh_followed(run.started_at)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                Ok(Outcome::nothing_if(
-                    shows == 0,
-                    format!("{} due", count(shows, "followed show")),
-                ))
+            let mut said = format!(
+                "{adopted} adopted, {gone} gone, {unmatched} not recognised in {}",
+                count(scanned.roots.len(), "Root")
+            );
+            if refused > 0 {
+                said.push_str(&format!(", {refused} refused"));
             }
-        }),
-    );
-    let r = retention.clone();
-    schedules.attach(
-        ScheduleName::Retention,
-        work(move |run: Run| {
-            let retention = r.clone();
-            async move {
-                let pruned = retention
-                    .prune(run.started_at)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let said = format!(
-                    "{} and {} pruned",
-                    count(
-                        usize::try_from(pruned.events).unwrap_or(usize::MAX),
-                        "Event"
-                    ),
-                    count(usize::try_from(pruned.jobs).unwrap_or(usize::MAX), "Job")
-                );
-                Ok(Outcome::nothing_if(pruned.events + pruned.jobs == 0, said))
-            }
-        }),
-    );
+            Ok(Outcome::nothing_if(
+                adopted == 0 && gone == 0 && refused == 0,
+                said,
+            ))
+        }
+    })
+}
+
+fn title_refresh(e: Engine) -> Work {
+    work(move |run: Run| {
+        let engine = e.clone();
+        async move {
+            let shows = engine
+                .refresh_followed(run.started_at)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(Outcome::nothing_if(
+                shows == 0,
+                format!("{} due", count(shows, "followed show")),
+            ))
+        }
+    })
+}
+
+fn prune(r: Retention) -> Work {
+    work(move |run: Run| {
+        let retention = r.clone();
+        async move {
+            let pruned = retention
+                .prune(run.started_at)
+                .await
+                .map_err(|e| e.to_string())?;
+            let said = format!(
+                "{} and {} pruned",
+                count(
+                    usize::try_from(pruned.events).unwrap_or(usize::MAX),
+                    "Event"
+                ),
+                count(usize::try_from(pruned.jobs).unwrap_or(usize::MAX), "Job")
+            );
+            Ok(Outcome::nothing_if(pruned.events + pruned.jobs == 0, said))
+        }
+    })
 }
 
 fn polled(polls: Polls) -> Result<Outcome, String> {
     let Polls { read, failed } = polls;
     match (read, failed) {
-        (0, 0) => Ok(Outcome::nothing("no Feed due")),
+        (0, 0) => Ok(Outcome::nothing_if(true, "no Feed due")),
         (0, _) => Err(format!("{} failed", count(failed as usize, "Feed"))),
         // A match starts a Job, which logs its own Events.
-        (_, 0) => Ok(Outcome::nothing(format!(
-            "{} read",
-            count(read as usize, "Feed")
-        ))),
-        _ => Ok(Outcome::did(format!(
-            "{} read, {failed} failed",
-            count(read as usize, "Feed")
-        ))),
+        (_, 0) => Ok(Outcome::nothing_if(
+            true,
+            format!("{} read", count(read as usize, "Feed")),
+        )),
+        _ => Ok(Outcome::nothing_if(
+            false,
+            format!("{} read, {failed} failed", count(read as usize, "Feed")),
+        )),
     }
 }
 
@@ -208,30 +213,5 @@ mod tests {
         let missing = json!({"root_id": "gone", "path": dir.path().join("not-there")});
         let refused = try_call(&registry, "root_add", missing).await.unwrap_err();
         assert!(refused.message.contains("no folder"), "{refused:?}");
-
-        let old = json!({
-            "roots": {"media": {"path": media}},
-            "default_root": "media",
-            "scan_interval_hours": 6,
-        });
-        let changes = json!([{"kind": "library", "id": "library", "item": old}]);
-        let plan = call(&registry, "config_plan", json!({"changes": changes})).await;
-        let errors = plan["errors"].to_string();
-        assert!(errors.contains("library_scan Schedule"), "{errors}");
-    }
-
-    #[test]
-    fn an_old_interval_setting_is_refused_naming_its_schedule() {
-        for (flag, schedule) in [
-            ("indexers.feed_interval_minutes=5", "feed_poll"),
-            ("indexers.search_interval_hours=5", "missing_search"),
-            ("engine.refresh_interval_hours=5", "title_refresh"),
-        ] {
-            let settings = Settings::from_sources(None, [], &[flag.to_owned()]).unwrap();
-            let Err(error) = crate::app(settings) else {
-                panic!("{flag} loaded");
-            };
-            assert!(error.to_string().contains(schedule), "{flag}: {error}");
-        }
     }
 }

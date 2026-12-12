@@ -183,7 +183,6 @@ impl Runner {
 mod tests {
     use bowerbird_core::id::WebhookSinkId;
     use bowerbird_http::HttpSettings;
-    use bowerbird_store::StoreSettings;
     use serde_json::json;
 
     use super::*;
@@ -221,12 +220,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let secret = dir.path().join("secret");
         std::fs::write(&secret, "s").unwrap();
-        let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
-            &[crate::MIGRATIONS],
-        );
+        let store = Store::new(dir.path().join("bowerbird.db"), &[crate::MIGRATIONS]);
         let runner = Runner {
             store: store.clone(),
             bus: EventBus::default(),

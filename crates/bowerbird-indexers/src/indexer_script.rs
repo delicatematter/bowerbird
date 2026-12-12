@@ -235,13 +235,13 @@ pub fn built_in() -> BTreeMap<IndexerScriptId, IndexerScript> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_script::ScriptSettings;
+    use bowerbird_script::ScriptLimits;
 
     use super::*;
 
     #[test]
     fn every_built_in_script_reads_and_compiles() {
-        let mut host = ScriptHost::new(ScriptSettings::default());
+        let mut host = ScriptHost::new(ScriptLimits::default());
         crate::register_host_functions(host.engine_mut());
         let scripts = built_in();
         assert_eq!(scripts.len(), BUILT_IN.len(), "each one reads");
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn the_header_calls_for_its_functions() {
-        let host = ScriptHost::new(ScriptSettings::default());
+        let host = ScriptHost::new(ScriptLimits::default());
         let script = IndexerScript {
             hosts: vec!["https://x".to_owned()],
             access: vec!["Api-Key".to_owned()],

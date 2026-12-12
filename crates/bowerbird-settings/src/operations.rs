@@ -27,10 +27,8 @@ impl From<SaveError> for OperationError {
         match error {
             SaveError::Conflict => Self::new(ErrorKind::Conflict, error.to_string())
                 .with_hint("read settings_get again and save once more"),
-            SaveError::NoFile | SaveError::Io { .. } => {
-                Self::new(ErrorKind::Unavailable, error.to_string())
-                    .with_hint("check that paths.data_dir exists and is writable")
-            }
+            SaveError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
+                .with_hint("check that paths.data_dir exists and is writable"),
             SaveError::Serialize(_) | SaveError::Poisoned => {
                 Self::new(ErrorKind::Internal, error.to_string())
             }

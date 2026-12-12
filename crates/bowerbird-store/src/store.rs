@@ -8,8 +8,6 @@ use bowerbird_core::{ErrorKind, OperationError};
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-use crate::store_settings::StoreSettings;
-
 /// One area's tables: migrations in order, embedded with `include_str!`. A crate with
 /// tables exports one and the binary passes it to [`Store::new`]; never edit another
 /// area's migrations once merged, append a new one.
@@ -83,7 +81,7 @@ impl From<StoreError> for OperationError {
             StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
             StoreError::Conflict(_) => Self::new(ErrorKind::Conflict, error.to_string()),
             StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check the store path in settings and that it is writable"),
+                .with_hint("check paths.data_dir in settings and that it is writable"),
             StoreError::NewerMigrations { .. } => {
                 Self::new(ErrorKind::Unavailable, error.to_string())
                     .with_hint(
@@ -106,7 +104,8 @@ pub struct Store {
 
 #[derive(Debug)]
 struct Inner {
-    settings: StoreSettings,
+    /// The SQLite file; created with its directory on first use.
+    path: PathBuf,
     migrations: &'static [Migrations],
     // One connection: SQLite has one writer anyway, and reads are fast enough to share it.
     connection: Mutex<Option<Connection>>,
@@ -114,10 +113,10 @@ struct Inner {
 
 impl Store {
     /// `migrations` are the other areas' tables, applied after [`MIGRATIONS`] in this order.
-    pub fn new(settings: StoreSettings, migrations: &'static [Migrations]) -> Self {
+    pub fn new(path: PathBuf, migrations: &'static [Migrations]) -> Self {
         Self {
             inner: Arc::new(Inner {
-                settings,
+                path,
                 migrations,
                 connection: Mutex::new(None),
             }),
@@ -131,7 +130,7 @@ impl Store {
     }
 
     pub fn path(&self) -> &Path {
-        &self.inner.settings.path
+        &self.inner.path
     }
 
     /// A call panicked holding the connection; every later call fails until a restart.
@@ -160,7 +159,7 @@ impl Store {
                 let waited = asked.elapsed();
                 let mut connection = match slot.take() {
                     Some(connection) => connection,
-                    None => open(&inner.settings, inner.migrations)?,
+                    None => open(&inner.path, inner.migrations)?,
                 };
                 let result = f(&mut connection);
                 *slot = Some(connection);
@@ -210,10 +209,9 @@ fn time_statements(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn open(settings: &StoreSettings, migrations: &[Migrations]) -> Result<Connection, StoreError> {
-    let path = &settings.path;
+fn open(path: &Path, migrations: &[Migrations]) -> Result<Connection, StoreError> {
     let wrap = |source: OpenError| StoreError::Open {
-        path: path.clone(),
+        path: path.to_path_buf(),
         source,
     };
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {

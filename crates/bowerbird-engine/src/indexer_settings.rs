@@ -70,22 +70,16 @@ impl IndexerSettings {
 
     fn invalid(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        for (key, value, zero) in [
-            ("comb_per_hour", self.comb_per_hour, true),
-            ("comb_catch_up_per_hour", self.comb_catch_up_per_hour, true),
-            ("comb_catch_up_hours", self.comb_catch_up_hours, true),
-            (
-                "comb_min_interval_hours",
-                self.comb_min_interval_hours,
-                true,
-            ),
+        for (key, value) in [
+            ("comb_per_hour", self.comb_per_hour),
+            ("comb_catch_up_per_hour", self.comb_catch_up_per_hour),
+            ("comb_catch_up_hours", self.comb_catch_up_hours),
+            ("comb_min_interval_hours", self.comb_min_interval_hours),
         ] {
-            let ok = value.is_finite() && (value > 0.0 || (zero && value == 0.0));
-            if !ok {
-                let bound = if zero { "0 or more" } else { "above 0" };
+            if !(value.is_finite() && value >= 0.0) {
                 errors.push(ValidationError::new(
                     format!("indexers.{key}"),
-                    format!("must be a number {bound}"),
+                    "must be a number 0 or more",
                 ));
             }
         }
@@ -117,16 +111,4 @@ impl SettingsSection for IndexerSettings {
     fn validate(&self) -> Vec<ValidationError> {
         self.invalid()
     }
-    const MOVED: &'static [(&'static str, &'static str)] = &[
-        (
-            "feed_interval_minutes",
-            "moved to the feed_poll Schedule: set it with schedule_set, or its default with \
-             schedules.defaults.feed_poll",
-        ),
-        (
-            "search_interval_hours",
-            "moved to the missing_search Schedule: set it with schedule_set, or its default \
-             with schedules.defaults.missing_search",
-        ),
-    ];
 }

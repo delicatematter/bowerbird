@@ -1,6 +1,6 @@
 # File safety
 
-A library may have no backup. Every way Bowerbird deletes, overwrites or renames a file is below, with what keeps it to the file it means. Clippy refuses the std and tokio `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link` everywhere else (`clippy.toml`); `crates/bowerbird/tests/guarded_removals.rs` keeps the `#[allow]`s to the modules named here and to tests.
+A library may have no backup. Every way Bowerbird deletes, overwrites or renames a file is below, with what keeps it to the file it means. Clippy refuses the std and tokio `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link` everywhere else (`clippy.toml`); `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to the modules named here and to tests.
 
 ## Every path
 
@@ -64,7 +64,7 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 
 | Pair | Decision | Why |
 |---|---|---|
-| A Root and `config.dir`, `engine.workspace_dir`, `cache.dir` or `store.path`, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
+| A Root and `config.dir`, `engine.workspace_dir`, or the cache or database under `paths.data_dir`, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
 | A Root that holds `paths.data_dir` | refused | it holds all of the above |
 | A Root inside `paths.data_dir`, beside those folders | allowed | nothing removes anything in the Data dir itself, only in the folders checked above |
 | A Root inside or equal to another Root | refused | the outer Root's scan adopts the inner's files a second time, under another path |

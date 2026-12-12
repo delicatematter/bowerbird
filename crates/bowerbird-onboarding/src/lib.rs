@@ -7,7 +7,7 @@ use bowerbird_config::{Change, Config, ConfigError};
 use bowerbird_core::id::{ConfigItemId, RootId};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
-    OperationError, Registry, RegistryError, Storage, date,
+    OperationError, Registry, RegistryError, Storage,
 };
 use bowerbird_store::{Migrations, Store, StoreError, event_log};
 use schemars::JsonSchema;
@@ -128,14 +128,13 @@ impl Operation for OnboardingSkip {
     ) -> Result<OnboardingState, OperationError> {
         let by = context.caller.to_string();
         let bus = self.0.bus.clone();
-        let now = date::now_seconds();
         self.0
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let added = transaction.execute(
-                    "INSERT OR IGNORE INTO onboarding_skipped (id, skipped_at, by) VALUES (1, ?1, ?2)",
-                    rusqlite::params![now, by],
+                    "INSERT OR IGNORE INTO onboarding_skipped (id) VALUES (1)",
+                    [],
                 )?;
                 if added == 0 {
                     return Ok(());

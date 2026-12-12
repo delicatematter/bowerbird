@@ -19,7 +19,7 @@ bowerbird_core::text_enum! {
         Map = "map",
         /// Named keys, as `fields`.
         Group = "group",
-        /// Anything the shapes above cannot say, such as one of several objects; edited as YAML.
+        /// Anything the shapes above cannot say, such as one of several objects; edited as JSON.
         Any = "any",
     }
 }
@@ -50,8 +50,6 @@ pub struct Field {
     pub item: Option<Box<Field>>,
     /// Why no operation changes it; absent when one can.
     pub locked: Option<String>,
-    /// A saved value takes effect only at the next start.
-    pub restart: bool,
 }
 
 /// The Fields of `schema`'s properties under `prefix`, `$ref`s resolved against
@@ -134,7 +132,6 @@ impl Walker<'_> {
             fields: Vec::new(),
             item: None,
             locked: None,
-            restart: false,
         };
         if depth > MAX_DEPTH {
             return field;

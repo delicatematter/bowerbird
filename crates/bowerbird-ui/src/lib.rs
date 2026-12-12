@@ -12,9 +12,10 @@ struct Asset {
 static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 const INDEX: &str = "index.html";
-/// First path segments the server owns; the app never claims them.
-/// Keep in step with `bowerbird_rest::OPERATIONS_PATH`, the `/mcp` mount in `crates/bowerbird/src/serve.rs` and `bowerbird_auth::AUTH_PATH`.
-const SERVER_PREFIXES: &[&str] = &["api", "mcp", "auth"];
+/// First path segments the server owns and does not answer whole; the app never claims
+/// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
+/// step with `bowerbird_auth::AUTH_PATH`.
+const SERVER_PREFIXES: &[&str] = &["auth"];
 
 /// Serves an embedded file, or `index.html` for any path that could be a client-side route.
 /// Mount as the router's fallback so the API routes win.
@@ -83,10 +84,8 @@ mod tests {
     }
 
     #[test]
-    fn api_and_missing_files_are_not_found() {
-        assert_eq!(resolved("/api"), None, "api root");
-        assert_eq!(resolved("/api/v1/nope"), None, "unknown api route");
-        assert_eq!(resolved("/mcp/x"), None, "mcp");
+    fn auth_and_missing_files_are_not_found() {
+        assert_eq!(resolved("/auth/nope"), None, "unknown auth route");
         assert_eq!(resolved("/assets/gone-1234.js"), None, "missing asset");
     }
 }

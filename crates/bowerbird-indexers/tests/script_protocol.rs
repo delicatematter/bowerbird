@@ -15,7 +15,7 @@ use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_indexers::{
     Contract, Hosts, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
 };
-use bowerbird_script::{ScriptHost, ScriptSettings};
+use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_torznab::Indexer;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -162,7 +162,7 @@ impl Run {
         let (url, asked) = site().await;
         let dir = TempDir::new().unwrap();
         std::fs::write(dir.path().join("key"), KEY).unwrap();
-        let mut host = ScriptHost::new(ScriptSettings::default());
+        let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let configured: BTreeMap<IndexerScriptId, IndexerScript> = [("public-json", PUBLIC_JSON)]
             .iter()

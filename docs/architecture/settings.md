@@ -33,15 +33,15 @@
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 
 ### Settings apply at the next start
-**Chose:** every setting's Field says `restart`; `settings_get` lists the saved keys the process does not use yet. Config items, read by receivers, apply at once.
+**Chose:** a saved setting applies at the next start; `settings_get` lists the saved keys the process does not use yet. Config items, read by receivers, apply at once.
 **Over:** reloading sections live.
 **Because:** sections are read once into the handles operations are built from (clients, the store, the Engine). Reloading each is a change in every crate; a restart is one step. Schedules, the one thing operators retime often, already change live through `schedule_set`.
 **Revisit if:** a restart costs more than a moment, or an agent needs a setting live; then one section at a time behind a watch channel, as Config does.
 
 ### Locked keys are the section's to name
-**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or a flag sets is locked too, since a saved value would not apply. Locked: `paths.data_dir`, `store.path`, `config.dir`, `serve.listen`, `auth.password`, `auth.oidc`, `auth.public_url`, `auth.seed`. They show as disabled fields.
+**Chose:** `SettingsSection::LOCKED` lists keys no operation may change, each with a reason; a key the environment or a flag sets is locked too, since a saved value would not apply. Locked: `paths.data_dir`, `config.dir`, `serve.listen`, `auth.password`, `auth.oidc`, `auth.public_url`, `auth.seed`. They show as disabled fields.
 **Over:** one list in the settings crate.
-**Because:** the crate knows which of its keys could lock a person out or point the store elsewhere; `MOVED` already lives there.
+**Because:** the crate knows which of its keys could lock a person out or point the store elsewhere.
 
 ### One save for settings and Config
 **Chose:** `settings_save` in `bowerbird-config` takes setting keys, resets and Config changes, checks all of them, then applies the Config changes and writes the saved settings inside the store's call.

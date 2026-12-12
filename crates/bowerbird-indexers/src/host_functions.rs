@@ -328,13 +328,13 @@ fn register_xml(engine: &mut Engine) {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_script::{ScriptHost, ScriptSettings};
+    use bowerbird_script::{ScriptHost, ScriptLimits};
     use serde_json::{Value, json};
 
     use super::*;
 
     fn run(source: &str, input: Value) -> Value {
-        let mut host = ScriptHost::new(ScriptSettings::default());
+        let mut host = ScriptHost::new(ScriptLimits::default());
         register_host_functions(host.engine_mut());
         let script = host.compile(source).unwrap();
         host.call(&script, "main", &input).unwrap()

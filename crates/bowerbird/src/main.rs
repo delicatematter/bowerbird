@@ -45,13 +45,15 @@ struct App {
 fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
-    let mut script_host = ScriptHost::new(settings.section()?);
+    let mut script_host = ScriptHost::new(bowerbird_script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
     bowerbird_script::register(&mut registry, &scripts)?;
     let cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
-    let mut own_folders = bowerbird_library::OwnFolders::data_dir(settings.data_dir())
-        .with("cache.dir", cache_settings.dir.clone());
+    let database = settings.data_dir().join("bowerbird.db");
+    let own_folders = bowerbird_library::OwnFolders::data_dir(settings.data_dir())
+        .with("cache", cache_settings.dir.clone())
+        .with("database", database.clone());
     let caches = bowerbird_cache::Caches::new(cache_settings);
     bowerbird_cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the per-host interval. Plugin
@@ -65,10 +67,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_qbittorrent::register(&mut registry, qbittorrent)?;
     let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
-    let store_settings: bowerbird_store::StoreSettings = settings.section()?;
-    own_folders = own_folders.with("store.path", store_settings.path.clone());
     let store = Store::new(
-        store_settings,
+        database,
         &[
             bowerbird_events::MIGRATIONS,
             bowerbird_auth::MIGRATIONS,
@@ -196,8 +196,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         placement,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
-    let schedules = Schedules::new(store.clone(), bus.clone(), settings.section()?)?;
-    schedule_work::attach(&schedules, &engine, &retention);
+    let schedules = Schedules::new(
+        store.clone(),
+        bus.clone(),
+        settings.section()?,
+        schedule_work::works(engine.clone(), retention),
+    )?;
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(
         webhooks,
@@ -209,10 +213,10 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
-    let saved = Arc::new(
-        bowerbird_settings::SavedSettings::new(settings.finish()?)
-            .with_check(default_profile_check(profile_check)),
-    );
+    let saved = Arc::new(bowerbird_settings::SavedSettings::new(
+        settings.finish()?,
+        default_profile_check(profile_check),
+    ));
     bowerbird_settings::register(&mut registry, &saved)?;
     bowerbird_config::register_save(&mut registry, &config, &saved)?;
     Ok(App {
@@ -225,13 +229,11 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     })
 }
 
-/// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
-/// they call under. Every source's section is claimed, used or not, so a switch back
-/// keeps its settings valid. A source with no key of its own raises a
-/// `metadata_unavailable` Warning while it refuses or is down.
 /// `wants.default_profile` must name a Profile; settings alone cannot see Profiles.
-fn default_profile_check(profiles: Profiles) -> bowerbird_settings::SettingsCheck {
-    Box::new(move |next| {
+fn default_profile_check(
+    profiles: Profiles,
+) -> impl Fn(&bowerbird_settings::Effective) -> Vec<ValidationError> + Send + Sync + 'static {
+    move |next| {
         let id = next
             .configured
             .get("wants")
@@ -241,9 +243,13 @@ fn default_profile_check(profiles: Profiles) -> bowerbird_settings::SettingsChec
             Ok(_) => Vec::new(),
             Err(error) => vec![ValidationError::new("wants.default_profile", error.message)],
         }
-    })
+    }
 }
 
+/// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
+/// they call under. Every source's section is claimed, used or not, so a switch back
+/// keeps its settings valid. A source with no key of its own raises a
+/// `metadata_unavailable` Warning while it refuses or is down.
 fn metadata_source(
     settings: &mut Settings,
     http: &HttpClient,

@@ -452,7 +452,6 @@ impl Auth {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_store::StoreSettings;
 
     use super::*;
 
@@ -461,12 +460,7 @@ mod tests {
     }
 
     async fn with(dir: &tempfile::TempDir, settings: AuthSettings) -> Auth {
-        let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("test.db"),
-            },
-            &[MIGRATIONS],
-        );
+        let store = Store::new(dir.path().join("test.db"), &[MIGRATIONS]);
         let auth = Auth::new(settings, store).unwrap();
         auth.load_key().await.unwrap();
         auth

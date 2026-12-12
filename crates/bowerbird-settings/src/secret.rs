@@ -21,6 +21,13 @@ pub enum SecretRef {
     File(PathBuf),
 }
 
+impl SecretRef {
+    /// Whether `value` is a reference, `{env: NAME}` or `{file: PATH}`.
+    pub fn is_reference(value: &serde_json::Value) -> bool {
+        Self::deserialize(value).is_ok()
+    }
+}
+
 /// A secret resolved as it deserializes, in a settings section or a Config item, so a
 /// missing one fails at load and names its key. Serializes as its reference and
 /// debug-prints without the value.

@@ -11,7 +11,6 @@ use crate::schedules::{Schedule, ScheduleRun, Schedules};
 pub fn register(registry: &mut Registry, schedules: &Schedules) -> Result<(), RegistryError> {
     registry
         .register(ScheduleList(schedules.clone()))?
-        .register(ScheduleGet(schedules.clone()))?
         .register(ScheduleSet(schedules.clone()))?
         .register(ScheduleRunNow(schedules.clone()))?;
     Ok(())
@@ -47,25 +46,6 @@ impl Operation for ScheduleList {
 pub struct ScheduleIdInput {
     /// As schedule_list gives it.
     pub schedule_id: ScheduleId,
-}
-
-pub struct ScheduleGet(Schedules);
-
-impl Operation for ScheduleGet {
-    const NAME: &'static str = "schedule_get";
-    const DESCRIPTION: &'static str =
-        "One Schedule, as schedule_list gives it, with its last few runs.";
-    const READ_ONLY: bool = true;
-    type Input = ScheduleIdInput;
-    type Output = Schedule;
-
-    async fn call(
-        &self,
-        _: CallContext,
-        input: ScheduleIdInput,
-    ) -> Result<Schedule, OperationError> {
-        Ok(self.0.get(&input.schedule_id).await?)
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

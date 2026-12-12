@@ -6,7 +6,7 @@ use bowerbird_core::{Event, date};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use crate::{Migrations, Store, StoreSettings};
+use crate::{Migrations, Store};
 
 const OTHERS: &[Migrations] = &[
     Migrations {
@@ -28,12 +28,7 @@ const OTHERS: &[Migrations] = &[
 ];
 
 pub(crate) fn store(dir: &TempDir) -> Store {
-    Store::new(
-        StoreSettings {
-            path: dir.path().join("data/bowerbird.db"),
-        },
-        OTHERS,
-    )
+    Store::new(dir.path().join("data/bowerbird.db"), OTHERS)
 }
 
 /// An Event logged at `at` (Unix seconds), `extra` added to its payload.

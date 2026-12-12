@@ -39,7 +39,7 @@ use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, Commit, NewWant};
-use bowerbird_store::{Store, StoreSettings, WantSettings};
+use bowerbird_store::{Store, WantSettings};
 use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -108,9 +108,7 @@ fn lib_with(
     let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
         .with_own_folders(own_folders);
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();

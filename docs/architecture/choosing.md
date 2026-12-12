@@ -2,7 +2,7 @@
 
 A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once something better than what is held appears, it waits `choose_after_hours` from that release's publish time and takes the highest level on offer, on target first, then closest to target.
 
-**Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built in [#335](https://github.com/delicatematter/bowerbird/issues/335). A Profile written the old way, with `tiers` or a `cutoff`, is refused with a message on how to write levels.
+**Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built in [#335](https://github.com/delicatematter/bowerbird/issues/335).
 
 ```yaml
 4k:

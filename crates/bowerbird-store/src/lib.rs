@@ -8,7 +8,6 @@ pub mod placing;
 pub mod retention;
 mod retention_settings;
 mod store;
-mod store_settings;
 pub mod tag;
 #[cfg(test)]
 mod testing;
@@ -20,5 +19,4 @@ pub use operations::{PartGroup, WantView, by_season, check_profile, register};
 pub use retention::{Pruned, Retention};
 pub use retention_settings::{EventLogSettings, JobHistorySettings};
 pub use store::{MIGRATIONS, Migrations, OpenError, Store, StoreError};
-pub use store_settings::StoreSettings;
 pub use want_settings::WantSettings;

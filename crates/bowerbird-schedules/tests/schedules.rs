@@ -13,7 +13,7 @@ use bowerbird_core::{ErrorKind, EventBus, OperationError, date};
 use bowerbird_schedules::{
     BUILT_IN, Outcome, Run, Schedule, ScheduleRun, ScheduleSettings, Schedules, work,
 };
-use bowerbird_store::{Store, StoreSettings};
+use bowerbird_store::Store;
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
 
@@ -34,42 +34,36 @@ fn harness() -> Harness {
 /// Another process's view: its own store connection and Schedules on `dir`'s database.
 fn harness_in(dir: Arc<TempDir>) -> Harness {
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_schedules::MIGRATIONS],
     );
+    let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
+    let gate = Arc::new(Semaphore::new(1000));
+    let (all, held) = (Arc::clone(&runs), Arc::clone(&gate));
+    let works = move |name: ScheduleName| {
+        let index = BUILT_IN.iter().position(|b| b.name == name).unwrap();
+        let (runs, gate) = (Arc::clone(&all), Arc::clone(&held));
+        let gated = name == ScheduleName::LibraryScan;
+        let nothing = name == ScheduleName::Retention;
+        work(move |_: Run| {
+            let (runs, gate) = (Arc::clone(&runs), Arc::clone(&gate));
+            async move {
+                if gated {
+                    let _permit = gate.acquire().await.map_err(|e| e.to_string())?;
+                }
+                runs[index].fetch_add(1, Ordering::SeqCst);
+                let said = if nothing { "0 pruned" } else { "done" };
+                Ok(Outcome::nothing_if(nothing, said))
+            }
+        })
+    };
     let schedules = Schedules::new(
         store.clone(),
         EventBus::default(),
         ScheduleSettings::default(),
+        works,
     )
     .unwrap();
-    let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
-    let gate = Arc::new(Semaphore::new(1000));
-    for (index, built_in) in BUILT_IN.iter().enumerate() {
-        let (runs, gate) = (Arc::clone(&runs), Arc::clone(&gate));
-        let gated = built_in.name == ScheduleName::LibraryScan;
-        let nothing = built_in.name == ScheduleName::Retention;
-        schedules.attach(
-            built_in.name,
-            work(move |_: Run| {
-                let (runs, gate) = (Arc::clone(&runs), Arc::clone(&gate));
-                async move {
-                    if gated {
-                        let _permit = gate.acquire().await.map_err(|e| e.to_string())?;
-                    }
-                    runs[index].fetch_add(1, Ordering::SeqCst);
-                    Ok(if nothing {
-                        Outcome::nothing("0 pruned")
-                    } else {
-                        Outcome::did("done")
-                    })
-                }
-            }),
-        );
-    }
-    assert!(schedules.unattached().is_empty(), "every Schedule has work");
     Harness {
         dir,
         store,

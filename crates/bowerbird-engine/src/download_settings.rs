@@ -31,8 +31,7 @@ pub struct DownloadSettings {
     pub remove_after_days: Option<f64>,
     /// A Download the client says is downloading that makes no progress for this long,
     /// stuck or without seeders alike, is given up: removed, its Release refused, the next
-    /// tried. Time queued or paused in the client does not count. Fractional, for limits
-    /// under a minute.
+    /// tried. Time queued or paused in the client does not count.
     pub give_up_after_minutes: f64,
 }
 

@@ -1,10 +1,6 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
 /// Limits every Script runs under.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct ScriptSettings {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptLimits {
     /// Rhai operations per call; the main guard against runaway loops, and the only bound on
     /// a map grown by `map[key] = value` until it is returned or assigned.
     pub max_operations: u64,
@@ -23,7 +19,7 @@ pub struct ScriptSettings {
     pub max_wall_time_ms: u64,
 }
 
-impl Default for ScriptSettings {
+impl Default for ScriptLimits {
     fn default() -> Self {
         Self {
             max_operations: 1_000_000,
@@ -35,8 +31,4 @@ impl Default for ScriptSettings {
             max_wall_time_ms: 2_000,
         }
     }
-}
-
-impl bowerbird_settings::SettingsSection for ScriptSettings {
-    const KEY: &'static str = "script";
 }

@@ -29,13 +29,6 @@ pub struct Profile {
     /// `quality.hdr == "dolby_vision"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub except: Option<String>,
-    /// The old form, read only to refuse it with a way out.
-    #[serde(default, skip_serializing)]
-    #[schemars(skip)]
-    pub tiers: Option<serde_json::Value>,
-    #[serde(default, skip_serializing)]
-    #[schemars(skip)]
-    pub cutoff: Option<serde_json::Value>,
 }
 
 /// One rung of a Profile. Sizes are GB per hour of running time.
@@ -127,13 +120,6 @@ impl Profile {
     }
 }
 
-/// How to write a Profile now, for one still in the old form.
-pub const OLD_FORM: &str = "Profiles are levels now: write `levels:` best first, each \
-    `{resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}` \
-    (resolution 2160p, 1080p, 720p, sd or any; sizes per hour of running time), with \
-    `choose_after_hours` and `tolerance_percent` on the Profile and `except` for an odd case. \
-    See docs/architecture/choosing.md";
-
 /// Core cannot compile `except`; the rules crate checks it when Config is planned.
 impl ConfigKind for Profile {
     const KEY: &'static str = "profile";
@@ -142,17 +128,7 @@ impl ConfigKind for Profile {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        if self.tiers.is_some() {
-            errors.push(ValidationError::new("tiers", OLD_FORM));
-        }
-        if self.cutoff.is_some() {
-            errors.push(ValidationError::new(
-                "cutoff",
-                "there is no Cutoff: replacing stops at the first Level, or within a Level once \
-                 a file is on target",
-            ));
-        }
-        if self.levels.is_empty() && self.tiers.is_none() {
+        if self.levels.is_empty() {
             errors.push(ValidationError::new(
                 "levels",
                 "must list at least one Level",
@@ -244,16 +220,5 @@ mod tests {
         assert_eq!(level.range(), (Some(10.0), Some(40.0)));
         let open: Level = serde_json::from_value(json!({ "resolution": "any" })).unwrap();
         assert_eq!(open.range(), (None, None));
-    }
-
-    #[test]
-    fn the_old_form_is_refused_with_a_way_out() {
-        let old = json!({ "tiers": [{ "name": "a", "matches": "true" }], "cutoff": "true" });
-        let profile: Profile = serde_json::from_value(old).unwrap();
-        let errors = profile.validate();
-        assert_eq!(errors.len(), 2, "{errors:?}");
-        assert!(errors[0].message.contains("levels"), "{errors:?}");
-        let typo = json!({ "levels": [], "minimum": { "resolution": "720p" } });
-        assert!(serde_json::from_value::<Profile>(typo).is_err());
     }
 }

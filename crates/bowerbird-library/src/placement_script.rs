@@ -162,7 +162,7 @@ mod tests {
 
     use bowerbird_core::id::TitleId;
     use bowerbird_core::{Kind, Root, Storage};
-    use bowerbird_script::ScriptSettings;
+    use bowerbird_script::ScriptLimits;
 
     use super::*;
 
@@ -211,9 +211,9 @@ mod tests {
 
     #[test]
     fn the_script_picks_a_root_and_anything_else_is_the_default() {
-        let scripts = ScriptHost::new(ScriptSettings {
+        let scripts = ScriptHost::new(ScriptLimits {
             max_operations: 10_000,
-            ..ScriptSettings::default()
+            ..ScriptLimits::default()
         });
         let film = title(Kind::Film, &["film", "drama"]);
         let standup = title(Kind::Film, &["film", "comedy", "standup"]);
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_script_that_does_not_compile_is_refused() {
-        let scripts = Arc::new(ScriptHost::new(ScriptSettings::default()));
+        let scripts = Arc::new(ScriptHost::new(ScriptLimits::default()));
         let validate = validate_library(&scripts, &OwnFolders::default());
         assert!(validate(&library(SWITCH)).is_empty());
         let errors = validate(&library("if tags.contains(\"x\" {"));

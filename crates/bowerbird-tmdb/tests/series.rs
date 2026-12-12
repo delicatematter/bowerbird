@@ -13,7 +13,7 @@ use bowerbird_cache::{CacheSettings, Caches};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_store::{Store, StoreSettings};
+use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -101,9 +101,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         ..CacheSettings::default()
     });
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();

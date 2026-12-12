@@ -397,7 +397,6 @@ impl Operation for PlacementExplain {
 mod tests {
     use bowerbird_core::id::{PartId, ProfileId, RootId};
     use bowerbird_core::{Caller, Quality, Revision, Scope};
-    use bowerbird_store::StoreSettings;
     use bowerbird_store::want::NewWant;
 
     use super::*;
@@ -406,12 +405,7 @@ mod tests {
     #[tokio::test]
     async fn title_get_groups_by_season_with_live_files_only() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
-            &[MIGRATIONS],
-        );
+        let store = Store::new(dir.path().join("bowerbird.db"), &[MIGRATIONS]);
         let title_id = store
             .call(|connection| {
                 let want = want::add(

@@ -1475,7 +1475,6 @@ mod tests {
     use bowerbird_core::plugin::{Container, PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope};
     use bowerbird_core::{ExternalIds, FileNumbering};
-    use bowerbird_store::StoreSettings;
     use bowerbird_store::want::{self, NewWant};
 
     use super::*;
@@ -1657,10 +1656,8 @@ mod tests {
         touch(&root, "Fight Club (1999)/vts_01_2.vob", 900);
         touch(&root, ".DS_Store", 1);
 
-        let settings = StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        };
-        let store = Store::new(settings, &[MIGRATIONS]);
+        let path = dir.path().join("bowerbird.db");
+        let store = Store::new(path, &[MIGRATIONS]);
         let wanted = store
             .call(|connection| {
                 let input = NewWant {
@@ -1856,10 +1853,8 @@ mod tests {
     }
 
     fn store_in(dir: &Path) -> Store {
-        let settings = StoreSettings {
-            path: dir.join("bowerbird.db"),
-        };
-        Store::new(settings, &[MIGRATIONS])
+        let path = dir.join("bowerbird.db");
+        Store::new(path, &[MIGRATIONS])
     }
 
     async fn open_warnings(store: &Store) -> Vec<bowerbird_core::Warning> {
@@ -2578,10 +2573,8 @@ mod tests {
             "The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv",
             100,
         );
-        let settings = StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        };
-        let store = Store::new(settings, &[MIGRATIONS]);
+        let path = dir.path().join("bowerbird.db");
+        let store = Store::new(path, &[MIGRATIONS]);
         let bus = EventBus::default();
         let shows = [Kind::Show, Kind::DailyShow, Kind::Anime];
         let (adoption, unmatched) = scan_kinds(&store, &bus, &root, &shows).await;
@@ -3029,10 +3022,8 @@ mod tests {
         touch(&root, "Heat (1995)/Heat (1995) cd1.avi", 700);
         touch(&root, "Heat (1995)/Heat (1995) cd2.avi", 690);
         touch(&root, "Heat (1995)/Heat (1995)-trailer.avi", 50);
-        let settings = StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        };
-        let store = Store::new(settings, &[MIGRATIONS]);
+        let path = dir.path().join("bowerbird.db");
+        let store = Store::new(path, &[MIGRATIONS]);
         let bus = EventBus::default();
 
         let (adoption, _) = scan(&store, &bus, &root).await;
@@ -3068,12 +3059,7 @@ mod tests {
         let two = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 2.mkv";
         touch(&root, one, 700);
         touch(&root, two, 690);
-        let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
-            &[MIGRATIONS],
-        );
+        let store = Store::new(dir.path().join("bowerbird.db"), &[MIGRATIONS]);
         let bus = EventBus::default();
         let extra = |unmatched: &[Unmatched]| {
             unmatched
@@ -3135,10 +3121,8 @@ mod tests {
         touch(&root, "Severance/Season 01/Severance S01E01.mkv", 70);
         touch(&root, "Arrival (2016)/Arrival (2016).mkv", 700);
         touch(&root, "Solaris (1972)/Solaris (1972).mkv", 700);
-        let settings = StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        };
-        let store = Store::new(settings, &[MIGRATIONS]);
+        let path = dir.path().join("bowerbird.db");
+        let store = Store::new(path, &[MIGRATIONS]);
         let bus = EventBus::default();
         // Before the setting: adopted with no Profile, and one a person chose.
         let (first, _) = scan(&store, &bus, &root).await;

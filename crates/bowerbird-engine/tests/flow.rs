@@ -31,7 +31,7 @@ use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreError, StoreSettings, WantSettings};
+use bowerbird_store::{Store, StoreError, WantSettings};
 use rusqlite::OptionalExtension;
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -189,9 +189,7 @@ fn harness_reading(
 ) -> Harness {
     let dir = TempDir::new().unwrap();
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();

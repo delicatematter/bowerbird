@@ -13,7 +13,7 @@ use bowerbird_cache::{CacheSettings, Caches};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_store::{Store, StoreSettings};
+use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -75,9 +75,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         ..CacheSettings::default()
     });
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();
@@ -162,12 +160,7 @@ async fn without_a_key_it_says_what_to_set() {
     });
     let http = HttpClient::new(&HttpSettings::default()).unwrap();
     let tmdb = Tmdb::new(TmdbSettings::default(), http, &caches).unwrap();
-    let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
-        &[],
-    );
+    let store = Store::new(dir.path().join("bowerbird.db"), &[]);
     let mut registry = Registry::default();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(

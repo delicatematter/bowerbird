@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::Access;
 use bowerbird_core::id::IndexerId;
 use bowerbird_indexers::{Contract, Hosts, IndexerScript, ListingPage, built_in};
-use bowerbird_script::{ScriptHost, ScriptSettings};
+use bowerbird_script::{ScriptHost, ScriptLimits};
 use regex::Regex;
 use serde_json::{Value, json};
 use url::Url;
@@ -31,7 +31,7 @@ fn folder(script: &str) -> PathBuf {
 }
 
 fn host() -> ScriptHost {
-    let mut host = ScriptHost::new(ScriptSettings::default());
+    let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
     host
 }

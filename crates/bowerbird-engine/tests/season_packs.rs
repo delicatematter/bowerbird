@@ -26,7 +26,7 @@ use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreSettings, WantSettings};
+use bowerbird_store::{Store, WantSettings};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -596,9 +596,7 @@ impl Script {
         };
         let dir = TempDir::new().unwrap();
         let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
+            dir.path().join("bowerbird.db"),
             &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
         );
         std::fs::create_dir_all(dir.path().join("shows")).unwrap();

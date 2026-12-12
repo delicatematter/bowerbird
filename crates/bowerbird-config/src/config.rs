@@ -139,8 +139,9 @@ pub struct PlannedChange {
     /// The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
     /// unchanged lines left out. Empty when a secret's value would show in it.
     pub diff: String,
-    /// What the rewrite loses, such as comments in a hand-written file.
-    pub warnings: Vec<String>,
+    /// The file's comments below its top are lost: a rewrite keeps only the comment block
+    /// the file starts with.
+    pub comments_lost: bool,
     #[serde(skip)]
     item: Option<Value>,
     /// The new file; absent for a delete.
@@ -258,7 +259,7 @@ impl Config {
                 folder: any.folder().to_owned(),
                 items: files
                     .into_iter()
-                    .map(|file| item(any.as_ref(), file))
+                    .map(|(id, file)| item(any.as_ref(), id, file))
                     .collect(),
             });
         }
@@ -273,9 +274,8 @@ impl Config {
             id: id.to_owned(),
         };
         let id = ConfigItemId::try_new(id).map_err(|_| not_found())?;
-        let FileText { text, content } =
-            read_file(&self.path(any.as_ref(), &id))?.ok_or_else(not_found)?;
-        Ok(item(any.as_ref(), File { id, text, content }))
+        let file = read_file(&self.path(any.as_ref(), &id))?.ok_or_else(not_found)?;
+        Ok(item(any.as_ref(), id, file))
     }
 
     /// Diffs `changes` against the files and validates them; writes nothing. Blocks on
@@ -320,7 +320,7 @@ impl Config {
             }
             // A hand-written file can hold a secret's value too.
             let (before_text, before_item) = match before {
-                Some(FileText {
+                Some(File {
                     text,
                     content: Ok(mut content),
                 }) => {
@@ -328,7 +328,7 @@ impl Config {
                     (Some(text), Some(content))
                 }
                 // An unparseable file is still there to replace or delete.
-                Some(FileText {
+                Some(File {
                     text,
                     content: Err(_),
                 }) => {
@@ -357,12 +357,8 @@ impl Config {
                 .as_ref()
                 .map(|item| render(item, &before_text))
                 .transpose()?;
-            let mut warnings = Vec::new();
-            if action == ConfigAction::Update && has_comments(after_header(&before_text)) {
-                warnings.push(
-                    "the file's comments below its top are lost: Bowerbird rewrites the whole file and keeps only the comment block it starts with".to_owned(),
-                );
-            }
+            let comments_lost =
+                action == ConfigAction::Update && has_comments(after_header(&before_text));
             plan.changes.push(PlannedChange {
                 kind: change.kind,
                 id: change.id,
@@ -373,7 +369,7 @@ impl Config {
                 } else {
                     text_diff(&before_text, text.as_deref().unwrap_or_default())
                 },
-                warnings,
+                comments_lost,
                 item: change.item,
                 text,
             });
@@ -564,7 +560,7 @@ trait AnyKind: Send + Sync {
     fn schema(&self) -> Value;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_keys(&self) -> &SecretKeys;
-    fn publish(&self, files: &[File]);
+    fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
 type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
@@ -586,14 +582,6 @@ impl<K: ConfigKind> TypedKind<K> {
     fn parse(&self, id: &ConfigItemId, item: &Value) -> Result<K, Vec<ValidationError>> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
-        }
-        let moved: Vec<ValidationError> = K::MOVED
-            .iter()
-            .filter(|(key, _)| item.get(key).is_some())
-            .map(|(key, to)| ValidationError::new(*key, *to))
-            .collect();
-        if !moved.is_empty() {
-            return Err(moved);
         }
         let parsed: K = serde_path_to_error::deserialize(item).map_err(|error| {
             let field = match error.path().to_string() {
@@ -632,22 +620,22 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         &self.secret_keys
     }
 
-    fn publish(&self, files: &[File]) {
+    fn publish(&self, files: &[(ConfigItemId, File)]) {
         let mut items = BTreeMap::new();
-        for file in files {
+        for (id, file) in files {
             let parsed = match &file.content {
-                Ok(content) => self.parse(&file.id, content),
+                Ok(content) => self.parse(id, content),
                 Err(error) => Err(vec![error.clone()]),
             };
             match parsed {
                 Ok(item) => {
-                    items.insert(K::Id::from(file.id.clone()), item);
+                    items.insert(K::Id::from(id.clone()), item);
                 }
                 Err(errors) => {
                     for error in errors {
                         tracing::warn!(
                             kind = K::KEY,
-                            id = file.id.as_str(),
+                            id = id.as_str(),
                             field = error.field,
                             "ignoring invalid config item: {}",
                             error.message
@@ -660,20 +648,13 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 }
 
-struct File {
-    id: ConfigItemId,
-    text: String,
-    /// The YAML as JSON, or why it does not parse.
-    content: Result<Value, ValidationError>,
-}
-
-fn item(any: &dyn AnyKind, file: File) -> Item {
+fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
         Ok(mut content) => {
-            let errors = any.check(&file.id, &content);
+            let errors = any.check(&id, &content);
             let withheld = withhold_secrets(any.secret_keys(), &mut content);
             Item {
-                id: file.id,
+                id,
                 item: Some(content),
                 text: (!withheld).then_some(file.text),
                 errors,
@@ -689,7 +670,7 @@ fn item(any: &dyn AnyKind, file: File) -> Item {
                     .truncate(error.message.find('\n').unwrap_or(error.message.len()));
             }
             Item {
-                id: file.id,
+                id,
                 item: None,
                 text: (!withheld).then_some(file.text),
                 errors: vec![error],
@@ -801,18 +782,9 @@ fn withhold_secrets(keys: &SecretKeys, value: &mut Value) -> bool {
     withheld
 }
 
-/// `{env: NAME}`, `{file: PATH}`, or null for a secret left out.
+/// A reference, or null for a secret left out.
 fn is_reference(value: &Value) -> bool {
-    match value {
-        Value::Null => true,
-        Value::Object(object) => {
-            object.len() == 1
-                && ["env", "file"]
-                    .iter()
-                    .any(|key| object.get(*key).is_some_and(Value::is_string))
-        }
-        _ => false,
-    }
+    value.is_null() || SecretRef::is_reference(value)
 }
 
 /// Whether text that does not parse has a line keyed by a secret key; its value cannot be
@@ -861,7 +833,7 @@ fn has_comments(text: &str) -> bool {
 
 /// Every `<id>.yaml` in `folder`, by id. A missing folder has no items. Dotfiles are
 /// skipped: they are apply's temporary files.
-fn read_folder(folder: &Path) -> Result<Vec<File>, ConfigError> {
+fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
     let io_error = |source| ConfigError::Io {
         path: folder.to_owned(),
         source,
@@ -891,22 +863,22 @@ fn read_folder(folder: &Path) -> Result<Vec<File>, ConfigError> {
                 continue;
             }
         };
-        if let Some(FileText { text, content }) = read_file(&path)? {
-            files.push(File { id, text, content });
+        if let Some(file) = read_file(&path)? {
+            files.push((id, file));
         }
     }
-    files.sort_by(|a, b| a.id.cmp(&b.id));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(files)
 }
 
-struct FileText {
+struct File {
     text: String,
     /// The YAML as JSON, or why it does not parse.
     content: Result<Value, ValidationError>,
 }
 
 /// `None` when the file does not exist.
-fn read_file(path: &Path) -> Result<Option<FileText>, ConfigError> {
+fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -919,7 +891,7 @@ fn read_file(path: &Path) -> Result<Option<FileText>, ConfigError> {
     };
     let content = serde_saphyr::from_str::<Value>(&text)
         .map_err(|error| ValidationError::new("", format!("not valid YAML: {error}")));
-    Ok(Some(FileText { text, content }))
+    Ok(Some(File { text, content }))
 }
 
 /// Write beside, then rename: a reader sees the old file or the new one, never half.
@@ -946,7 +918,6 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
 mod tests {
     use bowerbird_core::id::LibraryId;
     use bowerbird_settings::Secret;
-    use bowerbird_store::StoreSettings;
     use schemars::JsonSchema;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
@@ -980,12 +951,7 @@ mod tests {
     }
 
     fn store(dir: &TempDir) -> Store {
-        Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
-            &[],
-        )
+        Store::new(dir.path().join("bowerbird.db"), &[])
     }
 
     fn config(dir: &TempDir) -> (Config, KindReceiver<Library>) {
@@ -1306,7 +1272,7 @@ mod tests {
         );
         let changes = vec![change("films", Some(json!({"path": "/pool/films"})))];
         let plan = config.plan(changes.clone()).unwrap();
-        assert_eq!(plan.changes[0].warnings.len(), 1, "{plan:?}");
+        assert!(plan.changes[0].comments_lost, "{plan:?}");
         apply(&config, changes).await.unwrap();
         assert_eq!(
             fs::read_to_string(file(&dir, "films")).unwrap(),
@@ -1315,7 +1281,7 @@ mod tests {
         let plan = config
             .plan(vec![change("films", Some(json!({"path": "/x"})))])
             .unwrap();
-        assert!(plan.changes[0].warnings.is_empty(), "{plan:?}");
+        assert!(!plan.changes[0].comments_lost, "{plan:?}");
     }
 
     #[test]

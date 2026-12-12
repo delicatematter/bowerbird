@@ -11,7 +11,7 @@ bowerbird_core::text_enum! {
         Syntax = "syntax",
         /// The script failed while running: a type error, a missing variable, a thrown value.
         Runtime = "runtime",
-        /// The script hit one of the limits in `ScriptSettings`.
+        /// The script hit one of the limits in `ScriptLimits`.
         Limit = "limit",
         /// The entry function does not exist with that number of parameters.
         MissingFunction = "missing_function",

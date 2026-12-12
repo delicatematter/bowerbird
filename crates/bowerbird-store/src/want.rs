@@ -2711,7 +2711,7 @@ mod tests {
     use bowerbird_core::{PartNumber, WarningAnswer, WarningKind};
 
     use super::*;
-    use crate::{Store, StoreSettings, warning};
+    use crate::{Store, warning};
 
     const TODAY: &str = "2026-12-11";
 
@@ -2728,7 +2728,7 @@ mod tests {
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> T {
         let path = temp_path(name);
-        let store = Store::new(StoreSettings { path: path.clone() }, &[]);
+        let store = Store::new(path.clone(), &[]);
         let out = store
             .call(move |connection| {
                 connection.execute_batch(
@@ -3516,15 +3516,14 @@ mod tests {
     #[tokio::test]
     async fn wants_and_events_survive_a_restart() {
         let path = temp_path("restart");
-        let settings = StoreSettings { path: path.clone() };
-        let added = Store::new(settings.clone(), &[])
+        let added = Store::new(path.clone(), &[])
             .call(|connection| add(connection, &EventBus::default(), input()))
             .await
             .unwrap();
         assert!(!added.matched);
         assert_eq!(added.title.kind, Kind::Film);
 
-        let store = Store::new(settings, &[]);
+        let store = Store::new(path.clone(), &[]);
         let (wants, _) = store
             .call(|connection| list(connection, None, 0, 100))
             .await

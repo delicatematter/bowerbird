@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 bowerbird-core.workspace = true
-bowerbird-settings.workspace = true
 rhai.workspace = true
 schemars.workspace = true
 serde.workspace = true

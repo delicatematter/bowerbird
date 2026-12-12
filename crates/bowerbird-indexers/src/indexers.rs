@@ -189,7 +189,7 @@ mod tests {
     use std::time::Duration;
 
     use bowerbird_http::{HttpSettings, RateLimit};
-    use bowerbird_script::ScriptSettings;
+    use bowerbird_script::ScriptLimits;
     use tokio::sync::watch;
 
     use super::*;
@@ -199,7 +199,7 @@ mod tests {
     }
 
     fn host() -> Arc<ScriptHost> {
-        Arc::new(ScriptHost::new(ScriptSettings::default()))
+        Arc::new(ScriptHost::new(ScriptLimits::default()))
     }
 
     #[test]

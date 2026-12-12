@@ -12,7 +12,7 @@ mod settings;
 pub use field::{Field, Shape, fields_of};
 pub use operations::{SettingsGet, register};
 pub use paths_settings::PathsSettings;
-pub use saved::{Prepared, SaveError, SavedSettings, SettingsCheck, SettingsView};
+pub use saved::{Prepared, SaveError, SavedSettings, SettingsView};
 pub use secret::{SECRET_VALUE_REFUSED, Secret, SecretRef};
 pub use settings::{
     DEFAULT_FILE, Effective, Origin, SAVED_FILE, Settings, SettingsError, SettingsSection,

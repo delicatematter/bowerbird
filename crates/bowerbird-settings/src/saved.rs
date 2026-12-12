@@ -9,26 +9,23 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::SecretRef;
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, SettingsError, secret_reference};
+use crate::settings::{Effective, SettingsError};
 
-/// A check that needs more than one section, or what settings cannot see, such as that
-/// `wants.default_profile` names a Profile.
-pub type SettingsCheck = Box<dyn Fn(&Effective) -> Vec<ValidationError> + Send + Sync>;
+type Check = Box<dyn Fn(&Effective) -> Vec<ValidationError> + Send + Sync>;
 
 /// The running settings and the saved layer over the file: what the next start reads.
 pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
-    check: SettingsCheck,
+    check: Check,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
     #[error("the saved settings changed since this save was checked")]
     Conflict,
-    #[error("these settings have no data dir to save to")]
-    NoFile,
     #[error("{}: {source}", path.display())]
     Io { path: PathBuf, source: io::Error },
     #[error("cannot write the saved settings as YAML: {0}")]
@@ -42,13 +39,6 @@ pub struct Prepared {
     base: Map<String, Value>,
     next: Effective,
     keys: Vec<String>,
-}
-
-impl Prepared {
-    /// The keys it sets or resets.
-    pub fn keys(&self) -> &[String] {
-        &self.keys
-    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -65,17 +55,17 @@ pub struct SettingsView {
 }
 
 impl SavedSettings {
-    pub fn new(running: Effective) -> Self {
+    /// `check` sees every section at once, and what settings cannot see, such as that
+    /// `wants.default_profile` names a Profile.
+    pub fn new(
+        running: Effective,
+        check: impl Fn(&Effective) -> Vec<ValidationError> + Send + Sync + 'static,
+    ) -> Self {
         Self {
             next: Mutex::new(running.clone()),
             running,
-            check: Box::new(|_| Vec::new()),
+            check: Box::new(check),
         }
-    }
-
-    pub fn with_check(mut self, check: SettingsCheck) -> Self {
-        self.check = check;
-        self
     }
 
     pub fn running(&self) -> &Effective {
@@ -162,18 +152,19 @@ impl SavedSettings {
         })
     }
 
-    /// What [`Self::commit`] refuses before it writes: another save came between, or
-    /// there is no file. A caller writing something else first checks this before it.
+    /// What [`Self::commit`] refuses before it writes: another save came between. A
+    /// caller writing something else first checks this before it.
     pub fn can_commit(&self, prepared: &Prepared) -> Result<(), SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        saved_path(&next, prepared).map(|_| ())
+        unchanged(&next, prepared)
     }
 
     /// Writes the saved layer `prepared` checked, unless another save came between.
     /// Blocks on file I/O.
     pub fn commit(&self, prepared: Prepared) -> Result<Vec<String>, SaveError> {
         let mut next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        let path = saved_path(&next, &prepared)?;
+        unchanged(&next, &prepared)?;
+        let path = next.saved_path().to_owned();
         let body = serde_saphyr::to_string(prepared.next.saved())
             .map_err(|error| SaveError::Serialize(error.to_string()))?;
         let text = format!(
@@ -185,11 +176,11 @@ impl SavedSettings {
     }
 }
 
-fn saved_path(next: &Effective, prepared: &Prepared) -> Result<PathBuf, SaveError> {
+fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
     if next.saved() != &prepared.base {
         return Err(SaveError::Conflict);
     }
-    Ok(next.saved_path().ok_or(SaveError::NoFile)?.to_owned())
+    Ok(())
 }
 
 fn by_key(errors: Vec<SettingsError>) -> Vec<ValidationError> {
@@ -202,8 +193,7 @@ fn by_key(errors: Vec<SettingsError>) -> Vec<ValidationError> {
         .collect()
 }
 
-/// Every section as a `group`, each Field with its default, whether it is locked, and
-/// that it waits for a restart.
+/// Every section as a `group`, each Field with its default and whether it is locked.
 fn fields(effective: &Effective) -> Vec<Field> {
     let empty = Map::new();
     let definitions = effective
@@ -221,7 +211,6 @@ fn fields(effective: &Effective) -> Vec<Field> {
 }
 
 fn mark(field: &mut Field, locked: &BTreeMap<String, String>) {
-    field.restart = true;
     if field.locked.is_none() {
         field.locked = locked.get(&field.key).cloned();
     }
@@ -302,7 +291,7 @@ fn changed(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<Strin
 
 fn leaves(key: &str, value: &Value, out: &mut BTreeSet<String>) {
     match value {
-        Value::Object(map) if !map.is_empty() && secret_reference(value).is_none() => {
+        Value::Object(map) if !map.is_empty() && !SecretRef::is_reference(value) => {
             for (child, inner) in map {
                 leaves(&format!("{key}.{child}"), inner, out);
             }
@@ -398,9 +387,8 @@ mod tests {
         ];
         let mut settings =
             Settings::from_sources(Some((Path::new("s.yaml"), FILE)), environment, &[]).unwrap();
-        settings.read_saved().unwrap();
         settings.section::<Radarr>().unwrap();
-        SavedSettings::new(settings.finish().unwrap())
+        SavedSettings::new(settings.finish().unwrap(), |_| Vec::new())
     }
 
     fn save(saved: &SavedSettings, set: Value, reset: &[&str]) -> Result<(), Vec<ValidationError>> {
@@ -501,7 +489,6 @@ mod tests {
             .unwrap();
         assert_eq!(path.locked.as_deref(), Some("moves the store"));
         assert_eq!(path.default, Some(json!("radarr.db")));
-        assert!(path.restart, "settings apply at the next start");
     }
 
     #[test]

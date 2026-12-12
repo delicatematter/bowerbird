@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::id::RootId;
 use bowerbird_core::{Library, ValidationError};
 
-/// Where Bowerbird writes and removes files of its own, by the setting that names each.
+/// Where Bowerbird writes and removes files of its own, each by name.
 #[derive(Debug, Clone, Default)]
 pub struct OwnFolders {
     folders: Vec<OwnFolder>,
@@ -20,7 +20,7 @@ pub struct OwnFolders {
 
 #[derive(Debug, Clone)]
 struct OwnFolder {
-    setting: &'static str,
+    name: &'static str,
     path: PathBuf,
     /// The Data dir only holds the others: a Root inside it, beside them, is fine.
     may_hold_roots: bool,
@@ -31,7 +31,7 @@ impl OwnFolders {
     pub fn data_dir(path: impl Into<PathBuf>) -> Self {
         Self {
             folders: vec![OwnFolder {
-                setting: "paths.data_dir",
+                name: "paths.data_dir",
                 path: path.into(),
                 may_hold_roots: true,
             }],
@@ -39,9 +39,9 @@ impl OwnFolders {
     }
 
     /// A folder (or file) Bowerbird writes and removes in: no Root may hold it or lie in it.
-    pub fn with(mut self, setting: &'static str, path: impl Into<PathBuf>) -> Self {
+    pub fn with(mut self, name: &'static str, path: impl Into<PathBuf>) -> Self {
         self.folders.push(OwnFolder {
-            setting,
+            name,
             path: path.into(),
             may_hold_roots: false,
         });
@@ -64,7 +64,7 @@ impl OwnFolders {
         for (id, root) in &roots {
             let root_names = || format!("Root {id} ({})", root.path.display());
             for (folder, own) in &folders {
-                let own_names = format!("{} ({})", folder.setting, own.path.display());
+                let own_names = format!("{} ({})", folder.name, own.path.display());
                 let holds = own.within(root);
                 let inside = !folder.may_hold_roots && root.within(own);
                 let why = match (holds, inside) {
@@ -223,8 +223,8 @@ mod tests {
         OwnFolders::data_dir(data)
             .with("config.dir", data.join("config"))
             .with("engine.workspace_dir", data.join("workspaces"))
-            .with("cache.dir", data.join("cache"))
-            .with("store.path", data.join("bowerbird.db"))
+            .with("cache", data.join("cache"))
+            .with("database", data.join("bowerbird.db"))
     }
 
     /// Each pair, with every own folder there or not yet: refused, naming both paths
@@ -252,7 +252,7 @@ mod tests {
             ),
             (data.join("workspaces/x"), "is inside engine.workspace_dir"),
             (data.join("config/films"), "is inside config.dir"),
-            (data.join("cache/a"), "is inside cache.dir"),
+            (data.join("cache/a"), "is inside cache"),
             (data.clone(), "holds paths.data_dir"),
             (base.clone(), "holds paths.data_dir"),
         ];

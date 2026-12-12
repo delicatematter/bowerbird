@@ -80,10 +80,6 @@ impl Library {
 impl ConfigKind for Library {
     const KEY: &'static str = "library";
     const FOLDER: &'static str = "library";
-    const MOVED: &'static [(&'static str, &'static str)] = &[(
-        "scan_interval_hours",
-        "moved to the library_scan Schedule: set it with schedule_set",
-    )];
     type Id = LibraryId;
 
     /// invariant 1: one Library. Another id would load and then be ignored.

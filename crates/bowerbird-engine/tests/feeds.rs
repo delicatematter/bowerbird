@@ -24,7 +24,7 @@ use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreSettings, WantSettings};
+use bowerbird_store::{Store, WantSettings};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
@@ -157,9 +157,7 @@ fn settings() -> IndexerSettings {
 fn harness(indexer: Arc<FakeFeed>) -> Harness {
     let dir = TempDir::new().unwrap();
     let store = Store::new(
-        StoreSettings {
-            path: dir.path().join("bowerbird.db"),
-        },
+        dir.path().join("bowerbird.db"),
         &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
     );
     let bus = EventBus::default();

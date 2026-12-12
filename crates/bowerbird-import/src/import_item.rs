@@ -299,7 +299,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use bowerbird_core::{ExternalIds, Kind, Root};
-    use bowerbird_store::{Store, StoreSettings};
+    use bowerbird_store::Store;
 
     use super::*;
     use crate::monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring};
@@ -344,9 +344,7 @@ mod tests {
     ) -> T {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(
-            StoreSettings {
-                path: dir.path().join("bowerbird.db"),
-            },
+            dir.path().join("bowerbird.db"),
             &[bowerbird_library::MIGRATIONS],
         );
         store.call(f).await.unwrap()

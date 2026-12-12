@@ -775,7 +775,6 @@ name = "bowerbird-script"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-settings",
  "rhai",
  "schemars",
  "serde",

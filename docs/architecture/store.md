@@ -41,9 +41,9 @@
 **Because:** a long prune never holds up Jobs.
 
 ### No Backups of its own
-**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up `paths.data_dir`. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm` (at `store.path`) and the Config directory (`config.dir`, default `config/`); `cache/` and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant. `settings.yaml` and the secrets it references live with the deployment.
+**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up `paths.data_dir`. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm` and the Config directory (`config.dir`, default `config/`); `cache/` and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant. `settings.yaml` and the secrets it references live with the deployment.
 **Over:** a `backup` Schedule and operations (#390 removed them).
-**Because:** not core, and the machine's own backup covers it. A copy of the live database, or of its three files at different moments, can be torn. An old `backups.dir` folder (default `backups/` in `paths.data_dir`) is safe to delete.
+**Because:** not core, and the machine's own backup covers it. A copy of the live database, or of its three files at different moments, can be torn.
 **Revisit if:** an operator runs Bowerbird where nothing backs up the disk.
 
 ### Want operations live in the store crate

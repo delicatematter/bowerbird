@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::{ScriptError, ScriptErrorKind};
-use crate::script_settings::ScriptSettings;
+use crate::script_limits::ScriptLimits;
 
 thread_local! {
     /// The running call's deadline. Rhai's progress callback gets only the operation count, so
@@ -58,29 +58,29 @@ impl Script {
     }
 }
 
-/// Compiles and runs Scripts under [`ScriptSettings`]. Scripts get no I/O: no modules, no
+/// Compiles and runs Scripts under [`ScriptLimits`]. Scripts get no I/O: no modules, no
 /// `eval`, `print` goes to the log; anything else is a host function added through
 /// [`ScriptHost::engine_mut`] before the host is shared.
 #[derive(Debug)]
 pub struct ScriptHost {
     engine: Engine,
-    settings: ScriptSettings,
+    limits: ScriptLimits,
 }
 
 impl ScriptHost {
-    pub fn new(settings: ScriptSettings) -> Self {
+    pub fn new(limits: ScriptLimits) -> Self {
         let mut engine = Engine::new();
         // Rhai reads 0 as unlimited; here every limit holds, so 0 becomes the tightest value.
         engine
-            .set_max_operations(settings.max_operations.max(1))
-            .set_max_call_levels(settings.max_call_depth.max(1))
+            .set_max_operations(limits.max_operations.max(1))
+            .set_max_call_levels(limits.max_call_depth.max(1))
             .set_max_expr_depths(
-                settings.max_expression_depth.max(1),
-                settings.max_expression_depth.max(1),
+                limits.max_expression_depth.max(1),
+                limits.max_expression_depth.max(1),
             )
-            .set_max_string_size(settings.max_string_size.max(1))
-            .set_max_array_size(settings.max_array_size.max(1))
-            .set_max_map_size(settings.max_map_size.max(1))
+            .set_max_string_size(limits.max_string_size.max(1))
+            .set_max_array_size(limits.max_array_size.max(1))
+            .set_max_map_size(limits.max_map_size.max(1))
             .set_max_modules(0)
             .set_module_resolver(DummyModuleResolver::new())
             .disable_symbol("eval")
@@ -97,7 +97,7 @@ impl ScriptHost {
                     _ => None,
                 }
             });
-        Self { engine, settings }
+        Self { engine, limits }
     }
 
     /// For registering host functions. Everything registered here is reachable by every Script.
@@ -105,8 +105,8 @@ impl ScriptHost {
         &mut self.engine
     }
 
-    pub fn settings(&self) -> &ScriptSettings {
-        &self.settings
+    pub fn limits(&self) -> &ScriptLimits {
+        &self.limits
     }
 
     pub fn compile(&self, source: &str) -> Result<Script, ScriptError> {
@@ -132,7 +132,7 @@ impl ScriptHost {
                 format!("input: {error}"),
             ));
         }
-        let deadline = Instant::now() + Duration::from_millis(self.settings.max_wall_time_ms);
+        let deadline = Instant::now() + Duration::from_millis(self.limits.max_wall_time_ms);
         let guard = DeadlineGuard::set(deadline);
         // Top-level statements are not re-run per call: the entry function is the contract.
         let options = CallFnOptions::new().eval_ast(false);
@@ -144,13 +144,13 @@ impl ScriptHost {
             (input,),
         );
         drop(guard);
-        let output = result
-            .map_err(|error| ScriptError::from_eval(*error, self.settings.max_wall_time_ms))?;
+        let output =
+            result.map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time_ms))?;
         // Rhai skips the size check on `map[key] = value` and on return values, so a map can
         // outgrow its limit inside a call; this keeps it from reaching the host.
         self.engine
             .ensure_data_size_within_limits(&output)
-            .map_err(|error| ScriptError::from_eval(*error, self.settings.max_wall_time_ms))?;
+            .map_err(|error| ScriptError::from_eval(*error, self.limits.max_wall_time_ms))?;
         rhai::serde::from_dynamic(&output).map_err(|error| {
             ScriptError::new(
                 ScriptErrorKind::Output,

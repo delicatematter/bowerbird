@@ -316,7 +316,7 @@ mod tests {
     use axum::middleware;
     use bowerbird_core::Caller;
     use bowerbird_core::id::UserId;
-    use bowerbird_store::{Store, StoreSettings};
+    use bowerbird_store::Store;
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
 
@@ -350,12 +350,7 @@ mod tests {
     }
 
     fn store(dir: &tempfile::TempDir) -> Store {
-        Store::new(
-            StoreSettings {
-                path: dir.path().join("test.db"),
-            },
-            &[crate::MIGRATIONS],
-        )
+        Store::new(dir.path().join("test.db"), &[crate::MIGRATIONS])
     }
 
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
