@@ -186,7 +186,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
 | Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. Its operations (Search, Lookup, Match, Refresh) are in crate `bowerbird-metadata`. |
-| Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
+| Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases, and fetches a Release's link under its Rate limit and sign-in: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `ShowParser` for every show Kind. |
 | Rule | `Rule` | `rule` | Accept or reject a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
@@ -223,7 +223,11 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Show status | `ShowStatus` | `status` | Whether a show is `continuing` or `ended` (cancelled too), on `TitleMetadata`. |
 | Release dates | `ReleaseDates` | `release_dates` | When a Part comes out: `cinema`, `digital`, `physical` for a film, `air` (first broadcast or stream) for an episode. Not a Release. |
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, air date for a daily show, or an anime's absolute number. |
-| Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
+| Download link | `DownloadLink` | `link` | Where a Release is fetched from: a magnet or a torrent URL, as stored and shown, each of its Indexer's secret values a Secret marker. Its Indexer fetches it (`IndexerProtocol::fetch_link`), never the Download client. |
+| Access | `Access` | `access` | An Indexer's named secret values (`api_key`), resolved from its Config: what its links are marked against and filled from. Torznab's one is `api_key`. |
+| Secret marker | `SecretMarker` | | What stands in a Download link, an error or a log line for one of its Indexer's secret values: `⟦access:api_key⟧`, `⟦access:api_key:pct⟧` or `⟦access:api_key:pct2⟧` where it was percent-encoded once or twice. |
+| Filled link | `FilledLink` | | A Download link with its markers filled, or a link off the wire such as a redirect to a magnet: what goes in a request and nowhere else. No `Display`, no `Serialize`. |
+| Fetched link | `FetchedLink`, `TorrentFile` | | What the Indexer's fetch of a Download link gives the Download client to add: a torrent file or a magnet. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
 | Decision | `Decision` | `decision` | One Rule's Verdict and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
@@ -374,7 +378,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
 | Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
-| HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host interval (not for a Takeover source, on the person's own network), a Rate limit per Indexer, for TMDB and per Takeover source, an optional cached GET. Not a Download client. |
+| HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host interval (not for a Takeover source, on the person's own network), a Rate limit per Indexer, for TMDB and per Takeover source, an optional cached GET, and the fetch of a Download link with redirects followed by hand. `redact` marks an Indexer's values, then secret parameter names, in any text that may hold an address. Not a Download client. |
 | Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit`, `takeover.rate_limit` | How often Bowerbird may call one Indexer, TMDB, or a Takeover source: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. TMDB's are recorded from the real service by `bowerbird-tmdb`'s `record` test and served back by the TMDB Stub under the same names. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |

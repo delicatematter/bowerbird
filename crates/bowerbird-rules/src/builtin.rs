@@ -149,7 +149,7 @@ mod tests {
             id: ReleaseId::of(&IndexerId::new("test"), name),
             indexer_id: IndexerId::new("test"),
             name: name.to_owned(),
-            link: DownloadLink::new(""),
+            link: DownloadLink::marked("", &bowerbird_core::Access::default()),
             bytes: Some(bytes),
             seeders: None,
             peers: None,

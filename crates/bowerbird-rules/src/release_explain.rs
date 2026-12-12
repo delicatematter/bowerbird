@@ -154,7 +154,7 @@ fn explain(
             id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
             indexer_id: IndexerId::new("explain"),
             name: given.name.clone(),
-            link: DownloadLink::new(""),
+            link: DownloadLink::marked("", &bowerbird_core::Access::default()),
             bytes: given.bytes,
             seeders: given.seeders,
             peers: None,

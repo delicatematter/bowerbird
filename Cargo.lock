@@ -335,6 +335,7 @@ dependencies = [
  "clap",
  "metrics",
  "reqwest",
+ "rusqlite",
  "schemars",
  "serde",
  "serde_json",

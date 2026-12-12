@@ -1,6 +1,8 @@
-/// Query parameters that carry a secret: Torznab's `apikey`, TMDB v3's `api_key`,
-/// private trackers' `passkey`. Any name ending in `apikey` or `api_key` counts too,
-/// such as Jackett's `jackett_apikey`.
+use bowerbird_core::{Access, OperationError, SecretMarker};
+
+/// Parameters that carry a secret: Torznab's `apikey`, TMDB v3's `api_key`, trackers'
+/// `passkey`, `torrent_pass`, `authkey` and `;tp=`. Any name ending in `apikey` or
+/// `api_key` counts too, such as Jackett's `jackett_apikey`.
 const SECRET_PARAMS: &[&str] = &[
     "apikey",
     "api_key",
@@ -8,30 +10,57 @@ const SECRET_PARAMS: &[&str] = &[
     "token",
     "passkey",
     "password",
+    "torrent_pass",
+    "authkey",
+    "rsskey",
+    "tp",
 ];
 
 const REDACTED: &str = "REDACTED";
 
-/// `text` with the value of every secret query parameter replaced by [`REDACTED`].
-/// For anything that may render a URL.
-pub(crate) fn redact(text: &str) -> String {
+/// `text` with each of `access`'s values marked, wherever it sits (a path, a matrix
+/// parameter, percent-encoded), then the value of every secret parameter replaced by
+/// [`REDACTED`]: the names catch a secret Bowerbird was never given. For anything that
+/// may render an address.
+pub fn redact(text: &str, access: &Access) -> String {
+    redact_names(&access.mark(text))
+}
+
+/// `error` with its message and hint [`redact`]ed.
+pub fn redact_error(error: OperationError, access: &Access) -> OperationError {
+    OperationError {
+        message: redact(&error.message, access),
+        hint: error.hint.map(|hint| redact(&hint, access)),
+        ..error
+    }
+}
+
+fn redact_names(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(eq) = rest.find('=') {
-        let (head, tail) = rest.split_at(eq);
+    while let Some((at, equals)) = next_equals(rest) {
+        let (head, tail) = rest.split_at(at);
         let name_start = head
             .char_indices()
             .rev()
             .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
             .map_or(0, |(i, c)| i + c.len_utf8());
-        let name = &head[name_start..];
+        let mut name = &head[name_start..];
+        // `%3Fpasskey`: the escape's two hex digits are not part of the name.
+        if head[..name_start].ends_with('%') {
+            name = name.get(2..).unwrap_or_default();
+        }
         out.push_str(head);
-        out.push('=');
-        let value = &tail[1..];
-        if is_secret_param(name) {
+        out.push_str(&tail[..equals]);
+        let value = &tail[equals..];
+        if is_secret_param(name) && !value.starts_with(SecretMarker::PREFIX) {
+            // `%3D` means the address sits encoded inside another, so `%26` ends the value.
+            let encoded = equals > 1;
             let end = value
                 .find(|c: char| {
-                    c.is_whitespace() || matches!(c, '&' | '#' | '"' | '\'' | '<' | '>' | ')' | ',')
+                    c.is_whitespace()
+                        || matches!(c, '&' | ';' | '#' | '"' | '\'' | '<' | '>' | ')' | ',')
+                        || (encoded && c == '%')
                 })
                 .unwrap_or(value.len());
             if end > 0 {
@@ -44,6 +73,21 @@ pub(crate) fn redact(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Where the next `=` or `%3D` starts, and its length.
+fn next_equals(text: &str) -> Option<(usize, usize)> {
+    let plain = text.find('=');
+    let encoded = text
+        .as_bytes()
+        .windows(3)
+        .position(|w| w[0] == b'%' && w[1] == b'3' && w[2].eq_ignore_ascii_case(&b'd'));
+    match (plain, encoded) {
+        (Some(p), Some(e)) if e < p => Some((e, 3)),
+        (Some(p), _) => Some((p, 1)),
+        (None, Some(e)) => Some((e, 3)),
+        (None, None) => None,
+    }
 }
 
 fn is_secret_param(name: &str) -> bool {
@@ -79,9 +123,29 @@ mod tests {
                 "/dl?jackett_apikey=REDACTED&path=x",
             ),
             ("q=a=b&apikey=k", "q=a=b&apikey=REDACTED"),
+            (
+                "https://t/download.php;tp=p;id=1",
+                "https://t/download.php;tp=REDACTED;id=1",
+            ),
+            (
+                "magnet:?tr=http%3A%2F%2Ft%2Fa%3Fpasskey%3Dp%26x%3D1",
+                "magnet:?tr=http%3A%2F%2Ft%2Fa%3Fpasskey%3DREDACTED%26x%3D1",
+            ),
         ];
         for (text, expected) in cases {
-            assert_eq!(redact(text), expected, "{text}");
+            assert_eq!(redact(text, &Access::default()), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn the_indexers_own_values_are_marked_wherever_they_sit() {
+        let access = Access::default().with("passkey", "pk-123");
+        assert_eq!(
+            redact(
+                "https://t/rss/pk-123/x.torrent?apikey=other&passkey=pk-123",
+                &access
+            ),
+            "https://t/rss/⟦access:passkey⟧/x.torrent?apikey=REDACTED&passkey=⟦access:passkey⟧"
+        );
     }
 }

@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 
 use bowerbird_core::id::IndexerId;
+use bowerbird_core::plugin::FetchedLink;
 use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
-use bowerbird_core::{Kind, OperationError, Release};
+use bowerbird_core::{Access, Kind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
+use reqwest::header::HeaderMap;
 use tokio::sync::OnceCell;
 use url::Url;
 
@@ -18,6 +20,9 @@ use crate::torznab_error::TorznabError;
 /// The page size we ask for when the Indexer does not say.
 const DEFAULT_PAGE_SIZE: u32 = 100;
 
+/// The Access name of an Indexer's `api_key`, as its links' markers spell it.
+const API_KEY: &str = "api_key";
+
 /// One configured Torznab Indexer. Its capabilities are fetched once, on first use.
 pub struct Torznab {
     indexer_id: IndexerId,
@@ -25,6 +30,8 @@ pub struct Torznab {
     api_url: Url,
     http: HttpClient,
     rate_limit_key: RateLimitKey,
+    /// Its `api_key`, which an Indexer can echo into every download link.
+    access: Access,
     capabilities: OnceCell<Capabilities>,
 }
 
@@ -41,8 +48,13 @@ impl Torznab {
         if !base.path().ends_with('/') {
             base.set_path(&format!("{}/", base.path()));
         }
+        let access = match &indexer.api_key {
+            Some(key) => Access::default().with(API_KEY, key.expose()),
+            None => Access::default(),
+        };
         Ok(Self {
             api_url: base.join("api")?,
+            access,
             rate_limit_key: RateLimitKey::indexer(&indexer_id),
             indexer_id,
             indexer,
@@ -78,7 +90,12 @@ impl Torznab {
             let mut page_params = params.clone();
             page_params.push(("offset", (page * page_size).to_string()));
             let body = self.get(&page_params).await?;
-            let found = parse_releases(&body, &self.indexer_id, &self.indexer.categories)?;
+            let found = parse_releases(
+                &body,
+                &self.indexer_id,
+                &self.indexer.categories,
+                &self.access,
+            )?;
             let full = found.len() >= page_size as usize;
             let before = releases.len();
             for release in found {
@@ -110,7 +127,12 @@ impl Torznab {
         params.push(("offset", page.saturating_mul(page_size).to_string()));
         params.push(("extended", "1".to_owned()));
         let body = self.get(&params).await?;
-        parse_releases(&body, &self.indexer_id, &self.indexer.categories)
+        parse_releases(
+            &body,
+            &self.indexer_id,
+            &self.indexer.categories,
+            &self.access,
+        )
     }
 
     async fn get(&self, params: &[(&str, String)]) -> Result<String, TorznabError> {
@@ -143,12 +165,34 @@ impl Torznab {
     }
 }
 
+impl Torznab {
+    /// `error` with the key marked wherever the Indexer echoed it, such as an `<error>`
+    /// body quoting the request.
+    pub(crate) fn redacted(&self, error: impl Into<OperationError>) -> OperationError {
+        bowerbird_http::redact_error(error.into(), &self.access)
+    }
+}
+
 impl IndexerProtocol for Torznab {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        async move { Ok(self.releases(query).await?) }.boxed()
+        async move { self.releases(query).await.map_err(|e| self.redacted(e)) }.boxed()
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        async move {
+            // Torznab signs in with the key in the link alone.
+            let headers = HeaderMap::new();
+            self.http
+                .fetch_link(&self.rate_limit_key, &self.access, &release.link, &headers)
+                .await
+        }
+        .boxed()
     }
 
     fn has_feed(&self) -> bool {
@@ -164,7 +208,7 @@ impl IndexerProtocol for Torznab {
     }
 
     fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
-        async move { Ok(self.feed(page).await?) }.boxed()
+        async move { self.feed(page).await.map_err(|e| self.redacted(e)) }.boxed()
     }
 }
 

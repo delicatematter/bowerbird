@@ -87,7 +87,7 @@ async fn follow_rate_limits(
     }
 }
 
-/// A removed Indexer goes back to the default: its stored Releases can still be grabbed.
+/// A removed Indexer goes back to the default.
 fn apply_rate_limits(
     http: &HttpClient,
     applied: &BTreeSet<IndexerId>,

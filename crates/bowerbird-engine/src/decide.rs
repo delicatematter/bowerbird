@@ -696,7 +696,7 @@ mod tests {
             id: ReleaseId::of(&IndexerId::new("fake"), name),
             indexer_id: IndexerId::new("fake"),
             name: name.into(),
-            link: DownloadLink::new("magnet:?"),
+            link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: None,
             seeders: None,
             peers: None,

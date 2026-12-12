@@ -43,6 +43,7 @@ tracing.workspace = true
 [dev-dependencies]
 bowerbird-stubs.workspace = true
 reqwest.workspace = true
+rusqlite.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 

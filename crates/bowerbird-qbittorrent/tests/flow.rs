@@ -15,9 +15,11 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadClient, DownloadState, RemoveFiles};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles, TorrentFile,
+};
 use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, ExternalIds, Registry, Release,
+    CallContext, Caller, DownloadLink, ErrorKind, ExternalIds, FilledLink, Registry, Release,
 };
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
@@ -151,6 +153,10 @@ async fn start() -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     (fake, Arc::new(client), secrets)
 }
 
+fn fetched(magnet: &str) -> FetchedLink {
+    FetchedLink::Magnet(FilledLink::received(magnet))
+}
+
 fn release(link: String) -> Release {
     Release {
         id: ReleaseId::of(
@@ -159,7 +165,7 @@ fn release(link: String) -> Release {
         ),
         indexer_id: IndexerId::new("test"),
         name: "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP".into(),
-        link: DownloadLink::new(link),
+        link: DownloadLink::marked(&link, &bowerbird_core::Access::default()),
         bytes: Some(1_500_000_000),
         seeders: Some(4),
         peers: Some(7),
@@ -176,7 +182,10 @@ async fn a_magnet_is_added_and_followed_to_completion() {
     let download_client: Arc<dyn DownloadClient> = client.clone();
 
     let magnet = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&dn=bunny".to_owned();
-    let id = download_client.add(&release(magnet.clone())).await.unwrap();
+    let id = download_client
+        .add(&release(magnet.clone()), fetched(&magnet))
+        .await
+        .unwrap();
     assert_eq!(id, ClientDownloadId::new(HASH));
     {
         let fake = fake.lock().unwrap();
@@ -226,7 +235,7 @@ async fn a_magnet_is_added_and_followed_to_completion() {
 }
 
 #[tokio::test]
-async fn a_torrent_url_is_fetched_hashed_and_uploaded() {
+async fn a_torrent_file_is_hashed_and_uploaded() {
     let (fake, client, _secrets) = start().await;
     let mut info = b"d6:lengthi12e4:name5:a.mkv12:piece lengthi16384e6:pieces20:".to_vec();
     info.extend_from_slice(&[0; 20]);
@@ -235,12 +244,9 @@ async fn a_torrent_url_is_fetched_hashed_and_uploaded() {
     torrent.extend_from_slice(&info);
     torrent.push(b'e');
 
-    let indexer = Router::new().route("/film.torrent", get(move || async move { torrent }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let link = format!("http://{}/film.torrent", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, indexer).await });
-
-    let id = client.add(&release(link)).await.unwrap();
+    let link = "http://indexer/film.torrent".to_owned();
+    let fetched = FetchedLink::Torrent(TorrentFile(torrent));
+    let id = client.add(&release(link), fetched).await.unwrap();
     assert_eq!(id.as_str(), "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
     let body = fake.lock().unwrap().added[0].clone();
     let uploaded = body.windows(info.len()).any(|window| window == info);
@@ -248,70 +254,14 @@ async fn a_torrent_url_is_fetched_hashed_and_uploaded() {
 }
 
 #[tokio::test]
-async fn a_link_that_redirects_to_a_magnet_adds_the_magnet() {
-    let (fake, client, _secrets) = start().await;
-    let magnet = format!("magnet:?xt=urn:btih:{HASH}&dn=bunny");
-    let location = magnet.clone();
-    let indexer = Router::new().route(
-        "/download",
-        get(move || async move { (StatusCode::FOUND, [(header::LOCATION, location)]) }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let link = format!(
-        "http://{}/download?apikey=secret",
-        listener.local_addr().unwrap()
-    );
-    tokio::spawn(async move { axum::serve(listener, indexer).await });
-
-    let id = client.add(&release(link)).await.unwrap();
-    assert_eq!(id, ClientDownloadId::new(HASH));
-    let body = String::from_utf8_lossy(&fake.lock().unwrap().added[0]).into_owned();
-    assert!(body.contains(&magnet), "the magnet goes in `urls`: {body}");
-    assert!(
-        !body.contains("apikey"),
-        "the Indexer link stays here: {body}"
-    );
-}
-
-/// A 4xx is the Release's fault and refuses it (#174), but 401 and 403 are the Indexer's
-/// (#229); anything else is retried.
-#[tokio::test]
-async fn a_link_that_answers_4xx_refuses_the_release() {
-    let (_fake, client, _secrets) = start().await;
-    let indexer = Router::new().route(
-        "/{status}",
-        get(
-            |axum::extract::Path(status): axum::extract::Path<u16>| async move {
-                StatusCode::from_u16(status).unwrap()
-            },
-        ),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, indexer).await });
-
-    // Five calls: the Indexer's default burst.
-    for (status, kind) in [
-        (404, ErrorKind::InvalidInput),
-        (410, ErrorKind::InvalidInput),
-        (401, ErrorKind::Forbidden),
-        (403, ErrorKind::Forbidden),
-        (500, ErrorKind::Unavailable),
-    ] {
-        let error = client
-            .add(&release(format!("{base}/{status}")))
-            .await
-            .unwrap_err();
-        assert_eq!(error.kind, kind, "{status}: {error:?}");
-    }
-}
-
-#[tokio::test]
 async fn a_torrent_held_outside_the_category_is_not_claimed() {
     let (fake, client, _secrets) = start().await;
     fake.lock().unwrap().foreign = true;
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-    let error = client.add(&release(magnet)).await.unwrap_err();
+    let error = client
+        .add(&release(magnet.clone()), fetched(&magnet))
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
     let id = ClientDownloadId::new(HASH);
     let error = client.remove(&id, RemoveFiles::Delete).await.unwrap_err();

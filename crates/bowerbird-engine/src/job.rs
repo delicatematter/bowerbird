@@ -83,7 +83,7 @@ pub struct Job {
     pub stage: Stage,
     pub state: JobState,
     pub shadow: bool,
-    /// The chosen Release's id and name. Not the Release: its link can hold an API key.
+    /// The chosen Release's id and name.
     pub release_id: Option<ReleaseId>,
     pub release_name: Option<String>,
     pub client_download_id: Option<ClientDownloadId>,

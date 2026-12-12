@@ -2,6 +2,7 @@
 //! operation registry and its error type, and the plugin points with the types that cross
 //! them. Tables and engine stages live in their own crates.
 
+mod access;
 pub mod config;
 pub mod confined;
 pub mod date;
@@ -29,6 +30,7 @@ pub mod want;
 pub mod warning;
 pub mod words;
 
+pub use access::{Access, FilledLink, SecretMarker};
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent, Nudge};

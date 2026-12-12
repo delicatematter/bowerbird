@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::{DownloadLink, ExternalIds, Release};
+use bowerbird_core::{Access, DownloadLink, ExternalIds, Release};
 use jiff::fmt::rfc2822::DateTimeParser;
 use roxmltree::Node;
 
@@ -11,19 +11,20 @@ use crate::torznab_error::TorznabError;
 static DATE_PARSER: DateTimeParser = DateTimeParser::new();
 
 /// The Releases in one Torznab response, a search's or a Feed page's. `categories` maps
-/// the Indexer's category numbers to Newznab ones. An item with no title or no link is
-/// skipped.
+/// the Indexer's category numbers to Newznab ones. Each of `access`'s values in
+/// a link is marked. An item with no title or no link is skipped.
 pub fn parse_releases(
     xml: &str,
     indexer_id: &IndexerId,
     categories: &BTreeMap<u32, u32>,
+    access: &Access,
 ) -> Result<Vec<Release>, TorznabError> {
     let document = document::parse(xml)?;
     let root = document::root(&document, "rss")?;
     let items = children(root, "channel").flat_map(|channel| children(channel, "item"));
     let mut releases = Vec::new();
     for item in items {
-        match parse_item(item, indexer_id, categories) {
+        match parse_item(item, indexer_id, categories, access) {
             Some(release) => releases.push(release),
             None => tracing::debug!(%indexer_id, "skipped a Torznab item with no title or link"),
         }
@@ -35,6 +36,7 @@ fn parse_item(
     item: Node<'_, '_>,
     indexer_id: &IndexerId,
     category_map: &BTreeMap<u32, u32>,
+    access: &Access,
 ) -> Option<Release> {
     // `torznab:attr`, or `newznab:attr` from a Newznab-flavoured Indexer.
     let attrs: Vec<(&str, &str)> = children(item, "attr")
@@ -82,7 +84,7 @@ fn parse_item(
         id: ReleaseId::of(indexer_id, &name),
         indexer_id: indexer_id.clone(),
         name,
-        link: DownloadLink::new(link),
+        link: DownloadLink::marked(link, access),
         bytes,
         seeders: attr("seeders").and_then(|value| value.parse().ok()),
         peers: attr("peers").and_then(|value| value.parse().ok()),
@@ -101,7 +103,7 @@ fn parse_item(
         },
         info_url: child_text(item, "comments")
             .or_else(|| guid.filter(|guid| guid.starts_with("http")))
-            .map(str::to_owned),
+            .map(|url| access.mark(url)),
     })
 }
 
@@ -121,7 +123,8 @@ mod tests {
     use super::*;
 
     fn releases(xml: &str, categories: &BTreeMap<u32, u32>) -> Vec<Release> {
-        parse_releases(xml, &IndexerId::new("test"), categories).unwrap()
+        let access = Access::default().with("api_key", "FIXTUREKEY");
+        parse_releases(xml, &IndexerId::new("test"), categories, &access).unwrap()
     }
 
     #[test]
@@ -135,7 +138,8 @@ mod tests {
         assert_eq!(first.name, "The Matrix 1999 1080p BluRay x264-GROUP");
         assert_eq!(
             first.link.as_str(),
-            "http://prowlarr:9696/1/download?apikey=FIXTUREKEY&link=abc&file=The+Matrix"
+            "http://prowlarr:9696/1/download?apikey=⟦access:api_key⟧&link=abc&file=The+Matrix",
+            "the key is a marker"
         );
         assert_eq!(first.bytes, Some(10_737_418_240));
         assert_eq!(first.seeders, Some(250));

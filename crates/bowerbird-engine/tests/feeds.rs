@@ -108,7 +108,10 @@ fn release(name: &str) -> Release {
         id: ReleaseId::of(&indexer, name),
         indexer_id: indexer,
         name: name.into(),
-        link: DownloadLink::new("magnet:?xt=urn:btih:secret"),
+        link: DownloadLink::marked(
+            "magnet:?xt=urn:btih:secret",
+            &bowerbird_core::Access::default(),
+        ),
         bytes: Some(1),
         seeders: Some(5),
         peers: None,

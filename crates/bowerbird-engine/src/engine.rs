@@ -1598,7 +1598,21 @@ impl Engine {
         if self.turning_down_links(indexer_id).await {
             return None;
         }
-        match client.add(release).await {
+        // Its Secret markers are filled from the Indexer's Config, so without the Indexer
+        // the link cannot be fetched.
+        let indexer = self.inner.plugins.indexers.indexers().remove(indexer_id);
+        let fetched = match indexer {
+            Some(indexer) => indexer.fetch_link(release).await,
+            None => Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("its Indexer {indexer_id} is no longer in Config"),
+            )),
+        };
+        let added = match fetched {
+            Ok(fetched) => client.add(release, fetched).await,
+            Err(error) => Err(error),
+        };
+        match added {
             Ok(id) => {
                 self.link_worked(indexer_id).await;
                 let mut step = NewStepResult::new(

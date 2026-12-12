@@ -322,7 +322,7 @@ fn release(name: &str) -> Release {
         id: ReleaseId::of(&IndexerId::new("fake"), name),
         indexer_id: IndexerId::new("fake"),
         name: name.into(),
-        link: DownloadLink::new("magnet:?xt=urn:btih:00"),
+        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
         bytes: Some(1),
         seeders: Some(5),
         peers: None,

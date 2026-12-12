@@ -10,6 +10,7 @@ use std::io::BufRead;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
@@ -39,7 +40,17 @@ enum Indexer {
     QuietFeed,
     /// `/packs/`: as `/quiet/`, with the season-pack sequence for its Feed.
     PacksFeed,
+    /// Searched with [`INDEXER_KEY`], which its download links carry in the query or,
+    /// with `in_path`, as a path segment. Logs at debug, so a leak there shows.
+    Keyed { in_path: bool },
 }
+
+/// Secrets no answer, Event, row, log line or metric may hold: each distinct enough that
+/// finding it is never a coincidence.
+const INDEXER_KEY: &str = "idx-key-Q7vR2mZ9";
+const TMDB_KEY: &str = "tmdb-key-K4pX8wL1";
+const JELLYFIN_KEY: &str = "jf-key-B6nT3sY5";
+const ARR_KEY: &str = "arr-key-H2cJ9dF4";
 
 struct Bowerbird {
     child: Child,
@@ -51,6 +62,9 @@ struct Bowerbird {
     /// Releases in a round of the Stub's Feed.
     feed_len: usize,
     stubs: Stubs,
+    /// Every line Bowerbird logged, and every operation answer this test saw.
+    log: Arc<Mutex<Vec<String>>>,
+    answers: Mutex<Vec<(String, String)>>,
 }
 
 /// Files in every Root before Bowerbird starts that no scenario names, some beside where
@@ -144,9 +158,14 @@ impl Bowerbird {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, body).unwrap();
         };
-        write("tmdb_key", "any-key\n");
-        write("jellyfin_key", "any-key\n");
-        write("arr_key", "any-key\n");
+        write("tmdb_key", &format!("{TMDB_KEY}\n"));
+        write("jellyfin_key", &format!("{JELLYFIN_KEY}\n"));
+        write("arr_key", &format!("{ARR_KEY}\n"));
+        write("indexer_key", &format!("{INDEXER_KEY}\n"));
+        let log_level = match indexer {
+            Indexer::Keyed { .. } => "debug",
+            _ => "warn,bowerbird::serve=info",
+        };
         write("seed_token", SEED_TOKEN);
         let data = dir.display();
         write(
@@ -155,7 +174,7 @@ impl Bowerbird {
                 "paths: {{data_dir: '{data}'}}
 serve: {{listen: '127.0.0.1:0'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
-observability: {{log_level: 'warn,bowerbird::serve=info'}}
+observability: {{log_level: '{log_level}'}}
 auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
 tmdb: {{url: '{tmdb}', image_url: '{images}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
@@ -184,6 +203,11 @@ indexers: {{feed_interval_minutes: 0.01{comb}}}
             Indexer::Searched => format!("url: '{}'\nfeed: false\n", stubs.torznab_url()),
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
             Indexer::PacksFeed => format!("url: '{}packs/'\n", stubs.torznab_url()),
+            Indexer::Keyed { in_path } => format!(
+                "url: '{}{}/'\nfeed: false\napi_key: {{file: '{data}/indexer_key'}}\n",
+                stubs.torznab_url(),
+                if in_path { "passkey" } else { "linked" },
+            ),
         };
         write("config/indexers/stubs.yaml", &indexer);
         write(
@@ -225,16 +249,19 @@ placement_script: |
         // Port 0, and the port it got read from its log: a free port picked here could be
         // taken before Bowerbird binds it, by another test's server this test would then call.
         let (listening, listen) = tokio::sync::oneshot::channel();
-        let log = std::io::BufReader::new(child.stderr.take().unwrap());
+        let stderr = std::io::BufReader::new(child.stderr.take().unwrap());
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = Arc::clone(&log);
         std::thread::spawn(move || {
             let mut listening = Some(listening);
-            for line in log.lines().map_while(Result::ok) {
+            for line in stderr.lines().map_while(Result::ok) {
                 match serving_address(&line) {
                     Some(address) if listening.is_some() => {
                         let _ = listening.take().unwrap().send(address);
                     }
                     _ => eprintln!("{line}"),
                 }
+                kept.lock().unwrap().push(line);
             }
         });
         let address = match tokio::time::timeout(WITHIN, listen).await {
@@ -251,6 +278,8 @@ placement_script: |
             bystanders,
             feed_len: stubs.feed_len(),
             stubs,
+            log,
+            answers: Mutex::default(),
         };
         bowerbird.startup_scan_finished().await;
         bowerbird
@@ -334,6 +363,8 @@ placement_script: |
         let status = response.status();
         let body: Value = response.json().await.unwrap();
         assert!(status.is_success(), "{name}: {status} {body}");
+        let seen = (name.to_owned(), body.to_string());
+        self.answers.lock().unwrap().push(seen);
         body
     }
 
@@ -483,10 +514,88 @@ placement_script: |
             .await
             .unwrap();
         let body: Value = response.json().await.unwrap();
+        let seen = (format!("mcp {tool}"), body.to_string());
+        self.answers.lock().unwrap().push(seen);
         let result = &body["result"];
         assert_ne!(result["isError"], true, "{tool}: {body}");
         assert!(result["structuredContent"].is_object(), "{tool}: {body}");
         result["structuredContent"].clone()
+    }
+
+    /// Fails naming each place it finds one of `secrets`: an operation answer this test
+    /// saw, an Event, a row of any table, a file under the data dir but the secrets' own,
+    /// a log line, or `/metrics`.
+    async fn assert_nowhere(&self, secrets: &[&str]) {
+        assert!(!self.log.lock().unwrap().is_empty(), "no log was captured");
+        self.call("event_list", json!({"limit": 500})).await;
+        let metrics = self.scrape().await;
+        let mut found: Vec<String> = Vec::new();
+        let mut check = |place: &dyn Fn() -> String, text: &str| {
+            for secret in secrets {
+                if text.contains(secret) {
+                    found.push(format!("{secret} in {}", place()));
+                }
+            }
+        };
+        for (name, body) in self.answers.lock().unwrap().iter() {
+            check(&|| format!("the answer to {name}"), body);
+        }
+        for line in self.log.lock().unwrap().iter() {
+            check(&|| format!("the log line {line}"), line);
+        }
+        check(&|| "/metrics".to_owned(), &metrics);
+        let db = rusqlite::Connection::open_with_flags(
+            self.dir.join("bowerbird.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let tables: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for table in tables {
+            let mut select = db.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+            let columns = select.column_count();
+            let mut rows = select.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                for column in 0..columns {
+                    let text = match row.get_ref(column).unwrap() {
+                        rusqlite::types::ValueRef::Text(bytes)
+                        | rusqlite::types::ValueRef::Blob(bytes) => {
+                            String::from_utf8_lossy(bytes).into_owned()
+                        }
+                        _ => continue,
+                    };
+                    check(&|| format!("table {table}"), &text);
+                }
+            }
+        }
+        const SECRET_FILES: &[&str] = &[
+            "tmdb_key",
+            "jellyfin_key",
+            "arr_key",
+            "indexer_key",
+            "seed_token",
+        ];
+        let mut dirs = vec![self.dir.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if !SECRET_FILES.iter().any(|name| path.ends_with(name)) {
+                    // A file can go between listing and reading, as a placing file does.
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        let text = String::from_utf8_lossy(&bytes);
+                        check(&|| path.display().to_string(), &text);
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
     }
 
     async fn mcp_tools(&self) -> Vec<Value> {
@@ -672,6 +781,79 @@ async fn a_film_want_is_placed_from_the_stubs() {
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
     assert_eq!(jobs["items"], json!([]), "nothing downloaded twice");
+}
+
+/// #328: the Indexer's key, echoed into every download link, is in no answer, Event, row,
+/// file, log line or metric after a film is searched, a gone link refused, the next one
+/// grabbed, downloaded and placed, and `indexer_test` run.
+async fn an_indexer_key_stays_in_the_requests(in_path: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::Keyed { in_path },
+        AfterPlacing::Keep,
+        false,
+        false,
+    )
+    .await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+
+    let refused = bowerbird
+        .call(
+            "refusal_list",
+            json!({"title_id": placed["want"]["title"]["id"]}),
+        )
+        .await;
+    let gone = refused["refusals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|refusal| refusal["release_name"] == "Dune.2021.1080p.BluRay.x264-PLUME");
+    let reason = gone.map(|refusal| refusal["reason"].as_str().unwrap());
+    assert!(
+        reason.is_some_and(|reason| reason.starts_with("the Indexer refused the link")),
+        "{refused:#}"
+    );
+    let title_id = &placed["want"]["title"]["id"];
+    let files = bowerbird.media_files(title_id).await;
+    assert_eq!(files.len(), 1, "the next Release placed: {files:?}");
+
+    let tested = bowerbird
+        .call(
+            "indexer_test",
+            json!({"indexer_id": "stubs", "query": {"kind": "film", "name": "Dune",
+                   "year": 2021, "ids": {}}}),
+        )
+        .await;
+    let link = tested["releases"][0]["link"].as_str().unwrap();
+    assert!(link.contains("⟦access:api_key⟧"), "{link}");
+
+    let jobs = bowerbird.call("job_list", json!({"limit": 50})).await;
+    for job in jobs["items"].as_array().unwrap() {
+        bowerbird
+            .call("job_get", json!({"job_id": job["id"]}))
+            .await;
+    }
+    bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    bowerbird.call("feed_list", json!({})).await;
+    bowerbird.call("qbittorrent_list", json!({})).await;
+    bowerbird.call("would_take_list", json!({})).await;
+    bowerbird.assert_nowhere(&[INDEXER_KEY]).await;
+}
+
+#[tokio::test]
+async fn an_indexer_key_in_a_link_query_stays_in_the_requests() {
+    an_indexer_key_stays_in_the_requests(false).await;
+}
+
+#[tokio::test]
+async fn an_indexer_passkey_in_a_link_path_stays_in_the_requests() {
+    an_indexer_key_stays_in_the_requests(true).await;
 }
 
 /// #294: two Indexers offer the same Releases; the better seeded one's is taken, though the
@@ -2433,6 +2615,9 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         (&Value::Null, &json!(true)),
         "{never:#}"
     );
+    bowerbird
+        .assert_nowhere(&[TMDB_KEY, JELLYFIN_KEY, ARR_KEY, INDEXER_KEY])
+        .await;
 }
 
 /// #264: an agent adds a film by its name alone, and title_list's numbers agree once it

@@ -271,7 +271,7 @@ mod tests {
             id: ReleaseId::of(&indexer, name),
             indexer_id: indexer,
             name: name.into(),
-            link: DownloadLink::new("magnet:?"),
+            link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: None,
             seeders: None,
             peers: None,

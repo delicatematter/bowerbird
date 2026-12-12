@@ -2,8 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_cache::FileCache;
-use bowerbird_core::{ErrorKind, OperationError};
-use reqwest::header::RETRY_AFTER;
+use bowerbird_core::plugin::{FetchedLink, TorrentFile};
+use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError};
+use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -109,7 +110,7 @@ fn cause_chain(error: &reqwest::Error) -> String {
         }
         source = cause.source();
     }
-    crate::redact(&parts.join(": "))
+    crate::redact(&parts.join(": "), &Access::default())
 }
 
 fn request_hint(host: &str, error: &reqwest::Error) -> Option<String> {
@@ -197,17 +198,30 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder, HttpError> {
 #[derive(Clone)]
 pub struct HttpClient {
     client: reqwest::Client,
+    /// Follows no redirect: [`HttpClient::fetch_link`] follows them by hand.
+    link_client: reqwest::Client,
     host_interval: Arc<HostInterval>,
     rate_limiter: Arc<RateLimiter>,
 }
 
+/// As many as reqwest's default policy follows.
+const MAX_REDIRECTS: usize = 10;
+
+/// Real torrent files are kilobytes; a season pack's can reach a few MiB.
+const MAX_TORRENT_BYTES: usize = 16 * 1024 * 1024;
+
 impl HttpClient {
     pub fn new(settings: &HttpSettings) -> Result<Self, HttpError> {
-        let client = client_builder()?
-            .connect_timeout(Duration::from_secs(settings.connect_timeout_seconds))
-            .timeout(Duration::from_secs(settings.timeout_seconds))
-            // Indexers (Prowlarr among them) redirect a download link to a magnet; hand
-            // that 30x back so the caller can read the Location, instead of an error.
+        let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
+            Ok(client_builder()?
+                .connect_timeout(Duration::from_secs(settings.connect_timeout_seconds))
+                .timeout(Duration::from_secs(settings.timeout_seconds))
+                // A Referer repeats the previous address, query and all: an Indexer's key
+                // would reach whatever host it redirects to.
+                .referer(false))
+        };
+        let client = builder()?
+            // A redirect to a magnet comes back as the 30x, not an error.
             .redirect(redirect::Policy::custom(|attempt| {
                 if matches!(attempt.url().scheme(), "http" | "https") {
                     redirect::Policy::default().redirect(attempt)
@@ -217,8 +231,13 @@ impl HttpClient {
             }))
             .build()
             .map_err(HttpError::Build)?;
+        let link_client = builder()?
+            .redirect(redirect::Policy::none())
+            .build()
+            .map_err(HttpError::Build)?;
         Ok(Self {
             client,
+            link_client,
             host_interval: Arc::new(HostInterval::new(Duration::from_millis(
                 settings.per_host_interval_ms,
             ))),
@@ -247,10 +266,11 @@ impl HttpClient {
 
     /// Waits for the host's turn. Any status is a success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
-        let request = request.build()?;
+        let (client, request) = request.build_split();
+        let request = request?;
         let host = request.url().host_str().unwrap_or_default().to_owned();
         self.host_interval.wait_turn(&host).await;
-        Ok(self.client.execute(request).await?)
+        Ok(client.execute(request).await?)
     }
 
     /// [`HttpClient::send`] after `key`'s turn; a service on the person's own network skips
@@ -263,7 +283,8 @@ impl HttpClient {
     ) -> Result<Response, HttpError> {
         self.rate_limiter.wait_turn(key).await?;
         let response = if key.own_network() {
-            self.client.execute(request.build()?).await?
+            let (client, request) = request.build_split();
+            client.execute(request?).await?
         } else {
             self.send(request).await?
         };
@@ -309,6 +330,123 @@ impl HttpClient {
         }
         Ok(body)
     }
+
+    /// A Release's link fetched for its Indexer, as [`IndexerProtocol::fetch_link`] says:
+    /// markers filled from `access`, every hop under `key`'s Rate limit. Redirects are
+    /// followed by hand so `headers` (the Indexer's sign-in) go to the link's own origin
+    /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
+    /// values marked.
+    ///
+    /// [`IndexerProtocol::fetch_link`]: bowerbird_core::plugin::IndexerProtocol::fetch_link
+    pub async fn fetch_link(
+        &self,
+        key: &RateLimitKey,
+        access: &Access,
+        link: &DownloadLink,
+        headers: &HeaderMap,
+    ) -> Result<FetchedLink, OperationError> {
+        let filled = access.fill(link)?;
+        if filled.is_magnet() {
+            return Ok(FetchedLink::Magnet(filled));
+        }
+        self.follow_link(key, &filled, headers)
+            .await
+            .map_err(|error| crate::redact_error(error, access))
+    }
+
+    async fn follow_link(
+        &self,
+        key: &RateLimitKey,
+        link: &FilledLink,
+        headers: &HeaderMap,
+    ) -> Result<FetchedLink, OperationError> {
+        let first = reqwest::Url::parse(link.expose()).map_err(|_| {
+            OperationError::new(ErrorKind::InvalidInput, "the Release link is not a URL")
+        })?;
+        let mut url = first.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            let mut request = self.link_client.request(Method::GET, url.clone());
+            if url.origin() == first.origin() {
+                request = request.headers(headers.clone());
+            }
+            let response = self.send_limited(key, request).await?;
+            let status = response.status();
+            let location = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|location| location.to_str().ok());
+            if let (true, Some(location)) = (status.is_redirection(), location) {
+                let received = FilledLink::received(location);
+                if received.is_magnet() {
+                    return Ok(FetchedLink::Magnet(received));
+                }
+                match url.join(location) {
+                    Ok(next) if matches!(next.scheme(), "http" | "https") => {
+                        url = next;
+                        continue;
+                    }
+                    // Retrying would land on the same place every poll.
+                    _ => {
+                        return Err(OperationError::new(
+                            ErrorKind::InvalidInput,
+                            "the Release link redirected to neither a URL nor a magnet",
+                        ));
+                    }
+                }
+            }
+            if !status.is_success() {
+                return Err(link_refused(&url, status));
+            }
+            return read_torrent(response).await;
+        }
+        Err(OperationError::new(
+            ErrorKind::Unavailable,
+            format!("the Release link redirected more than {MAX_REDIRECTS} times"),
+        ))
+    }
+}
+
+/// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
+/// Indexer cannot fill memory.
+async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
+        if bytes.len() + chunk.len() > MAX_TORRENT_BYTES {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "the Release link gave more than {} MiB, too much for a torrent file",
+                    MAX_TORRENT_BYTES / 1024 / 1024
+                ),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(FetchedLink::Torrent(TorrentFile(bytes)))
+}
+
+/// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
+/// other 4xx means the link expired or was removed, and retrying it every poll would never
+/// end; 408 and 429 are transient, as in `SinkError::is_permanent`, and a 5xx is the
+/// Indexer being down. The messages name no Release: the Engine says so once per reason.
+fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
+    let error = HttpError::status(url, status);
+    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        return OperationError::new(
+            ErrorKind::Forbidden,
+            format!("{error} for a Release link: check its key"),
+        );
+    }
+    if status.is_client_error()
+        && status != StatusCode::REQUEST_TIMEOUT
+        && status != StatusCode::TOO_MANY_REQUESTS
+    {
+        return OperationError::new(
+            ErrorKind::InvalidInput,
+            format!("the Indexer refused the link: {error}"),
+        );
+    }
+    error.into()
 }
 
 #[cfg(test)]
@@ -320,6 +458,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use axum::Router;
+    use axum::response::IntoResponse as _;
     use axum::routing::get;
     use bowerbird_cache::{CacheSettings, Caches};
 
@@ -402,5 +541,151 @@ mod tests {
         let hint = error.hint.unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{hint}");
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
+    }
+
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        base
+    }
+
+    fn link_client() -> HttpClient {
+        HttpClient::new(&HttpSettings {
+            per_host_interval_ms: 0,
+            indexer_rate_limit: RateLimit {
+                per_minute: 6000,
+                burst: 100,
+            },
+            ..HttpSettings::default()
+        })
+        .unwrap()
+    }
+
+    fn key() -> RateLimitKey {
+        RateLimitKey::indexer(&bowerbird_core::id::IndexerId::new("test"))
+    }
+
+    /// Prowlarr answers a link for a magnet with a redirect to it. The key goes out filled,
+    /// in the path as in the query.
+    #[tokio::test]
+    async fn a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed() {
+        const MAGNET: &str = "magnet:?xt=urn:btih:0001&tr=http%3A%2F%2Ft%2Fannounce%2Fs3cr3t";
+        let magnet = MAGNET;
+        let app = Router::new().route(
+            "/dl/{key}",
+            get(
+                |axum::extract::Path(key): axum::extract::Path<String>,
+                 query: axum::extract::RawQuery| async move {
+                    if key != "s3cr3t" || query.0.as_deref() != Some("apikey=s3cr3t") {
+                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    (
+                        axum::http::StatusCode::FOUND,
+                        [(axum::http::header::LOCATION, MAGNET)],
+                    )
+                        .into_response()
+                },
+            ),
+        );
+        let base = serve(app).await;
+        let access = Access::default().with("api_key", "s3cr3t");
+        let link = DownloadLink::marked(&format!("{base}/dl/s3cr3t?apikey=s3cr3t"), &access);
+        assert!(!link.as_str().contains("s3cr3t"), "{link}");
+        let fetched = link_client()
+            .fetch_link(&key(), &access, &link, &HeaderMap::new())
+            .await
+            .unwrap();
+        let FetchedLink::Magnet(got) = fetched else {
+            panic!("{fetched:?}")
+        };
+        assert_eq!(got.expose(), magnet);
+    }
+
+    /// The Indexer's sign-in goes to its own origin alone, and no hop names the one before.
+    #[tokio::test]
+    async fn a_redirect_to_another_host_carries_no_header_and_no_referer() {
+        let seen: Arc<std::sync::Mutex<Vec<(String, axum::http::HeaderMap)>>> = Arc::default();
+        let record = |name: &'static str, seen: Arc<std::sync::Mutex<Vec<_>>>| {
+            move |headers: axum::http::HeaderMap| {
+                seen.lock().unwrap().push((name.to_owned(), headers));
+                async {}
+            }
+        };
+        let elsewhere = serve(Router::new().route(
+            "/file.torrent",
+            get({
+                let record = record("elsewhere", Arc::clone(&seen));
+                move |headers| async move {
+                    record(headers).await;
+                    b"d4:infod4:name1:aee".to_vec()
+                }
+            }),
+        ))
+        .await;
+        let target = format!("{elsewhere}/file.torrent");
+        let indexer = serve(Router::new().route(
+            "/dl",
+            get({
+                let record = record("indexer", Arc::clone(&seen));
+                move |headers| async move {
+                    record(headers).await;
+                    (
+                        axum::http::StatusCode::FOUND,
+                        [(axum::http::header::LOCATION, target)],
+                    )
+                }
+            }),
+        ))
+        .await;
+        let access = Access::default().with("api_key", "s3cr3t");
+        let link = DownloadLink::marked(&format!("{indexer}/dl?apikey=s3cr3t"), &access);
+        let mut headers = HeaderMap::new();
+        headers.insert("x-api-key", "s3cr3t".parse().unwrap());
+        let fetched = link_client()
+            .fetch_link(&key(), &access, &link, &headers)
+            .await
+            .unwrap();
+        assert!(matches!(fetched, FetchedLink::Torrent(_)), "{fetched:?}");
+        let seen = seen.lock().unwrap();
+        let names: Vec<&str> = seen.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["indexer", "elsewhere"]);
+        assert!(seen[0].1.contains_key("x-api-key"), "its own origin");
+        let other = format!("{:?}", seen[1].1);
+        assert!(!other.contains("s3cr3t"), "{other}");
+        assert!(!seen[1].1.contains_key("referer"), "{other}");
+    }
+
+    /// A 4xx is the Release's fault and refuses it (#174), but 401 and 403 are the
+    /// Indexer's (#229); anything else is retried. No message holds the key.
+    #[tokio::test]
+    async fn a_link_that_answers_4xx_refuses_the_release() {
+        let base = serve(Router::new().route(
+            "/{key}/{status}",
+            get(
+                |axum::extract::Path((_, status)): axum::extract::Path<(String, u16)>| async move {
+                    axum::http::StatusCode::from_u16(status).unwrap()
+                },
+            ),
+        ))
+        .await;
+        let access = Access::default().with("passkey", "s3cr3t");
+        let client = link_client();
+        for (status, kind) in [
+            (404, ErrorKind::InvalidInput),
+            (410, ErrorKind::InvalidInput),
+            (401, ErrorKind::Forbidden),
+            (403, ErrorKind::Forbidden),
+            (500, ErrorKind::Unavailable),
+            (429, ErrorKind::Unavailable),
+        ] {
+            let link = DownloadLink::marked(&format!("{base}/s3cr3t/{status}"), &access);
+            let error = client
+                .fetch_link(&key(), &access, &link, &HeaderMap::new())
+                .await
+                .unwrap_err();
+            assert_eq!(error.kind, kind, "{status}: {error:?}");
+            assert!(!format!("{error:?}").contains("s3cr3t"), "{error:?}");
+        }
     }
 }

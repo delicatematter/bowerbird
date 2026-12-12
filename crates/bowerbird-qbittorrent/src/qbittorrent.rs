@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, RemoveFiles,
+    ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, FetchedLink, RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, HttpError};
 use futures::FutureExt;
 use futures::future::BoxFuture;
-use reqwest::header::{COOKIE, LOCATION, SET_COOKIE};
+use reqwest::header::{COOKIE, SET_COOKIE};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
@@ -15,19 +15,7 @@ use tokio::sync::Mutex;
 
 use crate::info_hash::InfoHash;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
-use crate::torrent::{NO_ETA, TorrentFile, TorrentInfo, download_state};
-
-/// What `torrents/add` gets: never the Indexer's URL, which may hold an API key.
-enum Upload {
-    Magnet(String),
-    Torrent(Vec<u8>),
-}
-
-/// URL schemes are case-insensitive.
-fn is_magnet(link: &str) -> bool {
-    link.get(..7)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:"))
-}
+use crate::torrent::{NO_ETA, TorrentContentEntry, TorrentInfo, download_state};
 
 #[derive(Debug, thiserror::Error)]
 pub enum QbittorrentError {
@@ -190,22 +178,23 @@ impl Qbittorrent {
         Ok(torrents.into_iter().next())
     }
 
-    async fn add_release(&self, release: &Release) -> Result<ClientDownloadId, OperationError> {
-        let link = release.link.as_str();
-        // Fetched here, not by qBittorrent: its add call does not answer with the hash,
-        // and the Indexer may be out of qBittorrent's reach.
-        let upload = if is_magnet(link) {
-            Upload::Magnet(link.to_owned())
-        } else {
-            self.fetch_link(release).await?
-        };
+    /// The hash comes from the file or the magnet: qBittorrent's add call does not answer
+    /// with it.
+    async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
         let hash = match &upload {
-            Upload::Magnet(magnet) => InfoHash::from_magnet(magnet).ok_or_else(|| {
-                OperationError::new(ErrorKind::InvalidInput, "the magnet has no v1 info hash")
-            })?,
-            Upload::Torrent(torrent) => InfoHash::from_torrent(torrent).ok_or_else(|| {
-                OperationError::new(ErrorKind::InvalidInput, "the link is not a v1 torrent file")
-            })?,
+            FetchedLink::Magnet(magnet) => {
+                InfoHash::from_magnet(magnet.expose()).ok_or_else(|| {
+                    OperationError::new(ErrorKind::InvalidInput, "the magnet has no v1 info hash")
+                })?
+            }
+            FetchedLink::Torrent(torrent) => {
+                InfoHash::from_torrent(&torrent.0).ok_or_else(|| {
+                    OperationError::new(
+                        ErrorKind::InvalidInput,
+                        "the link is not a v1 torrent file",
+                    )
+                })?
+            }
         };
         let id = ClientDownloadId::from(hash);
         let response = self
@@ -239,62 +228,14 @@ impl Qbittorrent {
         }
     }
 
-    /// A torrent file, or the magnet the link redirects to. The link is the Indexer's, so
-    /// it counts against that Indexer's rate limit.
-    async fn fetch_link(&self, release: &Release) -> Result<Upload, OperationError> {
-        let response = self
-            .http
-            .send_limited(
-                &RateLimitKey::indexer(&release.indexer_id),
-                self.http.request(Method::GET, release.link.as_str()),
-            )
-            .await?;
-        let status = response.status();
-        let magnet = response
-            .headers()
-            .get(LOCATION)
-            .and_then(|location| location.to_str().ok())
-            .filter(|location| is_magnet(location));
-        if let (true, Some(magnet)) = (status.is_redirection(), magnet) {
-            return Ok(Upload::Magnet(magnet.to_owned()));
-        }
-        if !status.is_success() {
-            let error = HttpError::status(response.url(), status);
-            // A wrong or expired key is the Indexer's fault, not the Release's. The message
-            // names no Release: the Engine says so once per reason.
-            if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-                return Err(OperationError::new(
-                    ErrorKind::Forbidden,
-                    format!("{error} for a Release link: check its key"),
-                ));
-            }
-            // The link expired or was removed: retrying it every poll would never end.
-            // 408 and 429 are transient, as in `SinkError::is_permanent`; a 5xx is the Indexer
-            // being down.
-            if status.is_client_error()
-                && status != StatusCode::REQUEST_TIMEOUT
-                && status != StatusCode::TOO_MANY_REQUESTS
-            {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("the Indexer refused the link: {error}"),
-                ));
-            }
-            return Err(error.into());
-        }
-        Ok(Upload::Torrent(
-            response.bytes().await.map_err(HttpError::from)?.to_vec(),
-        ))
-    }
-
-    fn add_form(&self, id: &ClientDownloadId, upload: &Upload) -> Form {
+    fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink) -> Form {
         let mut form = Form::new().text("category", self.settings.category.clone());
         form = match upload {
-            Upload::Torrent(bytes) => form.part(
+            FetchedLink::Torrent(torrent) => form.part(
                 "torrents",
-                Part::bytes(bytes.clone()).file_name(format!("{id}.torrent")),
+                Part::bytes(torrent.0.clone()).file_name(format!("{id}.torrent")),
             ),
-            Upload::Magnet(magnet) => form.text("urls", magnet.clone()),
+            FetchedLink::Magnet(magnet) => form.text("urls", magnet.expose().to_owned()),
         };
         if let Some(save_path) = &self.settings.save_path {
             // Under automatic management the category's path would win.
@@ -326,7 +267,7 @@ impl Qbittorrent {
         if response.status() == StatusCode::NOT_FOUND {
             return Err(not_found());
         }
-        let files: Vec<TorrentFile> = parse(self.check(response)?).await?;
+        let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
         let files = files
             .into_iter()
@@ -396,9 +337,10 @@ async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationEr
 impl DownloadClient for Qbittorrent {
     fn add<'a>(
         &'a self,
-        release: &'a Release,
+        _: &'a Release,
+        fetched: FetchedLink,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
-        self.add_release(release).boxed()
+        self.add_fetched(fetched).boxed()
     }
 
     fn status<'a>(

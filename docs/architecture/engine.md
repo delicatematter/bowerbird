@@ -153,7 +153,7 @@
 ### A refused Release sends the Job back to Search
 **Chose:** a Refusal returns the Job to Search at once for the Parts still worth a try; Decide skips Releases refused for any Part they hold. When nothing acceptable is left the Job ends `failed`, and the Feed and the comb look again.
 **Over:** keeping the ranked Search results on the Job and taking the next one.
-**Because:** one path, Decide, picks Releases, so a Refusal needs no second ranking that could disagree with it, and no Releases (with links holding API keys) stored per Job. The cost is one more search per Refusal.
+**Because:** one path, Decide, picks Releases, so a Refusal needs no second ranking that could disagree with it, and no Releases stored per Job. The cost is one more search per Refusal.
 **Revisit if:** Indexers rate-limit hard enough that the extra search matters.
 
 ### Why a Want took nothing is read from its Job's steps

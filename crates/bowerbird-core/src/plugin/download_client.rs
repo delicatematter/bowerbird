@@ -7,19 +7,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::PartId;
 use crate::operation::OperationError;
+use crate::plugin::FetchedLink;
 use crate::release::Release;
 use crate::text_enum;
 
 /// Add, status, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
-    /// `forbidden` when the Indexer turns down the Release's link (401, 403), so the Job
-    /// waits; `invalid_input` refuses the Release; `unavailable` retries.
-    /// The message becomes the Refusal's reason, which a person reads beside the
-    /// Release's name: leave the name out.
+    /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
+    /// `invalid_input` refuses the Release; `unavailable` retries. The message becomes the
+    /// Refusal's reason, which a person reads beside the Release's name: leave the name out.
     fn add<'a>(
         &'a self,
         release: &'a Release,
+        fetched: FetchedLink,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>>;
 
     /// `not_found` when the client no longer has it.

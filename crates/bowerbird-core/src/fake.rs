@@ -12,9 +12,9 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::part::Part;
 use crate::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient, DownloadFile,
-    DownloadState, DownloadStatus, FileMatch, IndexerProtocol, Matcher, MetadataSource, Placed,
-    PlacementMethod, Placer, Processed, Processor, RemoveFiles, SearchQuery, SourcePath,
-    TitleMetadata, TitleQuery, Workspace,
+    DownloadState, DownloadStatus, FetchedLink, FileMatch, IndexerProtocol, Matcher,
+    MetadataSource, Placed, PlacementMethod, Placer, Processed, Processor, RemoveFiles,
+    SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -164,6 +164,7 @@ impl DownloadClient for FakeDownloadClient {
     fn add<'a>(
         &'a self,
         release: &'a Release,
+        _: FetchedLink,
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.added.push(release.clone());
@@ -352,7 +353,7 @@ mod tests {
             id: ReleaseId::of(&IndexerId::new("fake"), "Dune.2021.2160p.WEB-DL.x265-GROUP"),
             indexer_id: IndexerId::new("fake"),
             name: "Dune.2021.2160p.WEB-DL.x265-GROUP".into(),
-            link: DownloadLink::new("magnet:?xt=urn:btih:0"),
+            link: DownloadLink::marked("magnet:?xt=urn:btih:0", &crate::Access::default()),
             bytes: Some(1),
             seeders: Some(1),
             peers: None,
@@ -383,7 +384,8 @@ mod tests {
             absolute: None,
         };
         let found = indexer.search(&query).await.unwrap();
-        let id = download_client.add(&found[0]).await.unwrap();
+        let fetched = indexer.fetch_link(&found[0]).await.unwrap();
+        let id = download_client.add(&found[0], fetched).await.unwrap();
         assert_eq!(
             download_client.status(&id).await.unwrap().state,
             DownloadState::Queued

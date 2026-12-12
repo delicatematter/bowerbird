@@ -51,7 +51,7 @@ impl TorrentInfo {
 
 /// One entry of `/api/v2/torrents/files`.
 #[derive(Debug, Clone, Deserialize)]
-pub(crate) struct TorrentFile {
+pub(crate) struct TorrentContentEntry {
     /// Relative, `/`-separated, starting with the torrent's folder if it has one.
     pub name: String,
     pub size: u64,

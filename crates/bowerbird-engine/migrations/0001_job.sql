@@ -8,7 +8,7 @@ CREATE TABLE job (
     state TEXT NOT NULL,
     -- Set when the Job starts, so changing the setting never strands a Job halfway.
     shadow INTEGER NOT NULL,
-    -- The chosen Release as JSON. Its link can hold an Indexer's API key: never return it.
+    -- The chosen Release as JSON. Its link holds Secret markers, never a key.
     release TEXT,
     -- A shadowed Job's choice (`WouldTake`) as JSON. Kept for good, unlike the Parts' copy,
     -- which a placed file or a cancelled Want clears: `would_take_list` reads a whole run.

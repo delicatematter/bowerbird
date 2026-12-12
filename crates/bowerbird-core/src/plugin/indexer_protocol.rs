@@ -1,9 +1,12 @@
+use std::fmt;
+
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::operation::OperationError;
+use crate::access::{Access, FilledLink};
+use crate::operation::{ErrorKind, OperationError};
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind};
 
@@ -35,6 +38,47 @@ pub trait IndexerProtocol: Send + Sync {
     fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
         let _ = page;
         future::ready(Ok(Vec::new())).boxed()
+    }
+
+    /// The Release's link fetched under this Indexer's Rate limit and sign-in, its Secret
+    /// markers filled: the only place they are. `forbidden` when the Indexer turns the link
+    /// down (401, 403), so its Jobs wait; `invalid_input` refuses the Release; `unavailable`
+    /// retries. The message becomes a Refusal's reason and names no Release.
+    ///
+    /// The default passes on a magnet with no marker, and fetches nothing.
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        let fetched = if release.link.is_magnet() {
+            Access::default()
+                .fill(&release.link)
+                .map(FetchedLink::Magnet)
+        } else {
+            Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "this Indexer cannot fetch a torrent link",
+            ))
+        };
+        future::ready(fetched).boxed()
+    }
+}
+
+/// A Release's link once its Indexer fetched it: what a Download client adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchedLink {
+    Torrent(TorrentFile),
+    Magnet(FilledLink),
+}
+
+/// A torrent file's bytes. `Debug` gives only its length: a private tracker's file holds
+/// the passkey in its announce URL.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TorrentFile(pub Vec<u8>);
+
+impl fmt::Debug for TorrentFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "TorrentFile({} bytes)", self.0.len())
     }
 }
 

@@ -1,7 +1,7 @@
 # qBittorrent
 
 ### Bowerbird fetches the torrent file and hashes it
-**Chose:** for a torrent URL, Bowerbird downloads the file, computes the info hash, and uploads the file to qBittorrent; for a magnet, or a URL that redirects to one (Prowlarr does this), the hash comes from `xt` and qBittorrent gets the magnet.
+**Chose:** the Indexer fetches the link (indexers.md); for a torrent file this crate computes the info hash and uploads the file to qBittorrent; for a magnet, or a URL that redirected to one (Prowlarr does this), the hash comes from `xt` and qBittorrent gets the magnet.
 **Over:** passing the URL to qBittorrent and finding the new torrent afterwards by name or time.
 **Because:** `torrents/add` answers `Ok.` without the hash, so finding it after is a guess that two similar Releases can break. Fetching it ourselves also means qBittorrent never needs to reach the Indexer or see its API key.
 **Revisit if:** the oldest supported qBittorrent's `torrents/add` returns the hash.

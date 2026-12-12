@@ -132,8 +132,9 @@ export type DecidedBy = "only" | "parts" | "tier" | "revision" | "seeders" | "in
 export type DestinationPath = string;
 
 /**
- * Where a download client fetches the Release: a magnet or a URL to a torrent file.
- * Prowlarr puts its API key in these URLs, so `Debug` hides it; never log one.
+ * Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.
+ * Each of its Indexer's secret values stands as a Secret marker; only [`Access::fill`]
+ * puts them back, in the Indexer's fetch.
  */
 export type DownloadLink = string;
 
@@ -317,7 +318,7 @@ export type Job = {
   id: JobId;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
-  /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
+  /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
   release_name: string | null;
   /**
@@ -360,7 +361,7 @@ export type JobSummary = {
   part_numbers: PartNumber[];
   /** Its Refusals, oldest first. */
   refusals: JobRefusal[];
-  /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
+  /** The chosen Release's id and name. */
   release_id: ReleaseId | null;
   release_name: string | null;
   /**

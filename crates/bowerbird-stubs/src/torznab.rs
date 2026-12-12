@@ -8,6 +8,9 @@
 //! only be found through it. `/few/api` answers as `/api` with a hundredth of the seeders:
 //! a second Indexer offering the same Releases, less well seeded. `/week/api` brings what
 //! a tracker brings in a week (see [`TorznabStub::week_entry`]) and is down for an hour.
+//! `/linked/api` and `/passkey/api` answer as `/api` with download links that carry the
+//! search's `apikey`, in the query or the path, and redirect to the magnet; a PLUME
+//! Release's link is gone (404).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -17,11 +20,12 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jiff::Timestamp;
 use jiff::civil::Date;
+use url::form_urlencoded;
 
 use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, add_days, fold};
 use crate::magnet::{Magnet, Pack};
@@ -116,6 +120,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         started: now(),
         feed_every: feed_every.max(Duration::from_millis(1)),
         clock,
+        keys: Mutex::default(),
     });
     let busy = Router::new()
         .route("/busy/{seconds}/api", get(busy))
@@ -129,6 +134,10 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .route("/packs/api", get(packs))
         .route("/few/api", get(few))
         .route("/week/api", get(week))
+        .route("/linked/api", get(linked))
+        .route("/linked/dl", get(linked_download))
+        .route("/passkey/api", get(passkey))
+        .route("/passkey/dl/{key}/{file}", get(passkey_download))
         .fallback(not_found)
         .with_state(stub)
         .merge(busy)
@@ -157,7 +166,7 @@ async fn busy(
         )
             .into_response();
     }
-    answer(&busy.stub, &params, Answer::Full)
+    answer(&busy.stub, &params, Answer::Full, &Links::Magnet)
 }
 
 struct TorznabStub {
@@ -165,6 +174,8 @@ struct TorznabStub {
     started: Timestamp,
     feed_every: Duration,
     clock: FeedClock,
+    /// Every `apikey` a search sent: the only keys `/linked/` and `/passkey/` links take.
+    keys: Mutex<HashSet<String>>,
 }
 
 impl TorznabStub {
@@ -364,21 +375,21 @@ async fn api(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, Answer::Full)
+    answer(&stub, &params, Answer::Full, &Links::Magnet)
 }
 
 async fn quiet(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, Answer::Quiet)
+    answer(&stub, &params, Answer::Quiet, &Links::Magnet)
 }
 
 async fn packs(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, Answer::Packs)
+    answer(&stub, &params, Answer::Packs, &Links::Magnet)
 }
 
 /// Game of Thrones season 8, six episodes, in the order `/packs/api`'s Feed brings them:
@@ -393,7 +404,7 @@ async fn few(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, Answer::FewSeeders)
+    answer(&stub, &params, Answer::FewSeeders, &Links::Magnet)
 }
 
 async fn week(
@@ -404,7 +415,136 @@ async fn week(
     if since.is_some_and(|since| WEEK_DOWN.contains(&(now().as_second() - since))) {
         return (StatusCode::SERVICE_UNAVAILABLE, "down for the hour").into_response();
     }
-    answer(&stub, &params, Answer::Week)
+    answer(&stub, &params, Answer::Week, &Links::Magnet)
+}
+
+async fn linked(
+    State(stub): State<Arc<TorznabStub>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let links = stub.download_links(&headers, &params, KeyIn::Query);
+    answer(&stub, &params, Answer::Full, &links)
+}
+
+async fn passkey(
+    State(stub): State<Arc<TorznabStub>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let links = stub.download_links(&headers, &params, KeyIn::Path);
+    answer(&stub, &params, Answer::Full, &links)
+}
+
+async fn linked_download(
+    State(stub): State<Arc<TorznabStub>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    stub.download(params.get("apikey"), params.get("magnet"), None)
+}
+
+async fn passkey_download(
+    State(stub): State<Arc<TorznabStub>>,
+    headers: HeaderMap,
+    Path((key, _file)): Path<(String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let tracker = format!("http://{}/announce/{key}", host(&headers));
+    stub.download(Some(&key), params.get("magnet"), Some(&tracker))
+}
+
+/// The group whose links `/linked/` and `/passkey/` answer 404, as a removed torrent's:
+/// the Release Decide takes first under the `1080p` Profile.
+const GONE_GROUP: &str = "-PLUME";
+
+impl TorznabStub {
+    /// Remembers the search's key, which every link carries back.
+    fn download_links(
+        &self,
+        headers: &HeaderMap,
+        params: &HashMap<String, String>,
+        key_in: KeyIn,
+    ) -> Links {
+        let key = params.get("apikey").cloned().unwrap_or_default();
+        if let Ok(mut keys) = self.keys.lock() {
+            keys.insert(key.clone());
+        }
+        Links::Download {
+            base: format!("http://{}", host(headers)),
+            key,
+            key_in,
+        }
+    }
+
+    /// A redirect to the magnet, as Prowlarr answers, with a tracker whose address holds
+    /// the passkey when there is one. A key no search sent is 401.
+    fn download(
+        &self,
+        key: Option<&String>,
+        magnet: Option<&String>,
+        tracker: Option<&str>,
+    ) -> Response {
+        let known = self
+            .keys
+            .lock()
+            .is_ok_and(|keys| key.is_some_and(|key| !key.is_empty() && keys.contains(key)));
+        if !known {
+            return (StatusCode::UNAUTHORIZED, "unknown key").into_response();
+        }
+        let Some(magnet) = magnet.and_then(|magnet| Magnet::parse(magnet)) else {
+            return (StatusCode::NOT_FOUND, "no such torrent").into_response();
+        };
+        if magnet.name.ends_with(GONE_GROUP) {
+            return (StatusCode::NOT_FOUND, "torrent removed").into_response();
+        }
+        let mut location = magnet.link();
+        if let Some(tracker) = tracker {
+            let tracker: String = form_urlencoded::byte_serialize(tracker.as_bytes()).collect();
+            location = format!("{location}&tr={tracker}");
+        }
+        (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
+    }
+}
+
+fn host(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .unwrap_or("127.0.0.1")
+}
+
+/// What an item's link is: the magnet, or a download link that carries the search's key.
+enum Links {
+    Magnet,
+    Download {
+        base: String,
+        key: String,
+        key_in: KeyIn,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum KeyIn {
+    /// `/linked/dl?apikey=<key>`, as Prowlarr's links are.
+    Query,
+    /// `/passkey/dl/<key>/<hash>.torrent`, as a private tracker's RSS links are.
+    Path,
+}
+
+impl Links {
+    fn link(&self, magnet: &Magnet) -> String {
+        let Self::Download { base, key, key_in } = self else {
+            return magnet.link();
+        };
+        let encoded: String = form_urlencoded::byte_serialize(magnet.link().as_bytes()).collect();
+        match key_in {
+            KeyIn::Query => format!("{base}/linked/dl?apikey={key}&magnet={encoded}"),
+            KeyIn::Path => format!(
+                "{base}/passkey/dl/{key}/{hash}.torrent?magnet={encoded}",
+                hash = magnet.hash
+            ),
+        }
+    }
 }
 
 /// When `/week/api` is down, in seconds after the Playground clock's `since`: an hour on
@@ -434,7 +574,12 @@ fn is_feed(mode: &str, params: &HashMap<String, String>) -> bool {
     mode == "search" && !["q", "imdbid", "tmdbid", "tvdbid"].into_iter().any(asked)
 }
 
-fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> Response {
+fn answer(
+    stub: &TorznabStub,
+    params: &HashMap<String, String>,
+    how: Answer,
+    links: &Links,
+) -> Response {
     let mode = params.get("t").map_or("search", String::as_str);
     if mode == "caps" {
         return xml(CAPS.to_owned());
@@ -463,7 +608,7 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> 
             Answer::Packs => stub.packs_feed(at, offset, limit),
             _ => stub.feed(at, offset, limit),
         };
-        return xml(rss(&page.iter().collect::<Vec<_>>()));
+        return xml(rss(&page.iter().collect::<Vec<_>>(), links));
     }
     let mut releases = if matches!(how, Answer::Quiet | Answer::Packs) {
         Vec::new()
@@ -476,7 +621,7 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> 
         }
     }
     let page: Vec<&StubRelease> = releases.iter().skip(offset).take(limit).collect();
-    xml(rss(&page))
+    xml(rss(&page, links))
 }
 
 fn xml(body: String) -> Response {
@@ -750,7 +895,7 @@ fn dotted(title: &str) -> String {
     out.trim_matches('.').to_owned()
 }
 
-fn rss(releases: &[&StubRelease]) -> String {
+fn rss(releases: &[&StubRelease], links: &Links) -> String {
     let mut body = String::from(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed">
@@ -765,7 +910,7 @@ fn rss(releases: &[&StubRelease]) -> String {
             release.files.clone(),
             release.pack,
         );
-        let link = escape(&magnet.link());
+        let link = escape(&links.link(&magnet));
         let date = match release.published_at {
             Some(at) => at.strftime("%a, %d %b %Y %H:%M:%S +0000").to_string(),
             None => release
@@ -923,6 +1068,7 @@ mod tests {
             started: Timestamp::from_second(1_000_000).unwrap(),
             feed_every: Duration::from_secs(20),
             clock: FeedClock::default(),
+            keys: Mutex::default(),
         };
         let at = |seconds: i64| Timestamp::from_second(1_000_000 + seconds).unwrap();
         let names = |page: Vec<StubRelease>| -> Vec<String> {
@@ -961,6 +1107,7 @@ mod tests {
             started: Timestamp::from_second(1_000_000).unwrap(),
             feed_every: Duration::from_secs(600),
             clock: FeedClock::default(),
+            keys: Mutex::default(),
         };
         let today = bowerbird_core::date::days(&stub.catalogue.today.to_string()).unwrap();
         let start = Timestamp::from_second(today * 86_400).unwrap();

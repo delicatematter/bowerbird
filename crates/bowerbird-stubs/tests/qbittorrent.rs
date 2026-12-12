@@ -5,8 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::plugin::{DownloadClient, DownloadState};
-use bowerbird_core::{DownloadLink, ExternalIds, Release};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadClient, DownloadState, FetchedLink};
+use bowerbird_core::{DownloadLink, ExternalIds, FilledLink, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
 use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
@@ -20,7 +20,10 @@ fn release(name: &str) -> Release {
         id: ReleaseId::of(&IndexerId::new("stubs"), name),
         indexer_id: IndexerId::new("stubs"),
         name: name.to_owned(),
-        link: DownloadLink::new(format!("magnet:?xt=urn:btih:{hash}&dn={name}")),
+        link: DownloadLink::marked(
+            &format!("magnet:?xt=urn:btih:{hash}&dn={name}"),
+            &bowerbird_core::Access::default(),
+        ),
         bytes: Some(1 << 30),
         seeders: None,
         peers: None,
@@ -29,6 +32,12 @@ fn release(name: &str) -> Release {
         ids: ExternalIds::default(),
         info_url: None,
     }
+}
+
+async fn add(client: &Qbittorrent, name: &str) -> Result<ClientDownloadId, OperationError> {
+    let release = release(name);
+    let fetched = FetchedLink::Magnet(FilledLink::received(release.link.as_str()));
+    client.add(&release, fetched).await
 }
 
 #[tokio::test]
@@ -66,11 +75,8 @@ async fn downloads_run_one_at_a_time_in_the_order_added() {
     .unwrap()
     .unwrap();
 
-    let first = client.add(&release("First.2020.1080p")).await.unwrap();
-    let second = client
-        .add(&release("Second.Film.2021.1080p"))
-        .await
-        .unwrap();
+    let first = add(&client, "First.2020.1080p").await.unwrap();
+    let second = add(&client, "Second.Film.2021.1080p").await.unwrap();
     let state = async |id| client.status(id).await.unwrap().state;
     assert_eq!(state(&first).await, DownloadState::Downloading);
     assert_eq!(

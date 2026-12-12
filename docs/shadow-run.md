@@ -44,7 +44,7 @@ The published image (`ghcr.io/delicatematter/bowerbird:main`) runs as uid 65534:
 
 **qBittorrent.** Bowerbird adds and lists only its own category (`qbittorrent.category`, default `bowerbird`), so it never sees or touches Sonarr's or Radarr's torrents. `path_mappings` turns qBittorrent's paths into Bowerbird's when the two containers mount the downloads at different places.
 
-**Indexers.** Keep Prowlarr. Each Indexer is a Torznab address behind it, `http://prowlarr:9696/<id>/`, with Prowlarr's API key. Bowerbird follows each Feed; an Indexer whose empty query returns nothing useful takes `feed: false` and is searched about daily instead.
+**Indexers.** Keep Prowlarr. Each Indexer is a Torznab address behind it, `http://prowlarr:9696/<id>/`, with Prowlarr's API key. The key goes only into requests to Prowlarr: every stored or shown download link holds `⟦access:api_key⟧` in its place. Bowerbird follows each Feed; an Indexer whose empty query returns nothing useful takes `feed: false` and is searched about daily instead.
 
 **Calling Bowerbird.** Every operation is reachable three ways, with a Token as `Authorization: Bearer bbt_…`:
 

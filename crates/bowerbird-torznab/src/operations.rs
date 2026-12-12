@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::SearchQuery;
 use bowerbird_core::{
-    CallContext, ErrorKind, KindReceiver, Operation, OperationError, Registry, RegistryError,
-    Release,
+    Access, CallContext, ErrorKind, KindReceiver, Operation, OperationError, Registry,
+    RegistryError, Release,
 };
 use bowerbird_http::HttpClient;
 use schemars::JsonSchema;
@@ -54,7 +54,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config, or parse a recorded response, and return the Releases found. Download links can carry the Indexer's key.";
+    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config, or parse a recorded response, and return the Releases found. The Indexer's key shows in download links as a marker, `⟦access:api_key⟧`.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -66,10 +66,13 @@ impl Operation for IndexerTest {
     ) -> Result<IndexerTestOutput, OperationError> {
         match (input.indexer_id, input.fixture, input.query) {
             (None, Some(fixture), _) => {
+                // The fixtures' links carry this made-up key, so they show its marker.
+                let access = Access::default().with("api_key", "FIXTUREKEY");
                 let releases = parse_releases(
                     fixture.body(),
                     &IndexerId::new(fixture.as_str()),
                     &BTreeMap::new(),
+                    &access,
                 )?;
                 Ok(IndexerTestOutput {
                     capabilities: None,
@@ -83,8 +86,15 @@ impl Operation for IndexerTest {
                         .with_hint("config_list with kind indexer shows them")
                 })?;
                 let torznab = Torznab::new(indexer_id, indexer, self.http.clone())?;
-                let capabilities = torznab.capabilities().await?.clone();
-                let releases = torznab.releases(&query).await?;
+                let capabilities = torznab
+                    .capabilities()
+                    .await
+                    .map_err(|e| torznab.redacted(e))?
+                    .clone();
+                let releases = torznab
+                    .releases(&query)
+                    .await
+                    .map_err(|e| torznab.redacted(e))?;
                 Ok(IndexerTestOutput {
                     capabilities: Some(capabilities),
                     releases,
