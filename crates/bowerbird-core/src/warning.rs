@@ -29,7 +29,13 @@ pub struct Warning {
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
     pub parts: Vec<Part>,
-    /// Values only: a path, days, names, a cause. Never an instruction.
+    /// The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+    /// `videos_beside`'s other videos.
+    pub paths: Vec<String>,
+    /// Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`.
+    pub reason: Option<String>,
+    /// The whole Warning in one phrase of values, for the CLI and logs; pages show the
+    /// fields. Never an instruction.
     pub message: String,
     /// What `warning_answer` takes for this kind.
     pub answers: Vec<WarningAnswer>,

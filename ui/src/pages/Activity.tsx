@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { call } from "../api";
 import { Ago, DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
@@ -13,13 +13,13 @@ import type {
   Part,
   Title,
   WantGetOutput,
-  Warning,
 } from "../types";
 import { JobStory } from "../job-story";
+import { WarningPill, WarningSubject } from "./Warnings";
 import {
+  BOWERBIRD,
   CONFIG_ACTION_LABEL,
   WANT_STATE_LABEL,
-  WARNING_KIND_LABEL,
   configItemWords,
   countOf,
   episodeCode,
@@ -47,8 +47,16 @@ export function Activity() {
       return id !== undefined && !shown.some((job) => job.download?.client_download_id === id);
     },
   );
-  // Not re-read on each Event: the stream's own are prepended as they come.
-  const logged = useLoad("activity:events", () => call<EventListOutput>("event_list", { limit: RECENT }), () => false);
+  // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
+  const logged = useLoad(
+    "activity:events",
+    () => call<EventListOutput>("event_list", { limit: RECENT }),
+    (change, { callers }) => {
+      if (change.kind !== "event") return false;
+      const by = byOf(change.event);
+      return !!by && !(by in callers);
+    },
+  );
   const [arrived, setArrived] = useState<LoggedEvent[]>([]);
   useEffect(
     () =>
@@ -64,6 +72,11 @@ export function Activity() {
   const known = new Set(fetched.map((event) => event.id));
   const fresh = new Set(arrived.map((event) => event.id));
   const events = [...arrived.filter((event) => !known.has(event.id)), ...fetched];
+  const who = (by: string | null | undefined): ReactNode => {
+    if (!by) return BOWERBIRD;
+    const name = logged.value.callers[by];
+    return name ? <span title={by}>{name}</span> : by;
+  };
 
   return (
     <section>
@@ -93,7 +106,7 @@ export function Activity() {
                   <Ago at={event.happened_at} />
                 </td>
                 <td>
-                  {describe(event)}
+                  {describe(event, who)}
                   {fulfilled && ` · ${WANT_STATE_LABEL.available}`}
                 </td>
               </tr>
@@ -182,12 +195,6 @@ function TitleName({ title }: { title: Title }) {
   );
 }
 
-/** A Warning names a Title, or for a refused scan the place on disk. */
-function WarningAbout({ warning }: { warning: Warning }) {
-  if (warning.title) return <TitleName title={warning.title} />;
-  return <Link to="/settings/disk">{warning.root_id}</Link>;
-}
-
 function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(
     `job_get:${job.id}:${job.updated_at}`,
@@ -239,7 +246,12 @@ function partsOf(parts: Part[]): string {
   return numbers.length > 0 ? ` ${episodesLabel(numbers)}` : "";
 }
 
-function describe(event: LoggedEvent) {
+/** Who caused the Event, as stored; `null` when Bowerbird did it itself. */
+function byOf(event: LoggedEvent): string | null | undefined {
+  return "by" in event ? event.by : undefined;
+}
+
+function describe(event: LoggedEvent, who: (by: string | null | undefined) => ReactNode) {
   switch (event.name) {
     case "want_added":
       return <>Wanted <TitleName title={event.want.title} /></>;
@@ -260,9 +272,9 @@ function describe(event: LoggedEvent) {
     case "title_changed":
       return <>Updated <TitleName title={event.title} /></>;
     case "tag_added":
-      return <>{event.by || "someone"} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
+      return <>{who(event.by)} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "tag_removed":
-      return <>{event.by || "someone"} untagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
+      return <>{who(event.by)} untagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "title_removed":
       return (
         <>
@@ -271,13 +283,18 @@ function describe(event: LoggedEvent) {
         </>
       );
     case "warning_raised":
-      return <><b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
+      return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
     case "warning_answered":
-      return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <WarningAbout warning={event.warning} /></>;
+      return (
+        <>
+          <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> answered “
+          {warningAnswerLabel(event.warning.kind, event.answer)}”
+        </>
+      );
     case "warning_closed":
-      return <>Closed <b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
+      return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> closed</>;
     case "warning_dismissed":
-      return <>Dismissed <b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
+      return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
     case "release_chosen":
       return (
         <>
@@ -311,7 +328,7 @@ function describe(event: LoggedEvent) {
     case "refusal_cleared":
       return (
         <>
-          {event.by || "someone"} cleared refused releases of <TitleName title={event.title} />
+          {who(event.by)} cleared refused releases of <TitleName title={event.title} />
           {partsOf([event.part])}
         </>
       );
@@ -330,13 +347,13 @@ function describe(event: LoggedEvent) {
     case "library_adopted":
       return (
         <>
-          Adopted <code>{event.path}</code> in <b>{event.root_id}</b>: <TitleName title={event.title} />
+          {who(event.by)} adopted <code>{event.path}</code> in <b>{event.root_id}</b>: <TitleName title={event.title} />
         </>
       );
     case "library_ignored":
       return (
         <>
-          Ignoring <code>{event.path}</code> in <b>{event.root_id}</b>
+          {who(event.by)} ignored <code>{event.path}</code> in <b>{event.root_id}</b>
         </>
       );
     case "placement_defaulted":
@@ -348,7 +365,7 @@ function describe(event: LoggedEvent) {
     case "config_applied":
       return (
         <>
-          {event.by || "someone"} changed Config:{" "}
+          {who(event.by)} changed Config:{" "}
           {event.changes
             .map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id)}`)
             .join(", ")}
@@ -381,7 +398,7 @@ function describe(event: LoggedEvent) {
     case "import_finished":
       return (
         <>
-          {event.by || "someone"} imported:{" "}
+          {who(event.by)} imported:{" "}
           {[
             `${event.titles_added} titles`,
             `${event.files_adopted} files`,
@@ -393,21 +410,22 @@ function describe(event: LoggedEvent) {
     case "schedule_ran":
       return (
         <>
-          <b>{event.schedule}</b> {event.failed ? "failed" : "ran"}: {event.outcome}
+          {who(event.by)} ran <b>{event.schedule}</b>: {event.failed ? "failed, " : ""}
+          {event.outcome}
         </>
       );
     case "schedule_changed":
       return (
         <>
-          <b>{event.schedule}</b> {event.on ? whenLabel(event.when) : "off"}
+          {who(event.by)} set <b>{event.schedule}</b> {event.on ? whenLabel(event.when) : "off"}
         </>
       );
     case "onboarding_skipped":
-      return <>Onboarding skipped</>;
+      return <>{who(event.by)} skipped onboarding</>;
     case "settings_saved":
       return (
         <>
-          Settings saved: <code>{event.keys.join(", ")}</code>
+          {who(event.by)} saved <code>{event.keys.join(", ")}</code>
         </>
       );
     default: {

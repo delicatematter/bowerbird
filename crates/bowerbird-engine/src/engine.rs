@@ -3569,6 +3569,11 @@ impl Engine {
             root_id: None,
             want_id: None,
             part_ids: vec![file.part_id.clone()],
+            paths: beside
+                .iter()
+                .map(|name| format!("{folder}/{name}"))
+                .collect(),
+            reason: None,
             message,
         };
         let title_id = title.id.clone();

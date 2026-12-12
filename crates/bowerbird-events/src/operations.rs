@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+
+use bowerbird_auth::caller_names;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
@@ -33,6 +36,9 @@ pub struct EventListInput {
 pub struct EventListOutput {
     #[serde(flatten)]
     pub page: Page<LoggedEvent>,
+    /// The name of each User and Token an Event's `by` holds: a User's display name, else
+    /// their email; a Token's name. A removed one is absent.
+    pub callers: BTreeMap<String, String>,
 }
 
 pub struct EventList {
@@ -56,12 +62,17 @@ impl Operation for EventList {
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
-        let (events, total) = self
+        let (events, total, callers) = self
             .store
-            .call(move |connection| event_log::recent(connection, &query))
+            .call(move |connection| {
+                let (events, total) = event_log::recent(connection, &query)?;
+                let callers = caller_names(connection, events.iter().filter_map(|e| e.event.by()))?;
+                Ok((events, total, callers))
+            })
             .await?;
         Ok(EventListOutput {
             page: Page::new(events, total, input.offset),
+            callers,
         })
     }
 }

@@ -464,6 +464,7 @@ name = "bowerbird-events"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bowerbird-auth",
  "bowerbird-config",
  "bowerbird-core",
  "bowerbird-http",

@@ -334,6 +334,47 @@ impl Event {
             Self::SettingsSaved { .. } => "settings_saved",
         }
     }
+
+    /// The Caller who caused it, as `Caller` displays; `None` when Bowerbird did it itself.
+    pub fn by(&self) -> Option<&str> {
+        match self {
+            Self::TagAdded { by, .. }
+            | Self::TagRemoved { by, .. }
+            | Self::WarningDismissed { by, .. }
+            | Self::ConfigApplied { by, .. }
+            | Self::SettingsSaved { by, .. }
+            | Self::RefusalCleared { by, .. }
+            | Self::LibraryAdopted { by, .. }
+            | Self::LibraryIgnored { by, .. }
+            | Self::ScheduleChanged { by, .. }
+            | Self::OnboardingSkipped { by }
+            | Self::ImportFinished { by, .. } => Some(by),
+            Self::ScheduleRan { by, .. } => by.as_deref(),
+            Self::WantAdded { .. }
+            | Self::WantMatched { .. }
+            | Self::WantRescoped { .. }
+            | Self::WantChanged { .. }
+            | Self::WantFulfilled { .. }
+            | Self::WantCancelled { .. }
+            | Self::TitleChanged { .. }
+            | Self::TitleRemoved { .. }
+            | Self::WarningRaised { .. }
+            | Self::WarningAnswered { .. }
+            | Self::WarningClosed { .. }
+            | Self::ReleaseChosen { .. }
+            | Self::ReleaseGrabbed { .. }
+            | Self::ReleasePlaced { .. }
+            | Self::ReleaseRefused { .. }
+            | Self::PartNeedsHelp { .. }
+            | Self::PartAvailable { .. }
+            | Self::PlacementDefaulted { .. }
+            | Self::LibraryScanned { .. }
+            | Self::FeedGap { .. }
+            | Self::IndexerFailing { .. }
+            | Self::SinkFailing { .. }
+            | Self::HistoryPruned { .. } => None,
+        }
+    }
 }
 
 #[cfg(test)]

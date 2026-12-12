@@ -894,7 +894,7 @@ fn warn_gone(
     connection: &Connection,
     lost: Vec<(PartId, LibraryPath)>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut by_title: BTreeMap<TitleId, (Vec<PartId>, LibraryPath)> = BTreeMap::new();
+    let mut by_title: BTreeMap<TitleId, (Vec<PartId>, Vec<LibraryPath>)> = BTreeMap::new();
     for (part_id, path) in lost {
         let part = want::part(connection, &part_id)?;
         if !media_file::live(connection, &part_id)?.is_empty() {
@@ -903,15 +903,17 @@ fn warn_gone(
         if part.state == PartState::Available {
             want::set_part_state(connection, &part_id, PartState::Skipped)?;
         }
-        let (parts, _) = by_title
-            .entry(part.title_id)
-            .or_insert_with(|| (Vec::new(), path));
+        let (parts, paths) = by_title.entry(part.title_id).or_default();
         if !parts.contains(&part_id) {
             parts.push(part_id);
         }
+        // A multi-episode file is one row per Part.
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
     }
     let mut logged = Vec::new();
-    for (title_id, (part_ids, path)) in by_title {
+    for (title_id, (part_ids, paths)) in by_title {
         let title = want::title(connection, &title_id)?;
         if title.removed {
             continue;
@@ -921,7 +923,8 @@ fn warn_gone(
             (true, 1) => "1 episode".to_owned(),
             (true, n) => format!("{n} episodes"),
         };
-        let message = format!("{}: {what} gone · {path}", title.name);
+        let paths: Vec<String> = paths.iter().map(|p| p.as_str().to_owned()).collect();
+        let message = format!("{}: {what} gone · {}", title.name, paths.join(", "));
         logged.push(warning::raise(
             connection,
             &NewWarning {
@@ -932,6 +935,8 @@ fn warn_gone(
                 root_id: None,
                 want_id: None,
                 part_ids,
+                paths,
+                reason: None,
                 message,
             },
         )?);
@@ -1965,6 +1970,28 @@ mod tests {
             .map(|e| e.event.name())
             .collect();
         assert!(names.contains(&"warning_closed"), "{names:?}");
+    }
+
+    #[tokio::test]
+    async fn a_gone_multi_episode_file_is_one_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        let double = "Fargo/Season 01/Fargo.S01E01E02.720p.mkv";
+        touch(&root, double, 900);
+        let store = store_in(dir.path());
+        let bus = EventBus::default();
+        scan(&store, &bus, &root).await;
+        fs::remove_file(root.join(double)).unwrap();
+        scan(&store, &bus, &root).await;
+        let warnings = open_warnings(&store).await;
+        let raised: Vec<(WarningKind, usize, &[String])> = warnings
+            .iter()
+            .map(|w| (w.kind, w.parts.len(), w.paths.as_slice()))
+            .collect();
+        assert_eq!(
+            raised,
+            [(WarningKind::FileGone, 2, [double.to_owned()].as_slice())]
+        );
     }
 
     #[tokio::test]

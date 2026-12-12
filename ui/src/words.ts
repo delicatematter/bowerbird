@@ -375,15 +375,19 @@ export function hoursWords(hours: number): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+/** A Warning's kind as its pill, beside the subject it names (Title, source, Indexer, Root). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
-  videos_beside: "Other videos beside",
+  videos_beside: "Videos beside",
   scan_refused: "Scan refused",
-  metadata_unavailable: "Metadata source not answering",
-  parts_unlisted: "Episodes no longer listed",
-  indexer_failing: "Indexer failing",
+  metadata_unavailable: "Not answering",
+  parts_unlisted: "Unlisted",
+  indexer_failing: "Failing",
 };
+
+/** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
+export const BOWERBIRD = "Bowerbird";
 
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",

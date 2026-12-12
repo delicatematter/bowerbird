@@ -26,7 +26,7 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
 /// Managing credentials needs someone accountable: never a Webhook.
 fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
     match context.caller {
-        Caller::Local | Caller::User(_) | Caller::Seed => Ok(()),
+        Caller::Local | Caller::User(_) | Caller::Token { .. } | Caller::Seed => Ok(()),
         Caller::Webhook { .. } => Err(OperationError::new(
             ErrorKind::Unauthenticated,
             "managing users and Tokens needs a signed-in caller",
@@ -44,7 +44,9 @@ impl Subject {
     fn of(email: Option<Email>, context: &CallContext) -> Result<Self, OperationError> {
         match (email, &context.caller) {
             (Some(email), _) => Ok(Self::Email(email)),
-            (None, Caller::User(user_id)) => Ok(Self::Id(user_id.clone())),
+            (None, Caller::User(user_id) | Caller::Token { user: user_id, .. }) => {
+                Ok(Self::Id(user_id.clone()))
+            }
             (None, Caller::Local | Caller::Webhook { .. } | Caller::Seed) => {
                 Err(OperationError::new(ErrorKind::InvalidInput, "which user?")
                     .with_hint("pass email"))

@@ -1139,6 +1139,8 @@ fn warn_unlisted(
             root_id: None,
             want_id: want_id.cloned(),
             part_ids: unlisted.to_vec(),
+            paths: Vec::new(),
+            reason: None,
             message,
         },
     )?);
@@ -3347,6 +3349,8 @@ mod tests {
                         root_id: None,
                         want_id: None,
                         part_ids: vec![part_id.clone()],
+                        paths: Vec::new(),
+                        reason: None,
                         message: "gone".into(),
                     },
                 )?;

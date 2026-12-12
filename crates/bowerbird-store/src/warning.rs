@@ -34,6 +34,9 @@ pub struct NewWarning {
     pub indexer_id: Option<IndexerId>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
+    /// Relative to their Root.
+    pub paths: Vec<String>,
+    pub reason: Option<String>,
     pub message: String,
 }
 
@@ -54,8 +57,9 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
     )?;
     let id = WarningId::generate();
     connection.execute(
-        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source, indexer_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source,
+             indexer_id, paths, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         (
             &id,
             new.kind.as_str(),
@@ -66,6 +70,8 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
             &new.message,
             new.metadata_source.map(MetadataSourceName::as_str),
             new.indexer_id.as_ref().map(IndexerId::as_str),
+            serde_json::to_string(&new.paths)?,
+            &new.reason,
         ),
     )?;
     let warning = get(connection, &id)?;
@@ -126,7 +132,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     let row = connection
         .query_row(
             "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at,
-                 dismissed_by, dismissed_at, metadata_source, indexer_id
+                 dismissed_by, dismissed_at, metadata_source, indexer_id, paths, reason
              FROM warning WHERE id = ?1",
             [id],
             WarningRow::read,
@@ -149,6 +155,8 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         indexer_id: row.indexer_id,
         want_id: row.want_id,
         parts,
+        paths: row.paths,
+        reason: row.reason,
         message: row.message,
         answers: row.kind.answers().to_vec(),
         raised_at: row.raised_at,
@@ -167,12 +175,15 @@ struct WarningRow {
     dismissed: Option<Dismissal>,
     metadata_source: Option<MetadataSourceName>,
     indexer_id: Option<IndexerId>,
+    paths: Vec<String>,
+    reason: Option<String>,
 }
 
 impl WarningRow {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         let kind: String = row.get(0)?;
         let part_ids: String = row.get(4)?;
+        let paths: String = row.get(11)?;
         Ok(Self {
             kind: kind.parse().map_err(|e| want::invalid(0, e))?,
             title_id: row.get(1)?,
@@ -190,6 +201,8 @@ impl WarningRow {
                 None => None,
             },
             indexer_id: row.get::<_, Option<String>>(10)?.map(IndexerId::new),
+            paths: serde_json::from_str(&paths).map_err(|e| want::invalid(11, e))?,
+            reason: row.get(12)?,
         })
     }
 }
@@ -319,6 +332,7 @@ pub fn source_unavailable(
     connection: &mut Connection,
     bus: &EventBus,
     source: MetadataSourceName,
+    reason: String,
     message: String,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
@@ -335,6 +349,8 @@ pub fn source_unavailable(
             root_id: None,
             want_id: None,
             part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(reason),
             message,
         },
     )?;
@@ -404,15 +420,17 @@ pub fn indexer_failing(
             metadata_source: None,
             want_id: None,
             part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(reason.to_owned()),
             message: format!("{indexer_id}: {reason} since {since}"),
         };
         return raise(connection, &new).map(Some);
     };
     let message = format!("{indexer_id}: {reason} since {since}");
     let changed = connection.execute(
-        "UPDATE warning SET message = ?2, dismissed_by = NULL, dismissed_at = NULL
+        "UPDATE warning SET message = ?2, reason = ?3, dismissed_by = NULL, dismissed_at = NULL
          WHERE id = ?1 AND message != ?2",
-        (&id, &message),
+        (&id, &message, reason),
     )?;
     if changed == 0 {
         return Ok(None);
@@ -661,6 +679,8 @@ pub fn ask_still_wanted(
                 root_id: None,
                 want_id: Some(want_id),
                 part_ids: waiting.into_iter().map(|part| part.id).collect(),
+                paths: Vec::new(),
+                reason: None,
                 message,
             },
         )?);

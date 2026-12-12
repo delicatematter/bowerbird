@@ -1373,6 +1373,10 @@ tr.arrived {
   font-weight: 600;
 }
 
+.warning-line .pill {
+  flex: none;
+}
+
 .warning-line .dismiss {
   color: var(--muted);
   font-size: 1.1rem;
@@ -1649,6 +1653,16 @@ tr.arrived {
 
 .facts .fact-group {
   display: contents;
+}
+
+.facts dd.paths {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.facts dd.paths code {
+  overflow-wrap: anywhere;
 }
 
 .profile-select {

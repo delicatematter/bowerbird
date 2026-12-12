@@ -91,9 +91,10 @@ impl Watched {
                     Some(hint) => format!("{message} ({hint})"),
                     None => message,
                 };
+                let reason = error.message.clone();
                 self.store
                     .call(move |connection| {
-                        warning::source_unavailable(connection, &bus, name, message)
+                        warning::source_unavailable(connection, &bus, name, reason, message)
                     })
                     .await
             }

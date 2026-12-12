@@ -1994,14 +1994,24 @@ export type Warning = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** Values only: a path, days, names, a cause. Never an instruction. */
+  /**
+   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * fields. Never an instruction.
+   */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
+  /**
+   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * `videos_beside`'s other videos.
+   */
+  paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
+  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  reason: string | null;
   /** The Root a `scan_refused` is about. */
   root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
@@ -2116,6 +2126,11 @@ export type ConfigSchemaOutput = {
 };
 
 export type EventListOutput = {
+  /**
+   * The name of each User and Token an Event's `by` holds: a User's display name, else
+   * their email; a Token's name. A removed one is absent.
+   */
+  callers: Record<string, string>;
   items: LoggedEvent[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -2941,14 +2956,24 @@ export type WarningAnswerOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** Values only: a path, days, names, a cause. Never an instruction. */
+  /**
+   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * fields. Never an instruction.
+   */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
+  /**
+   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * `videos_beside`'s other videos.
+   */
+  paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
+  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  reason: string | null;
   /** The Root a `scan_refused` is about. */
   root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
@@ -2966,14 +2991,24 @@ export type WarningDismissOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** Values only: a path, days, names, a cause. Never an instruction. */
+  /**
+   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * fields. Never an instruction.
+   */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
+  /**
+   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * `videos_beside`'s other videos.
+   */
+  paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
+  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  reason: string | null;
   /** The Root a `scan_refused` is about. */
   root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
@@ -2991,14 +3026,24 @@ export type WarningGetOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
-  /** Values only: a path, days, names, a cause. Never an instruction. */
+  /**
+   * The whole Warning in one phrase of values, for the CLI and logs; pages show the
+   * fields. Never an instruction.
+   */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
+  /**
+   * The files it is about, relative to their Root: a `file_gone`'s gone ones, a
+   * `videos_beside`'s other videos.
+   */
+  paths: string[];
   /** RFC 3339, UTC. */
   raised_at: string;
+  /** Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`. */
+  reason: string | null;
   /** The Root a `scan_refused` is about. */
   root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */

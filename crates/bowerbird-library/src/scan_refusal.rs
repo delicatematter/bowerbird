@@ -130,6 +130,8 @@ pub(crate) fn refused(
             root_id: Some(root_id.clone()),
             want_id: None,
             part_ids: Vec::new(),
+            paths: Vec::new(),
+            reason: Some(refusal.reason.clone()),
             message,
         },
     )?);

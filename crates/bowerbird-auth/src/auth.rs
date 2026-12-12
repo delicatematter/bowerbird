@@ -239,8 +239,11 @@ impl Auth {
 
     /// Who the credential signs in as; `None` if it is unknown, revoked or expired.
     pub async fn verify(&self, credential: &Credential) -> Result<Option<Caller>, AuthError> {
-        let user_id = match credential {
-            Credential::Session(value) => self.session(value).await?.map(|claims| claims.sub),
+        Ok(match credential {
+            Credential::Session(value) => self
+                .session(value)
+                .await?
+                .map(|claims| Caller::User(claims.sub)),
             Credential::Token(value) => {
                 let hash = value.hash();
                 let seed = self.inner.seed.as_ref().and_then(Seed::unowned_token);
@@ -250,9 +253,9 @@ impl Auth {
                 self.store()
                     .call(move |connection| token::verify(connection, &hash))
                     .await?
+                    .map(|(user, token)| Caller::Token { user, token })
             }
-        };
-        Ok(user_id.map(Caller::User))
+        })
     }
 
     /// A Session's claims, unless it is forged, expired or ended early.
@@ -269,7 +272,11 @@ impl Auth {
 
     /// The user a credential signs in as, if it is a User's.
     pub(crate) async fn user(&self, credential: &Credential) -> Result<Option<User>, AuthError> {
-        let Some(Caller::User(user_id)) = self.verify(credential).await? else {
+        let Some(user_id) = self
+            .verify(credential)
+            .await?
+            .and_then(|caller| caller.user_id().cloned())
+        else {
             return Ok(None);
         };
         Ok(Some(
@@ -598,7 +605,7 @@ mod tests {
         assert!(
             matches!(
                 auth.verify(&presented).await.unwrap(),
-                Some(Caller::User(_))
+                Some(Caller::Token { .. })
             ),
             "a seeded user owns the Token"
         );
@@ -639,7 +646,14 @@ mod tests {
             .await
             .unwrap();
         let credential = Credential::Token(value.clone());
-        assert_eq!(auth.verify(&credential).await.unwrap(), signed_in(&ada));
+        assert_eq!(
+            auth.verify(&credential).await.unwrap(),
+            Some(Caller::Token {
+                user: ada.clone(),
+                token: added.id.clone(),
+            }),
+            "an agent, named by its Token"
+        );
         let as_session = Credential::Session(value);
         assert_eq!(auth.verify(&as_session).await.unwrap(), None);
 

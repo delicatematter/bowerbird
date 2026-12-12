@@ -79,12 +79,16 @@ pub fn remove(connection: &Connection, id: &TokenId) -> Result<Token, StoreError
     Ok(token)
 }
 
-pub fn verify(connection: &Connection, value: &ValueHash) -> Result<Option<UserId>, StoreError> {
+/// The User the Token signs in as, and the Token's id.
+pub fn verify(
+    connection: &Connection,
+    value: &ValueHash,
+) -> Result<Option<(UserId, TokenId)>, StoreError> {
     Ok(connection
         .query_row(
-            "SELECT user_id FROM token WHERE value_hash = ?1",
+            "SELECT user_id, id FROM token WHERE value_hash = ?1",
             [value.as_str()],
-            |row| row.get::<_, UserId>(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
 }

@@ -64,3 +64,9 @@
 **Chose:** every `headers` value is a reference (`{env}` or `{file}`); Config withholds any value under `headers` that is not.
 **Over:** plain values, with Secrets allowed.
 **Because:** headers are where keys go, and a plain `Authorization` value cannot be told from a harmless one, so it would be shown back in plans and lists.
+
+### An Event's Caller is an id, named when read
+**Chose:** `by` stores the Caller's id (a Token's for an agent); `event_list` answers `callers`, each id's current name.
+**Over:** storing the name in the Event.
+**Because:** a display name changes and a Token is renamed by removing it; the id stays true, and one lookup per page costs nothing. A removed User or Token has no name, so its id shows.
+**Revisit if:** a Sink receiver needs names, which it would have to resolve itself.

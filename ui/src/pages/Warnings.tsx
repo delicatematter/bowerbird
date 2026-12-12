@@ -3,7 +3,7 @@ import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { LiveMessage } from "../live";
 import { Link, useLocation } from "../router";
-import type { Warning, WarningAnswer, WarningListOutput } from "../types";
+import type { Warning, WarningAnswer, WarningKind, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
   WARNING_ANSWER_LABEL,
@@ -52,6 +52,25 @@ export function Warnings() {
   );
 }
 
+/** What a Warning is about, by name, linked to its page: a Title, Metadata source, Indexer or Root. */
+export function WarningSubject({ warning }: { warning: Warning }) {
+  const { title } = warning;
+  if (title) {
+    return (
+      <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>{titleWords(warning)}</Link>
+    );
+  }
+  if (warning.metadata_source) {
+    return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
+  }
+  if (warning.indexer_id) return <Link to="/settings/indexers">{warning.indexer_id}</Link>;
+  return <Link to="/settings/disk">{warning.root_id}</Link>;
+}
+
+export function WarningPill({ kind }: { kind: WarningKind }) {
+  return <span className="pill pill-trouble">{WARNING_KIND_LABEL[kind]}</span>;
+}
+
 /** One Warning and its answers. An answer shows at once; the list drops it when the server agrees. */
 export function WarningItem({ warning, compact }: { warning: Warning; compact?: boolean }) {
   const action = useAction();
@@ -80,45 +99,56 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
   };
   // Failed: the answers come back, with the error beside them.
   const answered = action.error ? undefined : sent;
-  const { title } = warning;
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <li className={answered ? "panel warning answered" : "panel warning"}>
       <div className="panel-head">
         <h2>
-          <Link to={`/settings/warnings/${warning.id}`}>{WARNING_KIND_LABEL[warning.kind]}</Link>
-          {!compact && <span className="muted"> · </span>}
-          {!compact &&
-            (title ? (
-              <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>
-                {title.name}
-                {title.year != null && ` (${title.year})`}
-              </Link>
-            ) : warning.metadata_source ? (
-              <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>
-            ) : (
-              <Link to="/settings/disk">{warning.root_id}</Link>
-            ))}
-          {episodes && <span className="muted"> {episodes}</span>}
-        </h2>
-        <span className="muted">
-          {warning.dismissed && (
+          {!compact && (
             <>
-              <span className="pill pill-wait">Dismissed</span>{" "}
+              <WarningSubject warning={warning} />{" "}
             </>
           )}
-          <Ago at={warning.raised_at} />
-        </span>
+          <WarningPill kind={warning.kind} />
+        </h2>
+        {warning.dismissed && <span className="pill pill-wait">Dismissed</span>}
       </div>
-      <p>{warning.message}</p>
+      <dl className="facts">
+        {episodes && (
+          <>
+            <dt>Episodes</dt>
+            <dd>{episodes}</dd>
+          </>
+        )}
+        {warning.paths.length > 0 && (
+          <>
+            <dt>{warning.kind === "videos_beside" ? "Videos" : warning.paths.length === 1 ? "Path" : "Paths"}</dt>
+            <dd className="paths">
+              {warning.paths.map((path) => (
+                <code key={path}>{path}</code>
+              ))}
+            </dd>
+          </>
+        )}
+        {warning.reason && (
+          <>
+            <dt>Reason</dt>
+            <dd>{warning.reason}</dd>
+          </>
+        )}
+        <dt>{warning.kind === "indexer_failing" ? "Since" : "Raised"}</dt>
+        <dd>
+          <Ago at={warning.raised_at} />
+        </dd>
+      </dl>
       {answered ? (
-        <p className="muted">Answered “{warningAnswerLabel(warning.kind, answered)}”…</p>
+        <p className="muted">{warningAnswerLabel(warning.kind, answered)}…</p>
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
         <p className="confirm" role="alert">
-          {title?.kind === "film"
-            ? `Remove ${title.name}? Nothing more is downloaded for it.`
+          {warning.title?.kind === "film"
+            ? `Remove ${warning.title.name}? Nothing more is downloaded for it.`
             : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}{" "}
           <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
             {WARNING_ANSWER_LABEL.remove}
@@ -127,29 +157,23 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
             Back
           </button>
         </p>
-      ) : warning.kind === "scan_refused" ? (
-        <div className="actions">
-          <Link to="/settings/disk">On disk</Link>
-        </div>
-      ) : warning.kind === "metadata_unavailable" ? (
-        <div className="actions">
-          <Link to="/settings/metadata">Metadata</Link>
-        </div>
       ) : (
-        <div className="actions">
-          {warning.answers.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
-              disabled={action.pending}
-              onClick={() => answer(choice)}
-            >
-              {warningAnswerLabel(warning.kind, choice)}
-              {((choice === "want" && needsProfile) || choice === "remove") && "…"}
-            </button>
-          ))}
-        </div>
+        warning.answers.length > 0 && (
+          <div className="actions">
+            {warning.answers.map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
+                disabled={action.pending}
+                onClick={() => answer(choice)}
+              >
+                {warningAnswerLabel(warning.kind, choice)}
+                {((choice === "want" && needsProfile) || choice === "remove") && "…"}
+              </button>
+            ))}
+          </div>
+        )
       )}
       {action.error && <ErrorBox error={action.error} />}
     </li>
@@ -250,9 +274,8 @@ export function WarningLines() {
     <ul className="warning-lines" aria-label="Warnings">
       {lines.map((warning) => (
         <li key={warning.id} className="warning-line">
-          <Link to={`/settings/warnings/${warning.id}`}>
-            <b>{WARNING_KIND_LABEL[warning.kind]}</b> {aboutWords(warning)}
-          </Link>
+          <Link to={`/settings/warnings/${warning.id}`}>{aboutWords(warning)}</Link>
+          <WarningPill kind={warning.kind} />
           <span className="muted">
             <Ago at={warning.raised_at} />
           </span>
@@ -260,7 +283,7 @@ export function WarningLines() {
           <button
             type="button"
             className="link dismiss"
-            aria-label={`Dismiss ${WARNING_KIND_LABEL[warning.kind]} ${aboutWords(warning)}`}
+            aria-label={`Dismiss ${aboutWords(warning)} ${WARNING_KIND_LABEL[warning.kind]}`}
             title="Dismiss"
             onClick={() => dismiss(warning)}
           >
@@ -282,12 +305,18 @@ export function WarningLines() {
   );
 }
 
-/** "Heat (1995)", "Severance (2022) S01E02", or the Root a refused scan is about. */
-function aboutWords(warning: Warning): string {
+/** "Heat (1995)". */
+function titleWords(warning: Warning): string {
   const { title } = warning;
-  if (!title) return warning.root_id ?? "";
-  const episodes = episodesLabel(partNumbers(warning.parts));
-  return [`${title.name}${title.year != null ? ` (${title.year})` : ""}`, episodes].filter(Boolean).join(" ");
+  if (!title) return "";
+  return `${title.name}${title.year != null ? ` (${title.year})` : ""}`;
+}
+
+/** The subject in words: "Severance (2022) S01E02", "TMDB", an Indexer or a Root. */
+function aboutWords(warning: Warning): string {
+  if (warning.title) return [titleWords(warning), episodesLabel(partNumbers(warning.parts))].filter(Boolean).join(" ");
+  if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
+  return warning.indexer_id ?? warning.root_id ?? "";
 }
 
 /**
@@ -298,20 +327,7 @@ function LineAnswers({ warning }: { warning: Warning }) {
   const action = useAction();
   const asksFirst = (choice: WarningAnswer) =>
     choice === "remove" || (choice === "want" && warning.title?.profile_id == null);
-  if (warning.kind === "scan_refused") {
-    return (
-      <Link to="/settings/disk" className="line-action">
-        On disk
-      </Link>
-    );
-  }
-  if (warning.kind === "metadata_unavailable") {
-    return (
-      <Link to="/settings/metadata" className="line-action">
-        Metadata
-      </Link>
-    );
-  }
+  if (warning.answers.length === 0) return null;
   return (
     <span className="line-answers">
       {warning.answers.map((choice) =>
