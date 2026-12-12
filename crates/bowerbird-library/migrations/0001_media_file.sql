@@ -28,6 +28,15 @@ CREATE TABLE library_unmatched (
     PRIMARY KEY (root_id, path)
 ) STRICT;
 
+-- Paths a person said are not media, and everything under them: no scan lists or adopts
+-- them again.
+CREATE TABLE library_ignored (
+    root_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    ignored_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (root_id, path)
+) STRICT;
+
 -- What the worker's probe found placing a file in each Root can do; a Root's Config
 -- storage wins over it.
 CREATE TABLE root_storage (

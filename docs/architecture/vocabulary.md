@@ -152,7 +152,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Library path | `LibraryPath` | `path` | A path in the Library, relative to its Root. |
 | Live, replaced (retire) | `media_file::live`, `media_file::retire` | `replaced_by` | A media file is live until an upgrade replaces it (its file is removed) or a scan marks it gone; the row stays either way. |
 | Gone | `media_file::mark_gone` | `gone`, `gone_at`, `confirm_gone`, `max_gone_percent`, `refused` | A media file `library_scan` found missing from disk; the row stays, its Part goes `skipped` and its Title raises a `file_gone` Warning: nothing is fetched by itself. A scan refuses a Root (`RootScan.refused`) with more than `max_gone_percent` of its files gone, or empty, without `confirm_gone`; the other Roots go on. |
-| Adopt | `Adopted` | `adopted` | Record a file already in a Root as a media file, creating its Title and Part when none match. |
+| Adopt | `Adopted` | `adopted` | Record a file already in a Root as a media file, creating its Title and Part when none match. A scan adopts by name; `library_adopt` (Event `library_adopted`) adopts one file a person identified, from a `title_search` pick. |
+| Ignored | `Ignored` | `library_ignore`, `library_ignored` | A path in a Root a person said is not media: no scan lists or adopts it, or anything under it, again. Event `library_ignored`. |
 | Library scan | `LibraryScan`, `RootScan` | `library_scan` | Walk every Root (or one) without changing it, tell film folders from show folders, adopt what is new (unless `auto_import` is off) and mark recorded files that are gone. Run on request and by the worker every `scan_interval_hours`. One Event `library_scanned` (`Event::LibraryScanned`) per Root, carrying the counts, never one per file. |
 | Clues | `Clues`, `recognise` | | What a film file says about itself beyond its name: the title, year and IMDb or TMDB id in its container's tags (`Container`) or an `.nfo` beside it. Read for new films; they place a film its name cannot. |
 | Season folder | | `season_folder` | A show folder's subfolder holding one season: `Season 01`, `Season 1`, `S01`, `Specials` (season 0). The Naming scheme's `season_folder` template writes one. |
@@ -289,7 +290,7 @@ What the Parser reads from a Release name.
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
 | Sink cursor | | `sink_cursor` | The last Event a Sink is done with, delivered or skipped. |
-| Nudge | `Nudge` | `nudge` | A hint on the Event bus that something changed without an Event: a Download's progress, a Job started or moved, a Feed read, a Title's metadata read again. Never logged; lost when nobody listens. |
+| Nudge | `Nudge` | `nudge` | A hint on the Event bus that something changed without an Event: a Download's progress, a Job started or moved, a Feed read, a Title's metadata read again, a Root's scan started or ended (`scan`). Never logged; lost when nobody listens. |
 | Live stream | `LIVE_PATH`, `LiveMessage` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events in log order with their ids, Nudges, and `reload` when the browser should re-read its pages instead of catching up. |
 | Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
 | Events | `Events` | | What `serve` runs beside the registry: the Sinks, inbound Webhooks and the Live stream. Not a list of Events. |

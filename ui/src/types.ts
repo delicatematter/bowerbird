@@ -473,6 +473,20 @@ export type LoggedEvent = {
   titles: number;
   unmatched: number;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "library_adopted";
+  /** Relative to the Root. */
+  path: string;
+  root_id: string;
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "library_ignored";
+  path: string;
+  root_id: string;
+} | {
   indexer_id: string;
   name: "feed_gap";
   /** Pages read without reaching the Cursor. */
@@ -1216,6 +1230,14 @@ export type JobListOutput = {
   jobs: JobSummary[];
 };
 
+export type LibraryAdoptOutput = {
+  /** One per Part the file holds. */
+  adopted: Adopted[];
+  title: Title;
+};
+
+export type LibraryIgnoreOutput = Record<string, unknown>;
+
 export type LibraryScanOutput = {
   roots: Record<string, RootScan>;
 };
@@ -1593,6 +1615,8 @@ export type WantGetOutput = {
 };
 
 export type WantListOutput = {
+  /** Open Wants across every page. */
+  total: number;
   wants: Want[];
 };
 
@@ -1722,6 +1746,26 @@ export type JobListInput = {
   state?: JobState | null;
   title_id?: string | null;
   want_id?: string | null;
+};
+
+export type LibraryAdoptInput = {
+  /** For a show: the episode the file holds. Default: what its name says. */
+  episode?: PartNumber | null;
+  /** From title_search: the Title with these ids is the one, whatever its name. */
+  ids?: ExternalIdsInput;
+  kind: Kind;
+  name: string;
+  /** A video file, relative to the Root, as library_unmatched lists it. */
+  path: LibraryPath;
+  root_id: string;
+  /** Required for a film. */
+  year?: number | null;
+};
+
+export type LibraryIgnoreInput = {
+  /** A file or folder relative to the Root; a folder covers everything in it. */
+  path: LibraryPath;
+  root_id: string;
 };
 
 export type LibraryScanInput = {
@@ -1964,7 +2008,12 @@ export type WantGetInput = {
   want_id: string;
 };
 
-export type WantListInput = Record<string, never>;
+export type WantListInput = {
+  /** At most this many, up to 500. Default 100. */
+  limit?: number;
+  /** Skip this many; with `limit`, pages through the list. */
+  offset?: number;
+};
 
 export type WantMatchInput = {
   /**

@@ -1,6 +1,7 @@
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, useLoad } from "../common";
-import type { ConfigListOutput, Item, KindItems, SettingsEffectiveOutput } from "../types";
+import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
+import type { ConfigListOutput, Item, KindItems, RootListOutput, RootStatus, SettingsEffectiveOutput } from "../types";
+import { PLACEMENT_METHOD_LABEL } from "../words";
 
 /** Read-only: Config changes go through config_plan and config_apply (INVARIANTS.md 19). */
 export function Config() {
@@ -26,6 +27,7 @@ export function Config() {
         What Bowerbird runs with. Agents change Config through <code>config_plan</code> and{" "}
         <code>config_apply</code>, and Bowerbird writes the files shown here.
       </p>
+      <Roots />
       {kinds.map((kind) => (
         <Kind key={kind.kind} kind={kind} />
       ))}
@@ -102,5 +104,52 @@ function Origins({ section, origins }: { section: string; origins: Record<string
         </span>
       ))}
     </p>
+  );
+}
+
+/** Each place on disk, and how a file gets there: sharing blocks costs no space, a copy costs all of it. */
+function Roots() {
+  const loaded = useLoad(
+    "root_list",
+    () => call<RootListOutput>("root_list"),
+    (change) => change.kind === "event" && change.event.name === "config_applied",
+  );
+  return (
+    <>
+      <h2 className="section-title">Places on disk</h2>
+      {loaded.status === "loading" && <Loading />}
+      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
+      {loaded.status === "ready" &&
+        Object.entries(loaded.value.roots).map(([id, root]) => <RootPanel key={id} id={id} root={root} />)}
+    </>
+  );
+}
+
+function RootPanel({ id, root }: { id: string; root: RootStatus }) {
+  const { probe, storage } = root;
+  const fromConfig = storage.placement_methods != null || storage.filesystem != null;
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>{id}</h2>
+        <code>{root.path}</code>
+      </div>
+      <p>
+        Files placed here: {root.effective_methods.map((m) => PLACEMENT_METHOD_LABEL[m]).join(", then ")}
+        <span className="muted"> · {fromConfig ? "as Config says" : probe?.found ? "as tried on disk" : "the default"}</span>
+      </p>
+      {probe?.found && (
+        <p className="muted">
+          Filesystem {probe.found.filesystem}, tried <Ago at={probe.probed_at} />.
+          {probe.found.fell_back.map((f) => ` ${PLACEMENT_METHOD_LABEL[f.method]} did not work: ${f.error}.`)}
+        </p>
+      )}
+      {probe?.error && (
+        <p className="trouble">
+          Could not try placing a file here (<Ago at={probe.probed_at} />): {probe.error}
+        </p>
+      )}
+      {!probe && <p className="muted">Not tried yet: Bowerbird tries once it runs.</p>}
+    </div>
   );
 }

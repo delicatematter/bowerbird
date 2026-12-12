@@ -15,8 +15,9 @@ import {
 import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link } from "../router";
-import type { Kind, LibraryUnmatchedOutput, TitleListOutput, TitleSummary } from "../types";
-import { PART_STATE_LABEL, UNMATCHABLE_LABEL, downloadsLabel, helpLabel } from "../words";
+import type { Kind, TitleListOutput, TitleSummary } from "../types";
+import { loadUnmatched, unmatchedChanged } from "./OnDisk";
+import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
 
 const PAGE = 60;
 
@@ -184,8 +185,8 @@ export function Library() {
           <Empty title="The library is empty">
             <img className="empty-mascot" src={mascot} alt="" />
             <p>
-              Scan the library to adopt the films already on disk (<code>bowerbird library-scan</code>),
-              or <Link to="/add">add a film or show</Link>.
+              <Link to="/disk">Scan what is on disk</Link> to take in the films and shows already there, or{" "}
+              <Link to="/add">add a film or show</Link>.
             </p>
           </Empty>
         )
@@ -274,35 +275,16 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   );
 }
 
-/** What each Root's last scan left alone, so a film missing from the grid has a reason. */
+/** A film missing from the grid may be one the last scan could not place. */
 function UnmatchedPanel() {
-  const loaded = useLoad(
-    "library_unmatched",
-    () => call<LibraryUnmatchedOutput>("library_unmatched"),
-    (change) => change.kind === "event" && change.event.name === "library_scanned",
-  );
+  const loaded = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
   if (loaded.status !== "ready") return null;
-  const { roots } = loaded.value;
-  const shown = Object.keys(roots)
-    .filter((id) => roots[id].length > 0)
-    .sort();
-  if (shown.length === 0) return null;
+  const count = Object.values(loaded.value.roots).reduce((n, files) => n + files.length, 0);
+  if (count === 0) return null;
   return (
-    <div className="panel unmatched">
-      {shown.map((id) => (
-        <details key={id}>
-          <summary>
-            {roots[id].length} in <b>{id}</b> not matched at the last scan
-          </summary>
-          <ul>
-            {roots[id].map((file) => (
-              <li key={file.path}>
-                <code>{file.path}</code> <span className="muted">{UNMATCHABLE_LABEL[file.reason]}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
-    </div>
+    <p className="notice">
+      {count} {count === 1 ? "file" : "files"} on disk not recognised at the last scan.{" "}
+      <Link to="/disk">Say what they are</Link>
+    </p>
   );
 }

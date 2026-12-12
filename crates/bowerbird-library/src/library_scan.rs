@@ -9,7 +9,7 @@ use bowerbird_core::id::{PartId, RootId, TitleId};
 use bowerbird_core::plugin::{ContainerReader, Parser};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, LoggedEvent, NoInput,
-    Operation, OperationError, ParsedRelease, PartState, WarningKind,
+    Nudge, Operation, OperationError, ParsedRelease, PartState, WarningKind,
 };
 use bowerbird_parser::SeriesParser;
 use bowerbird_store::warning::{self, NewWarning};
@@ -26,6 +26,7 @@ use crate::film_matcher::{
 use crate::media_file::{self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath};
 use crate::placement_script::PlacementScript;
 use crate::recognise;
+use crate::unmatched;
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -170,7 +171,17 @@ impl LibraryScan {
                 confirm_gone,
                 auto_import,
             };
-            match self.scan_root(&root_id, path, options).await {
+            self.bus.nudge(Nudge::Scan {
+                root_id: root_id.clone(),
+                running: true,
+            });
+            let scanning = Scanning {
+                bus: &self.bus,
+                root_id: &root_id,
+            };
+            let scanned_root = self.scan_root(&root_id, path, options).await;
+            drop(scanning);
+            match scanned_root {
                 Ok(scan) => {
                     scanned.insert(root_id, scan);
                 }
@@ -202,6 +213,22 @@ impl LibraryScan {
             return Err(error);
         }
         Ok(LibraryScanOutput { roots: scanned })
+    }
+}
+
+/// Says a Root's scan ended even when the call is dropped mid-scan (a client gone), so
+/// the On disk page does not show it scanning forever.
+struct Scanning<'a> {
+    bus: &'a EventBus,
+    root_id: &'a RootId,
+}
+
+impl Drop for Scanning<'_> {
+    fn drop(&mut self) {
+        self.bus.nudge(Nudge::Scan {
+            root_id: self.root_id.clone(),
+            running: false,
+        });
     }
 }
 
@@ -457,11 +484,12 @@ fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
     root_id: &RootId,
-    walked: Walked,
+    mut walked: Walked,
     gone: &[LibraryPath],
     auto_import: bool,
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
+    leave_out_settled(&transaction, root_id, &mut walked)?;
     let mut adoption = media_file::adopt(
         &transaction,
         root_id,
@@ -471,6 +499,8 @@ fn record_scan(
     )?;
     adoption.known += walked.known_unplaced;
     adoption.unmatched.extend(walked.unmatched);
+    let ignored = unmatched::ignored(&transaction, root_id)?;
+    adoption.unmatched.retain(|u| !ignored.covers(&u.path));
     adoption.unmatched.sort_by(|a, b| a.path.cmp(&b.path));
     // After adopting: a file moved within the Root keeps its Part available.
     let lost = media_file::mark_gone(&transaction, root_id, gone)?;
@@ -512,6 +542,27 @@ fn record_scan(
         bus.publish(event);
     }
     Ok(adoption)
+}
+
+/// What a person already settled from the unmatched list: an ignored path is never adopted
+/// or listed, and a file adopted by hand is not listed again under the reason the names gave.
+fn leave_out_settled(
+    connection: &Connection,
+    root_id: &RootId,
+    walked: &mut Walked,
+) -> Result<(), StoreError> {
+    let ignored = unmatched::ignored(connection, root_id)?;
+    let known = media_file::known_paths(connection, root_id)?;
+    let keep = |path: &LibraryPath| known.contains(path) || !ignored.covers(path);
+    walked.films.retain(|film| keep(&film.path));
+    for show in &mut walked.shows {
+        show.episodes.retain(|episode| keep(&episode.path));
+    }
+    walked.shows.retain(|show| !show.episodes.is_empty());
+    walked
+        .unmatched
+        .retain(|u| !known.contains(&u.path) && !ignored.covers(&u.path));
+    Ok(())
 }
 
 /// A Part left without a live file is no longer wanted until a person answers: `skipped`,
@@ -2010,5 +2061,81 @@ mod tests {
                 3
             )
         );
+    }
+
+    /// A file a person adopted and a folder they ignored are settled: neither is listed by
+    /// the next scan, and the adopted file counts as known.
+    #[tokio::test]
+    async fn what_a_person_settles_stays_settled() {
+        use crate::unmatched::{
+            LibraryAdopt, LibraryAdoptInput, LibraryIgnore, LibraryIgnoreInput,
+        };
+        use bowerbird_core::{CallContext, Caller};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        touch(&root, "Filme/stirb.langsam.mkv", 2000);
+        touch(&root, "Heimvideos/2019/strand.mkv", 2000);
+        let store = store_in(dir.path());
+        let scanner = scanner(&store, &[("media", root)], Tagged(BTreeMap::new()));
+        let media = RootId::new("media");
+        let first = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(first.roots[&media].unmatched.len(), 2);
+
+        let context = || CallContext {
+            caller: Caller::Local,
+        };
+        let adopt = LibraryAdopt {
+            store: store.clone(),
+            bus: EventBus::default(),
+            placement: scanner.placement.clone(),
+        };
+        let adopted = adopt
+            .call(
+                context(),
+                LibraryAdoptInput {
+                    root_id: media.clone(),
+                    path: LibraryPath::new("Filme/stirb.langsam.mkv"),
+                    kind: Kind::Film,
+                    name: "Die Hard".into(),
+                    year: Some(1988),
+                    ids: ExternalIds {
+                        tmdb_id: Some(562),
+                        ..Default::default()
+                    },
+                    episode: None,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(adopted.title.ids.tmdb_id, Some(562));
+        assert_eq!(adopted.adopted.len(), 1);
+        let ignore = LibraryIgnore {
+            store: store.clone(),
+            bus: EventBus::default(),
+            placement: scanner.placement.clone(),
+        };
+        ignore
+            .call(
+                context(),
+                LibraryIgnoreInput {
+                    root_id: media.clone(),
+                    path: LibraryPath::new("Heimvideos"),
+                },
+            )
+            .await
+            .unwrap();
+        let listed = LibraryUnmatched {
+            store: store.clone(),
+        }
+        .call(context(), NoInput {})
+        .await
+        .unwrap();
+        assert_eq!(listed.roots.get(&media).map(Vec::len).unwrap_or(0), 0);
+
+        let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
+        let again = &again.roots[&media];
+        assert!(again.unmatched.is_empty(), "{:?}", again.unmatched);
+        assert_eq!(again.known, 1, "the adopted file");
     }
 }

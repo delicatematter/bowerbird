@@ -800,20 +800,6 @@ h3 {
   color: var(--muted);
 }
 
-.unmatched summary {
-  cursor: pointer;
-}
-
-.unmatched ul {
-  margin: 0.5rem 0 0;
-  padding-left: 1.2rem;
-  font-size: 0.9rem;
-}
-
-.unmatched details + details {
-  margin-top: 0.4rem;
-}
-
 .notice {
   margin: 0 1rem 0.7rem;
   padding: 0.4rem 0.7rem;
@@ -870,13 +856,55 @@ h3 {
   }
 }
 
-.site-header nav a.help-badge {
-  align-self: center;
-  padding: 0.05rem 0.55rem;
+.nav-count {
+  margin-left: 0.35rem;
+  padding: 0 0.45rem;
   border: 1px solid var(--trouble);
   border-radius: 999px;
   color: var(--trouble);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+}
+
+.trouble {
+  color: var(--trouble);
+}
+
+.disk-roots,
+.disk-files {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.disk-roots li {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 2fr auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.disk-file {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.disk-file-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.disk-file-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.identify {
+  margin-top: 0.75rem;
 }
 
 .card-state.trouble {

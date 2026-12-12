@@ -19,6 +19,7 @@ use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file::{self, MediaFile};
 use crate::placement_script::{PlacementScript, RootChoice};
 use crate::root_storage::RootList;
+use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
 const MAX_LIMIT: u32 = 500;
 
@@ -42,6 +43,16 @@ pub fn register(
         })?
         .register(LibraryUnmatched {
             store: store.clone(),
+        })?
+        .register(LibraryAdopt {
+            store: store.clone(),
+            bus: bus.clone(),
+            placement: placement.clone(),
+        })?
+        .register(LibraryIgnore {
+            store: store.clone(),
+            bus: bus.clone(),
+            placement: placement.clone(),
         })?
         .register(TitleList {
             store: store.clone(),

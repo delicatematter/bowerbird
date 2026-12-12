@@ -1,7 +1,7 @@
 import { MAX_PAGE, call } from "../api";
 import { Ago, Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
 import { liveDownload, useNow } from "../live";
-import { Link } from "../router";
+import { Link, useLocation } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
 import {
   WANT_STATE_LABEL,
@@ -13,12 +13,16 @@ import {
 } from "../words";
 
 /** The queue: what is pending or on its way. A fulfilled Want is gone, so this is never the library. */
+const PAGE = 50;
+
 export function Wants() {
+  const { query } = useLocation();
+  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
   const loaded = useLoad(
-    "wants",
+    `wants:${page}`,
     async () => {
-      const [{ wants }, { jobs }] = await Promise.all([
-        call<WantListOutput>("want_list", {}),
+      const [{ wants, total }, { jobs }] = await Promise.all([
+        call<WantListOutput>("want_list", { offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
@@ -27,7 +31,7 @@ export function Wants() {
           downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
         }
       }
-      return { wants, downloads };
+      return { wants, total, downloads };
     },
     (change, { downloads }) => {
       if (change.kind === "event") return change.event.name !== "config_applied" && change.event.name !== "feed_gap";
@@ -49,12 +53,12 @@ export function Wants() {
     <section>
       <div className="page-head">
         <h1>Wants</h1>
-        {loaded.status === "ready" && <span className="count">{loaded.value.wants.length} pending or on the way</span>}
+        {loaded.status === "ready" && <span className="count">{loaded.value.total} pending or on the way</span>}
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.wants.length === 0 ? (
+        (loaded.value.total === 0 ? (
           <Empty title="Nothing is wanted right now">
             <p>
               Everything asked for is in the <Link to="/">library</Link>. <Link to="/add">Add a film or show</Link>.
@@ -107,6 +111,7 @@ export function Wants() {
             </tbody>
           </table>
         ))}
+      {loaded.status === "ready" && <Pager page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
     </section>
   );
 }
@@ -114,4 +119,17 @@ export function Wants() {
 function Downloading({ downloads }: { downloads: DownloadProgress[] }) {
   useNow();
   return <>{downloadsLabel(downloads.map(liveDownload))}</>;
+}
+
+function Pager({ page, pages }: { page: number; pages: number }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="more">
+      {page > 0 && <Link to={page === 1 ? "/wants" : `/wants?page=${page}`}>Previous</Link>}{" "}
+      <span className="muted">
+        Page {page + 1} of {pages}
+      </span>{" "}
+      {page + 1 < pages && <Link to={`/wants?page=${page + 2}`}>Next</Link>}
+    </div>
+  );
 }

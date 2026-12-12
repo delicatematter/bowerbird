@@ -107,3 +107,15 @@
 **Over:** placing every file at the scheme's path.
 **Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (INVARIANTS.md 13). `Title (Year)` keeps remakes apart.
 **Revisit if:** people want a rename-to-scheme operation.
+
+### A person settles an unmatched file by picking, not by renaming
+**Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the caller runs `title_refresh`.
+**Over:** asking people to rename files so the next scan places them; fetching metadata inside `library_adopt`.
+**Because:** Bowerbird never renames what exists (INVARIANTS.md 13), and the library crate does not reach the metadata source; `bowerbird-metadata` depends on it, not the other way round.
+**Revisit if:** adopted Titles get looked up by the worker on their own (#233), when the UI's `title_refresh` call can go.
+
+### A running scan is a Nudge, not state
+**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event.
+**Over:** a `scanning` flag in `root_list`.
+**Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Roots. A page opened mid-scan misses the start; it sees the result when the scan ends.
+**Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.

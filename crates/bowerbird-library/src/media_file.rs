@@ -304,6 +304,20 @@ pub fn live_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The live rows at `path`, one per Part the file holds.
+pub fn live_at(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &LibraryPath,
+) -> Result<Vec<PartId>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT part_id FROM media_file
+         WHERE root_id = ?1 AND path = ?2 AND replaced_by IS NULL AND gone_at IS NULL",
+    )?;
+    let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// Every path the Root has a row for, gone and replaced ones too.
 pub fn known_paths(
     connection: &Connection,

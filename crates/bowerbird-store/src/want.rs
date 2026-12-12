@@ -69,9 +69,7 @@ pub(crate) fn add_in(
     };
     let title_id = match found {
         Some(id) => {
-            set_missing_ids(transaction, &id, &input.ids)?;
-            // A scan guessed the show Kind; the person adding the Want knows it.
-            set_kind(transaction, &id, input.kind)?;
+            take_pick(transaction, &id, &named)?;
             id
         }
         None => insert_title(transaction, &named)?,
@@ -878,15 +876,21 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     row.into_want(connection)
 }
 
-/// Oldest first.
-pub fn list(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    let mut statement = connection.prepare(&format!("{} ORDER BY want.id", select()))?;
-    let rows = statement.query_map([], WantRow::read)?;
+/// Oldest first, `limit` from `offset`, with how many there are in all.
+pub fn list(
+    connection: &Connection,
+    offset: u32,
+    limit: u32,
+) -> Result<(Vec<Want>, u32), StoreError> {
+    let mut statement =
+        connection.prepare(&format!("{} ORDER BY want.id LIMIT ?1 OFFSET ?2", select()))?;
+    let rows = statement.query_map([limit, offset], WantRow::read)?;
     let mut wants = Vec::new();
     for row in rows {
         wants.push(row?.into_want(connection)?);
     }
-    Ok(wants)
+    let total = connection.query_row("SELECT count(*) FROM want", [], |row| row.get(0))?;
+    Ok((wants, total))
 }
 
 /// The Title's Want, if it has one.
@@ -1173,6 +1177,39 @@ pub fn film_title(
         Some(id) => Ok(Some((id, false))),
         None => Ok(Some((insert_title(connection, &named)?, true))),
     }
+}
+
+/// The Title a person picked for a file on disk: found as [`film_title`] finds one, for any
+/// Kind, and given the pick's ids it lacks; or a new one. `true` when created; `None` when
+/// that Title was removed.
+pub fn picked_title(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<Option<(TitleId, bool)>, StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids,
+    };
+    match find_title(connection, &named, None)? {
+        Some(id) if title(connection, &id)?.removed => Ok(None),
+        Some(id) => {
+            take_pick(connection, &id, &named)?;
+            Ok(Some((id, false)))
+        }
+        None => Ok(Some((insert_title(connection, &named)?, true))),
+    }
+}
+
+/// A person picked `named` for an existing Title: fill the ids it lacks and take the Kind,
+/// since a scan only guessed the show Kind and the person knows it.
+fn take_pick(connection: &Connection, id: &TitleId, named: &Named<'_>) -> Result<(), StoreError> {
+    set_missing_ids(connection, id, named.ids)?;
+    set_kind(connection, id, named.kind)
 }
 
 /// A Title as a person, a scan or a metadata source names it, before it has a row.
@@ -1933,6 +1970,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_pick_corrects_the_show_kind_a_scan_guessed() {
+        with_store("pick-kind", |connection| {
+            let Some((scanned, true)) = show_title(connection, Kind::Series, "Frieren", None)?
+            else {
+                panic!("the scan creates the Title");
+            };
+            let ids = ExternalIds {
+                tmdb_id: Some(209_867),
+                ..ExternalIds::default()
+            };
+            let picked = picked_title(connection, Kind::Anime, "Frieren", None, &ids)?;
+            assert_eq!(picked, Some((scanned.clone(), false)));
+            let picked = title(connection, &scanned)?;
+            assert_eq!(picked.kind, Kind::Anime);
+            assert_eq!(picked.ids.tmdb_id, Some(209_867));
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn a_want_goes_once_fulfilled_and_the_log_keeps_it() {
         with_store("fulfilled", |connection| {
             let bus = EventBus::default();
@@ -2070,7 +2128,7 @@ mod tests {
             assert_eq!(again.id, first.id, "one Want per Title");
             assert_eq!(again.profile_id, ProfileId::new("4k"));
             assert_eq!(again.progress.missing, 3);
-            assert_eq!(list(connection)?.len(), 1);
+            assert_eq!(list(connection, 0, 100)?.0.len(), 1);
             assert!(event_names(connection).contains(&"want_changed".to_owned()));
 
             // Same show, named so only the match can tell.
@@ -2345,7 +2403,10 @@ mod tests {
         assert_eq!(added.title.kind, Kind::Film);
 
         let store = Store::new(settings, &[]);
-        let wants = store.call(|connection| list(connection)).await.unwrap();
+        let (wants, _) = store
+            .call(|connection| list(connection, 0, 100))
+            .await
+            .unwrap();
         assert_eq!(wants, vec![added.clone()]);
         let (name, payload): (String, String) = store
             .call(|connection| {

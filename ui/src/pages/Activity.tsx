@@ -23,6 +23,7 @@ import {
   episodesLabel,
   jobTone,
   partNumbers,
+  scanWords,
 } from "../words";
 
 const RECENT = 40;
@@ -314,8 +315,19 @@ function describe(event: LoggedEvent) {
     case "library_scanned":
       return (
         <>
-          Scanned <b>{event.root_id}</b>: {event.adopted} new, {event.known} known,{" "}
-          {event.unmatched} not matched{event.gone > 0 ? `, ${event.gone} gone from disk` : ""}
+          Scanned <b>{event.root_id}</b>: {scanWords(event)}
+        </>
+      );
+    case "library_adopted":
+      return (
+        <>
+          <code>{event.path}</code> in <b>{event.root_id}</b> is <TitleName title={event.title} />
+        </>
+      );
+    case "library_ignored":
+      return (
+        <>
+          Ignoring <code>{event.path}</code> in <b>{event.root_id}</b> from now on
         </>
       );
     case "placement_defaulted":

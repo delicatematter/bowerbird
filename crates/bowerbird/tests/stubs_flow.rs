@@ -1273,3 +1273,65 @@ async fn an_agent_picks_adds_and_removes_a_film_over_mcp() {
         "removed is absent: {gone:#}"
     );
 }
+
+/// What the UI's On disk page does (#243): a misnamed file the scan cannot place is picked
+/// from a search and adopted with its metadata; an ignored folder is never listed again.
+#[tokio::test]
+async fn a_misnamed_file_is_identified_and_junk_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let films = bowerbird.dir.join("films");
+    std::fs::create_dir_all(films.join("Filme")).unwrap();
+    std::fs::write(films.join("Filme/the.matrix.mkv"), vec![0; 2000]).unwrap();
+    std::fs::create_dir_all(films.join("Junk")).unwrap();
+    std::fs::write(films.join("Junk/notes.txt"), "hi").unwrap();
+
+    bowerbird.call("library_scan", json!({})).await;
+    let unmatched = bowerbird.call("library_unmatched", json!({})).await;
+    assert_eq!(
+        unmatched["roots"]["films"],
+        json!([
+            {"path": "Filme/the.matrix.mkv", "reason": "no_year"},
+            {"path": "Junk", "reason": "no_video"},
+        ]),
+        "{unmatched:#}"
+    );
+    let found = bowerbird
+        .call(
+            "title_search",
+            json!({"kind": "film", "name": "the matrix"}),
+        )
+        .await;
+    let pick = &found["titles"][0]["title"];
+    let adopted = bowerbird
+        .call(
+            "library_adopt",
+            json!({"root_id": "films", "path": "Filme/the.matrix.mkv", "kind": "film",
+                "name": pick["name"], "year": pick["year"], "ids": pick["ids"]}),
+        )
+        .await;
+    let title_id = &adopted["title"]["id"];
+    bowerbird
+        .call("title_refresh", json!({"title_id": title_id}))
+        .await;
+    bowerbird
+        .call(
+            "library_ignore",
+            json!({"root_id": "films", "path": "Junk"}),
+        )
+        .await;
+
+    bowerbird.call("library_scan", json!({})).await;
+    let unmatched = bowerbird.call("library_unmatched", json!({})).await;
+    assert_eq!(unmatched["roots"], json!({}), "{unmatched:#}");
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(title["title"]["name"], "The Matrix", "{title:#}");
+    assert!(title["title"]["ids"]["imdb_id"].is_string(), "{title:#}");
+    assert_eq!(title["seasons"][0]["parts"][0]["state"], "available");
+    assert_eq!(
+        bowerbird.media_files(title_id).await,
+        ["Filme/the.matrix.mkv"]
+    );
+}

@@ -124,9 +124,28 @@ impl Operation for WantAdd {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantListInput {
+    /// Skip this many; with `limit`, pages through the list.
+    #[serde(default)]
+    pub offset: u32,
+    /// At most this many, up to 500. Default 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+fn default_limit() -> u32 {
+    100
+}
+
+const MAX_LIMIT: u32 = 500;
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
     pub wants: Vec<Want>,
+    /// Open Wants across every page.
+    pub total: u32,
 }
 
 pub struct WantList {
@@ -140,12 +159,25 @@ impl Operation for WantList {
         the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = WantListInput;
     type Output = WantListOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<WantListOutput, OperationError> {
-        let wants = self.store.call(|connection| want::list(connection)).await?;
-        Ok(WantListOutput { wants })
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WantListInput,
+    ) -> Result<WantListOutput, OperationError> {
+        if input.limit == 0 || input.limit > MAX_LIMIT {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("limit must be 1 to {MAX_LIMIT}"),
+            ));
+        }
+        let (wants, total) = self
+            .store
+            .call(move |connection| want::list(connection, input.offset, input.limit))
+            .await?;
+        Ok(WantListOutput { wants, total })
     }
 }
 

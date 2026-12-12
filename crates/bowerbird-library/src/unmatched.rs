@@ -1,0 +1,351 @@
+//! A person settling what a scan left alone: `library_adopt` says which film or show a
+//! file is, `library_ignore` says a path is not media.
+
+use std::collections::HashSet;
+use std::path::{Component, Path};
+
+use bowerbird_core::id::RootId;
+use bowerbird_core::plugin::Parser;
+use bowerbird_core::{
+    CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Operation,
+    OperationError, PartNumber, PartState, Title,
+};
+use bowerbird_parser::{FilmParser, SeriesParser};
+use bowerbird_store::{Store, StoreError, event_log, want};
+use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::episode_matcher::EpisodeMatcher;
+use crate::film_matcher::is_video;
+use crate::library_scan::no_library;
+use crate::media_file::{self, Adopted, LibraryPath, NewMediaFile};
+use crate::placement_script::PlacementScript;
+
+/// The Root's ignored paths; a folder covers everything under it.
+pub(crate) struct Ignored(HashSet<String>);
+
+impl Ignored {
+    pub(crate) fn covers(&self, path: &LibraryPath) -> bool {
+        let mut at = path.as_str();
+        loop {
+            if self.0.contains(at) {
+                return true;
+            }
+            match at.rsplit_once('/') {
+                Some((parent, _)) => at = parent,
+                None => return false,
+            }
+        }
+    }
+}
+
+pub(crate) fn ignored(connection: &Connection, root_id: &RootId) -> Result<Ignored, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT path FROM library_ignored WHERE root_id = ?1")?;
+    let rows = statement.query_map([root_id.as_str()], |row| row.get::<_, String>(0))?;
+    Ok(Ignored(rows.collect::<Result<_, _>>()?))
+}
+
+/// A path inside the Root, as a scan records it: relative, `/`-separated, no `..`.
+fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
+    let inside = !path.as_str().is_empty()
+        && Path::new(path.as_str())
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)));
+    if inside {
+        Ok(())
+    } else {
+        Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!("{path:?} is not a path inside the Root"),
+        )
+        .with_hint("pass a path as library_unmatched lists it"))
+    }
+}
+
+fn root_path(
+    placement: &PlacementScript,
+    root_id: &RootId,
+) -> Result<std::path::PathBuf, OperationError> {
+    let library = placement.library().ok_or_else(no_library)?;
+    let root = library
+        .root(root_id)
+        .ok_or_else(|| OperationError::new(ErrorKind::NotFound, format!("root {root_id}")))?;
+    Ok(root.path.clone())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryAdoptInput {
+    pub root_id: RootId,
+    /// A video file, relative to the Root, as library_unmatched lists it.
+    pub path: LibraryPath,
+    pub kind: Kind,
+    pub name: String,
+    /// Required for a film.
+    #[serde(default)]
+    pub year: Option<u16>,
+    /// From title_search: the Title with these ids is the one, whatever its name.
+    #[serde(default)]
+    pub ids: ExternalIds,
+    /// For a show: the episode the file holds. Default: what its name says.
+    #[serde(default)]
+    pub episode: Option<PartNumber>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LibraryAdoptOutput {
+    pub title: Title,
+    /// One per Part the file holds.
+    pub adopted: Vec<Adopted>,
+}
+
+pub struct LibraryAdopt {
+    pub(crate) store: Store,
+    pub(crate) bus: EventBus,
+    pub(crate) placement: PlacementScript,
+}
+
+impl Operation for LibraryAdopt {
+    const NAME: &'static str = "library_adopt";
+    const DESCRIPTION: &'static str = "Say which film or show a video file the scan could not \
+        match is: it is recorded as that Title's media file, creating the Title if the \
+        Library has none with these ids (or name and year), and its Part is available. Pass \
+        the kind, name, year and ids of a title_search result; for a show, the episode when \
+        the file name does not give it. Never moves or renames the file. title_refresh then \
+        fetches its poster and Tags.";
+    type Input = LibraryAdoptInput;
+    type Output = LibraryAdoptOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: LibraryAdoptInput,
+    ) -> Result<LibraryAdoptOutput, OperationError> {
+        check_path(&input.path)?;
+        if input.name.trim().is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "name is empty",
+            ));
+        }
+        if input.kind == Kind::Film && input.year.is_none() {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "a film needs its year: remakes share names",
+            ));
+        }
+        let root = root_path(&self.placement, &input.root_id)?;
+        let file = root.join(input.path.as_str());
+        let bytes = tokio::task::spawn_blocking(move || std::fs::metadata(&file))
+            .await
+            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
+            .map_err(|e| {
+                OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
+                    .with_hint("scan the Root again; the file may have moved")
+            })?;
+        if !bytes.is_file() || !is_video(Path::new(input.path.as_str())) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("{} is not a video file", input.path),
+            )
+            .with_hint("only a video file can be adopted; library_ignore the rest"));
+        }
+        let bytes = bytes.len();
+        let file_name = input
+            .path
+            .as_str()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let (parsed, numbering) = if input.kind.is_show() {
+            let parsed = SeriesParser.parse(&file_name);
+            let numbering = match input.episode {
+                Some(at) => vec![FileNumbering::Numbered(at)],
+                None => EpisodeMatcher
+                    .identify(input.kind, None, &parsed)
+                    .map_err(|_| {
+                        OperationError::new(
+                            ErrorKind::InvalidInput,
+                            format!("{file_name} names no episode"),
+                        )
+                        .with_hint("pass episode: {season, number}")
+                    })?,
+            };
+            (parsed, numbering)
+        } else {
+            (FilmParser.parse(&file_name), Vec::new())
+        };
+        let by = context.caller.to_string();
+        let bus = self.bus.clone();
+        self.store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let root_id = &input.root_id;
+                if !media_file::live_at(&transaction, root_id, &input.path)?.is_empty() {
+                    return Err(StoreError::Conflict(format!(
+                        "{} is already a media file",
+                        input.path
+                    )));
+                }
+                let Some((title_id, title_created)) = want::picked_title(
+                    &transaction,
+                    input.kind,
+                    input.name.trim(),
+                    input.year,
+                    &input.ids,
+                )?
+                else {
+                    return Err(StoreError::Conflict(format!(
+                        "{} was removed from the Library; want_add brings it back",
+                        input.name
+                    )));
+                };
+                let part_ids = if input.kind.is_show() {
+                    numbering
+                        .iter()
+                        .map(|n| want::show_part(&transaction, &title_id, n))
+                        .collect::<Result<Vec<_>, _>>()?
+                } else {
+                    vec![want::film_part(&transaction, &title_id)?]
+                };
+                let mut adopted = Vec::new();
+                for part_id in part_ids {
+                    want::set_part_state(&transaction, &part_id, PartState::Available)?;
+                    let media_file_id = media_file::record(
+                        &transaction,
+                        &NewMediaFile {
+                            part_id: part_id.clone(),
+                            root_id: root_id.clone(),
+                            path: input.path.clone(),
+                            bytes,
+                            quality: parsed.quality,
+                            revision: parsed.revision,
+                        },
+                    )?;
+                    adopted.push(Adopted {
+                        path: input.path.clone(),
+                        media_file_id,
+                        title_id: title_id.clone(),
+                        part_id,
+                        title_created,
+                    });
+                }
+                settle(&transaction, root_id, &input.path)?;
+                let title = want::title(&transaction, &title_id)?;
+                let logged = event_log::append(
+                    &transaction,
+                    &Event::LibraryAdopted {
+                        by,
+                        root_id: root_id.clone(),
+                        path: input.path.to_string(),
+                        title: title.clone(),
+                    },
+                )?;
+                transaction.commit()?;
+                bus.publish(logged);
+                Ok(LibraryAdoptOutput { title, adopted })
+            })
+            .await
+            .map_err(OperationError::from)
+    }
+}
+
+fn settle(connection: &Connection, root_id: &RootId, path: &LibraryPath) -> Result<(), StoreError> {
+    connection.execute(
+        "DELETE FROM library_unmatched WHERE root_id = ?1
+         AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')",
+        (root_id.as_str(), path.as_str()),
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryIgnoreInput {
+    pub root_id: RootId,
+    /// A file or folder relative to the Root; a folder covers everything in it.
+    pub path: LibraryPath,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct LibraryIgnoreOutput {}
+
+pub struct LibraryIgnore {
+    pub(crate) store: Store,
+    pub(crate) bus: EventBus,
+    pub(crate) placement: PlacementScript,
+}
+
+impl Operation for LibraryIgnore {
+    const NAME: &'static str = "library_ignore";
+    const DESCRIPTION: &'static str = "Say a file or folder in a Root is not media: no \
+        library_scan lists or adopts it, or anything under it, again. Changes nothing on \
+        disk. Refused for a path that is a media file.";
+    type Input = LibraryIgnoreInput;
+    type Output = LibraryIgnoreOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: LibraryIgnoreInput,
+    ) -> Result<LibraryIgnoreOutput, OperationError> {
+        check_path(&input.path)?;
+        root_path(&self.placement, &input.root_id)?;
+        let by = context.caller.to_string();
+        let bus = self.bus.clone();
+        self.store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let root_id = &input.root_id;
+                if !media_file::live_at(&transaction, root_id, &input.path)?.is_empty() {
+                    return Err(StoreError::Conflict(format!(
+                        "{} is a media file; title_remove takes it out of the Library",
+                        input.path
+                    )));
+                }
+                transaction.execute(
+                    "INSERT OR IGNORE INTO library_ignored (root_id, path) VALUES (?1, ?2)",
+                    (root_id.as_str(), input.path.as_str()),
+                )?;
+                settle(&transaction, root_id, &input.path)?;
+                let logged = event_log::append(
+                    &transaction,
+                    &Event::LibraryIgnored {
+                        by,
+                        root_id: root_id.clone(),
+                        path: input.path.to_string(),
+                    },
+                )?;
+                transaction.commit()?;
+                bus.publish(logged);
+                Ok(LibraryIgnoreOutput {})
+            })
+            .await
+            .map_err(OperationError::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ignored_folder_covers_what_is_in_it() {
+        let ignored = Ignored(HashSet::from(["Home Videos".to_owned()]));
+        assert!(ignored.covers(&LibraryPath::new("Home Videos")));
+        assert!(ignored.covers(&LibraryPath::new("Home Videos/2019/beach.mp4")));
+        assert!(!ignored.covers(&LibraryPath::new("Home Videos 2/a.mp4")));
+        assert!(!ignored.covers(&LibraryPath::new("Heat (1995)/Heat.mkv")));
+    }
+
+    #[test]
+    fn only_paths_inside_the_root() {
+        assert!(check_path(&LibraryPath::new("Heat (1995)/Heat.mkv")).is_ok());
+        assert!(check_path(&LibraryPath::new("../etc/passwd")).is_err());
+        assert!(check_path(&LibraryPath::new("/etc/passwd")).is_err());
+        assert!(check_path(&LibraryPath::new("")).is_err());
+    }
+}

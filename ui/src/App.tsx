@@ -9,12 +9,13 @@ import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
 import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
+import { OnDisk, loadUnmatched, unmatchedChanged } from "./pages/OnDisk";
 import { Profiles } from "./pages/Profiles";
 import { ChooseName, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { Warnings } from "./pages/Warnings";
+import { Warnings, warningsChanged } from "./pages/Warnings";
 import { Link, navigate, useLocation } from "./router";
 import type { User, WarningListOutput } from "./types";
 
@@ -65,10 +66,17 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Link to="/activity" className={on("/activity")}>
             Activity
           </Link>
+          <Link to="/disk" className={on("/disk")}>
+            On disk
+            <UnmatchedCount />
+          </Link>
+          <Link to="/warnings" className={on("/warnings")}>
+            Warnings
+            <WarningCount />
+          </Link>
           <Link to="/config" className={path === "/config" ? "on" : undefined}>
             Config
           </Link>
-          <WarningBadge path={path} />
         </nav>
         <Link to="/add" className="add-want">
           Add
@@ -110,20 +118,26 @@ function SignOut({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** How many Warnings wait for an answer, linking to them; nothing when none does. */
-function WarningBadge({ path }: { path: string }) {
-  const loaded = useLoad(
-    "warning_list",
-    () => call<WarningListOutput>("warning_list", {}),
-    (change) => change.kind === "event" && change.event.name.startsWith("warning_"),
-  );
-  const count = loaded.status === "ready" ? loaded.value.warnings.length : 0;
+/** How many wait for a person; nothing when none does. */
+function Waiting({ count, what }: { count: number; what: string }) {
   if (count === 0) return null;
   return (
-    <Link to="/warnings" className={path === "/warnings" ? "help-badge on" : "help-badge"}>
-      {count} {count === 1 ? "warning" : "warnings"}
-    </Link>
+    <span className="nav-count" aria-label={`${count} ${what}`}>
+      {count}
+    </span>
   );
+}
+
+function WarningCount() {
+  const loaded = useLoad("warning_list", () => call<WarningListOutput>("warning_list", {}), warningsChanged);
+  return <Waiting count={loaded.status === "ready" ? loaded.value.warnings.length : 0} what="to answer" />;
+}
+
+function UnmatchedCount() {
+  const loaded = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
+  const count =
+    loaded.status === "ready" ? Object.values(loaded.value.roots).reduce((n, files) => n + files.length, 0) : 0;
+  return <Waiting count={count} what="not recognised" />;
 }
 
 function Page({ path }: { path: string }) {
@@ -134,6 +148,7 @@ function Page({ path }: { path: string }) {
   if (path === "/config") return <Config />;
   if (path === "/profiles") return <Profiles />;
   if (path === "/warnings") return <Warnings />;
+  if (path === "/disk") return <OnDisk />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
   const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);

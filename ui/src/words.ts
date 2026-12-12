@@ -7,6 +7,7 @@ import type {
   MediaFile,
   Part,
   PartState,
+  PlacementMethod,
   ProfileSummary,
   Quality,
   RootChoice,
@@ -14,6 +15,7 @@ import type {
   PartNumber,
   Stage,
   Unmatchable,
+  LoggedEvent,
   Want,
   WantProgress,
   WarningAnswer,
@@ -207,6 +209,20 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
   unreadable: "Bowerbird may not read the folder",
   auto_import_off: "New, and auto_import is off",
   removed: "Its title was removed from the library",
+};
+
+/** "3 new, 120 known, 2 not recognised": what one Root's scan found. */
+export function scanWords(scan: Extract<LoggedEvent, { name: "library_scanned" }>): string {
+  const words = [`${scan.adopted} new`, `${scan.known} known`, `${scan.unmatched} not recognised`];
+  if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
+  return words.join(", ");
+}
+
+export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
+  block_share: "share blocks (ZFS)",
+  reflink: "reflink",
+  hardlink: "hard link",
+  copy: "copy",
 };
 
 /** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */

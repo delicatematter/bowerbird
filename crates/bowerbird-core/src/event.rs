@@ -175,6 +175,22 @@ pub enum Event {
         #[serde(default)]
         gone: u32,
     },
+    /// A person said what a file the scan left alone is: it is a media file of `title` now.
+    LibraryAdopted {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        root_id: RootId,
+        /// Relative to the Root.
+        path: String,
+        title: Title,
+    },
+    /// A person said a path is not media: no scan lists or adopts it again.
+    LibraryIgnored {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        root_id: RootId,
+        path: String,
+    },
     /// An Indexer's Feed moved past what one poll reads: Releases since `since` may have
     /// been missed, so the comb runs faster for a while.
     FeedGap {
@@ -221,6 +237,8 @@ impl Event {
             Self::PartAvailable { .. } => "part_available",
             Self::PlacementDefaulted { .. } => "placement_defaulted",
             Self::LibraryScanned { .. } => "library_scanned",
+            Self::LibraryAdopted { .. } => "library_adopted",
+            Self::LibraryIgnored { .. } => "library_ignored",
             Self::FeedGap { .. } => "feed_gap",
             Self::IndexerFailing { .. } => "indexer_failing",
         }
