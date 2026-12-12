@@ -1,27 +1,21 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
-use bowerbird_core::plugin::SearchQuery;
+use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
-    Access, CallContext, ErrorKind, KindReceiver, Operation, OperationError, Registry,
-    RegistryError, Release,
+    Access, CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError, Release,
 };
-use bowerbird_http::HttpClient;
+use bowerbird_torznab::{Capabilities, Fixture, Protocol, Torznab, parse_releases};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::capabilities::Capabilities;
-use crate::fixture::Fixture;
-use crate::indexer::Indexer;
-use crate::response::parse_releases;
-use crate::torznab::Torznab;
+use crate::indexers::Indexers;
 
-pub fn register(
-    registry: &mut Registry,
-    indexers: KindReceiver<Indexer>,
-    http: HttpClient,
-) -> Result<(), RegistryError> {
-    registry.register(IndexerTest { indexers, http })?;
+pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(), RegistryError> {
+    registry.register(IndexerTest {
+        indexers: Arc::clone(indexers),
+    })?;
     Ok(())
 }
 
@@ -31,7 +25,8 @@ pub struct IndexerTestInput {
     /// An Indexer from Config, searched live with `query`. Give this or `fixture`.
     #[serde(default)]
     pub indexer_id: Option<IndexerId>,
-    /// A recorded response, parsed as it would be from an Indexer; `query` is ignored.
+    /// A recorded Torznab response, parsed as it would be from an Indexer; `query` is
+    /// ignored.
     #[serde(default)]
     pub fixture: Option<Fixture>,
     /// What to search `indexer_id` for; required with it.
@@ -41,20 +36,21 @@ pub struct IndexerTestInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct IndexerTestOutput {
-    /// Only from a live Indexer.
+    /// Only from a live Torznab Indexer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capabilities: Option<Capabilities>,
     pub releases: Vec<Release>,
+    /// Listings a script's pages gave that the contract check dropped, by reason.
+    pub dropped: Dropped,
 }
 
 pub struct IndexerTest {
-    indexers: KindReceiver<Indexer>,
-    http: HttpClient,
+    indexers: Arc<Indexers>,
 }
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config, or parse a recorded response, and return the Releases found. The Indexer's key shows in download links as a marker, `⟦access:api_key⟧`.";
+    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config, or parse a recorded response, and return the Releases found, with the Listings a script's pages gave that the contract check dropped. The Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -77,15 +73,24 @@ impl Operation for IndexerTest {
                 Ok(IndexerTestOutput {
                     capabilities: None,
                     releases,
+                    dropped: Dropped::new(),
                 })
             }
             (Some(indexer_id), None, Some(query)) => {
-                let indexer = self.indexers.borrow().get(&indexer_id).cloned();
-                let indexer = indexer.ok_or_else(|| {
+                let indexer = self.indexers.get(&indexer_id).ok_or_else(|| {
                     OperationError::new(ErrorKind::NotFound, format!("no Indexer {indexer_id}"))
                         .with_hint("config_list with kind indexer shows them")
                 })?;
-                let torznab = Torznab::new(indexer_id, indexer, self.http.clone())?;
+                if indexer.protocol == Protocol::Script {
+                    let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
+                    let searched = script.search_releases(&query).await?;
+                    return Ok(IndexerTestOutput {
+                        capabilities: None,
+                        releases: searched.releases,
+                        dropped: searched.dropped,
+                    });
+                }
+                let torznab = Torznab::new(indexer_id, indexer, self.indexers.http().clone())?;
                 let capabilities = torznab
                     .capabilities()
                     .await
@@ -98,6 +103,7 @@ impl Operation for IndexerTest {
                 Ok(IndexerTestOutput {
                     capabilities: Some(capabilities),
                     releases,
+                    dropped: Dropped::new(),
                 })
             }
             (Some(_), None, None) => Err(OperationError::new(

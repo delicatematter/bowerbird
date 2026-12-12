@@ -73,7 +73,12 @@ impl Access {
     /// naming a value this Access lacks is `forbidden`: the Indexer's Config no longer
     /// gives what its links need.
     pub fn fill(&self, link: &DownloadLink) -> Result<FilledLink, OperationError> {
-        let marked = link.as_str();
+        self.fill_text(link.as_str()).map(FilledLink)
+    }
+
+    /// [`Access::fill`] for any part of a request a script described: its URL, a header,
+    /// a body. Only what goes on the wire may hold the result.
+    pub fn fill_text(&self, marked: &str) -> Result<String, OperationError> {
         let mut out = String::with_capacity(marked.len());
         let mut rest = marked;
         while let Some(c) = rest.chars().next() {
@@ -93,7 +98,7 @@ impl Access {
                 return Err(OperationError::new(
                     ErrorKind::Forbidden,
                     format!(
-                        "a Release link needs the Indexer's {}, which its Config no longer gives",
+                        "a request or Release link needs the Indexer's {}, which its Config does not give",
                         parsed.map_or_else(|| marker.to_owned(), |parsed| parsed.name)
                     ),
                 )
@@ -106,8 +111,40 @@ impl Access {
             }
             rest = &rest[marker.len()..];
         }
-        Ok(FilledLink(out))
+        Ok(out)
     }
+}
+
+/// `text` percent-encoded as a URL component, each marker kept whole in its percent form,
+/// so filling it puts in the value encoded too.
+pub fn percent_encode_marked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(marker) = marker_at(rest) {
+            match SecretMarker::parse(marker) {
+                Some(SecretMarker {
+                    name,
+                    form: Form::Plain,
+                }) => out.push_str(
+                    &SecretMarker {
+                        name,
+                        form: Form::Percent,
+                    }
+                    .to_string(),
+                ),
+                // Already encoded where it stands.
+                _ => out.push_str(marker),
+            }
+            rest = &rest[marker.len()..];
+            continue;
+        }
+        // An unclosed marker at the start is plain text.
+        let end = rest.find(OPEN).filter(|&at| at > 0).unwrap_or(rest.len());
+        out.push_str(&percent_encode(&rest[..end]));
+        rest = &rest[end..];
+    }
+    out
 }
 
 impl fmt::Debug for Access {
@@ -262,6 +299,16 @@ mod tests {
             assert_eq!(access.mark(marked), marked, "marking twice: {raw}");
             assert_eq!(access.fill(&link).unwrap().expose(), raw, "{raw}");
         }
+    }
+
+    #[test]
+    fn a_marker_in_a_url_component_fills_encoded() {
+        let encoded = percent_encode_marked("a b⟦access:api_key⟧&⟦access:passkey:pct⟧");
+        assert_eq!(encoded, "a%20b⟦access:api_key:pct⟧%26⟦access:passkey:pct⟧");
+        assert_eq!(
+            access().fill_text(&encoded).unwrap(),
+            "a%20bk3y%2B%2F%3D%26pk"
+        );
     }
 
     #[test]

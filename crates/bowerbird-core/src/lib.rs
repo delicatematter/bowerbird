@@ -30,7 +30,7 @@ pub mod want;
 pub mod warning;
 pub mod words;
 
-pub use access::{Access, FilledLink, SecretMarker};
+pub use access::{Access, FilledLink, SecretMarker, percent_encode_marked};
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent, Nudge};

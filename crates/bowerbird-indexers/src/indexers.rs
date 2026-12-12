@@ -2,32 +2,44 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::KindReceiver;
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
+use bowerbird_script::ScriptHost;
+use bowerbird_torznab::{Indexer, Protocol, Torznab};
 
-use crate::indexer::Indexer;
-use crate::torznab::Torznab;
+use crate::indexer_script::{IndexerScript, IndexerScripts};
+use crate::script_protocol::ScriptIndexer;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
-/// The Indexers in Config, one `Torznab` each. Rebuilt only when an apply replaces the
-/// items, so each keeps its fetched Capabilities between searches.
+/// The Indexers in Config, each built for its protocol. Rebuilt only when an apply
+/// replaces the Indexers or the Indexer scripts, so a `Torznab` keeps its fetched
+/// Capabilities between searches.
 pub struct Indexers {
     config: KindReceiver<Indexer>,
+    scripts: IndexerScripts,
+    host: Arc<ScriptHost>,
     http: HttpClient,
     built: Mutex<Option<BuiltFrom>>,
 }
 
 struct BuiltFrom {
     items: Arc<BTreeMap<IndexerId, Indexer>>,
+    scripts: Arc<BTreeMap<IndexerScriptId, IndexerScript>>,
     indexers: Built,
 }
 
 impl Indexers {
     /// Applies each Indexer's `rate_limit` now and, under a runtime, after every apply: a
     /// grab fetches its link through that limit without building a `Torznab` (#201).
-    pub fn new(config: KindReceiver<Indexer>, http: HttpClient) -> Self {
+    pub fn new(
+        config: KindReceiver<Indexer>,
+        scripts: IndexerScripts,
+        host: Arc<ScriptHost>,
+        http: HttpClient,
+    ) -> Self {
         let items = Arc::clone(&config.borrow());
         let applied = apply_rate_limits(&http, &BTreeSet::new(), &items);
         // `app` also runs in plain tests, outside any runtime.
@@ -36,6 +48,8 @@ impl Indexers {
         }
         Self {
             config,
+            scripts,
+            host,
             http,
             built: Mutex::new(None),
         }
@@ -43,19 +57,23 @@ impl Indexers {
 
     pub fn indexers(&self) -> Built {
         let items = Arc::clone(&self.config.borrow());
+        let scripts = Arc::clone(&self.scripts.config().borrow());
         // A poisoned lock only loses the cache: build afresh and leave it.
         let Ok(mut built) = self.built.lock() else {
             return self.build(&items);
         };
         if let Some(cached) = built.as_ref()
             && Arc::ptr_eq(&cached.items, &items)
+            && Arc::ptr_eq(&cached.scripts, &scripts)
         {
             return cached.indexers.clone();
         }
-        // Built under the lock; fine only while `Torznab::new` does no I/O.
+        // Built under the lock; fine only while building does no I/O and compiling each
+        // script stays cheap.
         let indexers = self.build(&items);
         *built = Some(BuiltFrom {
             items,
+            scripts,
             indexers: indexers.clone(),
         });
         indexers
@@ -64,15 +82,63 @@ impl Indexers {
     fn build(&self, items: &BTreeMap<IndexerId, Indexer>) -> Built {
         let mut indexers = Built::new();
         for (id, indexer) in items {
-            // Rare: `Indexer::validate` already checks the URL.
-            match Torznab::new(id.clone(), indexer.clone(), self.http.clone()) {
-                Ok(torznab) => {
-                    indexers.insert(id.clone(), Arc::new(torznab));
+            match self.build_one(id, indexer) {
+                Ok(built) => {
+                    indexers.insert(id.clone(), built);
                 }
                 Err(error) => tracing::warn!(indexer_id = %id, %error, "skipping an Indexer"),
             }
         }
         indexers
+    }
+
+    /// The Indexer's Config item.
+    pub fn get(&self, id: &IndexerId) -> Option<Indexer> {
+        self.config.borrow().get(id).cloned()
+    }
+
+    pub fn http(&self) -> &HttpClient {
+        &self.http
+    }
+
+    /// One Indexer for its protocol.
+    pub fn build_one(
+        &self,
+        id: &IndexerId,
+        indexer: &Indexer,
+    ) -> Result<Arc<dyn IndexerProtocol>, OperationError> {
+        Ok(match indexer.protocol {
+            // Rare: `Indexer::validate` already checks the URL.
+            Protocol::Torznab => Arc::new(Torznab::new(
+                id.clone(),
+                indexer.clone(),
+                self.http.clone(),
+            )?),
+            Protocol::Script => Arc::new(self.script_indexer(id, indexer)?),
+        })
+    }
+
+    pub fn script_indexer(
+        &self,
+        id: &IndexerId,
+        indexer: &Indexer,
+    ) -> Result<ScriptIndexer, OperationError> {
+        let script_id = indexer.script.as_ref().ok_or_else(|| {
+            OperationError::new(ErrorKind::InvalidInput, "protocol: script needs a script")
+        })?;
+        let script = self.scripts.get(script_id).ok_or_else(|| {
+            OperationError::new(
+                ErrorKind::NotFound,
+                format!("no Indexer script {script_id}"),
+            )
+        })?;
+        ScriptIndexer::new(
+            id.clone(),
+            indexer.clone(),
+            script,
+            Arc::clone(&self.host),
+            self.http.clone(),
+        )
     }
 }
 
@@ -107,18 +173,35 @@ mod tests {
     use std::time::Duration;
 
     use bowerbird_http::{HttpSettings, RateLimit};
+    use bowerbird_script::ScriptSettings;
     use tokio::sync::watch;
 
     use super::*;
 
+    fn scripts() -> IndexerScripts {
+        IndexerScripts::new(watch::channel(Arc::new(BTreeMap::new())).1)
+    }
+
+    fn host() -> Arc<ScriptHost> {
+        Arc::new(ScriptHost::new(ScriptSettings::default()))
+    }
+
     #[test]
     fn an_apply_reaches_the_next_search() {
         let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
-        let indexers = Indexers::new(receiver, HttpClient::new(&HttpSettings::default()).unwrap());
+        let indexers = Indexers::new(
+            receiver,
+            scripts(),
+            host(),
+            HttpClient::new(&HttpSettings::default()).unwrap(),
+        );
         assert!(indexers.indexers().is_empty());
 
         let indexer = Indexer {
+            protocol: Protocol::Torznab,
             url: "http://prowlarr:9696/1/".to_owned(),
+            script: None,
+            access: BTreeMap::new(),
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
@@ -143,7 +226,10 @@ mod tests {
         let key = RateLimitKey::indexer(&id);
         let config = |rate_limit: Option<RateLimit>| {
             let indexer = Indexer {
+                protocol: Protocol::Torznab,
                 url: "http://prowlarr:9696/1/".to_owned(),
+                script: None,
+                access: BTreeMap::new(),
                 api_key: None,
                 categories: BTreeMap::new(),
                 max_pages: 1,
@@ -156,7 +242,7 @@ mod tests {
         };
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (sender, receiver) = watch::channel(config(Some(own)));
-        let _indexers = Indexers::new(receiver, http.clone());
+        let _indexers = Indexers::new(receiver, scripts(), host(), http.clone());
         assert_eq!(http.rate_limit(&key), own, "at load");
 
         for (step, items, expected) in [
@@ -178,7 +264,10 @@ mod tests {
     #[test]
     fn an_unchanged_config_keeps_its_torznab_until_the_next_apply() {
         let indexer = Indexer {
+            protocol: Protocol::Torznab,
             url: "http://prowlarr:9696/1/".to_owned(),
+            script: None,
+            access: BTreeMap::new(),
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
@@ -190,7 +279,12 @@ mod tests {
         let id = IndexerId::new("prowlarr");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
         let (config, receiver) = watch::channel(items());
-        let indexers = Indexers::new(receiver, HttpClient::new(&HttpSettings::default()).unwrap());
+        let indexers = Indexers::new(
+            receiver,
+            scripts(),
+            host(),
+            HttpClient::new(&HttpSettings::default()).unwrap(),
+        );
 
         let first = indexers.indexers();
         assert!(Arc::ptr_eq(&first[&id], &indexers.indexers()[&id]));

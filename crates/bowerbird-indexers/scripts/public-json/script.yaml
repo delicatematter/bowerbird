@@ -1,0 +1,67 @@
+# The public example: a site with a JSON list of its newest releases and a JSON search,
+# paged by number, no sign-in. Its only host is the Indexer's own url.
+#
+#   GET <url>/api/latest?page=1
+#   GET <url>/api/search?q=Severance%20S02E05&category=TV&page=1
+#   -> {"results": [{"id": 1001, "title": "...", "magnet": "magnet:?...", "size": "1.4 GiB",
+#                    "seeds": 12, "peers": 3, "added": 1733510620, "category": "Movies",
+#                    "imdb": "tt0133093"}],
+#       "more": true}
+hosts: []
+access: []
+search: [film, show, daily_show, anime]
+feed: newest_first
+categories:
+  Movies: film
+  TV: show
+  Anime: anime
+source: |
+  fn feed_request(feed) {
+      let page = page_of(feed.next);
+      #{ url: url(feed.url, "api/latest", #{ page: page }), state: page }
+  }
+
+  fn search_request(query) {
+      let page = page_of(query.next);
+      let q = query.name;
+      let tag = episode_tag(query);
+      if tag != () {
+          q += " " + tag;
+      } else if query.year != () {
+          q += " " + query.year;
+      }
+      let params = #{ q: q, page: page };
+      if query.categories.len() > 0 {
+          params.category = query.categories[0];
+      }
+      #{ url: url(query.url, "api/search", params), state: page }
+  }
+
+  fn parse(response) {
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let body = response.json();
+      if type_of(body.results) != "array" {
+          throw changed("the answer has no results list");
+      }
+      let listings = [];
+      for row in body.results {
+          listings.push(#{
+              name: row.title,
+              link: row.magnet,
+              site_id: row.id,
+              bytes: if row.size != () { size(row.size) },
+              seeders: row.seeds,
+              leechers: row.peers,
+              published_at: if row.added != () { from_unix(row.added) },
+              category: row.category,
+              ids: #{ imdb_id: row.imdb },
+          });
+      }
+      #{ listings: listings, next: if body.more == true { response.state + 1 } }
+  }
+
+  fn page_of(next) {
+      if next == () { 1 } else { next }
+  }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::RuleChain;
@@ -128,12 +128,21 @@ impl Engine {
         let mut read = Read::default();
         let mut pages = 0;
         let mut failed = None;
+        let mut next = None;
+        let mut dropped = Dropped::new();
         while pages < max_pages {
-            match indexer.feed_page(pages).await {
+            match indexer.feed_page(next.as_ref()).await {
                 Ok(page) => {
                     pages += 1;
-                    if !read.page(page, row.cursor.as_ref()) {
+                    for (reason, count) in page.dropped {
+                        *dropped.entry(reason).or_default() += count;
+                    }
+                    if !read.page(page.releases, row.cursor.as_ref()) {
                         break;
+                    }
+                    match page.next {
+                        Some(token) => next = Some(token),
+                        None => break,
                     }
                 }
                 Err(error) => {
@@ -143,6 +152,7 @@ impl Engine {
             }
         }
         row.polled_at = Some(now);
+        row.dropped = dropped;
         if let Some(error) = failed {
             tracing::warn!(indexer_id = %id, %error, "polling a Feed");
             metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
@@ -442,6 +452,7 @@ impl Engine {
                 link_error: stored.and_then(|stored| stored.link_error.clone()),
                 seen: row.seen,
                 matched: row.matched,
+                dropped: row.dropped,
                 gap_open: row
                     .gap_opened_at
                     .is_some_and(|at| at.saturating_add(window) > now),

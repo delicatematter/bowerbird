@@ -16,6 +16,7 @@ bowerbird-core = { path = "crates/bowerbird-core" }
 bowerbird-engine = { path = "crates/bowerbird-engine" }
 bowerbird-events = { path = "crates/bowerbird-events" }
 bowerbird-http = { path = "crates/bowerbird-http" }
+bowerbird-indexers = { path = "crates/bowerbird-indexers" }
 bowerbird-library = { path = "crates/bowerbird-library" }
 bowerbird-mcp = { path = "crates/bowerbird-mcp" }
 bowerbird-metadata = { path = "crates/bowerbird-metadata" }

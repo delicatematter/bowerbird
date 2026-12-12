@@ -17,7 +17,10 @@ pub use download_client::{
     ClientDownloadId, DownloadClient, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, RemoveFiles,
 };
-pub use indexer_protocol::{FetchedLink, IndexerProtocol, SearchQuery, TorrentFile};
+pub use indexer_protocol::{
+    DropReason, Dropped, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
+    TorrentFile,
+};
 pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,

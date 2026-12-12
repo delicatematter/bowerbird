@@ -1,0 +1,50 @@
+use std::collections::BTreeMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+bowerbird_core::text_enum! {
+    #[derive(Default)]
+    pub enum SiteMethod ("method") {
+        #[default]
+        Get = "GET",
+        Post = "POST",
+    }
+}
+
+/// What a script asks Bowerbird to send. Secret markers stand wherever a value goes;
+/// Bowerbird fills them as the request leaves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SiteRequest {
+    #[serde(default)]
+    pub method: SiteMethod,
+    pub url: String,
+    /// Appended to `url`'s query, each value encoded.
+    #[serde(default)]
+    pub query: BTreeMap<String, String>,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    /// At most one of `body`, `json` and `form`.
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub json: Option<serde_json::Value>,
+    #[serde(default)]
+    pub form: Option<BTreeMap<String, String>>,
+    /// Handed back on the Site response, e.g. the offset `parse` pages from.
+    #[serde(default)]
+    pub state: Option<serde_json::Value>,
+}
+
+/// What came back, with every Secret value the Indexer holds swapped back to its marker
+/// before the script sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SiteResponse {
+    pub status: u16,
+    pub url: String,
+    /// Names lowercased.
+    pub headers: BTreeMap<String, String>,
+    pub body: String,
+    pub state: Option<serde_json::Value>,
+}

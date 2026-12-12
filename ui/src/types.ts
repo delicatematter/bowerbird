@@ -264,6 +264,11 @@ export type Fallback = {
 
 /** An Indexer's Feed in `feed_list`. */
 export type Feed = {
+  /**
+   * Listings the last poll's contract check dropped, by reason; a script that drops
+   * many is out of step with its site.
+   */
+  dropped: Record<string, number>;
   /** Why the last poll failed; the Indexer counts as having no usable Feed meanwhile. */
   error: string | null;
   /** Whether a poll missed Releases recently, so the comb is catching up. */
@@ -1902,8 +1907,10 @@ export type FeedListOutput = {
 };
 
 export type IndexerTestOutput = {
-  /** Only from a live Indexer. */
+  /** Only from a live Torznab Indexer. */
   capabilities?: Capabilities | null;
+  /** Listings a script's pages gave that the contract check dropped, by reason. */
+  dropped: Record<string, number>;
   releases: Release[];
 };
 
@@ -2736,7 +2743,10 @@ export type EventListInput = {
 export type FeedListInput = Record<string, never>;
 
 export type IndexerTestInput = {
-  /** A recorded response, parsed as it would be from an Indexer; `query` is ignored. */
+  /**
+   * A recorded Torznab response, parsed as it would be from an Indexer; `query` is
+   * ignored.
+   */
   fixture?: Fixture | null;
   /** An Indexer from Config, searched live with `query`. Give this or `fixture`. */
   indexer_id?: IndexerId | null;

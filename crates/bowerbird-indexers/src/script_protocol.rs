@@ -1,0 +1,513 @@
+//! The script protocol: Bowerbird owns the loop, the network, the Secrets and the Rate
+//! limit; the script only describes a request and reads a response.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use bowerbird_core::id::IndexerId;
+use bowerbird_core::plugin::{
+    Dropped, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
+};
+use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release};
+use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
+use bowerbird_script::{Script, ScriptError, ScriptHost};
+use bowerbird_torznab::Indexer;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use reqwest::Method;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, LOCATION};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use url::Url;
+
+use crate::indexer_script::{FeedOrder, IndexerScript};
+use crate::listing::{Checked, Contract, Hosts, ListingPage};
+use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
+
+const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
+
+/// One configured Indexer whose protocol is a script.
+pub struct ScriptIndexer {
+    indexer_id: IndexerId,
+    indexer: Indexer,
+    script: IndexerScript,
+    compiled: Arc<Script>,
+    host: Arc<ScriptHost>,
+    http: HttpClient,
+    rate_limit_key: RateLimitKey,
+    access: Access,
+    hosts: Hosts,
+}
+
+impl ScriptIndexer {
+    pub fn new(
+        indexer_id: IndexerId,
+        indexer: Indexer,
+        script: IndexerScript,
+        host: Arc<ScriptHost>,
+        http: HttpClient,
+    ) -> Result<Self, OperationError> {
+        let compiled = host.compile(&script.source).map_err(|error| {
+            OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
+        })?;
+        let url = Url::parse(&indexer.url)
+            .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
+        let hosts = Hosts::new(
+            script
+                .hosts
+                .iter()
+                .cloned()
+                .chain(url.host_str().map(str::to_owned)),
+        );
+        let mut access = Access::default();
+        for (name, secret) in &indexer.access {
+            access = access.with(name, secret.expose());
+        }
+        Ok(Self {
+            rate_limit_key: RateLimitKey::indexer(&indexer_id),
+            indexer_id,
+            indexer,
+            script,
+            compiled: Arc::new(compiled),
+            host,
+            http,
+            access,
+            hosts,
+        })
+    }
+
+    /// Pages until the script gives no `next` or the Indexer's `max_pages` is reached. A
+    /// Kind the header does not list is not searched.
+    pub async fn search_releases(&self, query: &SearchQuery) -> Result<Checked, OperationError> {
+        self.search_pages(query).await.map_err(|e| self.redacted(e))
+    }
+
+    async fn search_pages(&self, query: &SearchQuery) -> Result<Checked, OperationError> {
+        let mut searched = Checked::default();
+        if !self.script.search.contains(&query.kind) {
+            return Ok(searched);
+        }
+        let mut input = serde_json::to_value(query)
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
+        if let Value::Object(fields) = &mut input {
+            fields.insert("url".to_owned(), self.indexer.url.clone().into());
+            fields.insert(
+                "categories".to_owned(),
+                json!(self.site_categories(query.kind)),
+            );
+        }
+        let mut seen = HashSet::new();
+        let mut next = Value::Null;
+        for _ in 0..self.indexer.max_pages {
+            if let Value::Object(fields) = &mut input {
+                fields.insert("next".to_owned(), next.clone());
+            }
+            let (checked, page_next) = self.page("search_request", input.clone(), false).await?;
+            add(&mut searched.dropped, checked.dropped);
+            for release in checked.releases {
+                if seen.insert(release.id.clone()) {
+                    searched.releases.push(release);
+                }
+            }
+            match page_next {
+                Some(token) => next = token,
+                None => break,
+            }
+        }
+        Ok(searched)
+    }
+
+    /// The site categories the header maps to `kind`.
+    fn site_categories(&self, kind: Kind) -> Vec<&str> {
+        self.script
+            .categories
+            .iter()
+            .filter(|(_, mapped)| **mapped == kind)
+            .map(|(category, _)| category.as_str())
+            .collect()
+    }
+
+    /// One request and its page: asked of `function`, sent, parsed and checked. A page
+    /// that fails the check fails whole, so nothing from it is judged.
+    async fn page(
+        &self,
+        function: &'static str,
+        input: Value,
+        feed: bool,
+    ) -> Result<(Checked, Option<Value>), OperationError> {
+        let request: SiteRequest = self.call(function, input).await?;
+        let response = self.send(&request).await?;
+        let status = response.status;
+        let ok = (200..300).contains(&status);
+        // On an error page a typed failure the script threw (`signed_out`) still wins, but
+        // any other parse failure is the site's outage, not the script's fault.
+        let page: ListingPage = match self.call_raw("parse", json!(response)).await? {
+            Ok(page) if ok => page,
+            Err(error) if ok || error.thrown.is_some() => {
+                return Err(script_failure("parse", error));
+            }
+            _ => {
+                return Err(OperationError::new(
+                    ErrorKind::Unavailable,
+                    format!("the site said: HTTP {status}"),
+                ));
+            }
+        };
+        let contract = Contract {
+            indexer_id: &self.indexer_id,
+            access: &self.access,
+            hosts: &self.hosts,
+            categories: &self.script.categories,
+            feed,
+        };
+        let checked = contract.check(page.listings);
+        if checked.mostly_dropped() {
+            let reasons: Vec<String> = checked
+                .dropped
+                .iter()
+                .map(|(reason, count)| format!("{count} {reason}"))
+                .collect();
+            return Err(OperationError::new(
+                ErrorKind::Unavailable,
+                format!(
+                    "the page failed the contract: more than half its Listings dropped ({})",
+                    reasons.join(", ")
+                ),
+            )
+            .with_hint(REPAIR));
+        }
+        Ok((checked, page.next))
+    }
+
+    /// `function(input)` under the script limits, off the async threads.
+    async fn call<O: DeserializeOwned + Send + 'static>(
+        &self,
+        function: &'static str,
+        input: Value,
+    ) -> Result<O, OperationError> {
+        self.call_raw(function, input)
+            .await?
+            .map_err(|error| script_failure(function, error))
+    }
+
+    async fn call_raw<O: DeserializeOwned + Send + 'static>(
+        &self,
+        function: &'static str,
+        input: Value,
+    ) -> Result<Result<O, ScriptError>, OperationError> {
+        let host = Arc::clone(&self.host);
+        let script = Arc::clone(&self.compiled);
+        tokio::task::spawn_blocking(move || host.call::<Value, O>(&script, function, &input))
+            .await
+            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+    }
+
+    /// Sends one Site request: only to the hosts, under the Rate limit, following no
+    /// redirect, with markers filled on the wire alone. The answer comes back with every
+    /// value swapped back to its marker.
+    async fn send(&self, request: &SiteRequest) -> Result<SiteResponse, OperationError> {
+        let response = self.send_raw(request).await?;
+        let status = response.status().as_u16();
+        let url = self.access.mark(response.url().as_str());
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                let value = value.to_str().ok()?;
+                Some((name.as_str().to_owned(), self.access.mark(value)))
+            })
+            .collect();
+        let body = read_body(response, self.host.settings().max_string_size).await?;
+        Ok(SiteResponse {
+            status,
+            url,
+            headers,
+            body: self.access.mark(&String::from_utf8_lossy(&body)),
+            state: request.state.clone(),
+        })
+    }
+
+    async fn send_raw(&self, request: &SiteRequest) -> Result<reqwest::Response, OperationError> {
+        let fill = |text: &str| self.access.fill_text(text);
+        let mut url = Url::parse(&fill(&request.url)?).map_err(|_| {
+            OperationError::new(
+                ErrorKind::InvalidInput,
+                "the script's request URL is not a URL",
+            )
+            .with_hint(REPAIR)
+        })?;
+        if !self.hosts.allow(&url) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "the script asked for {}, which is not one of its hosts",
+                    url.host_str().unwrap_or("no host")
+                ),
+            )
+            .with_hint("add the host to the script's hosts, if it belongs to the site"));
+        }
+        if !request.query.is_empty() {
+            let mut pairs = url.query_pairs_mut();
+            for (key, value) in &request.query {
+                pairs.append_pair(key, &fill(value)?);
+            }
+        }
+        let method = match request.method {
+            SiteMethod::Get => Method::GET,
+            SiteMethod::Post => Method::POST,
+        };
+        let mut builder = self.http.request_unfollowed(method, url.as_str());
+        for (name, value) in &request.headers {
+            builder = builder.header(name.as_str(), fill(value)?);
+        }
+        let bodies = [
+            request.body.is_some(),
+            request.json.is_some(),
+            request.form.is_some(),
+        ];
+        if bodies.iter().filter(|&&given| given).count() > 1 {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "the script's request has more than one of body, json and form",
+            )
+            .with_hint(REPAIR));
+        }
+        if let Some(body) = &request.body {
+            builder = builder.body(fill(body)?);
+        }
+        if let Some(value) = &request.json {
+            builder = builder.json(&fill_json(value, &self.access)?);
+        }
+        if let Some(form) = &request.form {
+            let mut encoded = url::form_urlencoded::Serializer::new(String::new());
+            for (key, value) in form {
+                encoded.append_pair(key, &fill(value)?);
+            }
+            builder = builder
+                .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(encoded.finish());
+        }
+        self.http
+            .send_limited(&self.rate_limit_key, builder)
+            .await
+            .map_err(OperationError::from)
+    }
+
+    /// The link fetched through the script's `link_request`: one request, its 3xx to a
+    /// magnet taken, anything else not followed.
+    async fn fetch_by_script(&self, release: &Release) -> Result<FetchedLink, OperationError> {
+        let input = json!({
+            "name": release.name,
+            "link": release.link.as_str(),
+            "info_url": release.info_url,
+            "url": self.indexer.url,
+        });
+        let request: SiteRequest = self.call("link_request", input).await?;
+        let response = self.send_raw(&request).await?;
+        let status = response.status();
+        if status.is_redirection() {
+            let location = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|location| location.to_str().ok())
+                .map(FilledLink::received);
+            return match location {
+                Some(magnet) if magnet.is_magnet() => Ok(FetchedLink::Magnet(magnet)),
+                _ => Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "the Release link redirected somewhere other than a magnet",
+                )),
+            };
+        }
+        if !status.is_success() {
+            return Err(link_refused(response.url(), status));
+        }
+        read_torrent(response).await
+    }
+
+    fn redacted(&self, error: OperationError) -> OperationError {
+        bowerbird_http::redact_error(error, &self.access)
+    }
+}
+
+/// The body, refused past `limit` bytes so a site cannot fill memory.
+async fn read_body(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, OperationError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
+        if bytes.len() + chunk.len() > limit {
+            return Err(OperationError::new(
+                ErrorKind::Unavailable,
+                format!("the site's answer is larger than {} KiB", limit / 1024),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// Every string in `value` with its markers filled.
+fn fill_json(value: &Value, access: &Access) -> Result<Value, OperationError> {
+    Ok(match value {
+        Value::String(text) => Value::String(access.fill_text(text)?),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| fill_json(item, access))
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| Ok((key.clone(), fill_json(item, access)?)))
+                .collect::<Result<_, OperationError>>()?,
+        ),
+        other => other.clone(),
+    })
+}
+
+fn add(total: &mut Dropped, more: Dropped) {
+    for (reason, count) in more {
+        *total.entry(reason).or_default() += count;
+    }
+}
+
+/// A typed failure the script threw, or any other script error.
+fn script_failure(function: &str, error: ScriptError) -> OperationError {
+    let typed = error.thrown.as_ref().and_then(|thrown| {
+        let failure = thrown.get("failure")?.as_str()?;
+        let message = thrown.get("message").and_then(Value::as_str).unwrap_or("");
+        Some((failure, message))
+    });
+    match typed {
+        Some(("signed_out", message)) => {
+            OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
+                .with_hint("check the Indexer's access: a key or cookie may have expired")
+        }
+        Some(("site_said", message)) => {
+            OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
+        }
+        Some(("changed", message)) => OperationError::new(
+            ErrorKind::Unavailable,
+            format!("the site changed: {message}"),
+        )
+        .with_hint(REPAIR),
+        _ => {
+            let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
+            OperationError::new(
+                ErrorKind::Unavailable,
+                format!("script: {function}: {error}"),
+            )
+            .with_hint(hint)
+        }
+    }
+}
+
+/// The token Bowerbird hands back for the next Feed page: the script's own `next`, and
+/// the oldest date read so far, so the next page cannot go back up in time unseen.
+fn feed_token(next: Value, oldest: Option<&str>) -> PageToken {
+    PageToken(json!({ "next": next, "oldest": oldest }))
+}
+
+impl IndexerProtocol for ScriptIndexer {
+    fn search<'a>(
+        &'a self,
+        query: &'a SearchQuery,
+    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
+        async move {
+            self.search_releases(query)
+                .await
+                .map(|searched| searched.releases)
+        }
+        .boxed()
+    }
+
+    fn has_feed(&self) -> bool {
+        self.indexer.feed && self.script.feed == FeedOrder::NewestFirst
+    }
+
+    fn feed_interval_minutes(&self) -> Option<f64> {
+        self.indexer.feed_interval_minutes
+    }
+
+    fn priority(&self) -> Option<u32> {
+        self.indexer.priority
+    }
+
+    /// A page not newest first fails the poll: the Cursor stops at the first older
+    /// Release, so sorting quietly would hide a broken script.
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        async move {
+            let token = next.map(|token| &token.0);
+            let script_next = token.map_or(Value::Null, |token| token["next"].clone());
+            let mut newer = token
+                .and_then(|token| token["oldest"].as_str())
+                .map(str::to_owned);
+            let input = json!({ "url": self.indexer.url, "next": script_next });
+            let (checked, next) = self
+                .page("feed_request", input, true)
+                .await
+                .map_err(|e| self.redacted(e))?;
+            for release in &checked.releases {
+                let at = release.published_at.as_deref().and_then(timestamp);
+                if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
+                    && at > before
+                {
+                    return Err(OperationError::new(
+                        ErrorKind::Unavailable,
+                        format!(
+                            "Feed not newest first: {} is newer than the Listing above it",
+                            release.name
+                        ),
+                    )
+                    .with_hint(REPAIR));
+                }
+                newer.clone_from(&release.published_at);
+            }
+            Ok(FeedPage {
+                next: next.map(|next| feed_token(next, newer.as_deref())),
+                releases: checked.releases,
+                dropped: checked.dropped,
+            })
+        }
+        .boxed()
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        async move {
+            let by_script = !release.link.is_magnet()
+                && self
+                    .compiled
+                    .functions()
+                    .iter()
+                    .any(|function| function.name == "link_request");
+            if by_script {
+                return self
+                    .fetch_by_script(release)
+                    .await
+                    .map_err(|e| self.redacted(e));
+            }
+            self.http
+                .fetch_link(
+                    &self.rate_limit_key,
+                    &self.access,
+                    &release.link,
+                    &HeaderMap::new(),
+                )
+                .await
+        }
+        .boxed()
+    }
+}
+
+fn timestamp(text: &str) -> Option<jiff::Timestamp> {
+    text.parse().ok()
+}

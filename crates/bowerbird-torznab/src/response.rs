@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::title::imdb_id;
 use bowerbird_core::{Access, DownloadLink, ExternalIds, Release};
 use jiff::fmt::rfc2822::DateTimeParser;
 use roxmltree::Node;
@@ -107,17 +108,6 @@ fn parse_item(
     })
 }
 
-/// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means
-/// unknown.
-pub(crate) fn imdb_id(raw: &str) -> Option<String> {
-    let digits = raw.trim().trim_start_matches("tt");
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let number: u64 = digits.parse().ok()?;
-    (number > 0).then(|| format!("tt{number:07}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +191,33 @@ mod tests {
             torrent.published_at.as_deref(),
             Some("2017-02-15T07:00:00Z")
         );
+    }
+
+    /// Release id rule C keeps every id a Torznab Indexer ever stored: no `site_id`, so
+    /// the hash is the Indexer and the name, as before.
+    #[test]
+    fn every_fixture_keeps_its_release_ids() {
+        let cases = [
+            (
+                crate::Fixture::ProwlarrSearch,
+                vec![
+                    "release_jf9PaLXpdqCcyuOqV",
+                    "release_maEYHwlZBF7hdyC7r",
+                    "release_MuoSJ68DvoChUDn0b",
+                ],
+            ),
+            (
+                crate::Fixture::JackettSearch,
+                vec!["release_jBubm1s87vyidueqB", "release_98PgCpk2suv5JxLHH"],
+            ),
+        ];
+        for (fixture, pinned) in cases {
+            let ids: Vec<String> = releases(fixture.body(), &BTreeMap::new())
+                .into_iter()
+                .map(|release| release.id.to_string())
+                .collect();
+            assert_eq!(ids, pinned, "{fixture}");
+        }
     }
 
     #[test]

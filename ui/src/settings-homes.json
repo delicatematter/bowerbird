@@ -7,7 +7,7 @@
   "profiles": { "settings": ["wants.default_profile"], "config": ["profile"] },
   "indexers": {
     "settings": ["indexers", "http.indexer_rate_limit"],
-    "config": ["indexer"]
+    "config": ["indexer", "indexer_script"]
   },
   "downloads": {
     "settings": [

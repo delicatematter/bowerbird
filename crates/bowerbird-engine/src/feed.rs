@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use bowerbird_core::Release;
 use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::plugin::Dropped;
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -25,6 +26,7 @@ pub(crate) struct FeedRow {
     pub succeeded_at: Option<i64>,
     pub seen: u32,
     pub matched: u32,
+    pub dropped: Dropped,
     pub gap_opened_at: Option<i64>,
 }
 
@@ -57,6 +59,9 @@ pub struct Feed {
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
+    /// Listings the last poll's contract check dropped, by reason; a script that drops
+    /// many is out of step with its site.
+    pub dropped: Dropped,
     /// Whether a poll missed Releases recently, so the comb is catching up.
     pub gap_open: bool,
     /// RFC 3339, UTC.
@@ -100,13 +105,18 @@ impl Read {
 
 const COLUMNS: &str = "indexer_id, cursor, cursor_published_at, unixepoch(polled_at), error,
     unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), polled_at,
-    succeeded_at, gap_opened_at, link_error, unixepoch(link_failed_at)";
+    succeeded_at, gap_opened_at, link_error, unixepoch(link_failed_at), dropped";
 
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 
 fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
     let cursor: Option<ReleaseId> = row.get(1)?;
     let published_at: Option<String> = row.get(2)?;
+    // Written only by `put`; unreadable is as good as none.
+    let dropped: Option<String> = row.get(14)?;
+    let dropped = dropped
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
     Ok(Stored {
         indexer_id: IndexerId::new(row.get::<_, String>(0)?),
         row: FeedRow {
@@ -119,6 +129,7 @@ fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
             succeeded_at: row.get(5)?,
             seen: row.get(6)?,
             matched: row.get(7)?,
+            dropped,
             gap_opened_at: row.get(8)?,
         },
         polled_at: row.get(9)?,
@@ -188,16 +199,21 @@ pub(crate) fn put(
     feed: &FeedRow,
 ) -> Result<(), StoreError> {
     let cursor = feed.cursor.as_ref();
+    // A map of words to counts always serializes.
+    let dropped = (!feed.dropped.is_empty())
+        .then(|| serde_json::to_string(&feed.dropped).ok())
+        .flatten();
     connection.execute(
         &format!(
             "INSERT INTO feed (indexer_id, cursor, cursor_published_at, polled_at, error,
-                 succeeded_at, seen, matched, gap_opened_at)
-             VALUES (?, ?, ?, {TEXT_TIME}, ?, {TEXT_TIME}, ?, ?, {TEXT_TIME})
+                 succeeded_at, seen, matched, gap_opened_at, dropped)
+             VALUES (?, ?, ?, {TEXT_TIME}, ?, {TEXT_TIME}, ?, ?, {TEXT_TIME}, ?)
              ON CONFLICT (indexer_id) DO UPDATE SET cursor = excluded.cursor,
                  cursor_published_at = excluded.cursor_published_at,
                  polled_at = excluded.polled_at, error = excluded.error,
                  succeeded_at = excluded.succeeded_at, seen = excluded.seen,
-                 matched = excluded.matched, gap_opened_at = excluded.gap_opened_at"
+                 matched = excluded.matched, gap_opened_at = excluded.gap_opened_at,
+                 dropped = excluded.dropped"
         ),
         rusqlite::params![
             indexer_id.as_str(),
@@ -209,6 +225,7 @@ pub(crate) fn put(
             feed.seen,
             feed.matched,
             feed.gap_opened_at,
+            dropped,
         ],
     )?;
     Ok(())

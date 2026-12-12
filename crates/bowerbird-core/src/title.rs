@@ -77,6 +77,17 @@ pub struct ExternalIds {
     pub tvdb_id: Option<u64>,
 }
 
+/// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means
+/// unknown.
+pub fn imdb_id(raw: &str) -> Option<String> {
+    let digits = raw.trim().trim_start_matches("tt");
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let number: u64 = digits.parse().ok()?;
+    (number > 0).then(|| format!("tt{number:07}"))
+}
+
 /// Letters and digits, lowercased, Latin letters folded to ASCII the way release names
 /// spell them (`Amélie` as `amelie`, `Straße` as `strasse`, `&` as `and`). The one form every name
 /// comparison uses, so the store, match and `title_match` cannot disagree about

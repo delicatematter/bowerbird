@@ -12,7 +12,7 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, RootId, WantId};
-use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
+use bowerbird_core::plugin::{FeedPage, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile,
     Release, Root, Scope, Storage,
@@ -93,12 +93,16 @@ impl IndexerProtocol for FakeFeed {
         self.has_feed
     }
 
-    fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        let page = next.map_or(0, PageToken::as_number);
         self.pages.lock().unwrap().push(page);
         let feed = self.feed.lock().unwrap();
         let start = page as usize * PAGE;
         let found = feed.iter().skip(start).take(PAGE).cloned().collect();
-        futures::future::ready(Ok(found)).boxed()
+        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
     }
 }
 

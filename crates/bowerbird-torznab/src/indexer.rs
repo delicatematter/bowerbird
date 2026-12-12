@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::{ConfigKind, ValidationError};
 use bowerbird_http::RateLimit;
 use bowerbird_settings::Secret;
@@ -8,13 +8,36 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// A Torznab Indexer, defined in `config/indexers/<id>.yaml`.
+bowerbird_core::text_enum! {
+    /// How Bowerbird speaks to an Indexer.
+    #[derive(Default)]
+    pub enum Protocol ("indexer protocol") {
+        /// Prowlarr, Jackett or any Torznab or Newznab server, parsed in Rust.
+        #[default]
+        Torznab = "torznab",
+        /// An Indexer script (`script`) describes each request and reads each response.
+        Script = "script",
+    }
+}
+
+/// An Indexer, defined in `config/indexers/<id>.yaml`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Indexer {
-    /// The Torznab endpoint without the final `api`: Prowlarr's `http://prowlarr:9696/1/`,
-    /// Jackett's `http://jackett:9117/api/v2.0/indexers/<name>/results/torznab/`.
+    #[serde(default)]
+    pub protocol: Protocol,
+    /// Torznab: the endpoint without the final `api`: Prowlarr's `http://prowlarr:9696/1/`,
+    /// Jackett's `http://jackett:9117/api/v2.0/indexers/<name>/results/torznab/`. Script:
+    /// the site's address, handed to the script; its host may be reached besides the
+    /// script's `hosts`.
     pub url: String,
+    /// The Indexer script, built in or from Config; with `protocol: script` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<IndexerScriptId>,
+    /// The Secrets the script names, by Access name, e.g. `api_key: {env: SITE_API_KEY}`.
+    /// The script sees only markers for them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub access: BTreeMap<String, Secret>,
     /// Prowlarr's API key (Settings > General), e.g. `{env: PROWLARR_API_KEY}`. Unset for
     /// an Indexer that needs none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +94,33 @@ impl ConfigKind for Indexer {
             )),
             Ok(_) => {}
             Err(error) => errors.push(ValidationError::new("url", error.to_string())),
+        }
+        match self.protocol {
+            Protocol::Torznab => {
+                if self.script.is_some() {
+                    errors.push(ValidationError::new("script", "needs protocol: script"));
+                }
+                if !self.access.is_empty() {
+                    errors.push(ValidationError::new(
+                        "access",
+                        "needs protocol: script; a Torznab key goes in api_key",
+                    ));
+                }
+            }
+            Protocol::Script => {
+                if self.script.is_none() {
+                    errors.push(ValidationError::new(
+                        "script",
+                        "protocol: script needs the Indexer script's id",
+                    ));
+                }
+                if self.api_key.is_some() {
+                    errors.push(ValidationError::new(
+                        "api_key",
+                        "a script's key goes in access, under the name the script uses",
+                    ));
+                }
+            }
         }
         if !(1..=MAX_PAGES).contains(&self.max_pages) {
             errors.push(ValidationError::new(

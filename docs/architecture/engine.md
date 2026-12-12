@@ -109,7 +109,7 @@
 **Revisit if:** Processors only ever write new files beside the originals.
 
 ### Indexers through a trait, Profiles, the Library and Parsers direct
-**Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_torznab::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
+**Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_indexers::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
 **Over:** one pattern for both, either all traits or all direct dependencies.
 **Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. The Matcher also differs by Kind but stays `Plugins.matcher`, with `KindMatcher` dispatching, because the engine flow tests swap in `FakeMatcher`; nothing fakes the Parser. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
 **Revisit if:** a Kind needs a Parser that tests must fake, or the Matcher no longer needs a fake.

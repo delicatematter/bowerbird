@@ -1,0 +1,57 @@
+//! Indexers by protocol: Torznab, and Indexer scripts that turn a site's answers into the
+//! contract (Listing, Listing page).
+
+mod host_functions;
+mod indexer_script;
+mod indexers;
+mod listing;
+mod operations;
+mod script_protocol;
+mod site_request;
+
+pub use host_functions::{XmlNode, register_host_functions};
+pub use indexer_script::{
+    FeedOrder, IndexerScript, IndexerScripts, built_in, check_source, validate_indexer_script,
+};
+pub use indexers::Indexers;
+pub use listing::{
+    Checked, Contract, Flag, Hosts, Listing, ListingIds, ListingPage, SeedRule, SiteText,
+};
+pub use operations::{IndexerTest, IndexerTestInput, IndexerTestOutput, register};
+pub use script_protocol::ScriptIndexer;
+pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
+
+use bowerbird_core::ValidationError;
+use bowerbird_torznab::{Indexer, Protocol};
+
+/// For `Config::kind_validated`: a script Indexer names a script that exists and gives
+/// every Access it uses. A script added in the same plan is not seen yet: apply it first.
+pub fn validate_indexer(
+    scripts: IndexerScripts,
+) -> impl Fn(&Indexer) -> Vec<ValidationError> + Send + Sync + 'static {
+    move |indexer| {
+        let (Protocol::Script, Some(script_id)) = (indexer.protocol, &indexer.script) else {
+            return Vec::new();
+        };
+        let Some(script) = scripts.get(script_id) else {
+            return vec![ValidationError::new(
+                "script",
+                format!("no Indexer script {script_id}: apply it before the Indexer that uses it"),
+            )];
+        };
+        script
+            .access
+            .iter()
+            .filter(|name| !indexer.access.contains_key(*name))
+            .map(|name| {
+                ValidationError::new(
+                    format!("access.{name}"),
+                    format!(
+                        "the script {script_id} needs it, e.g. {{env: SITE_{}}}",
+                        name.to_uppercase()
+                    ),
+                )
+            })
+            .collect()
+    }
+}

@@ -1,10 +1,40 @@
 # Indexers
 
-### The Indexer kind lives in `bowerbird-torznab`
-**Chose:** `Indexer` (`config/indexers/<id>.yaml`) beside its only protocol, with no `protocol` field.
-**Over:** the kind in core with a `protocol` tag from the start.
-**Because:** Torznab is the only protocol until phase 5, and the kind's fields (URL, key, category map) are Torznab's.
-**Revisit if:** a second Indexer protocol lands (Newznab, a Script): move the kind to core and add `protocol`, defaulting to `torznab` so existing files still load.
+### The Indexer kind stays in `bowerbird-torznab`, with a `protocol` tag
+**Chose:** `protocol: torznab | script` on the existing kind, defaulting to `torznab`; building per protocol, `indexer_test` and the script protocol live in `bowerbird-indexers`, which depends on `bowerbird-torznab`.
+**Over:** moving the kind to core, as this entry used to plan.
+**Because:** its fields hold a `Secret` and a `RateLimit`, which core cannot name without depending on settings and the HTTP client. Every existing file loads unchanged.
+**Revisit if:** a third protocol arrives, or the Torznab-only fields (`api_key`, `categories`) start to confuse script Indexers.
+
+### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
+**Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `feed`, `categories`), checked when the Config item is written.
+**Over:** a script that fetches through a host function; a declarative Cardigann-like format.
+**Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are `indexers.feed_max_pages`, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
+**Revisit if:** a site needs a conversation the request/parse pair cannot describe (form login is planned as `login(step)`).
+
+### Every Site request: hosts only, no redirect, markers filled on the wire
+**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over `script.max_string_size` (4 MiB, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below).
+**Over:** the shared client's redirect following; trusting the script with values.
+**Because:** a redirect could take the filled request to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
+**Revisit if:** a site transforms a secret before echoing it (JSON-escaped, base64); markers cannot see that.
+
+### Release id rule C
+**Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
+**Over:** `(indexer, name)` alone, which takes a same-name re-upload as seen; `(indexer, site_id)`, where a renamed torrent keeps the old judgment and a reused id hides a new one for `seen_days`.
+**Because:** every distinct torrent gets its own id, and every Torznab id already in `release_seen`, Jobs and Refusals stays (pinned per fixture in `response.rs`).
+**Revisit if:** a site changes its ids for the same torrent.
+
+### A Listing that breaks the contract is dropped; a page mostly dropped fails
+**Chose:** each Listing is checked field by field and dropped with a reason (counted in `feed_list`, `indexer_test` and `bowerbird_indexer_listings_dropped_total`); a misspelt field, a script error or more than half the Listings dropped fails the whole page, so nothing from it is judged. A Feed page not newest first, within or across pages, fails the poll.
+**Over:** passing what parses; sorting a Feed quietly.
+**Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin.
+**Revisit if:** a site legitimately mixes good rows with many it cannot describe.
+
+### Torznab meets the contract at paging only
+**Chose:** `Torznab::feed_page` maps its page number onto the Page token; its items still become Releases in Rust, not through `Listing`.
+**Over:** mapping Torznab items onto `Listing` now, as #360 asked.
+**Because:** `Listing` has one `category` where Torznab gives several Newznab numbers, requires `published_at` on Feed pages where Torznab keeps undated items, and checks links against `hosts`; any of these would change Torznab's Releases. The `torznab` script (#327 step 5) is where Torznab meets the whole contract.
+**Revisit if:** the `torznab` script replaces the Rust parser.
 
 ### Ids replace the name
 **Chose:** when the search mode takes `imdbid` or `tmdbid` and the query has one, send only the ids; else the name, with the year appended for a Film.

@@ -320,11 +320,21 @@ generated_id! {
 impl ReleaseId {
     /// The same Indexer and file name always give the same id, wherever the Release is seen.
     pub fn of(indexer: &IndexerId, name: &str) -> Self {
-        let digest = Sha256::new()
+        Self::with_site_id(indexer, name, None)
+    }
+
+    /// Release id rule C: the site's own torrent id joins the hash when there is one, so a
+    /// same-name re-upload and a renamed torrent are new Releases. Without one (or an empty
+    /// one) the id is exactly [`ReleaseId::of`]'s, as every stored Torznab id is.
+    pub fn with_site_id(indexer: &IndexerId, name: &str, site_id: Option<&str>) -> Self {
+        let mut hash = Sha256::new()
             .chain_update(indexer.as_str())
             .chain_update([0])
-            .chain_update(name)
-            .finalize();
+            .chain_update(name);
+        if let Some(site_id) = site_id.filter(|site_id| !site_id.is_empty()) {
+            hash = hash.chain_update([0]).chain_update(site_id);
+        }
+        let digest = hash.finalize();
         let mut leading = [0; 16];
         leading.copy_from_slice(&digest[..16]);
         // 101 bits: the most 17 base-62 digits hold.
@@ -338,6 +348,8 @@ impl ReleaseId {
 config_id! {
     /// An Indexer's id: its Config item's name.
     IndexerId,
+    /// An Indexer script's id: its Config item's name, or a built-in script's.
+    IndexerScriptId,
     /// A Profile's id: its Config item's name, or a built-in Profile's.
     ProfileId,
     /// The Library's id: its Config item's name.
@@ -510,5 +522,46 @@ mod tests {
         );
         // Pinned, so a change to the hash is a visible decision.
         assert_eq!(id.as_str(), "release_gB6urrSbphVHb8p6w", "stable");
+    }
+
+    const PINNED_WITH_SITE_ID: &str = "release_IWPhHYNsUcYQnJURv";
+
+    #[test]
+    fn release_id_rule_c() {
+        let indexer = IndexerId::new("tracker");
+        let name = "Arrival.2016.1080p.BluRay.x264-GRP";
+        let today = ReleaseId::of(&indexer, name);
+        assert_eq!(
+            ReleaseId::with_site_id(&indexer, name, None),
+            today,
+            "no site id"
+        );
+        assert_eq!(
+            ReleaseId::with_site_id(&indexer, name, Some("")),
+            today,
+            "empty"
+        );
+        let first = ReleaseId::with_site_id(&indexer, name, Some("1001"));
+        assert_ne!(first, today, "a site id joins");
+        assert_ne!(
+            first,
+            ReleaseId::with_site_id(&indexer, name, Some("1002")),
+            "a re-upload under the same name"
+        );
+        assert_ne!(
+            first,
+            ReleaseId::with_site_id(
+                &indexer,
+                "Arrival.2016.1080p.BluRay.x264-OTHER",
+                Some("1001")
+            ),
+            "a renamed torrent, or a reused id"
+        );
+        assert_ne!(
+            ReleaseId::with_site_id(&indexer, "ab", Some("c")),
+            ReleaseId::with_site_id(&indexer, "a", Some("bc")),
+            "boundary"
+        );
+        assert_eq!(first.as_str(), PINNED_WITH_SITE_ID, "stable");
     }
 }

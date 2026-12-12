@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use bowerbird_core::id::IndexerId;
-use bowerbird_core::plugin::FetchedLink;
-use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
+use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::title::imdb_id;
 use bowerbird_core::{Access, Kind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use futures::FutureExt as _;
@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::capabilities::{Capabilities, parse_capabilities};
 use crate::indexer::Indexer;
-use crate::response::{imdb_id, parse_releases};
+use crate::response::parse_releases;
 use crate::torznab_error::TorznabError;
 
 /// The page size we ask for when the Indexer does not say.
@@ -168,7 +168,7 @@ impl Torznab {
 impl Torznab {
     /// `error` with the key marked wherever the Indexer echoed it, such as an `<error>`
     /// body quoting the request.
-    pub(crate) fn redacted(&self, error: impl Into<OperationError>) -> OperationError {
+    pub fn redacted(&self, error: impl Into<OperationError>) -> OperationError {
         bowerbird_http::redact_error(error.into(), &self.access)
     }
 }
@@ -207,8 +207,17 @@ impl IndexerProtocol for Torznab {
         self.indexer.priority
     }
 
-    fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
-        async move { self.feed(page).await.map_err(|e| self.redacted(e)) }.boxed()
+    /// Pages by number until one comes back empty.
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        let page = next.map_or(0, PageToken::as_number);
+        async move {
+            let releases = self.feed(page).await.map_err(|e| self.redacted(e))?;
+            Ok(FeedPage::numbered(page, releases))
+        }
+        .boxed()
     }
 }
 
@@ -351,6 +360,7 @@ mod tests {
     use bowerbird_http::HttpSettings;
 
     use super::*;
+    use crate::indexer::Protocol;
 
     fn query(kind: Kind, name: &str, year: Option<u16>, ids: ExternalIds) -> SearchQuery {
         SearchQuery {
@@ -550,7 +560,10 @@ mod tests {
             ("http://jackett:9117/", "http://jackett:9117/api"),
         ] {
             let indexer = Indexer {
+                protocol: Protocol::Torznab,
                 url: url.to_owned(),
+                script: None,
+                access: BTreeMap::new(),
                 api_key: None,
                 categories: BTreeMap::new(),
                 max_pages: 1,
@@ -582,7 +595,10 @@ mod tests {
 
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let indexer = Indexer {
+            protocol: Protocol::Torznab,
             url,
+            script: None,
+            access: BTreeMap::new(),
             api_key: None,
             categories: BTreeMap::new(),
             max_pages: 1,
@@ -631,7 +647,10 @@ mod tests {
         })
         .unwrap();
         let indexer = Indexer {
+            protocol: Protocol::Torznab,
             url,
+            script: None,
+            access: BTreeMap::new(),
             api_key: None,
             categories: BTreeMap::from([(100001, 2040)]),
             max_pages: 5,

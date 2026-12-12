@@ -14,8 +14,8 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::fake::{FakeContainerReader, FakeDownloadClient, FakePlacer};
 use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, ReleaseId, RootId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, IndexerProtocol, PartMetadata, ReleaseDates, SearchQuery,
-    TitleMetadata,
+    ClientDownloadId, DownloadFile, FeedPage, IndexerProtocol, PageToken, PartMetadata,
+    ReleaseDates, SearchQuery, TitleMetadata,
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile,
@@ -493,13 +493,17 @@ impl IndexerProtocol for FakeFeed {
         true
     }
 
-    fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
+    fn feed_page<'a>(
+        &'a self,
+        next: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        let page = next.map_or(0, PageToken::as_number);
         let found = if page == 0 {
             self.feed.lock().unwrap().clone()
         } else {
             Vec::new()
         };
-        futures::future::ready(Ok(found)).boxed()
+        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
     }
 }
 

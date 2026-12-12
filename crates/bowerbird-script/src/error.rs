@@ -36,6 +36,10 @@ pub struct ScriptError {
     /// The likely fix, for an agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// What the script threw, for a host that reads typed failures out of it.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub thrown: Option<serde_json::Value>,
 }
 
 impl fmt::Display for ScriptError {
@@ -57,6 +61,7 @@ impl ScriptError {
             line: None,
             column: None,
             hint: None,
+            thrown: None,
         }
     }
 
@@ -86,6 +91,10 @@ impl ScriptError {
         }
         let position = inner.take_position();
         let message = inner.to_string();
+        let thrown = match &inner {
+            EvalAltResult::ErrorRuntime(value, _) => rhai::serde::from_dynamic(value).ok(),
+            _ => None,
+        };
         let (kind, hint) = match inner {
             EvalAltResult::ErrorParsing(..) => (ScriptErrorKind::Syntax, None),
             EvalAltResult::ErrorTooManyOperations(_) => (
@@ -127,7 +136,8 @@ impl ScriptError {
             ),
             _ => (ScriptErrorKind::Runtime, None),
         };
-        let error = Self::new(kind, message).at(position);
+        let mut error = Self::new(kind, message).at(position);
+        error.thrown = thrown;
         match hint {
             Some(hint) => error.with_hint(hint),
             None => error,

@@ -264,6 +264,12 @@ impl HttpClient {
         self.client.request(method, url)
     }
 
+    /// [`HttpClient::request`] that follows no redirect: the caller sees the 3xx. For a
+    /// request whose every hop must be checked against an Indexer's hosts.
+    pub fn request_unfollowed(&self, method: Method, url: &str) -> RequestBuilder {
+        self.link_client.request(method, url)
+    }
+
     /// Waits for the host's turn. Any status is a success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let (client, request) = request.build_split();
@@ -408,7 +414,7 @@ impl HttpClient {
 
 /// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
 /// Indexer cannot fill memory.
-async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
+pub async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
         if bytes.len() + chunk.len() > MAX_TORRENT_BYTES {
@@ -429,7 +435,7 @@ async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationEr
 /// other 4xx means the link expired or was removed, and retrying it every poll would never
 /// end; 408 and 429 are transient, as in `SinkError::is_permanent`, and a 5xx is the
 /// Indexer being down. The messages name no Release: the Engine says so once per reason.
-fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
+pub fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
     let error = HttpError::status(url, status);
     if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
         return OperationError::new(

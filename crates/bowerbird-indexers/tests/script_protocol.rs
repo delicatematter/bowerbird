@@ -1,0 +1,458 @@
+//! Indexer scripts through the protocol the engine calls, against a small site of our own.
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
+use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
+use bowerbird_core::plugin::{DropReason, IndexerProtocol, SearchQuery};
+use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
+use bowerbird_http::{HttpClient, HttpSettings};
+use bowerbird_indexers::{
+    Contract, Hosts, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
+};
+use bowerbird_script::{ScriptHost, ScriptSettings};
+use bowerbird_torznab::Indexer;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::sync::watch;
+
+const KEY: &str = "s3cret+key/=";
+
+/// What the site was asked: path and query, and the `x-api-key` header.
+type Asked = Arc<Mutex<Vec<(String, BTreeMap<String, String>, Option<String>)>>>;
+
+/// Two pages of newest Releases and a search, in the shape `public-json` reads; `/keyed`
+/// wants the key and echoes it everywhere a site might.
+async fn site() -> (String, Asked) {
+    let asked = Asked::default();
+    let app = Router::new()
+        .route("/api/latest", get(latest))
+        .route("/api/search", get(search))
+        .route("/keyed", get(keyed))
+        .with_state(Arc::clone(&asked));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, asked)
+}
+
+type Asking = (State<Asked>, HeaderMap, Query<BTreeMap<String, String>>);
+
+fn record(path: &str, (State(asked), headers, Query(query)): Asking) -> BTreeMap<String, String> {
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    asked
+        .lock()
+        .unwrap()
+        .push((path.to_owned(), query.clone(), key));
+    query
+}
+
+async fn latest(
+    state: State<Asked>,
+    headers: HeaderMap,
+    query: Query<BTreeMap<String, String>>,
+) -> axum::Json<Value> {
+    let query = record("latest", (state, headers, query));
+    axum::Json(match query.get("page").map(String::as_str) {
+        Some("1") => json!({"results": [
+            row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620),
+            row(1002, "The.Matrix.1999.2160p.UHD.BluRay-GRP", 1_733_500_000),
+        ], "more": true}),
+        _ => json!({"results": [
+            row(1001, "Arrival.2016.1080p.BluRay-GRP", 1_733_400_000),
+        ], "more": false}),
+    })
+}
+
+async fn search(
+    state: State<Asked>,
+    headers: HeaderMap,
+    query: Query<BTreeMap<String, String>>,
+) -> axum::Json<Value> {
+    let query = record("search", (state, headers, query));
+    let name = format!("{}.1080p.WEB-DL-GRP", query["q"].replace(' ', "."));
+    axum::Json(json!({"results": [row(1003, &name, 1_733_510_620)], "more": true}))
+}
+
+async fn keyed(
+    state: State<Asked>,
+    headers: HeaderMap,
+    query: Query<BTreeMap<String, String>>,
+) -> (StatusCode, HeaderMap, String) {
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let query = record("keyed", (state, headers, query));
+    if key.as_deref() != Some(KEY) || query.get("apikey").map(String::as_str) != Some(KEY) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            HeaderMap::new(),
+            "who are you".to_owned(),
+        );
+    }
+    let mut echo = HeaderMap::new();
+    echo.insert("x-echo", KEY.parse().unwrap());
+    let body = json!({
+        "you": KEY,
+        "link": format!("http://HOST/dl/1?passkey={}", urlencode(KEY)),
+    });
+    (StatusCode::OK, echo, body.to_string())
+}
+
+fn urlencode(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+}
+
+fn row(id: u64, title: &str, added: i64) -> Value {
+    json!({
+        "id": id, "title": title, "magnet": format!("magnet:?xt=urn:btih:{id:040}"),
+        "size": "1.4 GiB", "seeds": 12, "peers": 3, "added": added, "category": "TV",
+    })
+}
+
+struct Run {
+    indexers: Indexers,
+    asked: Asked,
+    _dir: TempDir,
+}
+
+impl Run {
+    async fn new(scripts: &[(&str, &str)]) -> Self {
+        let (url, asked) = site().await;
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("key"), KEY).unwrap();
+        let mut host = ScriptHost::new(ScriptSettings::default());
+        bowerbird_indexers::register_host_functions(host.engine_mut());
+        let configured: BTreeMap<IndexerScriptId, IndexerScript> = scripts
+            .iter()
+            .map(|(id, yaml)| {
+                (
+                    IndexerScriptId::new(*id),
+                    serde_saphyr::from_str(yaml).unwrap(),
+                )
+            })
+            .collect();
+        let scripts = IndexerScripts::new(watch::channel(Arc::new(configured)).1);
+        let mut indexers = BTreeMap::new();
+        for (id, script) in [
+            ("public", "public-json"),
+            ("keyed", "keyed"),
+            ("other", "other"),
+        ] {
+            let indexer: Indexer = serde_json::from_value(json!({
+                "protocol": "script",
+                "script": script,
+                "url": url,
+                "max_pages": 2,
+                "rate_limit": {"per_minute": 6000, "burst": 100},
+                "access": {"api_key": {"file": dir.path().join("key")}},
+            }))
+            .unwrap();
+            indexers.insert(IndexerId::new(id), indexer);
+        }
+        let http = HttpClient::new(&HttpSettings {
+            per_host_interval_ms: 0,
+            ..HttpSettings::default()
+        })
+        .unwrap();
+        let indexers = Indexers::new(
+            watch::channel(Arc::new(indexers)).1,
+            scripts,
+            Arc::new(host),
+            http,
+        );
+        Self {
+            indexers,
+            asked,
+            _dir: dir,
+        }
+    }
+
+    fn indexer(&self, id: &str) -> Arc<dyn IndexerProtocol> {
+        let id = IndexerId::new(id);
+        let indexer = self.indexers.get(&id).unwrap();
+        self.indexers.build_one(&id, &indexer).unwrap()
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(path, query, _)| format!("{path} {query:?}"))
+            .collect()
+    }
+}
+
+fn severance() -> SearchQuery {
+    SearchQuery {
+        kind: Kind::Show,
+        name: "Severance".to_owned(),
+        year: Some(2022),
+        ids: ExternalIds::default(),
+        season: Some(2),
+        number: Some(5),
+        air_date: None,
+        absolute: None,
+    }
+}
+
+#[tokio::test]
+async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
+    let run = Run::new(&[]).await;
+    let public = run.indexer("public");
+    assert!(public.has_feed());
+
+    let first = public.feed_page(None).await.unwrap();
+    let names: Vec<&str> = first.releases.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Severance.S02E05.1080p.WEB-DL-GRP",
+            "The.Matrix.1999.2160p.UHD.BluRay-GRP"
+        ]
+    );
+    let top = &first.releases[0];
+    assert_eq!(
+        top.id,
+        ReleaseId::with_site_id(&IndexerId::new("public"), &top.name, Some("1003")),
+        "rule C: the site id joins"
+    );
+    assert_eq!(top.bytes, Some(1_503_238_554));
+    assert_eq!((top.seeders, top.peers), (Some(12), Some(15)));
+    assert_eq!(top.published_at.as_deref(), Some("2024-12-06T18:43:40Z"));
+    assert_eq!(top.categories, [5000], "TV is a show");
+
+    let next = first.next.clone().expect("more pages");
+    let second = public.feed_page(Some(&next)).await.unwrap();
+    assert_eq!(second.releases[0].name, "Arrival.2016.1080p.BluRay-GRP");
+    assert!(second.next.is_none(), "the last page");
+
+    let again = public.feed_page(None).await.unwrap();
+    assert_eq!(again.releases, first.releases, "the same ids every time");
+
+    let found = public.search(&severance()).await.unwrap();
+    assert_eq!(found[0].name, "Severance.S02E05.1080p.WEB-DL-GRP");
+    assert_eq!(
+        run.asked().last().map(String::as_str),
+        Some(r#"search {"category": "TV", "page": "2", "q": "Severance S02E05"}"#),
+        "the script's next page, its query and the header's category for the Kind"
+    );
+}
+
+/// `max_pages` is 2: a script that always has a next page is asked for two, and a Feed
+/// page is one request whatever the script says.
+#[tokio::test]
+async fn a_script_that_asks_for_more_is_not_given_more() {
+    let run = Run::new(&[]).await;
+    let public = run.indexer("public");
+    public.search(&severance()).await.unwrap();
+    assert_eq!(run.asked().len(), 2, "{:?}", run.asked());
+    public.feed_page(None).await.unwrap();
+    assert_eq!(run.asked().len(), 3);
+}
+
+const OTHER_HOST: &str = r#"
+hosts: [api.tracker.example]
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: "http://elsewhere.example/api" } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+#[tokio::test]
+async fn a_request_to_a_host_outside_hosts_is_refused() {
+    let run = Run::new(&[("other", OTHER_HOST)]).await;
+    let error = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("elsewhere.example, which is not one of its hosts"),
+        "{error:?}"
+    );
+    assert!(run.asked().is_empty());
+}
+
+/// The script names the key by marker; the site gets the key and echoes it in a header,
+/// the body and a link. What the script received comes back as its `next`, whole.
+const KEYED: &str = r#"
+access: [api_key]
+feed: newest_first
+source: |
+  fn feed_request(feed) {
+      #{ url: url(feed.url, "keyed", #{ apikey: access("api_key") }),
+         headers: #{ "x-api-key": access("api_key") },
+         state: feed }
+  }
+  fn parse(response) {
+      if response.status == 401 { throw signed_out(response.body); }
+      let link = response.json().link;
+      link.replace("HOST", "127.0.0.1");
+      #{ listings: [#{ name: "Film.2024.1080p.WEB-DL-GRP", link: link,
+                       published_at: "2024-12-06T18:43:40Z" }],
+         next: response }
+  }
+"#;
+
+#[tokio::test]
+async fn a_script_never_sees_a_secret_value() {
+    let run = Run::new(&[("keyed", KEYED)]).await;
+    let page = run.indexer("keyed").feed_page(None).await.unwrap();
+    let asked = run.asked.lock().unwrap().clone();
+    assert_eq!(asked[0].2.as_deref(), Some(KEY), "the site got the key");
+
+    let received = serde_json::to_string(&page.next).unwrap();
+    let link = page.releases[0].link.as_str().to_owned();
+    for (place, text) in [("what the script received", &received), ("the link", &link)] {
+        assert!(!text.contains(KEY), "{place}: {text}");
+        assert!(!text.contains(&urlencode(KEY)), "{place}: {text}");
+    }
+    assert!(received.contains("⟦access:api_key⟧"), "{received}");
+    assert!(link.contains("passkey=⟦access:api_key:pct⟧"), "{link}");
+    let access = Access::default().with("api_key", KEY);
+    assert!(
+        access.fill(&page.releases[0].link).is_ok(),
+        "fillable on fetch"
+    );
+}
+
+const MISSPELT: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn parse(response) {
+      #{ listings: [#{ name: "Film.2024.1080p", link: "magnet:?xt=urn:btih:1", seeder: 5 }] }
+  }
+"#;
+
+const SIGNED_OUT: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn parse(response) { throw signed_out("the cookie expired"); }
+"#;
+
+const GARBAGE: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn parse(response) {
+      #{ listings: [
+          #{ name: "Kept.2024.1080p", link: "magnet:?xt=urn:btih:1", published_at: "2024-12-06T18:43:40Z" },
+          #{ name: "No.Date.2024.1080p", link: "magnet:?xt=urn:btih:2" },
+          #{ link: "magnet:?xt=urn:btih:3", published_at: "2024-12-06T18:43:40Z" },
+      ] }
+  }
+"#;
+
+#[tokio::test]
+async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
+    let cases = [
+        (MISSPELT, ErrorKind::Unavailable, "unknown field `seeder`"),
+        (
+            SIGNED_OUT,
+            ErrorKind::Forbidden,
+            "signed out: the cookie expired",
+        ),
+        (
+            GARBAGE,
+            ErrorKind::Unavailable,
+            "more than half its Listings dropped (1 no_name, 1 no_published_at)",
+        ),
+    ];
+    for (script, kind, message) in cases {
+        let run = Run::new(&[("other", script)]).await;
+        let error = run.indexer("other").feed_page(None).await.unwrap_err();
+        assert_eq!(error.kind, kind, "{error:?}");
+        assert!(error.message.contains(message), "{error:?}");
+    }
+}
+
+#[tokio::test]
+async fn dropped_listings_are_counted_by_reason() {
+    let script = GARBAGE.replace(
+        "] }",
+        r#"#{ name: "Also.Kept", link: "magnet:?xt=urn:btih:4", published_at: "2024-12-06T18:00:00Z" }, ] }"#,
+    );
+    let run = Run::new(&[("other", script.as_str())]).await;
+    let page = run.indexer("other").feed_page(None).await.unwrap();
+    assert_eq!(page.releases.len(), 2);
+    assert_eq!(
+        page.dropped,
+        BTreeMap::from([(DropReason::NoName, 1), (DropReason::NoPublishedAt, 1)])
+    );
+}
+
+/// Rule C through the contract: a re-upload under the same name and a renamed torrent
+/// are new Releases; without a site id, the id is the Torznab one.
+#[test]
+fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
+    let indexer = IndexerId::new("tracker");
+    let listing = |name: &str, site_id: Option<i64>| Listing {
+        name: Some(name.to_owned()),
+        link: Some("magnet:?xt=urn:btih:1".to_owned()),
+        site_id: site_id.map(SiteText::Number),
+        ..Listing::default()
+    };
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &Hosts::default(),
+        categories: &BTreeMap::new(),
+        feed: false,
+    };
+    let ids: Vec<ReleaseId> = contract
+        .check(vec![
+            listing("Film.2024.1080p-GRP", Some(1)),
+            listing("Film.2024.1080p-GRP", Some(2)),
+            listing("Film.2024.1080p.REPACK-GRP", Some(1)),
+            listing("Film.2024.1080p-GRP", None),
+        ])
+        .releases
+        .into_iter()
+        .map(|release| release.id)
+        .collect();
+    assert_ne!(ids[0], ids[1], "re-upload");
+    assert_ne!(ids[0], ids[2], "renamed");
+    assert_eq!(
+        ids[3],
+        ReleaseId::of(&indexer, "Film.2024.1080p-GRP"),
+        "no site id"
+    );
+}
+
+#[test]
+fn a_link_off_the_hosts_is_dropped() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["api.tracker.example".to_owned()]);
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &Access::default(),
+        hosts: &hosts,
+        categories: &BTreeMap::new(),
+        feed: false,
+    };
+    let checked = contract.check(vec![
+        Listing {
+            name: Some("A".to_owned()),
+            link: Some("https://api.tracker.example/dl/1".to_owned()),
+            ..Listing::default()
+        },
+        Listing {
+            name: Some("B".to_owned()),
+            link: Some("http://127.0.0.1:9/dl/2".to_owned()),
+            ..Listing::default()
+        },
+    ]);
+    assert_eq!(checked.releases.len(), 1);
+    assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 1)]));
+}

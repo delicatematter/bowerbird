@@ -110,7 +110,9 @@ CREATE TABLE feed (
     -- Set while the Indexer turns down Release links (401, 403); a grab from it clears
     -- them. Apart from `error`: the Feed may still work.
     link_error TEXT,
-    link_failed_at TEXT
+    link_failed_at TEXT,
+    -- JSON: the Listings the last poll's contract check dropped, by reason.
+    dropped TEXT
 ) STRICT;
 
 -- Every Release a Feed showed, so none is judged twice.

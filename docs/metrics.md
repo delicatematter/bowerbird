@@ -24,6 +24,7 @@
 | `bowerbird_indexer_gap_open` | `indexer` | Is the comb catching up after a missed stretch of Feed? |
 | `bowerbird_feed_releases_seen_total`, `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? New Releases each Feed poll read, and of those the ones that started a Job. A Release a search found counts in neither. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
+| `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Indexer script out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_tmdb_rate_limit_waits_total` | | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_takeover_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |

@@ -40,7 +40,9 @@ struct App {
 fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
-    let scripts = Arc::new(ScriptHost::new(settings.section()?));
+    let mut script_host = ScriptHost::new(settings.section()?);
+    bowerbird_indexers::register_host_functions(script_host.engine_mut());
+    let scripts = Arc::new(script_host);
     bowerbird_script::register(&mut registry, &scripts)?;
     let cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
     let mut own_folders = bowerbird_library::OwnFolders::data_dir(settings.data_dir())
@@ -152,10 +154,20 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &bus,
         &profiles,
     )?;
-    let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
-    bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
-    let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
-    let indexers: Arc<dyn Indexers> = Arc::new(move || torznab.indexers());
+    let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
+        config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
+    );
+    let indexers = config.kind_validated::<bowerbird_torznab::Indexer>(
+        bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
+    )?;
+    let built = Arc::new(bowerbird_indexers::Indexers::new(
+        indexers,
+        indexer_scripts,
+        Arc::clone(&scripts),
+        http.clone(),
+    ));
+    bowerbird_indexers::register(&mut registry, &built)?;
+    let indexers: Arc<dyn Indexers> = Arc::new(move || built.indexers());
     bowerbird_library::register(
         &mut registry,
         &store,

@@ -314,6 +314,7 @@ dependencies = [
  "bowerbird-engine",
  "bowerbird-events",
  "bowerbird-http",
+ "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-mcp",
  "bowerbird-metadata",
@@ -500,6 +501,34 @@ dependencies = [
  "tokio",
  "tracing",
  "webpki-root-certs",
+]
+
+[[package]]
+name = "bowerbird-indexers"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-script",
+ "bowerbird-settings",
+ "bowerbird-torznab",
+ "futures",
+ "jiff",
+ "metrics",
+ "regex",
+ "reqwest",
+ "rhai",
+ "roxmltree",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
