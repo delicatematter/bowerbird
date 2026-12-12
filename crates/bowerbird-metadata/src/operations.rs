@@ -632,7 +632,8 @@ pub async fn refresh(
     Ok(output)
 }
 
-/// The ids a caller picked a Title by; `None` when it gave none.
+/// The ids a caller picked a Title by; `None` when it gave none. The IMDb id in the stored
+/// form, so `want::by_ids` finds `108778` as `tt0108778`.
 fn picked(
     tmdb_id: Option<u64>,
     tvdb_id: Option<u64>,
@@ -640,7 +641,7 @@ fn picked(
 ) -> Option<ExternalIds> {
     let ids = ExternalIds {
         tmdb_id,
-        imdb_id: imdb_id.filter(|id| !id.trim().is_empty()),
+        imdb_id: imdb_id.as_deref().and_then(bowerbird_core::title::imdb_id),
         tvdb_id,
     };
     (ids != ExternalIds::default()).then_some(ids)

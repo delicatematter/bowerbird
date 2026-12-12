@@ -59,20 +59,19 @@ impl RadarrMetadata {
             let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &[]).await?;
             return Ok(movie.into_metadata());
         }
-        let Some(imdb_id) = &ids.imdb_id else {
+        let Some(raw) = &ids.imdb_id else {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 "no tmdb_id or imdb_id to look up",
             ));
         };
         // It goes into the URL path, so only `tt` and digits pass.
-        let digits = imdb_id.strip_prefix("tt").unwrap_or_default();
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        let Some(imdb_id) = bowerbird_core::title::imdb_id(raw) else {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
-                format!("{imdb_id} is not an IMDb id such as tt1160419"),
+                format!("{raw} is not an IMDb id such as tt1160419"),
             ));
-        }
+        };
         let found: Vec<Movie> = self.get(&format!("/movie/imdb/{imdb_id}"), &[]).await?;
         found
             .into_iter()
