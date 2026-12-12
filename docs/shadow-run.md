@@ -78,7 +78,7 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 
 | When | Look at | Good looks like |
 |---|---|---|
-| After an hour | `would_take_list {"since": "<when the run started>"}` | Everything it would have grabbed, Wants and upgrades of what is on disk alike, newest first: missing films and seasons have a Release you would have picked, and season packs win over singles. `by_tier`, `by_indexer` and `bytes` sum the whole stretch. |
+| After an hour | `would_take_list {"since": "<when the run started>"}` | Everything it would have grabbed, Wants and upgrades of what is on disk alike, newest first: missing films and seasons have a Release you would have picked, and season packs win over singles. `by_level`, `by_indexer` and `bytes` sum the whole stretch. |
 | | `title_get` for one film or show (its page in the UI) | `would_take` says what it would take for each Part, an upgrade too. |
 | | `match_attempt_list`, Warnings page, `/metrics` `bowerbird_adopted_titles` | `needs_pick` answered, `unmatched` small and explained. |
 | | `/metrics` `bowerbird_library_scan_files{outcome}` | `gone` 0; `adopted` plus `known` close to the files on disk. |
