@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::attempt::leave_adopted_unmatched;
 use crate::pick::{Pick, find, pick};
 
 pub fn register(
@@ -50,6 +51,7 @@ pub fn register(
 pub struct TitleSearchInput {
     /// `film`, or a show: `series`, `daily_show`, `anime`.
     pub kind: Kind,
+    /// The Title's name, or part of it.
     pub name: String,
     #[serde(default)]
     pub year: Option<u16>,
@@ -84,10 +86,10 @@ pub struct TitleSearch {
 
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
-    const DESCRIPTION: &'static str = "Search the metadata source for films or shows by name, \
-        and year if known. Same-named results differ in year, original_name and overview. \
-        Pass the chosen one's ids.tmdb_id to title_lookup (its Tags and where it would be \
-        placed) and to want_add. `known` means it is already in the Library or wanted.";
+    const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
+        (what every search operation calls it), and `year` if known. Same-named results \
+        differ in year, original_name and overview. Pass the chosen one's ids.tmdb_id to \
+        title_lookup (its Tags and where it would be placed) and to want_add. `known` means it is already in the Library or wanted.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -183,6 +185,7 @@ impl Operation for TitleLookup {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
+            never_upgrade: false,
             follow: false,
             removed: false,
             needs_pick: false,
@@ -416,14 +419,12 @@ impl TitleRefresh {
             None => match find(self.source.as_ref(), &title).await {
                 Ok(found) => found,
                 Err(unmatched) => {
-                    if unmatched.needs_pick {
-                        let (bus, id) = (self.bus.clone(), title_id.clone());
-                        self.store
-                            .call(move |connection| {
-                                want::mark_adopted_needs_pick(connection, &bus, &id)
-                            })
-                            .await?;
-                    }
+                    let (bus, id, miss) = (self.bus.clone(), title_id.clone(), unmatched.clone());
+                    self.store
+                        .call(move |connection| {
+                            leave_adopted_unmatched(connection, &bus, &id, &miss)
+                        })
+                        .await?;
                     let kind = if unmatched.needs_pick {
                         ErrorKind::Conflict
                     } else {

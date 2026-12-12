@@ -109,7 +109,8 @@ pub fn ask_in(
         None => insert_title(transaction, &named)?,
     };
     transaction.execute(
-        "UPDATE title SET profile_id = ?2, follow = ?3, removed_at = NULL WHERE id = ?1",
+        "UPDATE title SET profile_id = ?2, never_upgrade = 0, follow = ?3, removed_at = NULL
+         WHERE id = ?1",
         (
             &title_id,
             input.profile_id.as_str(),
@@ -205,8 +206,8 @@ pub fn match_title(
         refuse_held(&transaction, &same, Some(id))?;
         let own = want.title.id;
         transaction.execute(
-            "UPDATE title SET (profile_id, follow, removed_at) =
-                 (SELECT profile_id, follow, NULL FROM title WHERE id = ?2)
+            "UPDATE title SET (profile_id, follow, removed_at, never_upgrade) =
+                 (SELECT profile_id, follow, NULL, 0 FROM title WHERE id = ?2)
              WHERE id = ?1",
             (&same, &own),
         )?;
@@ -573,27 +574,26 @@ pub fn match_adopted(
     Ok(title)
 }
 
-/// Marks a Title a scan adopted as needing a pick and publishes `title_changed`, unless it
-/// already was or has a Want by now.
-pub fn mark_adopted_needs_pick(
-    connection: &mut Connection,
-    bus: &EventBus,
+/// Marks a Title a scan adopted as needing a pick, in the caller's transaction, and logs
+/// `title_changed` to publish after commit; nothing when it already was or has a Want by
+/// now.
+pub fn mark_adopted_needs_pick_in(
+    transaction: &Connection,
     title_id: &TitleId,
-) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
+) -> Result<Option<LoggedEvent>, StoreError> {
     let changed = transaction.execute(
         "UPDATE title SET needs_pick = 1 WHERE id = ?1 AND needs_pick = 0
          AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id)",
         [title_id],
     )?;
     if changed == 0 {
-        return Ok(());
+        return Ok(None);
     }
-    let title = title(&transaction, title_id)?;
-    let logged = event_log::append(&transaction, &Event::TitleChanged { title })?;
-    transaction.commit()?;
-    bus.publish(logged);
-    Ok(())
+    let title = title(transaction, title_id)?;
+    Ok(Some(event_log::append(
+        transaction,
+        &Event::TitleChanged { title },
+    )?))
 }
 
 /// In the Library with a file on disk. Macros, not consts, so `concat!` can build on them.
@@ -622,8 +622,9 @@ const IN_LIBRARY_UNWANTED: &str = in_library_unwanted!();
 /// without metadata, whose match is the worker's other loop.
 const ADOPTED_UNMATCHED: &str = concat!("title.metadata_at IS NULL AND ", in_library_unwanted!());
 
-/// Gives `profile_id` to every matched Title the Library holds that has no Profile, and a
-/// show `follow`, through [`set_title_in`]; one logged `title_changed` each, to publish
+/// Gives `profile_id` to every matched Title the Library holds that has no Profile and is
+/// not set to never upgrade, and a show `follow`, through [`set_title_in`]; one logged
+/// `title_changed` each, to publish
 /// after commit. An unmatched or `needs_pick` Title is known only by a guessed name, so a
 /// Release for another film could fit it and replace the person's file: it waits until
 /// matched, and the next scan profiles it.
@@ -634,8 +635,8 @@ pub fn give_adopted_profile(
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let ids = {
         let mut statement = transaction.prepare(concat!(
-            "SELECT id FROM title WHERE profile_id IS NULL AND metadata_at IS NOT NULL
-                 AND needs_pick = 0 AND ",
+            "SELECT id FROM title WHERE profile_id IS NULL AND never_upgrade = 0
+                 AND metadata_at IS NOT NULL AND needs_pick = 0 AND ",
             in_library!()
         ))?;
         let rows = statement.query_map([], |row| row.get(0))?;
@@ -647,6 +648,7 @@ pub fn give_adopted_profile(
         let change = TitleChange {
             profile_id: Some(profile_id.clone()),
             follow: Some(follow && kind.is_show()),
+            never_upgrade: None,
         };
         let title = set_title_in(transaction, &id, &change)?;
         logged.push(event_log::append(
@@ -1120,6 +1122,8 @@ pub fn set_profile(
 pub struct TitleChange {
     pub profile_id: Option<ProfileId>,
     pub follow: Option<bool>,
+    /// `Some(true)` drops the Profile; a `profile_id` clears it too.
+    pub never_upgrade: Option<bool>,
 }
 
 /// Changes a Title's Profile or whether it is followed, and publishes `title_changed`.
@@ -1161,16 +1165,36 @@ pub fn set_title_in(
             "only a show has new episodes to follow".into(),
         ));
     }
-    let profile_id = change.profile_id.clone().or(title.profile_id.clone());
-    if profile_id.is_none() {
+    let never_upgrade = match (&change.profile_id, change.never_upgrade) {
+        (Some(_), _) => false,
+        (None, Some(never)) => never,
+        (None, None) => title.never_upgrade,
+    };
+    let profile_id = if never_upgrade {
+        if held_by(transaction, id, None)?.is_some() {
+            return Err(StoreError::Conflict(format!(
+                "title {id} has a Want, which looks with its Profile; want_cancel it first"
+            )));
+        }
+        None
+    } else {
+        change.profile_id.clone().or(title.profile_id.clone())
+    };
+    // Following wants new episodes, which needs a Profile to look with.
+    let follow = change.follow.unwrap_or(title.follow) && profile_id.is_some();
+    if profile_id.is_none() && (change.never_upgrade.is_none() || change.follow == Some(true)) {
         return Err(StoreError::Conflict(format!(
             "title {id} has no Profile; give profile_id"
         )));
     }
-    let follow = change.follow.unwrap_or(title.follow);
     transaction.execute(
-        "UPDATE title SET profile_id = ?2, follow = ?3 WHERE id = ?1",
-        (id, profile_id.as_ref().map(ProfileId::as_str), follow),
+        "UPDATE title SET profile_id = ?2, follow = ?3, never_upgrade = ?4 WHERE id = ?1",
+        (
+            id,
+            profile_id.as_ref().map(ProfileId::as_str),
+            follow,
+            never_upgrade,
+        ),
     )?;
     if let Some(want_id) = held_by(transaction, id, None)? {
         let mut scope = get(transaction, &want_id)?.scope;
@@ -1328,13 +1352,14 @@ pub struct TitleFilter {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TitleSummary {
     pub title: Title,
-    /// Parts out and not `skipped`.
-    pub parts_wanted: u32,
+    /// Parts out and not `skipped`, whether a Want covers them or they are already in the
+    /// Library.
+    pub parts_out: u32,
     /// Of those, the ones in the Library.
     pub parts_available: u32,
-    /// Parts not out yet and not `skipped`; not in `parts_wanted`.
+    /// Parts not out yet and not `skipped`; not in `parts_out`.
     pub parts_unreleased: u32,
-    /// Of `parts_wanted`, the ones in `needs_help`.
+    /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
     /// 1 while a Want for it is open, else 0.
     pub want_count: u32,
@@ -1418,11 +1443,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_wanted: row.get(14)?,
-                parts_available: row.get(15)?,
-                parts_unreleased: row.get(16)?,
-                parts_needs_help: row.get(17)?,
-                want_count: row.get(18)?,
+                parts_out: row.get(15)?,
+                parts_available: row.get(16)?,
+                parts_unreleased: row.get(17)?,
+                parts_needs_help: row.get(18)?,
+                want_count: row.get(19)?,
                 downloads: Vec::new(),
             })
         },
@@ -1961,7 +1986,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The fourteen `TITLE_COLUMNS` from `first` on.
+/// The fifteen `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: row.get(first)?,
@@ -1992,6 +2017,7 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
         follow: row.get(first + 10)?,
         removed: row.get(first + 11)?,
         needs_pick: row.get(first + 12)?,
+        never_upgrade: row.get(first + 14)?,
         tags: {
             let text: String = row.get(first + 13)?;
             let mut tags: Vec<Tag> =
@@ -2014,7 +2040,7 @@ const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
      title.poster, title.aliases, title.profile_id, title.follow, title.removed_at IS NOT NULL,
      title.needs_pick, (SELECT json_group_array(tag) FROM title_tag
-         WHERE title_tag.title_id = title.id AND origin != 'removed')";
+         WHERE title_tag.title_id = title.id AND origin != 'removed'), title.never_upgrade";
 
 /// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
 fn select() -> String {
@@ -2480,6 +2506,7 @@ mod tests {
                 &TitleChange {
                     profile_id: None,
                     follow: Some(false),
+                    never_upgrade: None,
                 },
             )?;
             assert!(!unfollowed.follow);
@@ -2874,7 +2901,7 @@ mod tests {
         let show = &shows.titles[0];
         assert_eq!(
             (
-                show.parts_wanted,
+                show.parts_out,
                 show.parts_available,
                 show.parts_unreleased,
                 show.parts_needs_help,
@@ -2906,6 +2933,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
+            never_upgrade: false,
             follow: false,
             removed: false,
             needs_pick: false,
@@ -3008,6 +3036,38 @@ mod tests {
                 |row| row.get(0),
             )?;
             assert_eq!(dropped, 0, "the empty Title is gone");
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_want_clears_never_upgrade_on_the_title_it_moves_to() {
+        with_store("never-upgrade-merge", |connection| {
+            let bus = EventBus::default();
+            let (adopted, _) =
+                film_title(connection, "Dune", 2021, &ExternalIds::default())?.unwrap();
+            connection.execute(
+                "UPDATE title SET never_upgrade = 1 WHERE id = ?1",
+                [&adopted],
+            )?;
+            let mut undated = input();
+            undated.year = None;
+            let undated = add(connection, &bus, undated)?;
+            let matched = match_title(
+                connection,
+                &bus,
+                &undated.id,
+                &film_metadata("2021-11-23"),
+                TODAY,
+            )?;
+            assert_eq!(matched.title.id, adopted);
+            let title = title(connection, &adopted)?;
+            assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
+            assert!(
+                !title.never_upgrade,
+                "the Want's Profile is the newer choice"
+            );
             Ok(())
         })
         .await;

@@ -89,7 +89,16 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         bus.clone(),
         dir.path().join("config"),
     );
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, true).unwrap();
+    bowerbird_store::register(
+        &mut registry,
+        &store,
+        &bus,
+        &profiles,
+        &backups,
+        true,
+        &bowerbird_store::WantSettings::default().default_profile,
+    )
+    .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();

@@ -635,7 +635,7 @@ impl Engine {
         self.inner
             .store
             .call(move |c| {
-                match_attempt::record(c, &title_id, &reason, &candidates)?;
+                bowerbird_metadata::record_attempt(c, &title_id, &reason, &candidates)?;
                 if needs_pick {
                     want::mark_needs_pick(c, &bus, &want_id)?;
                 }
@@ -729,7 +729,9 @@ impl Engine {
                         let reason = error.to_string();
                         self.inner
                             .store
-                            .call(move |c| match_attempt::record(c, &title_id, &reason, &[]))
+                            .call(move |c| {
+                                bowerbird_metadata::record_attempt(c, &title_id, &reason, &[])
+                            })
                             .await?;
                         return Err(error);
                     }
@@ -737,24 +739,15 @@ impl Engine {
             }
             Err(unmatched) => unmatched,
         };
-        let NoMatch {
-            reason,
-            candidates,
-            needs_pick,
-        } = unmatched;
-        tracing::info!(%title_id, %reason, needs_pick, "adopted Title left unmatched");
+        tracing::info!(%title_id, reason = %unmatched.reason, needs_pick = unmatched.needs_pick,
+            "adopted Title left unmatched");
         let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
-                match_attempt::record(c, &title_id, &reason, &candidates)?;
-                if needs_pick {
-                    want::mark_adopted_needs_pick(c, &bus, &title_id)?;
-                }
-                Ok(())
+                bowerbird_metadata::leave_adopted_unmatched(c, &bus, &title_id, &unmatched)
             })
-            .await?;
-        Ok(())
+            .await
     }
 
     async fn refresh_shows(&self, now: i64) -> Result<(), StoreError> {

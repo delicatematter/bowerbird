@@ -9,6 +9,8 @@ use crate::profiles::{ProfileOrigin, Profiles};
 pub struct ProfileListOutput {
     /// By id.
     pub profiles: Vec<ProfileSummary>,
+    /// What want_add uses when given no Profile: the setting `wants.default_profile`.
+    pub default_profile_id: ProfileId,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -22,11 +24,15 @@ pub struct ProfileSummary {
 
 pub struct ProfileList {
     profiles: Profiles,
+    default_profile: ProfileId,
 }
 
 impl ProfileList {
-    pub(crate) fn new(profiles: Profiles) -> Self {
-        Self { profiles }
+    pub(crate) fn new(profiles: Profiles, default_profile: ProfileId) -> Self {
+        Self {
+            profiles,
+            default_profile,
+        }
     }
 }
 
@@ -51,6 +57,9 @@ impl Operation for ProfileList {
                 cutoff: profile.cutoff,
             })
             .collect();
-        Ok(ProfileListOutput { profiles })
+        Ok(ProfileListOutput {
+            profiles,
+            default_profile_id: self.default_profile.clone(),
+        })
     }
 }

@@ -73,7 +73,16 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         bus.clone(),
         dir.path().join("config"),
     );
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, true).unwrap();
+    bowerbird_store::register(
+        &mut registry,
+        &store,
+        &bus,
+        &profiles,
+        &backups,
+        true,
+        &bowerbird_store::WantSettings::default().default_profile,
+    )
+    .unwrap();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
     let (_jellyfin, jellyfin) = watch::channel(Arc::new(BTreeMap::new()));

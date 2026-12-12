@@ -71,3 +71,9 @@
 **Over:** making `"all"` mean seasons 1 and up with no way back but listing season 0; a Selection variant.
 **Because:** specials are mostly extras, and indexers rarely carry them, so a whole-show request kept them missing forever. A flag keeps `"all"` for the common case, and the old meaning is one field away.
 **Revisit if:** people ask for specials on most shows.
+
+### "Never upgrade" is a flag beside the Profile
+**Chose:** `title.never_upgrade`, set only while `profile_id` is NULL (a CHECK holds it); `title_set` sets and clears it, a Takeover sets it for unmonitored items in the Library, and any Profile given clears it.
+**Over:** a `profile_decided` flag that also marks a chosen Profile; a reserved Profile id meaning none.
+**Because:** a Title with a Profile is already safe from the adopted one, so the only state missing was "none, on purpose". A reserved id would leak into every place that compiles or lists Profiles.
+**Revisit if:** something must tell a Profile a person chose from one a scan gave.

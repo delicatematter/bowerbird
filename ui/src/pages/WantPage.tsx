@@ -172,13 +172,21 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
 }
 
-/** The Profiles to choose from, each with its Tiers in words; saves on change. */
+/** Stands for "never upgrade" among the Profile ids, which are config ids and cannot hold a space. */
+const NEVER = "never upgrade";
+
+/**
+ * The Profiles to choose from, each with its Tiers in words; saves on change. With `onNever`, a
+ * Title can also be set to never upgrade (`current` null then).
+ */
 export function ProfileChooser(props: {
   current: string | null;
   note: string;
   onChoose: (profileId: string) => Promise<unknown>;
+  onNever?: () => Promise<unknown>;
 }) {
-  const { current, note, onChoose } = props;
+  const { note, onChoose, onNever } = props;
+  const current = props.current ?? (onNever ? NEVER : null);
   const choices = useChoices();
   const action = useAction();
   const [picked, setPicked] = useState<string>();
@@ -189,7 +197,7 @@ export function ProfileChooser(props: {
   const shown = picked ?? current;
   const choose = (id: string) => {
     setPicked(id);
-    action.run(() => onChoose(id));
+    action.run(() => (id === NEVER && onNever ? onNever() : onChoose(id)));
   };
   return (
     <>
@@ -207,6 +215,19 @@ export function ProfileChooser(props: {
             <span className="choice-words">{profileWords(p)}</span>
           </label>
         ))}
+        {onNever && (
+          <label className={shown === NEVER ? "choice on" : "choice"}>
+            <input
+              type="radio"
+              name="profile"
+              disabled={action.pending}
+              checked={shown === NEVER}
+              onChange={() => choose(NEVER)}
+            />
+            <span className="choice-name">{NEVER}</span>
+            <span className="choice-words">Keep the files as they are; nothing replaces them.</span>
+          </label>
+        )}
       </div>
       <p className="muted">
         {note} <Link to="/profiles">What each Profile looks for</Link>

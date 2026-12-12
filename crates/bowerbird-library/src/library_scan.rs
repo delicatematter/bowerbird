@@ -2368,6 +2368,7 @@ mod tests {
                 let change = want::TitleChange {
                     profile_id: Some(ProfileId::new("uhd")),
                     follow: None,
+                    never_upgrade: None,
                 };
                 want::set_title(c, &EventBus::default(), &chosen, &change)
             })

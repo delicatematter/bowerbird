@@ -41,6 +41,10 @@ pub struct Title {
     /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
+    /// No Profile on purpose, set by a person or a Takeover: the Library's
+    /// `adopted_profile` passes it by.
+    #[serde(default)]
+    pub never_upgrade: bool,
     /// A show's newly announced episodes are wanted by themselves.
     #[serde(default)]
     pub follow: bool,

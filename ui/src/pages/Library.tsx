@@ -218,13 +218,13 @@ function DownloadingCard({ summary }: { summary: TitleSummary }) {
 }
 
 function Card({ summary }: { summary: TitleSummary }) {
-  const { title, parts_wanted: wanted, parts_available: available, downloads } = summary;
-  const ratio = wanted === 0 ? 0 : available / wanted;
-  // The share of wanted Parts the running Downloads have fetched so far.
+  const { title, parts_out: out, parts_available: available, downloads } = summary;
+  const ratio = out === 0 ? 0 : available / out;
+  // The share of the Parts out that the running Downloads have fetched so far.
   const fetching =
-    wanted === 0
+    out === 0
       ? 0
-      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / wanted;
+      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / out;
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -248,23 +248,23 @@ function Card({ summary }: { summary: TitleSummary }) {
 }
 
 function Completeness({ summary }: { summary: TitleSummary }) {
-  const { title, parts_wanted: wanted, parts_available: available, parts_unreleased: unreleased } = summary;
+  const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads);
-  if (wanted === 0 && unreleased === 0) {
+  if (out === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
     return <span className="card-state">{summary.want_count > 0 ? "Not matched yet" : "Not wanted"}</span>;
   }
   const help = summary.parts_needs_help;
   if (title.kind === "film") {
     if (help > 0) return <span className="card-state trouble">{PART_STATE_LABEL.needs_help}</span>;
-    const state = downloading ?? (wanted === 0 ? "Not out yet" : available >= wanted ? "In library" : "Missing");
+    const state = downloading ?? (out === 0 ? "Not out yet" : available >= out ? "In library" : "Missing");
     return <span className="card-state">{state}</span>;
   }
   return (
     <>
-      {wanted > 0 && (
+      {out > 0 && (
         <span className="card-state">
-          {available} of {wanted} {wanted === 1 ? "episode" : "episodes"}
+          {available} of {out} {out === 1 ? "episode" : "episodes"}
           {downloading && ` · ${downloading}`}
         </span>
       )}

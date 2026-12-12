@@ -319,6 +319,27 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     assert_eq!(listed["match_attempts"], json!([]), "{listed:#}");
 }
 
+/// #265: title_refresh, before the worker gets to it, records the attempt with the mark, so
+/// the On disk page has the candidates to pick from.
+#[tokio::test]
+async fn title_refresh_that_needs_a_pick_records_the_attempt() {
+    let h = Harness::new(1);
+    let engine = h.engine();
+    let registry = h.registry(&engine);
+    let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
+
+    let unpicked = call(&registry, "title_refresh", json!({"title_id": id})).await;
+    assert!(unpicked.unwrap_err().contains("Conflict"));
+
+    assert!(h.title(&id).await.needs_pick);
+    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
+        .await
+        .unwrap();
+    assert_eq!(picks["total"], 1, "{picks:#}");
+    let candidates = &picks["match_attempts"][0]["candidates"];
+    assert_eq!(candidates.as_array().map(Vec::len), Some(2), "{picks:#}");
+}
+
 /// The usual flow on a film the library already holds: title_search, then want_add with the
 /// chosen ids. The Want is matched even though the adopted Title was waiting for a pick.
 #[tokio::test]

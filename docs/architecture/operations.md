@@ -34,3 +34,15 @@
 **Chose:** a secret Operation input carries `#[schemars(extend("writeOnly" = true))]`; the CLI turns it into `--<input>-stdin` or `BOWERBIRD_<INPUT>` and refuses it in `--json`.
 **Over:** a core newtype for secret strings, or a list of names in the CLI.
 **Because:** `writeOnly` is standard JSON Schema, so agents reading REST and MCP schemas see the same mark the CLI acts on, with no new type. A flag would put the value in `ps` and shell history.
+
+### Search text is `name`, and only `name`
+**Chose:** `title_search` and `title_list` take the text to look for as `name`, the word `want_add` uses for the same thing; `query` is refused as an unknown field.
+**Over:** `query`, or accepting both.
+**Because:** an agent that searches and then adds passes the same field along. Two spellings for one input means two to document and test, and the schema stops saying which is right.
+**Revisit if:** a search operation gains free text that is not a Title's name.
+
+### `want_add` answers before the match
+**Chose:** `want_add` stores the Want and answers with the Title as given; the worker's match fills year, ids and Parts seconds later (`want_matched`), and the description says so.
+**Over:** looking the Title up inside `want_add` when the caller gives an id.
+**Because:** the store crate does not reach the metadata source, and a call that waits on TMDB fails when TMDB does. The UI already follows `want_add` with `want_match` when it has a `tmdb_id`.
+**Revisit if:** agents keep reading the answer as final.

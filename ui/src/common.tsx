@@ -214,12 +214,12 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
 }
 
 /** The Profiles a Want can name. */
-export function useChoices(): Loaded<{ profiles: ProfileSummary[] }> {
+export function useChoices(): Loaded<{ profiles: ProfileSummary[]; defaultProfileId: string }> {
   return useLoad(
     "profile_list",
     async () => {
-      const profiles = await call<ProfileListOutput>("profile_list");
-      return { profiles: profiles.profiles };
+      const listed = await call<ProfileListOutput>("profile_list");
+      return { profiles: listed.profiles, defaultProfileId: listed.default_profile_id };
     },
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );

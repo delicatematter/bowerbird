@@ -257,6 +257,9 @@ pub enum Event {
         by: String,
         /// Titles in the Library that got a Profile or follow choice.
         titles_set: u32,
+        /// Unmonitored Titles in the Library set to never upgrade.
+        #[serde(default)]
+        never_upgrade: u32,
         wants_added: u32,
         wants_changed: u32,
         unchanged: u32,
@@ -327,6 +330,7 @@ mod tests {
             poster: None,
             aliases: Vec::new(),
             profile_id: None,
+            never_upgrade: false,
             follow: false,
             removed: false,
             needs_pick: false,

@@ -552,6 +552,8 @@ export type LoggedEvent = {
   /** The Caller, as `Caller` displays. */
   by: string;
   name: "takeover_applied";
+  /** Unmonitored Titles in the Library set to never upgrade. */
+  never_upgrade: number;
   /** Unmonitored, or removed from the Library. */
   skipped: number;
   /** Every Title and Want it changed, so open pages can tell. */
@@ -1089,10 +1091,12 @@ export type Tag = string;
 export type TagOrigin = "classifier" | "added" | "removed";
 
 /** What applying does to one item. */
-export type TakeoverAction = "unmonitored" | "removed" | "no_ids" | "unchanged" | "title_set" | "want_add" | "want_change";
+export type TakeoverAction = "unmonitored" | "never_upgrade" | "removed" | "no_ids" | "unchanged" | "title_set" | "want_add" | "want_change";
 
 /** What a Takeover did, or for a plan would do. */
 export type TakeoverCounts = {
+  /** Unmonitored Titles in the Library set to never upgrade. */
+  never_upgrade: number;
   /** Unmonitored, removed or without ids. */
   skipped: number;
   titles_set: number;
@@ -1106,11 +1110,14 @@ export type TakeoverItem = {
   action: TakeoverAction;
   ids: ExternalIds;
   kind: Kind;
-  /** Monitored Parts not in the Library: a film's 1 or 0, a show's episodes. */
+  /**
+   * Monitored Parts not in the Library: a film's 1 or 0, a show's episodes. 0 when
+   * unmonitored.
+   */
   missing: number;
   monitored: boolean;
   name: string;
-  /** The Bowerbird Profile it maps to; none for an unmonitored item without a mapping. */
+  /** The Bowerbird Profile it maps to; none for an unmonitored item. */
   profile_id: string | null;
   /** The source's quality profile. */
   quality_profile: string;
@@ -1152,6 +1159,11 @@ export type Title = {
    * them: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
+  /**
+   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * `adopted_profile` passes it by.
+   */
+  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1206,12 +1218,15 @@ export type TitleSummary = {
   downloads: DownloadProgress[];
   /** Of those, the ones in the Library. */
   parts_available: number;
-  /** Of `parts_wanted`, the ones in `needs_help`. */
+  /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
-  /** Parts not out yet and not `skipped`; not in `parts_wanted`. */
+  /**
+   * Parts out and not `skipped`, whether a Want covers them or they are already in the
+   * Library.
+   */
+  parts_out: number;
+  /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
-  /** Parts out and not `skipped`. */
-  parts_wanted: number;
   title: Title;
   /** 1 while a Want for it is open, else 0. */
   want_count: number;
@@ -1497,6 +1512,8 @@ export type ProfileCheckOutput = {
 };
 
 export type ProfileListOutput = {
+  /** What want_add uses when given no Profile: the setting `wants.default_profile`. */
+  default_profile_id: string;
   /** By id. */
   profiles: ProfileSummary[];
 };
@@ -1598,6 +1615,11 @@ export type TagAddOutput = {
    * them: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
+  /**
+   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * `adopted_profile` passes it by.
+   */
+  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1638,6 +1660,11 @@ export type TagRemoveOutput = {
    * them: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
+  /**
+   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * `adopted_profile` passes it by.
+   */
+  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1734,6 +1761,11 @@ export type TitleSetOutput = {
    * them: nothing matches it on its own until someone picks one.
    */
   needs_pick: boolean;
+  /**
+   * No Profile on purpose, set by a person or a Takeover: the Library's
+   * `adopted_profile` passes it by.
+   */
+  never_upgrade: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -2244,6 +2276,7 @@ export type TitleRemoveInput = {
 export type TitleSearchInput = {
   /** `film`, or a show: `series`, `daily_show`, `anime`. */
   kind: Kind;
+  /** The Title's name, or part of it. */
   name: string;
   year?: number | null;
 };
@@ -2251,6 +2284,11 @@ export type TitleSearchInput = {
 export type TitleSetInput = {
   /** A show only: want newly announced episodes by themselves. */
   follow?: boolean | null;
+  /**
+   * True: no Profile on purpose, so it is never upgraded and no scan gives it the
+   * Library's `adopted_profile`. False clears that. Not with `profile_id`.
+   */
+  never_upgrade?: boolean | null;
   /** The Profile upgrades and new episodes are looked for with. */
   profile_id?: string | null;
   title_id: string;
@@ -2303,7 +2341,11 @@ export type WantAddInput = {
   kind: Kind;
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
-  profile_id: string;
+  /**
+   * Default: the setting `wants.default_profile` (`any` unless changed); profile_list
+   * names it.
+   */
+  profile_id?: string | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A film takes
    * only "all".

@@ -65,3 +65,9 @@
 **Over:** re-deriving states from the new dates, or deleting dropped episodes.
 **Because:** a known Part may be mid-Job or in the Library; `mark_out` already flips `unreleased` once a date passes. A dropped episode may still have a file.
 **Revisit if:** postponed episodes sit in `missing` long enough to waste Searches, or the File cache (`cache_hours`, 24 by default) makes a moved air date or new episode arrive too late.
+
+### The metadata crate writes `match_attempt`
+**Chose:** `bowerbird_metadata::record_attempt` inserts into the engine's `match_attempt` table; clearing, reading and the migration stay in the engine.
+**Over:** keeping the writer in the engine.
+**Because:** `title_refresh` (metadata) records misses too, and the engine depends on metadata, not the reverse. A manual refresh that misses counts as an attempt, so it lengthens the worker's backoff for that Title.
+**Revisit if:** another crate needs to write the table, or the backoff should count only the worker's tries.

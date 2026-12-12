@@ -91,14 +91,27 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
         &scripts,
     );
-    bowerbird_rules::register(&mut registry, &profiles)?;
+    let wants: bowerbird_store::WantSettings = settings.section()?;
+    // Caught here rather than at the first want_add without a Profile.
+    if let Err(error) = profiles.get(&wants.default_profile) {
+        anyhow::bail!("wants.default_profile: {}", error.message);
+    }
+    bowerbird_rules::register(&mut registry, &profiles, &wants.default_profile)?;
     let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     // Adopted Titles never queue the metadata source's limit past what it allows.
     let metadata_limit = http.rate_limit(&RateLimitKey::tmdb()).per_minute.max(1);
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let shadow = engine_settings.shadow;
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, shadow)?;
+    bowerbird_store::register(
+        &mut registry,
+        &store,
+        &bus,
+        &profiles,
+        &backups,
+        shadow,
+        &wants.default_profile,
+    )?;
     bowerbird_takeover::register(
         &mut registry,
         settings.section()?,
@@ -135,7 +148,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let engine = Engine::new(
         engine_settings,
         download_settings,
-        settings.section()?,
+        wants,
         indexer_settings,
         store.clone(),
         bus.clone(),

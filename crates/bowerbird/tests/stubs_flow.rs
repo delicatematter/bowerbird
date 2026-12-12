@@ -1067,7 +1067,7 @@ async fn episodes_carry_their_names() {
     let summary = &listed["titles"][0];
     assert_eq!(
         (
-            summary["parts_wanted"].clone(),
+            summary["parts_out"].clone(),
             summary["parts_available"].clone()
         ),
         (json!(7), json!(7)),
@@ -1638,6 +1638,16 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         "<movie><tmdbid>603</tmdbid></movie>",
     )
     .unwrap();
+    // Unmonitored in Radarr: kept as it is, never upgraded.
+    let gump = bowerbird.dir.join("films").join("Forrest Gump (1994)");
+    std::fs::create_dir_all(&gump).unwrap();
+    let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(8520), 1280, 720);
+    std::fs::write(gump.join("Forrest Gump (1994).mkv"), film).unwrap();
+    std::fs::write(
+        gump.join("Forrest Gump (1994).nfo"),
+        "<movie><tmdbid>13</tmdbid></movie>",
+    )
+    .unwrap();
     bowerbird.call("library_scan", json!({})).await;
 
     let input = json!({"profiles": {"HD-1080p": "1080p", "Ultra-HD": "1080p"},
@@ -1652,15 +1662,24 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
     };
     assert_eq!(action(&plan, "The Matrix"), "title_set", "{plan:#}");
     assert_eq!(action(&plan, "Toy Story"), "want_add");
-    assert_eq!(action(&plan, "Forrest Gump"), "unmonitored");
+    assert_eq!(action(&plan, "Forrest Gump"), "never_upgrade");
     assert_eq!(action(&plan, "Game of Thrones"), "want_add");
     assert_eq!(action(&plan, "Stranger Things"), "unmonitored");
+    let unmonitored: Vec<&Value> = plan["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["monitored"] == false)
+        .map(|item| &item["missing"])
+        .collect();
+    assert!(unmonitored.iter().all(|missing| **missing == 0), "{plan:#}");
     assert_eq!(plan["applied"], false);
     let wants = bowerbird.call("want_list", json!({})).await;
     assert_eq!(wants["wants"], json!([]), "a plan changes nothing");
 
     let applied = bowerbird.call("takeover", input.clone()).await;
     assert_eq!(applied["counts"]["titles_set"], 1, "{applied:#}");
+    assert_eq!(applied["counts"]["never_upgrade"], 1, "{applied:#}");
     // Fight Club, Toy Story and Up; Breaking Bad, Game of Thrones and Severance.
     assert_eq!(applied["counts"]["wants_added"], 6, "{applied:#}");
     let matrix = applied["items"]
@@ -1704,6 +1723,92 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         runs["events"].as_array().unwrap().len(),
         1,
         "one Event a run that changed something"
+    );
+
+    // #270: the Library's adopted_profile passes by what a Takeover decided, and reaches
+    // a Title once nobody's decision is on it.
+    let started = Instant::now();
+    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
+        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let library = bowerbird
+        .call("config_get", json!({"kind": "library", "id": "library"}))
+        .await;
+    let mut item = library["item"].clone();
+    item["adopted_profile"] = json!("1080p");
+    bowerbird
+        .config_apply(json!([{"kind": "library", "id": "library", "item": item}]))
+        .await;
+    bowerbird.call("library_scan", json!({})).await;
+    let listed = bowerbird
+        .call("title_list", json!({"name": "Forrest Gump"}))
+        .await;
+    let gump = &listed["titles"][0]["title"];
+    assert_eq!(
+        (&gump["profile_id"], &gump["never_upgrade"]),
+        (&Value::Null, &json!(true)),
+        "{listed:#}"
+    );
+    let gump_id = gump["id"].clone();
+    let cleared = bowerbird
+        .call(
+            "title_set",
+            json!({"title_id": gump_id, "never_upgrade": false}),
+        )
+        .await;
+    assert_eq!(cleared["never_upgrade"], false, "{cleared:#}");
+    bowerbird.call("library_scan", json!({})).await;
+    let title = bowerbird
+        .call("title_get", json!({"title_id": gump_id}))
+        .await;
+    assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
+    let never = bowerbird
+        .call(
+            "title_set",
+            json!({"title_id": gump_id, "never_upgrade": true}),
+        )
+        .await;
+    assert_eq!(
+        (&never["profile_id"], &never["never_upgrade"]),
+        (&Value::Null, &json!(true)),
+        "{never:#}"
+    );
+}
+
+/// #264: an agent adds a film by its name alone, and title_list's numbers agree once it
+/// is in the Library.
+#[tokio::test]
+async fn a_film_added_by_name_alone_takes_the_default_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let profiles = bowerbird.call("profile_list", json!({})).await;
+    assert_eq!(profiles["default_profile_id"], "any");
+    let query = bowerbird
+        .http
+        .post(format!("{}/api/v1/operations/title_search", bowerbird.url))
+        .bearer_auth(SEED_TOKEN)
+        .json(&json!({"kind": "film", "query": "Up"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(query.status(), 422, "one word for it: name");
+
+    let want = bowerbird
+        .call("want_add", json!({"kind": "film", "name": "Up"}))
+        .await;
+    assert_eq!(want["profile_id"], "any", "{want:#}");
+    bowerbird.placed(&want["id"]).await;
+    let listed = bowerbird.call("title_list", json!({"name": "Up"})).await;
+    let summary = &listed["titles"][0];
+    assert_eq!(
+        (
+            &summary["parts_out"],
+            &summary["parts_available"],
+            &summary["want_count"]
+        ),
+        (&json!(1), &json!(1), &json!(0)),
+        "{listed:#}"
     );
 }
 

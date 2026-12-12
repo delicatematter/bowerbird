@@ -55,8 +55,11 @@ impl ProfileMap {
 bowerbird_core::text_enum! {
     /// What applying does to one item.
     pub enum TakeoverAction ("takeover action") {
-        /// Not monitored: left alone.
+        /// Not monitored and not in the Library, or wanted here: left alone.
         Unmonitored = "unmonitored",
+        /// Not monitored and in the Library: its Title is set to never upgrade, so no
+        /// scan's `adopted_profile` starts upgrading it.
+        NeverUpgrade = "never_upgrade",
         /// Its Title was removed from the Library: left out, as a person chose.
         Removed = "removed",
         /// No TMDB, TVDB or IMDb id to match it by, and never by name.
@@ -83,13 +86,14 @@ pub struct TakeoverItem {
     pub monitored: bool,
     /// The source's quality profile.
     pub quality_profile: String,
-    /// The Bowerbird Profile it maps to; none for an unmonitored item without a mapping.
+    /// The Bowerbird Profile it maps to; none for an unmonitored item.
     pub profile_id: Option<ProfileId>,
     /// A show's monitored seasons and episodes; `future` is whether new ones are followed.
     pub scope: Option<Scope>,
     /// The Title in the Library with one of its ids.
     pub title_id: Option<TitleId>,
-    /// Monitored Parts not in the Library: a film's 1 or 0, a show's episodes.
+    /// Monitored Parts not in the Library: a film's 1 or 0, a show's episodes. 0 when
+    /// unmonitored.
     pub missing: u32,
     pub action: TakeoverAction,
 }
@@ -98,6 +102,8 @@ pub struct TakeoverItem {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TakeoverCounts {
     pub titles_set: u32,
+    /// Unmonitored Titles in the Library set to never upgrade.
+    pub never_upgrade: u32,
     pub wants_added: u32,
     pub wants_changed: u32,
     pub unchanged: u32,
@@ -111,6 +117,7 @@ impl TakeoverCounts {
         for item in items {
             let count = match item.action {
                 TakeoverAction::TitleSet => &mut counts.titles_set,
+                TakeoverAction::NeverUpgrade => &mut counts.never_upgrade,
                 TakeoverAction::WantAdd => &mut counts.wants_added,
                 TakeoverAction::WantChange => &mut counts.wants_changed,
                 TakeoverAction::Unchanged => &mut counts.unchanged,
@@ -149,6 +156,17 @@ pub fn takeover(
     let mut want_ids = Vec::new();
     let mut logged = Vec::new();
     for ((_, item), plan) in items.iter().zip(&planned) {
+        if plan.action == TakeoverAction::NeverUpgrade {
+            if let Some(title_id) = &plan.title_id {
+                let change = TitleChange {
+                    never_upgrade: Some(true),
+                    ..TitleChange::default()
+                };
+                want::set_title_in(&transaction, title_id, &change)?;
+                title_ids.push(title_id.clone());
+            }
+            continue;
+        }
         let Some(profile_id) = plan.profile_id.clone() else {
             continue;
         };
@@ -160,6 +178,7 @@ pub fn takeover(
                 let change = TitleChange {
                     profile_id: Some(profile_id),
                     follow: item.show.as_ref().map(|show| show.follow),
+                    never_upgrade: None,
                 };
                 want::set_title_in(&transaction, title_id, &change)?;
                 title_ids.push(title_id.clone());
@@ -182,6 +201,7 @@ pub fn takeover(
                 want_ids.push(asked.want_id);
             }
             TakeoverAction::Unmonitored
+            | TakeoverAction::NeverUpgrade
             | TakeoverAction::Removed
             | TakeoverAction::NoIds
             | TakeoverAction::Unchanged => {}
@@ -191,6 +211,7 @@ pub fn takeover(
         let event = Event::TakeoverApplied {
             by: by.to_owned(),
             titles_set: counts.titles_set,
+            never_upgrade: counts.never_upgrade,
             wants_added: counts.wants_added,
             wants_changed: counts.wants_changed,
             unchanged: counts.unchanged,
@@ -231,7 +252,10 @@ fn plan(
         ids: ids.clone(),
         monitored: item.monitored,
         quality_profile: item.quality_profile.clone(),
-        profile_id: map.get(&item.quality_profile).cloned(),
+        profile_id: item
+            .monitored
+            .then(|| map.get(&item.quality_profile).cloned())
+            .flatten(),
         scope: scope.clone(),
         title_id: found.as_ref().map(|title| title.id.clone()),
         missing: 0,
@@ -239,10 +263,14 @@ fn plan(
     };
     let wanted = item.show.as_ref().map(ShowMonitoring::monitored_parts);
     let Some(title) = found else {
+        if !item.monitored {
+            planned.action = TakeoverAction::Unmonitored;
+            return Ok(planned);
+        }
         planned.missing = wanted.map_or(1, |parts| count(parts.len()));
         let follow = scope.as_ref().is_some_and(|scope| scope.future);
         // A monitored show with every season unmonitored and nothing to follow asks nothing.
-        planned.action = if !item.monitored || (planned.missing == 0 && !follow) {
+        planned.action = if planned.missing == 0 && !follow {
             TakeoverAction::Unmonitored
         } else if has_ids {
             TakeoverAction::WantAdd
@@ -251,6 +279,16 @@ fn plan(
         };
         return Ok(planned);
     };
+    if !item.monitored {
+        let open = want::of_title(connection, &title.id)?;
+        planned.action = match open {
+            _ if title.removed => TakeoverAction::Removed,
+            Some(_) => TakeoverAction::Unmonitored,
+            None if title.never_upgrade => TakeoverAction::Unchanged,
+            None => TakeoverAction::NeverUpgrade,
+        };
+        return Ok(planned);
+    }
     let available: BTreeSet<Option<PartNumber>> = want::parts(connection, &title.id)?
         .into_iter()
         .filter(|part| part.state == PartState::Available)
@@ -271,10 +309,6 @@ fn plan(
                 .count(),
         ),
     };
-    if !item.monitored {
-        planned.action = TakeoverAction::Unmonitored;
-        return Ok(planned);
-    }
     if title.removed {
         planned.action = TakeoverAction::Removed;
         return Ok(planned);

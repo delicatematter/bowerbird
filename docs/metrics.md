@@ -21,7 +21,7 @@
 | `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
 | `bowerbird_indexer_failing` | `indexer` | Is it turning down Release links (Indexer failing)? |
 | `bowerbird_indexer_gap_open` | `indexer` | Is the comb catching up after a missed stretch of Feed? |
-| `bowerbird_indexer_releases_seen_total`, `bowerbird_indexer_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? |
+| `bowerbird_feed_releases_seen_total`, `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? New Releases each Feed poll read, and of those the ones that started a Job. A Release a search found counts in neither. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_tmdb_rate_limit_waits_total` | | Are we queuing on, or paused by, a rate limit? |

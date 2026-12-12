@@ -132,6 +132,7 @@ fn explain(
         poster: None,
         aliases: Vec::new(),
         profile_id: None,
+        never_upgrade: false,
         follow: false,
         removed: false,
         needs_pick: false,

@@ -15,6 +15,8 @@ CREATE TABLE title (
     aliases TEXT,
     -- Set by a Want and kept after it; NULL for a Title only adopted from disk.
     profile_id TEXT,
+    -- No Profile on purpose: a scan's adopted_profile passes it by.
+    never_upgrade INTEGER NOT NULL DEFAULT 0 CHECK (never_upgrade = 0 OR profile_id IS NULL),
     -- A show whose newly announced episodes get a Want by themselves.
     follow INTEGER NOT NULL DEFAULT 0,
     -- Taken out of the Library; a scan does not take its files in again.

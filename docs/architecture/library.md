@@ -127,10 +127,10 @@
 **Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.
 
 ### What the Library holds gets a Profile at each scan
-**Chose:** each scan gives `library.adopted_profile` (and `adopted_follow` to a show) to every matched Title with a live file and no Profile, from any Root, in its own transaction, one `title_changed` each.
+**Chose:** each scan gives `library.adopted_profile` (and `adopted_follow` to a show) to every matched Title with a live file, no Profile and no `never_upgrade`, from any Root, in its own transaction, one `title_changed` each.
 **Over:** setting it only when a Title is created; an operation that applies it to earlier ones.
-**Because:** one pass covers new and earlier Titles, and a Title with no Profile is one nobody chose for: `want_add`, `title_set` and a Takeover's monitored items always set one, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that profiles it. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Profile keeps it when the setting changes.
-**Revisit if:** a Takeover's unmonitored items must stay without a Profile: today a scan gives them the adopted one.
+**Because:** one pass covers new and earlier Titles, and a Title with no Profile and no `never_upgrade` is one nobody chose for: `want_add`, `title_set` and a Takeover set one or the other, so a person's choice is never replaced. An unmatched or `needs_pick` Title is known only by a name guessed from its folder, so a Release for another film could fit it and replace the person's file: it waits until matched, and the scan after that profiles it. The worker scans at startup, so a changed setting applies within one scan interval, or at once with `library_scan`. A Title the setting gave a Profile keeps it when the setting changes.
+**Revisit if:** people want a changed `adopted_profile` to reach Titles an earlier one gave a Profile.
 
 ### A film in numbered pieces is one film with several files
 **Chose:** in a film folder, when the largest video is one of a set named alike but for one `cd`/`disc`/`dvd`/`part`/`pt` number, numbered 1 to n with none missing, every piece is a media file of the film's one Part (`piece` 1..n); Decide weighs their summed size, and an upgrade retires every live file of the Part.

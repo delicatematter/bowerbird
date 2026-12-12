@@ -86,7 +86,8 @@ impl Operation for Takeover {
         Library by its TMDB, TVDB or IMDb id: one already there gets the Profile its quality \
         profile maps to (and a show its follow choice), so upgrades run for what is on disk; \
         one with a monitored film or episode missing gets a Want with the monitored seasons \
-        and episodes as its Scope. New Wants are searched at the worker's usual pace. Running \
+        and episodes as its Scope. An unmonitored one already in the Library is set to \
+        never upgrade. New Wants are searched at the worker's usual pace. Running \
         it again changes only what differs. Call with plan: true first to show the person \
         each item and what would happen.";
     type Input = TakeoverInput;

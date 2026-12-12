@@ -194,9 +194,9 @@ impl Engine {
             })
             .await?;
         let indexer = id.to_string();
-        metrics::counter!("bowerbird_indexer_releases_seen_total", "indexer" => indexer.clone())
+        metrics::counter!("bowerbird_feed_releases_seen_total", "indexer" => indexer.clone())
             .increment(seen_count);
-        metrics::counter!("bowerbird_indexer_releases_matched_total", "indexer" => indexer)
+        metrics::counter!("bowerbird_feed_releases_matched_total", "indexer" => indexer)
             .increment(matched_count);
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);

@@ -1,5 +1,5 @@
-//! Match attempt rows: why the worker left a Title unmatched, a pending Want's or one a
-//! scan adopted, for an agent.
+//! Match attempt rows: the last failed try to match a Title, by the worker or
+//! `title_refresh`, a pending Want's or one a scan adopted, for an agent.
 
 use std::collections::HashMap;
 
@@ -11,9 +11,6 @@ use bowerbird_store::StoreError;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
-
-/// Enough for an agent to pick from; more is noise.
-const MAX_CANDIDATES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct MatchAttempt {
@@ -57,24 +54,6 @@ pub(crate) struct Tried {
     pub attempts: u32,
     /// Unix seconds.
     pub attempted_at: i64,
-}
-
-pub(crate) fn record(
-    connection: &Connection,
-    title_id: &TitleId,
-    reason: &str,
-    candidates: &[TitleMetadata],
-) -> Result<(), StoreError> {
-    let candidates = &candidates[..candidates.len().min(MAX_CANDIDATES)];
-    connection.execute(
-        "INSERT INTO match_attempt (title_id, attempts, reason, candidates)
-         VALUES (?1, 1, ?2, ?3)
-         ON CONFLICT (title_id) DO UPDATE SET attempts = attempts + 1,
-             reason = excluded.reason, candidates = excluded.candidates,
-             attempted_at = excluded.attempted_at",
-        (&title_id, reason, serde_json::to_string(candidates)?),
-    )?;
-    Ok(())
 }
 
 pub(crate) fn clear(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {

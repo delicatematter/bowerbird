@@ -18,6 +18,12 @@
 **Because:** a first run over a whole Radarr and Sonarr would flood the event log, every Sink and the Live stream with hundreds of Events saying one thing. The ids keep open pages current. A `want_fulfilled` a changed Want triggers is still logged: the log is where a fulfilled Want is kept.
 **Revisit if:** a Sink needs to act on each new Want.
 
+### Unmonitored means never upgrade
+**Chose:** an unmonitored item whose Title is in the Library, with no open Want, is set to `never_upgrade` (action `never_upgrade`); one not in the Library is left alone, and every unmonitored item reports `missing: 0`.
+**Over:** leaving such Titles without a Profile.
+**Because:** with `library.adopted_profile` set, the next scan would start upgrading what the person had frozen in Radarr or Sonarr. An open Want here is a newer choice than the source's, so it wins. A Profile alone does not: it may be the Adopted Profile this rule exists to undo, so a re-run drops one set by `title_set` too.
+**Revisit if:** people want an unmonitored item to map to a Profile after all.
+
 ### A removed Title stays removed
 **Chose:** an item whose Title a person removed is listed and skipped.
 **Over:** bringing it back, as `want_add` does.

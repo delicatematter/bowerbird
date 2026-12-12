@@ -117,10 +117,10 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List Titles by name, with how many of their Parts are \
-        out and wanted, how many of those are available, how many are not out yet, and the \
-        progress of their running Downloads. Titles adopted by library_scan are here without \
-        a Want.";
+    const DESCRIPTION: &'static str = "List Titles by name, or only those whose name contains \
+        `name`, with how many of their Parts are out, how many of those are available, how \
+        many are not out yet, and the progress of their running Downloads. Titles adopted by \
+        library_scan are here without a Want.";
     const READ_ONLY: bool = true;
     type Input = TitleListInput;
     type Output = TitleListOutput;

@@ -137,8 +137,8 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   // Pick one once they load, so a person who does not care never has to.
   useEffect(() => {
     if (choices.status !== "ready") return;
-    const { profiles } = choices.value;
-    setProfile((current) => current ?? profiles.find((p) => p.id === "1080p")?.id ?? profiles[0]?.id);
+    const { profiles, defaultProfileId } = choices.value;
+    setProfile((current) => current ?? profiles.find((p) => p.id === defaultProfileId)?.id ?? profiles[0]?.id);
   }, [choices.status]);
 
   const looked = lookup.status === "ready" ? lookup.value : undefined;

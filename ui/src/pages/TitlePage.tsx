@@ -175,15 +175,17 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       <section className="panel">
         <h2>Quality</h2>
-        {title.profile_id == null && (
+        {title.profile_id == null && !title.never_upgrade && (
           <p className="muted">
-            No Profile: it came from disk, so Bowerbird never upgrades it. Choosing one may start upgrades.
+            No Profile: it came from disk, so Bowerbird does not upgrade it until one is chosen here or the Library's
+            adopted Profile reaches it.
           </p>
         )}
         <ProfileChooser
-          current={title.profile_id}
+          current={title.never_upgrade ? null : (title.profile_id ?? "")}
           note="Changing it may start upgrades: a release in a better Tier replaces the file once it is in place."
           onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
+          onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
         />
         {show && <Follow title={title} />}
       </section>

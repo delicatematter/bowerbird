@@ -19,6 +19,7 @@ pub fn register(
     profiles: &Profiles,
     backups: &Backups,
     shadow: bool,
+    default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
     backup_operations::register(registry, backups)?;
     registry
@@ -26,6 +27,7 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
+            default_profile: default_profile.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -85,20 +87,17 @@ pub struct WantAddInput {
     /// only "all".
     #[serde(default)]
     pub scope: Scope,
-    pub profile_id: ProfileId,
+    /// Default: the setting `wants.default_profile` (`any` unless changed); profile_list
+    /// names it.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
 }
 
 pub struct WantAdd {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-}
-
-impl WantAdd {
-    /// A typo would otherwise surface only later, as a failed Job.
-    fn check_ids(&self, input: &WantAddInput) -> Result<(), OperationError> {
-        check_profile(&self.profiles, &input.profile_id)
-    }
+    default_profile: ProfileId,
 }
 
 impl Operation for WantAdd {
@@ -107,7 +106,9 @@ impl Operation for WantAdd {
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
         before) is reused; one with an open Want has that Want changed instead. Where its \
-        files go is the Placement script's choice, not the caller's.";
+        files go is the Placement script's choice, not the caller's. It answers at once: \
+        a Title not matched yet carries only what was given, and gets its year, ids and \
+        Parts with want_matched seconds later.";
     type Input = WantAddInput;
     type Output = Want;
 
@@ -118,14 +119,17 @@ impl Operation for WantAdd {
                 "name is empty",
             ));
         }
-        self.check_ids(&input)?;
+        let profile_id = input
+            .profile_id
+            .unwrap_or_else(|| self.default_profile.clone());
+        check_profile(&self.profiles, &profile_id)?;
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
             year: input.year,
             ids: input.ids,
             scope: input.scope,
-            profile_id: input.profile_id,
+            profile_id,
         };
         let bus = self.bus.clone();
         Ok(self
@@ -450,6 +454,10 @@ pub struct TitleSetInput {
     /// A show only: want newly announced episodes by themselves.
     #[serde(default)]
     pub follow: Option<bool>,
+    /// True: no Profile on purpose, so it is never upgraded and no scan gives it the
+    /// Library's `adopted_profile`. False clears that. Not with `profile_id`.
+    #[serde(default)]
+    pub never_upgrade: Option<bool>,
 }
 
 pub struct TitleSet {
@@ -461,19 +469,26 @@ pub struct TitleSet {
 impl Operation for TitleSet {
     const NAME: &'static str = "title_set";
     const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
-        the Library. A better Profile starts upgrades; a followed show gets a Want for each \
-        newly announced episode. Leave out what stays.";
+        the Library, or set it to never upgrade. A better Profile starts upgrades; a \
+        followed show gets a Want for each newly announced episode. Leave out what stays.";
     type Input = TitleSetInput;
     type Output = Title;
 
     async fn call(&self, _: CallContext, input: TitleSetInput) -> Result<Title, OperationError> {
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
+            if input.never_upgrade == Some(true) {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    "never_upgrade means no Profile; give one or the other",
+                ));
+            }
         }
         let bus = self.bus.clone();
         let change = want::TitleChange {
             profile_id: input.profile_id,
             follow: input.follow,
+            never_upgrade: input.never_upgrade,
         };
         Ok(self
             .store
