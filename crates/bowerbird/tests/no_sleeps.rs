@@ -1,7 +1,6 @@
 //! A test waits for a condition, never for a length of time: a sleep is too short on a
-//! loaded machine and too long everywhere else (#306). `bowerbird_stubs::wait::until` is
-//! the one wait; the worker's own pace is `Bowerbird::rounds` in stubs_flow.rs, and timers
-//! a test drives use a fake clock.
+//! loaded machine and too long everywhere else (#306). Poll the condition on an interval
+//! with a deadline, or drive timers with a fake clock.
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use std::fs;
@@ -63,7 +62,7 @@ fn no_test_sleeps() {
     }
     assert!(
         slept.is_empty(),
-        "wait with bowerbird_stubs::wait::until instead: {slept:#?}"
+        "wait for a condition or a fake clock instead: {slept:#?}"
     );
 }
 

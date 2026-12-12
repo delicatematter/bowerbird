@@ -4,8 +4,8 @@
 // Library and its filters, Wants, every Want and every Title page, a fulfilled Want's old
 // address, Activity with every Job's story open, every Warning, the search panel and the add
 // dialog. It also fails when a Title card's poster does not load. `--shots <dir>` saves each
-// page at every `--widths` width. Needs a playground with something in it; usage:
-// playground/README.md.
+// page at every `--widths` width. Needs a running Bowerbird with something in it, such as a
+// Local run (local/README.md).
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +16,6 @@ const { values: opts } = parseArgs({
   options: {
     url: { type: "string", default: "http://127.0.0.1:7979" },
     email: { type: "string", default: "root@root.local" },
-    // No default: the playground README gives its test password.
     password: { type: "string" },
     chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
     "debug-port": { type: "string", default: "9336" },
@@ -24,7 +23,7 @@ const { values: opts } = parseArgs({
     widths: { type: "string", default: "390" },
   },
 });
-if (!opts.password) throw new Error("--password: the playground README gives it");
+if (!opts.password) throw new Error("--password: the account's password");
 const BASE = opts.url.replace(/\/$/, "");
 const NARROW = 390;
 const WITHIN_MS = 20_000;

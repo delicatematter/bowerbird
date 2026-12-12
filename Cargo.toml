@@ -34,7 +34,6 @@ bowerbird-settings = { path = "crates/bowerbird-settings" }
 bowerbird-skyhook = { path = "crates/bowerbird-skyhook" }
 bowerbird-onboarding = { path = "crates/bowerbird-onboarding" }
 bowerbird-store = { path = "crates/bowerbird-store" }
-bowerbird-stubs = { path = "crates/bowerbird-stubs" }
 bowerbird-import = { path = "crates/bowerbird-import" }
 bowerbird-torznab = { path = "crates/bowerbird-torznab" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
@@ -70,7 +69,7 @@ rhai = { version = "1.27", default-features = false, features = ["std", "sync", 
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
 # Pure Rust, read-only DOM. Torznab feeds are small, so a tree is simpler than events.
 roxmltree = "0.21"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions", "trace"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "trace"] }
 rustix = { version = "1", features = ["fs"] }
 schemars = "1.2"
 # No default transport: it links native-tls (hard rule 1).

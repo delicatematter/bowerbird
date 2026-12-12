@@ -58,6 +58,7 @@
 **Over:** a CLI step before `serve`, or `token_add` taking a chosen value; for the Token alone, a hidden user to own it.
 **Because:** the playground image has no shell to run a step in, and its Token must be a known test value. A reference keeps settings free of secrets, and no operation ever accepts a Token's value. A hidden user would end setup, which the playground must show.
 **Revisit if:** a test needs more than one seeded user.
+**Since:** the playground is gone (#436) and nothing uses `auth.seed`; #453 removes it.
 
 ### OIDC by hand, ID token unsigned
 **Chose:** our own authorization code flow with PKCE (`oidc.rs`). We read the ID token's claims without checking its signature, then check issuer, audience, `azp`, expiry and nonce. The issuer must be https unless it is on loopback.

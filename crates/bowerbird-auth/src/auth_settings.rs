@@ -16,6 +16,7 @@ pub struct AuthSettings {
     /// can also be how setup ends.
     pub oidc: Option<OidcSettings>,
     /// A user, a Token, or both, made sure of at every start. For tests and scripts.
+    // #453: unused since #436.
     pub seed: Option<SeedSettings>,
 }
 

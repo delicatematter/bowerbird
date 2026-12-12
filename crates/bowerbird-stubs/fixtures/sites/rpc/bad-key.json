@@ -1,8 +1,0 @@
-{
-  "error": {
-    "code": -32001,
-    "message": "Invalid API Key"
-  },
-  "id": 7,
-  "jsonrpc": "2.0"
-}

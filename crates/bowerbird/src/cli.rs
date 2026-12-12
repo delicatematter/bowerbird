@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
-use bowerbird_core::date::PlaygroundClock;
 use bowerbird_core::{CallContext, Caller, OperationSpec, Registry};
 use bowerbird_observability::{Observability, ObservabilitySettings};
 use bowerbird_settings::{DEFAULT_FILE, Settings};
@@ -25,7 +24,6 @@ const SETTINGS: &str = "settings";
 const SET: &str = "set";
 const SETTINGS_ENV: &str = "BOWERBIRD_SETTINGS";
 const SETTINGS_SCHEMA: &str = "settings-schema";
-const PLAYGROUND_CLOCK: &str = "playground-clock";
 /// The Token `--server` calls send.
 const TOKEN_ENV: &str = "BOWERBIRD_TOKEN";
 /// Flags every operation subcommand already has, so no input property may become one.
@@ -39,10 +37,6 @@ pub async fn run() -> anyhow::Result<()> {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let (file, flags) = settings_args(&args);
-    // Before anything reads the time. Clap accepts the flag on `serve` alone.
-    if let Some(clock) = playground_clock(&args)? {
-        bowerbird_core::date::set_playground_clock(clock);
-    }
     // Claiming a section resolves its secrets, which reads files: all of it is blocking.
     let loaded =
         tokio::task::spawn_blocking(move || Loaded::new(Settings::load(file.as_deref(), &flags)?))
@@ -88,13 +82,6 @@ pub async fn run() -> anyhow::Result<()> {
     };
     match subcommand {
         SERVE => {
-            if let Some(clock) = bowerbird_core::date::playground_clock() {
-                tracing::warn!(
-                    rate = clock.rate,
-                    since = clock.since,
-                    "Playground clock: time runs fast; never for a real library"
-                );
-            }
             crate::serve::serve(
                 registry,
                 auth,
@@ -182,43 +169,6 @@ fn settings_args(args: &[String]) -> (Option<PathBuf>, Vec<String>) {
     (file, flags)
 }
 
-/// The first word after the binary that is not a global flag or its value.
-fn subcommand(args: &[String]) -> Option<&str> {
-    let mut args = args.iter().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.strip_prefix("--") {
-            Some(name) if name == SETTINGS || name == SET => {
-                args.next();
-            }
-            Some(_) => {}
-            None => return Some(arg),
-        }
-    }
-    None
-}
-
-/// Only on `serve`: any other subcommand would open the real store on the fast clock
-/// before clap refused the flag.
-fn playground_clock(args: &[String]) -> anyhow::Result<Option<PlaygroundClock>> {
-    let flag = format!("--{PLAYGROUND_CLOCK}");
-    if subcommand(args) != Some(SERVE) {
-        return Ok(None);
-    }
-    let mut args = args.iter().take_while(|arg| *arg != "--");
-    while let Some(arg) = args.next() {
-        let value = match arg.strip_prefix(&flag) {
-            Some("") => args.next().map(String::as_str),
-            Some(rest) if rest.starts_with('=') => rest.strip_prefix('='),
-            _ => continue,
-        };
-        let value = value.with_context(|| format!("{flag} takes RATE@SINCE"))?;
-        return Ok(Some(
-            value.parse().map_err(|error| anyhow!("{flag}: {error}"))?,
-        ));
-    }
-    Ok(None)
-}
-
 fn command(registry: &Registry) -> anyhow::Result<Command> {
     let mut command = Command::new("bowerbird")
         .version(env!("CARGO_PKG_VERSION"))
@@ -243,15 +193,7 @@ fn command(registry: &Registry) -> anyhow::Result<Command> {
                 .help("Override one setting, e.g. serve.listen=0.0.0.0:7979; wins over the file and BOWERBIRD_<SECTION>__<KEY>"),
         )
         .subcommand(
-            Command::new(SERVE)
-                .about("Serve REST and MCP over HTTP")
-                .arg(
-                    Arg::new(PLAYGROUND_CLOCK)
-                        .long(PLAYGROUND_CLOCK)
-                        .value_name("RATE@SINCE")
-                        .hide(true)
-                        .help("Playground only: time runs RATE times real time from SINCE (Unix seconds), SQL's included; give the Stubs the same"),
-                ),
+            Command::new(SERVE).about("Serve REST and MCP over HTTP"),
         )
         .subcommand(Command::new(MCP).about("Serve MCP over stdio"));
     for spec in registry.iter() {
@@ -432,29 +374,6 @@ mod tests {
         assert_eq!(flag_value(&json!({"type": "integer"}), "5"), json!(5));
         assert_eq!(flag_value(&json!({"type": "boolean"}), "true"), json!(true));
         assert_eq!(flag_value(&json!({}), "abc"), json!("abc"));
-    }
-
-    #[test]
-    fn the_playground_clock_flag_counts_on_serve_alone() {
-        let parse = |args: &[&str]| {
-            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-            playground_clock(&args).map(|clock| clock.map(|clock| clock.rate))
-        };
-        let on_serve = [
-            "bowerbird",
-            "--set",
-            "a=b",
-            "serve",
-            "--playground-clock=2@0",
-        ];
-        assert_eq!(parse(&on_serve).unwrap(), Some(2.0));
-        let spaced = ["bowerbird", "serve", "--playground-clock", "3@0"];
-        assert_eq!(parse(&spaced).unwrap(), Some(3.0));
-        let elsewhere = ["bowerbird", "mcp", "--playground-clock=2@0", "x"];
-        assert_eq!(parse(&elsewhere).unwrap(), None);
-        let longer = ["bowerbird", "serve", "--playground-clockX"];
-        assert_eq!(parse(&longer).unwrap(), None);
-        assert!(parse(&["bowerbird", "serve", "--playground-clock=0@0"]).is_err());
     }
 
     #[test]

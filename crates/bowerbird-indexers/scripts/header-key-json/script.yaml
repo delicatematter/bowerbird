@@ -1,4 +1,4 @@
-# A private tracker's JSON API with the key in a header. No Stub serves it; see
+# A private tracker's JSON API with the key in a header; see
 # docs/architecture/indexers.md. The Indexer's `url` is the site, e.g. https://tracker.example/
 #
 #   GET <url>api/v1/torrents?categories[]=5&categories[]=6&...&searchText=&index=0&limit=100

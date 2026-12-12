@@ -1,4 +1,0 @@
-url: http://127.0.0.1:7985
-# The stub takes any key.
-api_key: {env: JELLYFIN_API_KEY}
-batch_seconds: 5

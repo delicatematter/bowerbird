@@ -1,1 +1,0 @@
-Responses of the Stub sites (`docs/architecture/stubs.md`), recorded by `cargo test -p bowerbird-stubs --test sites -- --ignored` with the Feed held an hour after start; the address is rewritten to the Playground's `127.0.0.1:7981`. The keys are the Stubs' fixed test values.

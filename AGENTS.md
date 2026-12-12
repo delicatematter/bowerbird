@@ -6,7 +6,6 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 - Architecture notes: [`docs/architecture/`](docs/architecture/README.md)
 - Metrics and example alerts: [`docs/metrics.md`](docs/metrics.md)
 - Shadow run and cutover from Sonarr and Radarr: [`docs/shadow-run.md`](docs/shadow-run.md)
-- Rehearsing at full size on a generated catalogue: [`docs/rehearsal.md`](docs/rehearsal.md)
 - Which test holds each invariant and each statement of [#159](https://github.com/delicatematter/bowerbird/issues/159): [`docs/invariants-tests.md`](docs/invariants-tests.md)
 
 ## Hard rules
@@ -27,6 +26,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 - **A decision and its note move together.** The pull request that makes or reverses a decision updates the note.
 - **Speed first.** Small pull request, merge, repeat. Make the practical call instead of waiting.
 - **Tests only where they speed us up.** Parsing, and complex logic that is settled and will rarely change. No coverage target.
+- **How a change is checked.** CI on every pull request: fmt, deny, clippy, tests, static link. By hand: a Local run ([`local/`](local/README.md)), Bowerbird from source beside a real qBittorrent; what only it checks is listed in #456. No HTTP stand-in answers from code: a test's outside service serves fixture files, recorded, hand-written or synthetic, and the README beside them says which.
 - **One vocabulary.** [`docs/architecture/vocabulary.md`](docs/architecture/vocabulary.md) names every concept once. Reuse its terms; a new concept gets an entry in the same pull request, never a second name.
 - **Every pull request passes a cohesion review before it lands**: vocabulary, conventions and existing patterns, checked against the files above.
 - **Rust follows Google's best practices.** The [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) plus the few rules we enforce: [`docs/conventions/rust.md`](docs/conventions/rust.md).

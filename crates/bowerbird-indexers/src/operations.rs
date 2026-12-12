@@ -1,14 +1,13 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
-    Access, CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
-    Release, date,
+    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, Release,
+    date,
 };
 use bowerbird_http::{RateLimit, RateLimitKey};
-use bowerbird_torznab::{Capabilities, Fixture, Protocol, Torznab, parse_releases};
+use bowerbird_torznab::{Capabilities, Protocol, Torznab};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -91,16 +90,9 @@ impl Operation for IndexerList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerTestInput {
-    /// An Indexer from Config, searched live with `query`. Give this or `fixture`.
-    #[serde(default)]
-    pub indexer_id: Option<IndexerId>,
-    /// A recorded Torznab response, parsed as it would be from an Indexer; `query` is
-    /// ignored.
-    #[serde(default)]
-    pub fixture: Option<Fixture>,
-    /// What to search `indexer_id` for; required with it.
-    #[serde(default)]
-    pub query: Option<SearchQuery>,
+    /// An Indexer from Config, searched live.
+    pub indexer_id: IndexerId,
+    pub query: SearchQuery,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -122,7 +114,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config, or parse a recorded response, and return the Releases found, with the Listings a script's pages gave that the contract check dropped. The Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`.";
+    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config and return the Releases found, with the Listings a script's pages gave that the contract check dropped. The Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -132,64 +124,37 @@ impl Operation for IndexerTest {
         _: CallContext,
         input: IndexerTestInput,
     ) -> Result<IndexerTestOutput, OperationError> {
-        match (input.indexer_id, input.fixture, input.query) {
-            (None, Some(fixture), _) => {
-                // The fixtures' links carry this made-up key, so they show its marker.
-                let access = Access::default().with("api_key", "FIXTUREKEY");
-                let releases = parse_releases(
-                    fixture.body(),
-                    &IndexerId::new(fixture.as_str()),
-                    &BTreeMap::new(),
-                    &access,
-                )?;
-                Ok(IndexerTestOutput {
-                    capabilities: None,
-                    releases,
-                    dropped: Dropped::new(),
-                    listings: Vec::new(),
-                })
-            }
-            (Some(indexer_id), None, Some(query)) => {
-                let indexer = self.indexers.get(&indexer_id).ok_or_else(|| {
-                    OperationError::new(ErrorKind::NotFound, format!("no Indexer {indexer_id}"))
-                        .with_hint("config_list with kind indexer shows them")
-                })?;
-                if indexer.protocol == Protocol::Script {
-                    let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
-                    let searched = script.search_releases(&query).await?;
-                    return Ok(IndexerTestOutput {
-                        capabilities: None,
-                        releases: searched.releases,
-                        dropped: searched.dropped,
-                        listings: searched.listings,
-                    });
-                }
-                let torznab = Torznab::new(indexer_id, indexer, self.indexers.http().clone())?;
-                let capabilities = torznab
-                    .capabilities()
-                    .await
-                    .map_err(|e| torznab.redacted(e))?
-                    .clone();
-                let releases = torznab
-                    .releases(&query)
-                    .await
-                    .map_err(|e| torznab.redacted(e))?;
-                Ok(IndexerTestOutput {
-                    capabilities: Some(capabilities),
-                    releases,
-                    dropped: Dropped::new(),
-                    listings: Vec::new(),
-                })
-            }
-            (Some(_), None, None) => Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "a live search needs a query",
-            )),
-            _ => Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "give exactly one of indexer_id and fixture",
-            )),
+        let IndexerTestInput { indexer_id, query } = input;
+        let indexer = self.indexers.get(&indexer_id).ok_or_else(|| {
+            OperationError::new(ErrorKind::NotFound, format!("no Indexer {indexer_id}"))
+                .with_hint("config_list with kind indexer shows them")
+        })?;
+        if indexer.protocol == Protocol::Script {
+            let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
+            let searched = script.search_releases(&query).await?;
+            return Ok(IndexerTestOutput {
+                capabilities: None,
+                releases: searched.releases,
+                dropped: searched.dropped,
+                listings: searched.listings,
+            });
         }
+        let torznab = Torznab::new(indexer_id, indexer, self.indexers.http().clone())?;
+        let capabilities = torznab
+            .capabilities()
+            .await
+            .map_err(|e| torznab.redacted(e))?
+            .clone();
+        let releases = torznab
+            .releases(&query)
+            .await
+            .map_err(|e| torznab.redacted(e))?;
+        Ok(IndexerTestOutput {
+            capabilities: Some(capabilities),
+            releases,
+            dropped: Dropped::new(),
+            listings: Vec::new(),
+        })
     }
 }
 

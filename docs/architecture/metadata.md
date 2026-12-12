@@ -117,7 +117,7 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Using them is an interim choice (#363) until the approach to metadata is settled; Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows.
 
 ### Skyhook and Radarr's metadata service as interim sources
-**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. The Stubs serve both on the TMDB Stub's port.
+**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer.
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
 **Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided. Making Skyhook and Radarr the defaults would take: a default change in `MetadataSettings`, the credit line made the only one, and a test pass over TheTVDB genre Tags.
@@ -147,7 +147,7 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Us
 **Revisit if:** a source gives numbers for only some regular episodes, leaving the rest unfindable by number.
 
 ### Source answers recorded once, by hand
-**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. The Stubs embed them for titles their catalogue lacks.
+**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. Each crate's tests serve them back to its client.
 **Over:** a recording test like TMDB's `record.rs`.
 **Because:** neither service needs a key, and a recording test that runs again is a load on those services.
 **Revisit if:** the clients start reading a field the trim drops.

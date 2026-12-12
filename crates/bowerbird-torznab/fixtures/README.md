@@ -1,6 +1,6 @@
 # Fixtures
 
-Torznab responses for tests and `indexer_test`. Hand-written in the shape the named source emits, not copied: Prowlarr and Jackett are GPL. Hosts, ids and keys are made up.
+Torznab responses for tests. Hand-written in the shape the named source emits, not copied: Prowlarr and Jackett are GPL. Hosts, ids and keys are made up.
 
 | File | Shape of |
 |---|---|

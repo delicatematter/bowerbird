@@ -7,7 +7,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
@@ -1539,10 +1538,15 @@ fn verify_step(steps: &[StepResult]) -> (StepOutcome, &str) {
 
 #[tokio::test]
 async fn an_avi_sample_is_refused_like_a_matroska_one() {
-    let ninety = Duration::from_secs(90);
     let samples = [
-        ("dune.mkv", bowerbird_stubs::mkv::tiny(ninety, 1920, 1080)),
-        ("dune.avi", bowerbird_stubs::avi::tiny(ninety, 1920, 1080)),
+        (
+            "dune.mkv",
+            include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.mkv").to_vec(),
+        ),
+        (
+            "dune.avi",
+            include_bytes!("fixtures/synthetic/sample-1m30s-1920x1080.avi").to_vec(),
+        ),
     ];
     for (name, bytes) in samples {
         let (steps, cause, placed) = read_and_place(&[(name, bytes)], false).await;
@@ -1557,7 +1561,7 @@ async fn an_avi_sample_is_refused_like_a_matroska_one() {
         assert_eq!(cause.as_deref(), Some("verify"), "{name}");
         assert!(placed.is_empty(), "{name} was placed");
     }
-    let film = bowerbird_stubs::avi::tiny(Duration::from_secs(6720), 1920, 800);
+    let film = include_bytes!("fixtures/synthetic/film-1h52m-1920x800.avi").to_vec();
     let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;
     assert_eq!(
         verify_step(&steps),

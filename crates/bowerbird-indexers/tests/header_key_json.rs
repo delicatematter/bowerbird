@@ -184,14 +184,12 @@ async fn the_key_goes_in_a_header_on_every_call_and_never_into_a_link() {
 }
 
 #[test]
-fn the_playground_example_is_a_valid_indexer() {
+fn the_local_example_is_a_valid_indexer() {
     let dir = TempDir::new().unwrap();
     let key = dir.path().join("key");
     std::fs::write(&key, KEY).unwrap();
-    let yaml = include_str!("../../../playground/real-tracker.yaml.example").replace(
-        "~/.config/bowerbird-playground/secrets/tracker.apikey",
-        key.to_str().unwrap(),
-    );
+    let yaml = include_str!("../../../local/real-tracker.yaml.example")
+        .replace("/secrets/tracker.apikey", key.to_str().unwrap());
     let indexer: Indexer = serde_saphyr::from_str(&yaml).unwrap();
     let errors = indexer.validate();
     assert!(errors.is_empty(), "{errors:?}");

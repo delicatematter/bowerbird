@@ -28,7 +28,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 bowerbird-rules = { workspace = true, features = ["fake"] }
-bowerbird-stubs.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 

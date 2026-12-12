@@ -49,24 +49,14 @@
 **Because:** a header is one more thing a script author must know to declare, and when it is missing the key leaks, so it is not safe by default. Refusing bodies takes `indexer_response` away from the Indexers that need repair the most. Looking for a few fixed forms costs little and needs nobody to declare anything. A hash cannot be reversed, but filling only needs the value. Short values would match unrelated text in hex or base64.
 **Revisit if:** a site echoes a key under a transform not in the list (a keyed HMAC, a salt, uppercase hex, unpadded standard base64). Markers cannot see that. The fixtures check (a token that looks like a key) is the remaining net.
 
-### Built-in scripts, one per kind of site
-**Chose:** each Stub site gets a built-in script, written as the example to copy; `public-json` reads `/sites/public` rather than a shape of its own. A real tracker's wire shape gets one named for the shape (see Running against a real tracker).
-
-| Script | Site | Shows |
-|---|---|---|
-| `public-json` | `/sites/public`: JSON, magnets, no sign-in | the shortest whole script: ids or name, paging by `count`, `signed_out` on a 403 page |
-| `json-rpc-tracker` | `/sites/rpc`: JSON-RPC, API key | a key in a JSON body, torrents keyed by id sorted by `Time`, numbers as strings, offset paging, a 200 error mapped to `signed_out`, links stored without the key and `link_request` adding it |
-| `rss-passkey` | `/sites/rss`: RSS with the passkey in its path, JSON search | XML and JSON behind one `parse` by `state`, a passkey in every link kept as a marker, a search link built from the id, a 200 HTML page mapped to `signed_out`, a zone-less date |
-| `header-key-json` | none: a real tracker's wire shape, JSON with the key in a header | a repeated query parameter in the path, offset paging, a fixed-offset date, the key on the link only as a header |
-| `json-cookie` | `/sites/cookie`: JSON behind a pasted cookie | `sign_in: cookie`, a search by IMDb id in the text field, links built from the id and name, a 302 to the sign-in page mapped to `signed_out` |
-| `html-form` | `/sites/form`: HTML behind a form sign-in | `login` reading a hidden token, a wrong password, a second factor and a CAPTCHA told apart, HTML rows by selectors, paging by a Next link, a date in the site's own zone |
-
-**Over:** examples against made-up shapes no site serves, except a real wire shape that cannot be recorded here.
-**Because:** a script only proves itself against a site, and the flows need one per kind. Each Stub script's fixtures and `stubs_flow` case hold it to its site; a real-shape script is held only by its fixtures and a local test site (`tests/header_key_json.rs`).
-**Revisit if:** a real site of a kind none of these covers is added: its script becomes the example.
+### Built-in scripts only for real wire shapes ([#436](https://github.com/delicatematter/bowerbird/issues/436))
+**Chose:** a script is built in only when a real tracker speaks its shape: `header-key-json` (JSON, the key in a header) is the one. `json-cookie` and `html-form` (#429) were written against Stub sites and hold the only tests of Sign-in; #461 records them from a real tracker or moves them into the tests. `tests/script_protocol.rs` configures its own `public-json` against a site of its own to test the protocol.
+**Over:** one example script per made-up site shape.
+**Because:** a script for a shape no real site serves proves nothing about real sites, and every one was a site to keep in step. A real-shape script is held by its fixtures and a local test site (`tests/header_key_json.rs`).
+**Revisit if:** two real shapes share most of a script, so one built-in with options would be shorter.
 
 ### Fixtures are Site responses with the Listings they yield
-**Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash) that is not a Stub key. How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
+**Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash). How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
 **Over:** raw bodies beside hand-written expectations; checking keys by name.
 **Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand. A key can sit where no name gives it away (a path, a magnet's `tr=`), so the check goes by its look.
 **Revisit if:** a real site's ids look like keys; allow them by field, not by loosening the look.
@@ -84,7 +74,7 @@
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when an Indexer is failing, whatever its protocol
-**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("stubs: signed out since …"), reworded if the cause changes; one `indexer_failing` Event per cause; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
+**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; one `indexer_failing` Event per cause; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
 
 | Cause | Protocol | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
@@ -148,7 +138,7 @@
 ### A daily quota resets at 00:00 UTC and refuses at once
 **Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, caps, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used`, `left` and `resets_at`.
 **Over:** a rolling 24 hours; queueing the call until the reset.
-**Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule. Under a Playground clock the day follows that clock, so a soak sees resets. The per-minute bucket still runs in real time.
+**Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
 
 ### A Feed is a search with no query, paged back to a Cursor

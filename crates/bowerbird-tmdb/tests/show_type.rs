@@ -3,6 +3,8 @@
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
+mod replay;
+
 use std::sync::Arc;
 
 use bowerbird_cache::{CacheSettings, Caches};
@@ -20,10 +22,7 @@ struct Surface {
 }
 
 async fn surface() -> Surface {
-    let app = bowerbird_stubs::tmdb_fixtures::router(bowerbird_stubs::tmdb_fixtures::recorded());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/3", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await });
+    let url = replay::serve().await;
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("tmdb_key");
     std::fs::write(&key, "k3y\n").unwrap();

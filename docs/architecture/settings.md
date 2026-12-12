@@ -24,7 +24,7 @@
 ### Saved settings are a file in the data dir, over settings.yaml
 **Chose:** `settings_save` writes `settings.saved.yaml` under `paths.data_dir`; a start reads it after `settings.yaml` and before the environment and flags. A saved key wins over the file; a reset saves the default when the file sets the key; the Origin shows which.
 **Over:** rewriting `settings.yaml`; a table in the store.
-**Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, the playground's compose) and full of comments a rewrite would drop. The store opens only after settings load and its path is a setting, and `--help` and `--server` never open it. The data dir is the one volume that is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
+**Because:** `settings.yaml` is the deployment's, often mounted read-only (a ConfigMap, a compose bind mount) and full of comments a rewrite would drop. The store opens only after settings load and its path is a setting, and `--help` and `--server` never open it. The data dir is the one volume that is always writable. The cost: an operator editing `settings.yaml` does not see a saved value override it unless they read the Origin.
 **Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
 
 ### A save checks by building every section again

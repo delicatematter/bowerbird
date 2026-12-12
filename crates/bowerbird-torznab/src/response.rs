@@ -199,7 +199,7 @@ mod tests {
     fn every_fixture_keeps_its_release_ids() {
         let cases = [
             (
-                crate::Fixture::ProwlarrSearch,
+                include_str!("../fixtures/prowlarr_search.xml"),
                 vec![
                     "release_jf9PaLXpdqCcyuOqV",
                     "release_maEYHwlZBF7hdyC7r",
@@ -207,12 +207,12 @@ mod tests {
                 ],
             ),
             (
-                crate::Fixture::JackettSearch,
+                include_str!("../fixtures/jackett_search.xml"),
                 vec!["release_jBubm1s87vyidueqB", "release_98PgCpk2suv5JxLHH"],
             ),
         ];
         for (fixture, pinned) in cases {
-            let ids: Vec<String> = releases(fixture.body(), &BTreeMap::new())
+            let ids: Vec<String> = releases(fixture, &BTreeMap::new())
                 .into_iter()
                 .map(|release| release.id.to_string())
                 .collect();

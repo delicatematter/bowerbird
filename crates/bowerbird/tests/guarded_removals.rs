@@ -17,8 +17,6 @@ const GUARDS: &[&str] = &[
     "crates/bowerbird-core/src/confined.rs",
     // The rename into the Library, after the Guard's `destination`, and hardlinking.
     "crates/bowerbird-placer/src/placement.rs",
-    // Not the product: stands in for qBittorrent deleting its own files.
-    "crates/bowerbird-stubs/src/qbittorrent.rs",
 ];
 
 const REFUSED: &[&str] = &[

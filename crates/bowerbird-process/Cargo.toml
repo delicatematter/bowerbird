@@ -18,7 +18,6 @@ tracing.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
-bowerbird-stubs.workspace = true
 tempfile.workspace = true
 
 [lints]

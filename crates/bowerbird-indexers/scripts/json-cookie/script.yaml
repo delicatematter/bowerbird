@@ -1,5 +1,5 @@
-# A private tracker that takes a cookie pasted from a browser and answers JSON, e.g.
-# http://127.0.0.1:7981/sites/cookie/ on the Stubs. The Indexer gives the whole Cookie
+# A private tracker that takes a cookie pasted from a browser and answers JSON (#461:
+# written against a deleted Stub site). The Indexer gives the whole Cookie
 # header as `access.cookie`; Bowerbird sends it and the script never sees it.
 #
 #   GET t.json?q=<text or IMDb id>&cats=11|7,14

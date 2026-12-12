@@ -1,47 +1,31 @@
 #!/usr/bin/env node
-// Times every page in headless Chrome over the DevTools protocol: how long until it shows
-// content (no "Loading…", no call outstanding), how many calls it made and how many bytes
-// they brought. `--watch-seconds N` then stays on the Library for N seconds and counts the
-// calls its live updates make. Usage: docs/rehearsal.md.
+// Every page of a running Bowerbird in headless Chrome, at 390 px wide: fails on a console
+// error, an uncaught exception or a page wider than the viewport. Holds on any live
+// instance, so it changes nothing there.
+//
+//   BOWERBIRD_URL=http://127.0.0.1:7979 BOWERBIRD_EMAIL=… BOWERBIRD_PASSWORD=… node ui/scripts/pages.mjs
+//
+// Signs in with a user's email and password. `--page /titles/title_…` adds a page.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values: opts } = parseArgs({
   options: {
-    url: { type: "string", default: "http://127.0.0.1:7979" },
-    email: { type: "string", default: "root@root.local" },
-    // No default: the playground README gives its test password.
-    password: { type: "string" },
     chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
     "debug-port": { type: "string", default: "9334" },
-    // Extra paths, e.g. a Title page: /titles/title_…
     page: { type: "string", multiple: true, default: [] },
-    "watch-seconds": { type: "string", default: "0" },
-    "limit-ms": { type: "string", default: "500" },
   },
 });
-if (!opts.password) throw new Error("--password: the playground README gives it");
-const BASE = opts.url.replace(/\/$/, "");
-const PAGES = [
-  "/",
-  "/wants",
-  "/activity",
-  "/settings/library",
-  "/settings/disk",
-  "/settings/profiles",
-  "/settings/indexers",
-  "/settings/downloads",
-  "/settings/metadata",
-  "/settings/account",
-  "/settings/connections",
-  "/settings/warnings",
-  "/settings/advanced",
-  ...opts.page,
-];
-const LIMIT = Number(opts["limit-ms"]);
+const BASE = (process.env.BOWERBIRD_URL ?? "").replace(/\/$/, "");
+const EMAIL = process.env.BOWERBIRD_EMAIL ?? "";
+const PASSWORD = process.env.BOWERBIRD_PASSWORD ?? "";
+if (!BASE || !EMAIL || !PASSWORD) throw new Error("set BOWERBIRD_URL, BOWERBIRD_EMAIL and BOWERBIRD_PASSWORD");
+const WIDTH = 390;
+const SETTINGS = Object.keys(JSON.parse(readFileSync(new URL("../src/settings-homes.json", import.meta.url))));
+const PAGES = ["/", "/wants", "/activity", ...SETTINGS.map((page) => `/settings/${page}`), ...opts.page];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,120 +90,69 @@ async function launch() {
   throw new Error("Chrome did not open its DevTools port");
 }
 
-class Tab {
-  constructor(cdp, sessionId) {
-    this.cdp = cdp;
-    this.sessionId = sessionId;
-    this.requests = new Map();
-    cdp.handlers.add((event) => {
-      if (event.sessionId === sessionId) this.onEvent(event);
-    });
-  }
-  send(method, params) {
-    return this.cdp.send(method, params, this.sessionId);
-  }
-  onEvent({ method, params }) {
-    if (method === "Network.requestWillBeSent") {
-      this.requests.set(params.requestId, { url: params.request.url.replace(BASE, ""), body: params.request.postData });
-    } else if (method === "Network.loadingFinished") {
-      const request = this.requests.get(params.requestId);
-      if (request) Object.assign(request, { done: true, bytes: params.encodedDataLength });
-    } else if (method === "Network.loadingFailed") {
-      const request = this.requests.get(params.requestId);
-      if (request) request.done = true;
-    }
-  }
-  async evaluate(expression) {
-    const result = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
-    return result.result.value;
-  }
-  calls() {
-    return [...this.requests.values()].filter((r) => r.url.startsWith("/api/v1/operations/"));
-  }
-}
-
-/** Until the page shows no "Loading…" and no call is outstanding. */
-async function settle(tab) {
-  const start = Date.now();
-  while (Date.now() - start < 30_000) {
-    const loading = await tab.evaluate("document.readyState !== 'complete' || !!document.querySelector('.loading')").catch(() => true);
-    if (!loading && tab.calls().every((r) => r.done)) return Date.now() - start;
-    await sleep(10);
-  }
-  return Date.now() - start;
-}
-
-async function go(tab, path) {
-  tab.requests.clear();
-  const start = Date.now();
-  await tab.evaluate(`history.pushState(null, "", ${JSON.stringify(path)}); dispatchEvent(new PopStateEvent("popstate"))`);
-  await settle(tab);
-  const calls = tab.calls();
-  return {
-    ms: Date.now() - start,
-    calls: calls.length,
-    kb: Math.round(calls.reduce((n, r) => n + (r.bytes ?? 0), 0) / 1024),
-    names: [...new Set(calls.map((r) => r.url.split("/").pop()))].join(" "),
-  };
-}
-
 async function main() {
   const { chrome, profile, cdp } = await launch();
+  const errors = [];
+  let current = "/";
   try {
-    await cdp.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
     const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-    const tab = new Tab(cdp, sessionId);
-    await tab.send("Network.enable");
-    await tab.send("Page.enable");
-    await tab.send("Runtime.enable");
-    await tab.send("Page.navigate", { url: `${BASE}/` });
-    await settle(tab);
-    const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
-      method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-    })).then(async (r) => { if (r.ok) localStorage.setItem("bowerbird.session", (await r.json()).session); return r.status; })`);
-    if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
-    tab.requests.clear();
-    const loadStart = Date.now();
-    await tab.send("Page.reload");
-    await sleep(50);
-    await settle(tab);
-    console.log(`first load of /: ${Date.now() - loadStart} ms, ${tab.calls().length} calls`);
-    let over = 0;
+    const send = (method, params) => cdp.send(method, params, sessionId);
+    cdp.handlers.add(({ sessionId: from, method, params }) => {
+      if (from !== sessionId) return;
+      if (method === "Runtime.exceptionThrown") {
+        errors.push(`${current}: ${params.exceptionDetails.exception?.description ?? params.exceptionDetails.text}`);
+      } else if (method === "Runtime.consoleAPICalled" && params.type === "error") {
+        errors.push(`${current}: ${params.args.map((arg) => arg.value ?? arg.description).join(" ")}`);
+      } else if (method === "Log.entryAdded" && params.entry.level === "error") {
+        errors.push(`${current}: ${params.entry.text} ${params.entry.url ?? ""}`);
+      }
+    });
+    await send("Runtime.enable");
+    await send("Log.enable");
+    await send("Network.enable");
+    await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: 844, deviceScaleFactor: 2, mobile: true });
+    const evaluate = async (expression) => {
+      const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+      return result.result.value;
+    };
+    const settle = async () => {
+      const start = Date.now();
+      while (Date.now() - start < 30_000) {
+        const busy = await evaluate("document.readyState !== 'complete' || !!document.querySelector('.loading')").catch(() => true);
+        if (!busy) return;
+        await sleep(50);
+      }
+      errors.push(`${current}: still loading after 30 s`);
+    };
+    await send("Page.navigate", { url: `${BASE}/sign-in` });
+    await settle();
+    const status = await evaluate(`fetch("/auth/sign-in", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: ${JSON.stringify(EMAIL)}, password: ${JSON.stringify(PASSWORD)} }),
+    }).then(async (r) => { if (r.ok) localStorage.setItem("bowerbird.session", (await r.json()).session); return r.status; })`);
+    if (status >= 400) throw new Error(`sign-in answered ${status}`);
     for (const path of PAGES) {
-      // Twice: the first visit is cold, the second reads what the page cached.
-      const cold = await go(tab, path);
-      await go(tab, "/settings/account");
-      const warm = await go(tab, path);
-      if (cold.ms > LIMIT) over++;
-      console.log(
-        `${path.padEnd(32)} ${String(cold.ms).padStart(5)} ms cold, ${String(warm.ms).padStart(5)} ms warm, ` +
-          `${cold.calls} calls, ${cold.kb} KiB: ${cold.names}`,
-      );
+      current = path;
+      await send("Page.navigate", { url: `${BASE}${path}` });
+      await sleep(200);
+      await settle();
+      const width = await evaluate("document.documentElement.scrollWidth");
+      if (width > WIDTH) errors.push(`${path}: ${width} px wide at ${WIDTH}`);
+      console.log(`${path.padEnd(28)} ${width} px`);
     }
-    const watch = Number(opts["watch-seconds"]);
-    if (watch > 0) {
-      await go(tab, "/");
-      tab.requests.clear();
-      await sleep(watch * 1000);
-      const calls = tab.calls();
-      const byName = {};
-      for (const call of calls) byName[call.url.split("/").pop()] = (byName[call.url.split("/").pop()] ?? 0) + 1;
-      const kb = Math.round(calls.reduce((n, r) => n + (r.bytes ?? 0), 0) / 1024);
-      console.log(`Library watched ${watch} s: ${calls.length} calls, ${kb} KiB: ${JSON.stringify(byName)}`);
-    }
-    process.exitCode = over > 0 ? 1 : 0;
   } finally {
     chrome.kill();
     await sleep(300);
     rmSync(profile, { recursive: true, force: true });
   }
+  for (const error of errors) console.error(error);
+  return errors.length === 0 ? 0 : 1;
 }
 
 main().then(
-  () => process.exit(),
+  (code) => process.exit(code),
   (error) => {
     console.error(error);
     process.exit(2);

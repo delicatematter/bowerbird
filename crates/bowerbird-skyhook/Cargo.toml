@@ -23,7 +23,8 @@ bowerbird-engine.workspace = true
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-store.workspace = true
-bowerbird-stubs.workspace = true
+axum.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

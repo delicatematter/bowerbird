@@ -147,7 +147,7 @@ pub fn forget_expired(connection: &Connection, now: i64) -> Result<(), StoreErro
     Ok(())
 }
 
-/// Real time, not the Playground clock: a fast clock would sign everyone out within hours.
+/// Unix seconds.
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

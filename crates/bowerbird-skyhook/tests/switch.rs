@@ -3,7 +3,7 @@
 //! source does not list.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-use std::time::Duration;
+mod replay;
 
 use bowerbird_cache::{CacheSettings, Caches};
 use bowerbird_core::fake::FakeMetadataSource;
@@ -16,36 +16,16 @@ use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_skyhook::{Skyhook, SkyhookSettings};
 use bowerbird_store::want::{self, NewWant};
 use bowerbird_store::{Store, StoreSettings, warning};
-use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
 
 struct World {
     skyhook: Skyhook,
     store: Store,
     bus: EventBus,
-    _stubs: Stubs,
     _dir: tempfile::TempDir,
 }
 
 async fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
-    let stubs = Stubs::start(StubSettings {
-        host: [127, 0, 0, 1].into(),
-        tmdb_port: 0,
-        torznab_port: 0,
-        qbittorrent_port: 0,
-        jellyfin_port: 0,
-        radarr_port: 0,
-        sonarr_port: 0,
-        qbittorrent: QbittorrentStubSettings {
-            downloads: dir.path().join("downloads"),
-            min_duration: Duration::ZERO,
-            max_duration: Duration::ZERO,
-        },
-        feed_every: Duration::from_secs(20),
-        arr_files: None,
-    })
-    .await
-    .unwrap();
     let caches = Caches::new(CacheSettings {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()
@@ -56,7 +36,7 @@ async fn world() -> World {
     })
     .unwrap();
     let settings = SkyhookSettings {
-        url: stubs.skyhook_url(),
+        url: replay::serve().await,
         ..SkyhookSettings::default()
     };
     let store = Store::new(
@@ -69,7 +49,6 @@ async fn world() -> World {
         skyhook: Skyhook::new(settings, http, &caches).unwrap(),
         store,
         bus: EventBus::default(),
-        _stubs: stubs,
         _dir: dir,
     }
 }

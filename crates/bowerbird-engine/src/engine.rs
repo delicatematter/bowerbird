@@ -223,9 +223,7 @@ impl Engine {
     /// The worker, for the life of the process. Only `serve` starts it; a Job started by a
     /// CLI process waits for the next poll.
     pub fn start(&self) {
-        let poll = date::real_wait(Duration::from_secs(
-            self.inner.settings.poll_interval_seconds.max(1),
-        ));
+        let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
         // Apart from Jobs: probing a slow disk never holds them up.
         let library = self.clone();
         tokio::spawn(async move {
@@ -2145,7 +2143,7 @@ impl Engine {
                     .unwrap_or_else(|| "failed in the download client".into()),
             ),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
-                let now = date::instant();
+                let now = Instant::now();
                 let mut watches = self.inner.watches.lock().await;
                 let watch = stall::observe(
                     watches.get(&job.id).copied(),

@@ -1,7 +1,6 @@
 name: image
 
-# Every merge to main publishes ghcr.io/delicatematter/bowerbird and bowerbird-stubs as
-# :<commit sha> and :main.
+# Every merge to main publishes ghcr.io/delicatematter/bowerbird as :<commit sha> and :main.
 on:
   push:
     branches: [main]
@@ -22,8 +21,6 @@ env:
   CC_x86_64_unknown_linux_musl: musl-gcc
   BOWERBIRD_UI_REQUIRED: "1"
   IMAGE: ghcr.io/delicatematter/bowerbird
-  # Development stand-ins for TMDB, an Indexer and qBittorrent (playground/).
-  STUBS_IMAGE: bowerbird-stubs
 
 jobs:
   image:
@@ -32,7 +29,6 @@ jobs:
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.push.outputs.digest }}
-      stubs_digest: ${{ steps.push.outputs.stubs_digest }}
     # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
     # crane assembles and pushes the image.
     container:
@@ -66,20 +62,18 @@ jobs:
       - name: cargo build --release
         env:
           BOWERBIRD_COMMIT: ${{ github.sha }}
-        run: cargo build --locked --release --all-features
+        run: cargo build --locked --release -p bowerbird
 
-      - name: binaries are statically linked and run
+      - name: the binary is statically linked and runs
         run: |
-          for bin in target/$CARGO_BUILD_TARGET/release/{bowerbird,bowerbird-stubs}; do
-            file -b "$bin"
-            # Same check as ci.yml, against the binaries that ship.
-            file -b "$bin" | grep -Eq 'static(-pie)? linked'
-            if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
-              echo "::error::$bin links a shared library"; exit 1
-            fi
-          done
-          "target/$CARGO_BUILD_TARGET/release/bowerbird" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
-          "target/$CARGO_BUILD_TARGET/release/bowerbird-stubs" --version
+          bin=target/$CARGO_BUILD_TARGET/release/bowerbird
+          file -b "$bin"
+          # Same check as ci.yml, against the binary that ships.
+          file -b "$bin" | grep -Eq 'static(-pie)? linked'
+          if readelf -lW "$bin" | grep -q INTERP || readelf -dW "$bin" | grep -q '(NEEDED)'; then
+            echo "::error::$bin links a shared library"; exit 1
+          fi
+          "$bin" system-info | tee /dev/stderr | grep -q "\"commit\": \"$GITHUB_SHA\""
 
       - name: push images
         id: push
@@ -129,8 +123,3 @@ jobs:
             --env BOWERBIRD_PATHS__DATA_DIR=/data)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          stubs_digest=$(push bowerbird-stubs "$STUBS_IMAGE" \
-            --env BOWERBIRD_STUBS_HOST=0.0.0.0 \
-            --env BOWERBIRD_STUBS_DOWNLOADS=/downloads)
-          [ -n "$stubs_digest" ] || exit 1
-          echo "stubs_digest=$stubs_digest" >> "$GITHUB_OUTPUT"

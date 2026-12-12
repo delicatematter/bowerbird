@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SkyhookSettings {
-    /// Skyhook's TheTVDB root, as Sonarr v4 calls it. Tests, the playground or a mirror
-    /// point it elsewhere.
+    /// Skyhook's TheTVDB root, as Sonarr v4 calls it. Tests or a mirror point it
+    /// elsewhere.
     pub url: String,
     /// How long an answer is reused before it is fetched again.
     pub cache_hours: u64,

@@ -176,30 +176,19 @@ pub fn validate_indexer_script(
 }
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`.
-const BUILT_IN: [(&str, &str); 6] = [
-    (
-        "public-json",
-        include_str!("../scripts/public-json/script.yaml"),
-    ),
-    (
-        "json-rpc-tracker",
-        include_str!("../scripts/json-rpc-tracker/script.yaml"),
-    ),
-    (
-        "rss-passkey",
-        include_str!("../scripts/rss-passkey/script.yaml"),
-    ),
+// #461: json-cookie and html-form were written against the deleted Stub sites.
+const BUILT_IN: [(&str, &str); 3] = [
     (
         "header-key-json",
         include_str!("../scripts/header-key-json/script.yaml"),
     ),
     (
-        "html-form",
-        include_str!("../scripts/html-form/script.yaml"),
-    ),
-    (
         "json-cookie",
         include_str!("../scripts/json-cookie/script.yaml"),
+    ),
+    (
+        "html-form",
+        include_str!("../scripts/html-form/script.yaml"),
     ),
 ];
 

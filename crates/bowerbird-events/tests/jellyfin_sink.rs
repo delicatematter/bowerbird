@@ -144,8 +144,10 @@ impl Harness {
 
     /// `jellyfin_sink/home` in `sink_list`, once `ready` holds for it.
     async fn status_when(&self, ready: impl Fn(&Value) -> bool) -> Value {
-        let within = Duration::from_secs(15);
-        bowerbird_stubs::wait::until("the Sink's status", within, async || {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let mut every = tokio::time::interval(Duration::from_millis(50));
+        loop {
+            every.tick().await;
             let listed = self.call("sink_list").await;
             let status = listed["sinks"][0].clone();
             assert_eq!(
@@ -154,13 +156,13 @@ impl Harness {
                 "{listed:#}"
             );
             if ready(&status) {
-                Ok(status)
-            } else {
-                Err(format!("{status:#}"))
+                return status;
             }
-        })
-        .await
-        .unwrap()
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "waited 15s for the Sink's status; last saw: {status:#}"
+            );
+        }
     }
 }
 

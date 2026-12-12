@@ -24,6 +24,8 @@
     reason = "a hand-run tool; a failure should be loud"
 )]
 
+mod replay;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -36,7 +38,6 @@ use bowerbird_cache::{CacheSettings, Caches};
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_stubs::tmdb_fixtures::fixture_name;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -92,7 +93,7 @@ const CALLS: &[Call] = &[
 ];
 
 fn fixtures() -> PathBuf {
-    bowerbird_stubs::tmdb_fixtures::recorded()
+    replay::recorded()
 }
 
 #[tokio::test]
@@ -238,7 +239,7 @@ async fn forward(
         !params.contains_key("api_key"),
         "record with the read access token"
     );
-    let name = fixture_name(uri.path(), &params).expect("a call the client makes");
+    let name = replay::fixture_name(uri.path(), &params).expect("a call the client makes");
     let mut request = proxy.http.get(format!("{TMDB}{uri}"));
     if let Some(auth) = headers.get(header::AUTHORIZATION) {
         request = request.header(header::AUTHORIZATION, auth);

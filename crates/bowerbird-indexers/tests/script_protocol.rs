@@ -23,11 +23,14 @@ use tokio::sync::watch;
 
 const KEY: &str = "s3cret+key/=";
 
+/// A script for a public JSON site, configured in every [`Run`].
+const PUBLIC_JSON: &str = include_str!("public-json.script.yaml");
+
 /// What the site was asked: path and query, and the `x-api-key` header.
 type Asked = Arc<Mutex<Vec<(String, BTreeMap<String, String>, Option<String>)>>>;
 
-/// Two pages of newest Releases and a search, in the shape `public-json` reads (the Stub
-/// site `/sites/public`); `/keyed` wants the key and echoes it everywhere a site might.
+/// Two pages of newest Releases and a search, in the shape `public-json` reads; `/keyed`
+/// wants the key and echoes it everywhere a site might.
 async fn site() -> (String, Asked) {
     let asked = Asked::default();
     let app = Router::new()
@@ -161,8 +164,9 @@ impl Run {
         std::fs::write(dir.path().join("key"), KEY).unwrap();
         let mut host = ScriptHost::new(ScriptSettings::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
-        let configured: BTreeMap<IndexerScriptId, IndexerScript> = scripts
+        let configured: BTreeMap<IndexerScriptId, IndexerScript> = [("public-json", PUBLIC_JSON)]
             .iter()
+            .chain(scripts)
             .map(|(id, yaml)| {
                 (
                     IndexerScriptId::new(*id),
@@ -471,7 +475,7 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
 /// field and the value, and `indexer_response` keeps the response to repair it from.
 #[tokio::test]
 async fn a_broken_script_names_the_field_and_value() {
-    let public = &bowerbird_indexers::built_in()[&IndexerScriptId::new("public-json")];
+    let public: IndexerScript = serde_saphyr::from_str(PUBLIC_JSON).unwrap();
     let yaml = |source: String| {
         // JSON is YAML.
         serde_json::to_string(&IndexerScript {

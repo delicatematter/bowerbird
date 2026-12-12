@@ -37,7 +37,7 @@
 **Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
 
 ### Labels are fixed sets or Config names
-**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names) or a Config item's name (`indexer`, `root`, `sink`); `METRIC_LABELS` in `stubs_flow.rs` fails on any other.
+**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names) or a Config item's name (`indexer`, `root`, `sink`). No test holds it; a Local run checks `/metrics` (#456).
 **Over:** a Title, a path, or a Refusal's reason as a label.
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.

@@ -40,5 +40,5 @@
 ### Images are assembled in a registry inside the job
 **Chose:** `crane registry serve` inside the job; images are built there and only copied to ghcr.io, never read back.
 **Over:** pushing intermediate images to ghcr.io and mutating or tagging them there, or retrying reads.
-**Because:** ghcr.io is eventually consistent: image.yml at 7cc455c got `MANIFEST_UNKNOWN` fetching the stubs manifest by the digest `crane mutate` had pushed 0.5 s earlier. A local registry answers its own writes, and the copy to ghcr.io only writes.
+**Because:** ghcr.io is eventually consistent: image.yml at 7cc455c got `MANIFEST_UNKNOWN` fetching a manifest by the digest `crane mutate` had pushed 0.5 s earlier. A local registry answers its own writes, and the copy to ghcr.io only writes.
 **Revisit if:** crane gains offline mutate of a tarball.

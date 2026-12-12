@@ -22,7 +22,7 @@
 **Chose:** one server-sent events stream; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar; the bar carries on at the Download's speed between Nudges. Values are kept per load key, so a page come back to draws at once. A re-read comes 150 ms after the first change and then at most once a second while changes keep coming (`rereader`); components on one key share each read.
 **Over:** a websocket; patching page data in the browser from Event payloads; polling.
 **Because:** the stream only flows one way, and SSE is a plain authenticated GET the browser reconnects and the auth layer already covers. Re-reading the operation keeps the server's logic (counts, states, sort order) in one place; mirroring it in the browser would drift. Activity is the exception: an Event is its own line, so it is prepended as it arrives.
-**Revisit if:** re-reads per Event show up in load. At 565 Titles being matched (docs/rehearsal.md) the Library re-reads its page about once a second, each a few milliseconds of server time.
+**Revisit if:** re-reads per Event show up in load. At 565 Titles being matched the Library re-reads its page about once a second, each a few milliseconds of server time.
 
 ### A Live stream down is quiet, then polls
 **Chose:** reconnect with backoff from the last Event seen; while down, every page re-reads every 20 s; the header says so only after 15 s down.
@@ -36,12 +36,12 @@
 **Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
 
 ### Posters load from TMDB's image host
-**Chose:** store the poster's full URL on the Title, on the host `tmdb.image_url` names (default `image.tmdb.org`); the browser fetches it from there. The playground points the setting at the TMDB Stub, which draws an SVG per title.
-**Over:** proxying or caching images through Bowerbird; the stub serving binary fixtures.
-**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. A drawn SVG needs no binary asset in the repository. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
+**Chose:** store the poster's full URL on the Title, on the host `tmdb.image_url` names (default `image.tmdb.org`); the browser fetches it from there.
+**Over:** proxying or caching images through Bowerbird.
+**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
-Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. The playground's Stubs answer with their own address, so in Docker with a moved `TMDB_PORT` they need `BOWERBIRD_STUBS_POSTER_HOST`, as `tmdb.image_url` does; `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
+Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
 
 ### Words on pages
 

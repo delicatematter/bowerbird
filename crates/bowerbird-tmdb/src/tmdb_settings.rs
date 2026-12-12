@@ -9,10 +9,10 @@ pub struct TmdbSettings {
     /// TMDB v3 API key or v4 read access token, e.g. `{env: TMDB_API_KEY}`. Without
     /// one, film search and matching answer `unavailable`.
     pub api_key: Option<Secret>,
-    /// TMDB's v3 API root. Tests and the playground point it at a stub.
+    /// TMDB's v3 API root. Tests point it at their own server.
     pub url: String,
     /// Where the browser loads posters from: TMDB's image host at 342 px wide, sharp on a
-    /// library card at 2x. The playground points it at the TMDB Stub.
+    /// library card at 2x.
     pub image_url: String,
     /// How long a TMDB response is reused before it is fetched again.
     pub cache_hours: u64,

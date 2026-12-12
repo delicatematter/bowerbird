@@ -347,12 +347,6 @@ export type FieldDiff = {
 /** The filesystem under a storage path, standing for its order of Placement methods. */
 export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
 
-/**
- * A recorded search response compiled into the binary. Where each came from:
- * `fixtures/README.md`.
- */
-export type Fixture = "prowlarr_search" | "jackett_search";
-
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
   /** Set when it is a Title Bowerbird has; want_add would change that Title. */
@@ -3133,15 +3127,9 @@ export type IndexerResponseInput = {
 };
 
 export type IndexerTestInput = {
-  /**
-   * A recorded Torznab response, parsed as it would be from an Indexer; `query` is
-   * ignored.
-   */
-  fixture?: Fixture | null;
-  /** An Indexer from Config, searched live with `query`. Give this or `fixture`. */
-  indexer_id?: IndexerId | null;
-  /** What to search `indexer_id` for; required with it. */
-  query?: SearchQuery | null;
+  /** An Indexer from Config, searched live. */
+  indexer_id: IndexerId;
+  query: SearchQuery;
 };
 
 export type JobGetInput = {

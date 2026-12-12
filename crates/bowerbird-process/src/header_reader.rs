@@ -205,15 +205,13 @@ fn mp4_tags(ilst: &re_mp4::IlstBox, container: &mut Container) {
 mod tests {
     use std::time::Duration;
 
-    use bowerbird_stubs::mkv;
-
     use super::*;
+
+    const SYNTHETIC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/synthetic");
 
     #[tokio::test]
     async fn reads_a_tiny_matroska_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("film.mkv");
-        std::fs::write(&path, mkv::tiny(Duration::from_secs(6720), 1920, 800)).unwrap();
+        let path = Path::new(SYNTHETIC).join("film-1h52m-1920x800.mkv");
         let container = HeaderReader.read(&path).await.unwrap().unwrap();
         assert_eq!(
             container,
@@ -230,15 +228,7 @@ mod tests {
 
     #[tokio::test]
     async fn reads_the_title_and_ids_written_into_a_matroska_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stirb.langsam.mkv");
-        let tags = [
-            ("DATE_RELEASED", "1988-07-15"),
-            ("IMDB", "tt0095016"),
-            ("TMDB", "movie/562"),
-        ];
-        let bytes = mkv::tagged(Duration::from_secs(7920), 1920, 1080, "Die Hard", &tags);
-        std::fs::write(&path, bytes).unwrap();
+        let path = Path::new(SYNTHETIC).join("die-hard-tagged.mkv");
         let container = HeaderReader.read(&path).await.unwrap().unwrap();
         assert_eq!(container.title.as_deref(), Some("Die Hard"));
         assert_eq!(container.year, Some(1988));
@@ -272,12 +262,7 @@ mod tests {
     #[tokio::test]
     async fn reads_avi_and_transport_streams_from_disk() {
         let dir = tempfile::tempdir().unwrap();
-        let avi = dir.path().join("film.avi");
-        std::fs::write(
-            &avi,
-            bowerbird_stubs::avi::tiny(Duration::from_secs(6720), 720, 304),
-        )
-        .unwrap();
+        let avi = Path::new(SYNTHETIC).join("film-1h52m-720x304.avi");
         let container = HeaderReader.read(&avi).await.unwrap().unwrap();
         assert_eq!(container.duration, Some(Duration::from_secs(6720)));
         let m2ts = dir.path().join("film.m2ts");

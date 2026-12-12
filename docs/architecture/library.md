@@ -117,7 +117,7 @@
 ### A Root's missing folder is created only if it never held a file
 **Chose:** at startup and on each probe, the worker creates a Root's missing folder when its parent exists and no media file was ever recorded in the Root; otherwise the probe fails and the scan refuses, each logged once until it changes.
 **Over:** always creating it; never creating it.
-**Because:** a new Root (a fresh playground volume) should just work, but for a Root that held files a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
+**Because:** a new Root (a fresh volume) should just work, but for a Root that held files a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
 **Revisit if:** a Root's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new

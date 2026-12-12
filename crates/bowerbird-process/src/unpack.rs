@@ -389,11 +389,16 @@ fn gib(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_stubs::rar::{self, RarMember};
-
     use super::*;
 
+    /// The video member of every RAR fixture.
     const VIDEO: &[u8] = b"a video's bytes, split across volumes by a tiny volume size";
+    const RAR: &[u8] = include_bytes!("../tests/fixtures/synthetic/film.rar");
+    const VOLUMES: [&[u8]; 3] = [
+        include_bytes!("../tests/fixtures/synthetic/volumes/00.rar"),
+        include_bytes!("../tests/fixtures/synthetic/volumes/01.rar"),
+        include_bytes!("../tests/fixtures/synthetic/volumes/02.rar"),
+    ];
 
     fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
         let path = dir.join(name);
@@ -412,17 +417,6 @@ mod tests {
         }
         writer.finish().unwrap();
         out.into_inner()
-    }
-
-    fn volumes(name: &str, bytes: &[u8], volume_bytes: usize) -> Vec<Vec<u8>> {
-        rar::stored(
-            &[RarMember {
-                name,
-                bytes,
-                encrypted: false,
-            }],
-            volume_bytes,
-        )
     }
 
     /// File names and bytes, as the Download holds them.
@@ -462,58 +456,29 @@ mod tests {
 
     #[test]
     fn unpack_table() {
-        let old_naming: Vec<(String, Vec<u8>)> = volumes("Film.2021.mkv", VIDEO, 20)
-            .into_iter()
+        let old_naming: Vec<(String, Vec<u8>)> = VOLUMES
+            .iter()
             .enumerate()
             .map(|(i, bytes)| {
                 let name = match i {
                     0 => "film.rar".to_owned(),
                     n => format!("film.r{:02}", n - 1),
                 };
-                (name, bytes)
+                (name, bytes.to_vec())
             })
             .collect();
-        assert!(old_naming.len() >= 3, "split across volumes");
-        let part_naming: Vec<(String, Vec<u8>)> = volumes("Film.2021.mkv", VIDEO, 20)
-            .into_iter()
+        let part_naming: Vec<(String, Vec<u8>)> = VOLUMES
+            .iter()
             .enumerate()
-            .map(|(i, bytes)| (format!("film.part{}.rar", i + 1), bytes))
+            .map(|(i, bytes)| (format!("film.part{}.rar", i + 1), bytes.to_vec()))
             .collect();
-        let sample_and_nfo = rar::stored(
-            &[
-                RarMember {
-                    name: "Film.2021.mkv",
-                    bytes: VIDEO,
-                    encrypted: false,
-                },
-                RarMember {
-                    name: "Sample/film-sample.mkv",
-                    bytes: b"sample",
-                    encrypted: false,
-                },
-                RarMember {
-                    name: "film.nfo",
-                    bytes: b"nfo",
-                    encrypted: false,
-                },
-            ],
-            usize::MAX,
-        )
-        .remove(0);
-        let encrypted = rar::stored(
-            &[RarMember {
-                name: "Film.2021.mkv",
-                bytes: VIDEO,
-                encrypted: true,
-            }],
-            usize::MAX,
-        )
-        .remove(0);
-        let mut corrupt = volumes("Film.2021.mkv", VIDEO, usize::MAX).remove(0);
+        let sample_and_nfo =
+            include_bytes!("../tests/fixtures/synthetic/film-sample-nfo.rar").to_vec();
+        let encrypted = include_bytes!("../tests/fixtures/synthetic/film-encrypted.rar").to_vec();
+        let mut corrupt = RAR.to_vec();
         let last = corrupt.len() - 1;
         corrupt[last] ^= 0xff;
-        let inner = volumes("Film.2021.mkv", VIDEO, usize::MAX).remove(0);
-        let nested = zip_of(&[("inner/film.rar", &inner)]);
+        let nested = zip_of(&[("inner/film.rar", RAR)]);
         let missing: Vec<(String, Vec<u8>)> = old_naming
             .iter()
             .filter(|(name, _)| name != "film.r00")

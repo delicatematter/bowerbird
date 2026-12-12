@@ -1,5 +1,5 @@
 # A private tracker that signs in with a user name and password on an HTML form and lists
-# in HTML pages, e.g. http://127.0.0.1:7981/sites/form/ on the Stubs. Bowerbird sends the
+# in HTML pages (#461: written against a deleted Stub site). Bowerbird sends the
 # sign-in `login` describes and keeps the session cookie; the script never sees it.
 #
 #   GET  login.php          a form with a hidden `token`

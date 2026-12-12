@@ -210,57 +210,6 @@ fn time_statements(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Under a Playground clock, SQL's `'now'` must read it too, or a Job's `updated_at` and
-/// the worker's clock drift apart by hours a minute. SQLite takes the time only from its
-/// VFS, which needs `unsafe` to replace, so `strftime` and `unixepoch` are overridden:
-/// `'now'` becomes the clock's time and SQLite's own function, on a plain in-memory
-/// connection, does the rest.
-fn follow_playground_clock(connection: &Connection) -> Result<(), StoreError> {
-    use rusqlite::functions::FunctionFlags;
-    use rusqlite::types::Value;
-
-    thread_local! {
-        static PLAIN: Result<Connection, String> =
-            Connection::open_in_memory().map_err(|error| error.to_string());
-    }
-    if bowerbird_core::date::playground_clock().is_none() {
-        return Ok(());
-    }
-    // Where each takes its time value; absent means now.
-    for (name, at) in [("strftime", 1), ("unixepoch", 0)] {
-        connection.create_scalar_function(
-            name,
-            -1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_INNOCUOUS,
-            move |context| {
-                let now = Value::Text(bowerbird_core::date::timestamp(
-                    bowerbird_core::date::now_seconds(),
-                ));
-                let mut args = (0..context.len())
-                    .map(|i| context.get::<Value>(i))
-                    .collect::<rusqlite::Result<Vec<Value>>>()?;
-                match args.get_mut(at) {
-                    Some(Value::Text(text)) if text.eq_ignore_ascii_case("now") => {
-                        args[at] = now;
-                    }
-                    Some(_) => {}
-                    None => args.push(now),
-                }
-                let sql = format!("SELECT {name}({})", vec!["?"; args.len()].join(", "));
-                PLAIN.with(|plain| {
-                    let plain = plain.as_ref().map_err(|error| {
-                        rusqlite::Error::UserFunctionError(error.clone().into())
-                    })?;
-                    plain.query_row(&sql, rusqlite::params_from_iter(args), |row| {
-                        row.get::<_, Value>(0)
-                    })
-                })
-            },
-        )?;
-    }
-    Ok(())
-}
-
 fn open(settings: &StoreSettings, migrations: &[Migrations]) -> Result<Connection, StoreError> {
     let path = &settings.path;
     let wrap = |source: OpenError| StoreError::Open {
@@ -286,7 +235,6 @@ fn open(settings: &StoreSettings, migrations: &[Migrations]) -> Result<Connectio
     connection.pragma_update(None, "synchronous", "NORMAL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     time_statements(&mut connection)?;
-    follow_playground_clock(&connection)?;
     migrate(&mut connection, &MIGRATIONS)?;
     for area in migrations {
         migrate(&mut connection, area)?;

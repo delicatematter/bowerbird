@@ -158,13 +158,13 @@ fn le32(data: &[u8], at: usize) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_stubs::avi;
-
     use super::*;
+
+    const FILM: &[u8] = include_bytes!("../tests/fixtures/synthetic/film-1h52m-720x304.avi");
 
     #[test]
     fn reads_duration_and_picture() {
-        let container = read(&avi::tiny(Duration::from_secs(6720), 720, 304)).unwrap();
+        let container = read(FILM).unwrap();
         assert_eq!(container.duration, Some(Duration::from_secs(6720)));
         assert_eq!(
             container.picture,
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn truncated_or_hostile_headers_never_panic() {
-        let whole = avi::tiny(Duration::from_secs(90), 640, 272);
+        let whole = FILM.to_vec();
         for end in 0..whole.len() {
             let _ = read(&whole[..end]);
         }

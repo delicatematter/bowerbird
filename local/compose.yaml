@@ -1,0 +1,50 @@
+name: bowerbird-local
+
+# qBittorrent lets Bowerbird's fixed address alone in without signing in
+# (qbittorrent-init.sh). Not the whole subnet: Docker Desktop forwards the host's
+# connections from the subnet's gateway.
+networks:
+  local:
+    ipam:
+      config:
+        - subnet: 172.31.79.0/24
+
+services:
+  bowerbird:
+    build:
+      context: ..
+      dockerfile: local/Dockerfile
+      args:
+        BOWERBIRD_COMMIT: ${BOWERBIRD_COMMIT:-unknown}
+    # The bind mounts are the host user's; on a Linux host uid 65534 could not write them.
+    user: "0:0"
+    networks:
+      local:
+        ipv4_address: 172.31.79.10
+    depends_on: [qbittorrent]
+    environment:
+      BOWERBIRD_SETTINGS: /settings.yaml
+      BOWERBIRD_CONFIG__DIR: /config
+    ports:
+      - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"
+    volumes:
+      - ${BOWERBIRD_LOCAL_SETTINGS:-${HOME}/.config/bowerbird-local/settings.yaml}:/settings.yaml:ro
+      - ${BOWERBIRD_LOCAL_CONFIG:-${HOME}/.config/bowerbird-local/config}:/config
+      - ${BOWERBIRD_LOCAL_DATA:-${HOME}/.config/bowerbird-local/data}:/data
+      - ${BOWERBIRD_LOCAL_SECRETS:-${HOME}/.config/bowerbird-local/secrets}:/secrets:ro
+      # Same path in both containers, so placing links what qBittorrent wrote.
+      - ${LIBRARY:-${HOME}/Downloads/library}:/library
+
+  qbittorrent:
+    # Pinned: private trackers accept only client versions they know.
+    image: lscr.io/linuxserver/qbittorrent:latest@sha256:1fa2f9692501f27ce51c4fffd771d63ec38f1163cb648941c324344b7c5a3915
+    networks: [local]
+    environment:
+      WEBUI_PORT: "8080"
+      BOWERBIRD_ADDRESS: 172.31.79.10
+    ports:
+      - "127.0.0.1:${QBITTORRENT_PORT:-8080}:8080"
+    volumes:
+      - ./qbittorrent-init.sh:/custom-cont-init.d/bowerbird-sign-in.sh:ro
+      - ${QBITTORRENT_LOCAL_CONFIG:-${HOME}/.config/bowerbird-local/qbittorrent}:/config
+      - ${LIBRARY:-${HOME}/Downloads/library}:/library

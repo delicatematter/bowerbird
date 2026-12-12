@@ -210,7 +210,7 @@ impl Schedules {
                         LOOK_AGAIN
                     }
                 };
-                let wait = date::real_wait(Duration::from_secs(wait.unsigned_abs()));
+                let wait = Duration::from_secs(wait.unsigned_abs());
                 tokio::select! {
                     () = schedules.inner.wake.notified() => {}
                     () = tokio::time::sleep(wait) => {}

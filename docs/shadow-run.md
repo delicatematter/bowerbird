@@ -2,8 +2,6 @@
 
 For a person and their agent bringing Bowerbird up beside Sonarr, Radarr and Prowlarr on a real library. In shadow mode Bowerbird scans the library, matches it, follows the Indexers and decides what it would grab, but grabs nothing. Sonarr and Radarr keep running untouched. One Want at a time can go live to prove the whole path. When the decisions look right, the cutover below hands everything over.
 
-Rehearse it first against the Stubs: the native run in [playground/README.md](../playground/README.md) with `--set engine.shadow=true`, a few films copied in as its "An existing library" section shows, and the Radarr and Sonarr Stubs for the import.
-
 Steps marked **Destructive** delete or replace files, or stop the old tools from fetching. Everything else can be undone by stopping Bowerbird.
 
 ## What a shadow run writes
