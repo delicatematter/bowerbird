@@ -21,7 +21,7 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId,
 };
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::plugin::{ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol};
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, PartState, Profile, Release, Root, Scope,
     Storage,
@@ -30,7 +30,7 @@ use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Plugins,
     StepOutcome, StepResult,
 };
-use bowerbird_library::PlacementScript;
+use bowerbird_library::{OwnFolders, PlacementScript};
 use bowerbird_placer::FilePlacer;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
@@ -90,7 +90,10 @@ fn lib(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>, delete_removed
     };
     let scripts = Arc::new(ScriptHost::new(Default::default()));
     let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1);
+    let own_folders = OwnFolders::data_dir(dir.path())
+        .with("engine.workspace_dir", dir.path().join("workspaces"));
+    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
+        .with_own_folders(own_folders);
     let store = Store::new(
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
@@ -232,10 +235,21 @@ impl Lib {
         name: &str,
         download: &[&str],
     ) -> (Job, Vec<StepResult>) {
+        let job = self.start_upgrade(title_id, name).await;
+        self.complete(&job, download).await
+    }
+
+    /// The first half of [`Self::upgrade`]: the Job, its Download added.
+    async fn start_upgrade(&self, title_id: &TitleId, name: &str) -> Job {
         *self.offered.lock().unwrap() = vec![release(&format!("{name}.1080p.WEB-DL-GROUP"))];
-        let jobs = self.engine.search_title(title_id.clone()).await.unwrap();
+        let mut jobs = self.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "an upgrade starts");
         self.engine.tick().await.unwrap();
+        jobs.remove(0)
+    }
+
+    /// The second half: its Download completes with `download` and the Job places it.
+    async fn complete(&self, job: &Job, download: &[&str]) -> (Job, Vec<StepResult>) {
         let id = ClientDownloadId::new(format!("fake-{}", self.client.added().len()));
         let files = download
             .iter()
@@ -247,7 +261,7 @@ impl Lib {
             .collect();
         self.client.complete(&id, files);
         self.engine.tick().await.unwrap();
-        self.job(&jobs[0]).await
+        self.job(job).await
     }
 
     async fn job(&self, job: &Job) -> (Job, Vec<StepResult>) {
@@ -493,8 +507,8 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         }
         lib.write("downloads/dune.mkv", NEW);
 
-        // Decide already declines a file it knows another Part holds; the Guard catches
-        // the same file reached through the other Root.
+        // Decide already declines a file it knows another Part holds. Nested Roots are
+        // refused before anything is placed in them.
         let (_, steps) = lib
             .upgrade(&dune, "Dune.2021", &["downloads/dune.mkv"])
             .await;
@@ -504,7 +518,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         assert!(
             declined != nested
                 && (declined
-                    || guard_step(&steps).is_some_and(|r| r.contains("a file of another Title"))),
+                    || guard_step(&steps).is_some_and(|r| r.contains("is inside Root all"))),
             "nested {nested}: {steps:#?}"
         );
         assert_eq!(
@@ -716,4 +730,127 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     assert_eq!(job.state, JobState::Cancelled, "{steps:#?}");
     assert_eq!(lib.client.kept_files(), [id], "{steps:#?}");
     assert_eq!(read(&partial), b"half");
+}
+
+/// `job`'s placing file for `relative` in `films`.
+fn placing(lib: &Lib, job: &Job, relative: &str) -> PathBuf {
+    DestinationPath::new(lib.path(&format!("films/{relative}")))
+        .placing_path(&job.id)
+        .unwrap()
+}
+
+/// The names of the placing files still recorded.
+async fn recorded(lib: &Lib) -> Vec<String> {
+    let paths = lib
+        .store
+        .call(|c| {
+            let mut statement = c.prepare("SELECT path FROM placing ORDER BY path")?;
+            let rows = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+        .unwrap();
+    paths
+        .into_iter()
+        .map(|path| String::from_utf8(path).unwrap())
+        .collect()
+}
+
+async fn record(lib: &Lib, job: &Job, path: &Path) {
+    let (job, path) = (job.id.clone(), path.to_string_lossy().into_owned());
+    lib.store
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO placing (path, job_id) VALUES (?1, ?2)",
+                (path.as_bytes(), &job),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// A crash at each point of placing, then a restart: before the placing file, mid-copy,
+/// and after the rename but before the row. Startup removes only a recorded placing file
+/// of its Job; look-alikes, and the placed file, stay. The Job then places again.
+#[tokio::test]
+async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+    let job = lib.start_upgrade(&title, "Dune.2021").await;
+
+    // Before the placing file: recorded, nothing written.
+    let never_written = placing(&lib, &job, "Dune (2021)/Never written.mkv");
+    record(&lib, &job, &never_written).await;
+    // Mid-copy.
+    let partial = placing(&lib, &job, NEW_PATH);
+    std::fs::write(&partial, &NEW[..4]).unwrap();
+    record(&lib, &job, &partial).await;
+    // After the rename, before the row.
+    let renamed = placing(&lib, &job, "Dune (2021)/Renamed.mkv");
+    lib.write("films/Dune (2021)/Renamed.mkv", NEW);
+    record(&lib, &job, &renamed).await;
+    // Look-alikes; the first even recorded, as if a person put a file at that name.
+    let strangers = [
+        "films/Dune (2021)/.Dune (2021).mkv.bowerbird-job_0000000000000000x".to_owned(),
+        "films/Dune (2021)/.Dune (2021).mkv.bowerbird-123-4-5".to_owned(),
+        format!("films/Dune (2021)/Dune (2021).mkv.bowerbird-{}", job.id),
+    ];
+    for stranger in &strangers {
+        lib.write(stranger, b"a person's");
+    }
+    record(&lib, &job, &lib.path(&strangers[0])).await;
+
+    lib.engine.remove_placing_leftovers().await;
+    assert!(!partial.exists(), "the partial copy stays");
+    assert_eq!(read(&lib.path("films/Dune (2021)/Renamed.mkv")), NEW);
+    for stranger in &strangers {
+        assert_eq!(read(&lib.path(stranger)), b"a person's", "{stranger}");
+    }
+    let left = recorded(&lib).await;
+    assert_eq!(
+        left.len(),
+        1,
+        "only the refused one stays recorded: {left:?}"
+    );
+
+    // Placing again replaces a partial copy of its own rather than keep it.
+    std::fs::write(&partial, &NEW[..4]).unwrap();
+    let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert!(!partial.exists(), "its own placing file stays");
+    assert_eq!(recorded(&lib).await, left);
+}
+
+/// A Root a symlink, changed after Config accepted it, now leads into the Workspace
+/// folder: nothing is placed there and the Part needs help.
+#[tokio::test]
+async fn nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces() {
+    let lib = lib(
+        |dir| {
+            std::fs::create_dir_all(dir.join("workspaces")).unwrap();
+            symlink(dir.join("workspaces"), dir.join("films")).unwrap();
+            vec![("films", dir.join("films"))]
+        },
+        false,
+    );
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("workspaces/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    assert!(
+        guard_step(&steps).is_some_and(|r| r.contains("engine.workspace_dir")),
+        "{steps:#?}"
+    );
+    assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+    assert!(!lib.path(&format!("workspaces/{NEW_PATH}")).exists());
+    assert_eq!(read(&lib.path(&format!("workspaces/{OLD_PATH}"))), OLD);
 }

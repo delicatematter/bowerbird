@@ -1,6 +1,7 @@
 use std::io;
 use std::time::Instant;
 
+use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{DestinationPath, Fallback, PlacementMethod, SourcePath};
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, FilesystemPreset, Operation, OperationError, Registry,
@@ -83,6 +84,7 @@ impl Operation for PlaceFile {
         let placement = Placement {
             source: input.source,
             destination: input.destination,
+            job: JobId::generate(),
             methods: methods.clone(),
         };
         let paths = (

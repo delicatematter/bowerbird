@@ -25,6 +25,7 @@ pub use metadata_source::{
 pub use parser::Parser;
 pub use placer::{
     DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
+    is_placing_name,
 };
 pub use processor::{Processed, Processor, Workspace};
 pub use rule::{Candidate, Decision, Rule, Verdict};

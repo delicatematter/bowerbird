@@ -303,6 +303,7 @@ impl Placer for FakePlacer {
         &self,
         _: SourcePath,
         destination: DestinationPath,
+        _: &crate::id::JobId,
         _: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         lock(&self.destinations).push(destination);
@@ -334,7 +335,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::id::{IndexerId, PartId, ReleaseId, TitleId};
+    use crate::id::{IndexerId, JobId, PartId, ReleaseId, TitleId};
     use crate::part::PartState;
     use crate::plugin::ReleaseDates;
     use crate::release::DownloadLink;
@@ -419,6 +420,7 @@ mod tests {
             .place(
                 SourcePath::new(&matches[0].path),
                 DestinationPath::new("/films/Dune (2021)/Dune (2021).mkv"),
+                &JobId::generate(),
                 &[PlacementMethod::Copy],
             )
             .await

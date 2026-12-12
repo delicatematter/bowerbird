@@ -10,6 +10,7 @@ mod library_scan;
 pub mod media_file;
 pub mod naming;
 mod operations;
+mod own_folders;
 mod placement_script;
 mod recognise;
 pub mod root_storage;
@@ -28,6 +29,7 @@ pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
     TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,
 };
+pub use own_folders::OwnFolders;
 pub use placement_script::{PlacementScript, RootChoice, validate_library};
 pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{

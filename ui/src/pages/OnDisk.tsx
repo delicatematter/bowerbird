@@ -409,6 +409,11 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
         Bowerbird may not read <code>{root.path}</code>: {refused.reason}
       </>
     ),
+    overlap: (
+      <>
+        Nothing is scanned or placed here: {refused.reason}. Move the place or the folder apart.
+      </>
+    ),
     failed: <>Scanning it went wrong: {refused.reason}</>,
   };
   return (

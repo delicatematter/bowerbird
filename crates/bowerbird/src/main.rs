@@ -37,7 +37,10 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_placer::register(&mut registry)?;
     let scripts = Arc::new(ScriptHost::new(settings.section()?));
     bowerbird_script::register(&mut registry, &scripts)?;
-    let caches = bowerbird_cache::Caches::new(settings.section()?);
+    let cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
+    let mut own_folders = bowerbird_library::OwnFolders::data_dir(settings.data_dir())
+        .with("cache.dir", cache_settings.dir.clone());
+    let caches = bowerbird_cache::Caches::new(cache_settings);
     bowerbird_cache::register(&mut registry, &caches)?;
     // Built once: clones share the connection pool and the per-host interval. Plugin
     // crates take a clone at registration.
@@ -50,8 +53,10 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_qbittorrent::register(&mut registry, qbittorrent)?;
     let bus = EventBus::default();
     // A crate with tables adds its `Migrations` to this list.
+    let store_settings: bowerbird_store::StoreSettings = settings.section()?;
+    own_folders = own_folders.with("store.path", store_settings.path.clone());
     let store = Store::new(
-        settings.section()?,
+        store_settings,
         &[
             bowerbird_events::MIGRATIONS,
             bowerbird_auth::MIGRATIONS,
@@ -70,6 +75,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let config_settings: bowerbird_config::ConfigSettings = settings.section()?;
     let backup_settings: bowerbird_store::BackupSettings = settings.section()?;
+    own_folders = own_folders.with("backups.dir", backup_settings.dir.clone());
     let backups = Backups::new(
         &backup_settings,
         store.clone(),
@@ -83,9 +89,18 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         settings.section()?,
         settings.section()?,
     );
+    let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    let own_folders = own_folders
+        .with("config.dir", config_settings.dir.clone())
+        .with(
+            "engine.workspace_dir",
+            engine_settings.workspace_dir.clone(),
+        );
     let mut config = bowerbird_config::Config::new(config_settings, store.clone(), bus.clone());
-    let libraries = config.kind_validated(bowerbird_library::validate_library(&scripts))?;
-    let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
+    let libraries =
+        config.kind_validated(bowerbird_library::validate_library(&scripts, &own_folders))?;
+    let placement =
+        bowerbird_library::PlacementScript::new(&scripts, libraries).with_own_folders(own_folders);
     bowerbird_metadata::register(&mut registry, &metadata_source, &store, &bus, &placement)?;
     let profiles = Profiles::new(
         config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
@@ -97,7 +112,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         anyhow::bail!("wants.default_profile: {}", error.message);
     }
     bowerbird_rules::register(&mut registry, &profiles, &wants.default_profile)?;
-    let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     // Adopted Titles never queue the metadata source's limit past what it allows.
     let metadata_limit = http.rate_limit(&RateLimitKey::tmdb()).per_minute.max(1);
     engine_settings.adopted_calls_per_minute =

@@ -1,9 +1,11 @@
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::id::JobId;
 use crate::operation::OperationError;
 use crate::text_enum;
 
@@ -11,11 +13,13 @@ use crate::text_enum;
 /// Library, not the Placer.
 pub trait Placer: Send + Sync {
     /// Tries `methods` in order, from the `Storage` of the path written. An existing
-    /// destination is replaced atomically.
+    /// destination is replaced atomically, by way of `job`'s
+    /// [`DestinationPath::placing_path`]; a file `job` left there is replaced first.
     fn place(
         &self,
         source: SourcePath,
         destination: DestinationPath,
+        job: &JobId,
         methods: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 
@@ -82,6 +86,29 @@ impl DestinationPath {
     pub fn as_path(&self) -> &Path {
         &self.0
     }
+
+    /// The placing file `job` writes beside the destination and renames onto it:
+    /// `.<name>.bowerbird-<job id>`. Hidden, so a scan never sees it; a job id is unique to
+    /// this installation's database, so a leftover is provably its own, and whose. `None`
+    /// without a file name.
+    pub fn placing_path(&self, job: &JobId) -> Option<PathBuf> {
+        let name = self.0.file_name()?;
+        let mut temp = OsString::from(".");
+        temp.push(name);
+        temp.push(format!("{PLACING_MARK}{job}"));
+        Some(self.0.with_file_name(temp))
+    }
+}
+
+const PLACING_MARK: &str = ".bowerbird-";
+
+/// Whether `name` has the shape [`DestinationPath::placing_path`] gives `job`.
+pub fn is_placing_name(name: &OsStr, job: &JobId) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(job.as_str()))
+        .and_then(|rest| rest.strip_suffix(PLACING_MARK))
+        .is_some_and(|destination| !destination.is_empty())
 }
 
 /// A method skipped because the filesystem could not do it.

@@ -1,10 +1,10 @@
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
@@ -21,11 +21,13 @@ impl Placer for FilePlacer {
         &self,
         source: SourcePath,
         destination: DestinationPath,
+        job: &JobId,
         methods: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let placement = Placement {
             source,
             destination,
+            job: job.clone(),
             methods: methods.to_vec(),
         };
         async move { Ok(placement.place().await?) }.boxed()
@@ -204,6 +206,8 @@ fn is_unsupported_errno(_: &io::Error) -> bool {
 pub struct Placement {
     pub source: SourcePath,
     pub destination: DestinationPath,
+    /// Names the placing file: [`DestinationPath::placing_path`].
+    pub job: JobId,
     pub methods: Vec<PlacementMethod>,
 }
 
@@ -273,11 +277,10 @@ impl Placement {
         if !metadata.is_file() {
             return Err(PlacementError::NotAFile(source));
         }
-        let Some(name) = destination.file_name() else {
+        // Beside the destination: rename is only atomic within one filesystem.
+        let Some(temp) = self.destination.placing_path(&self.job) else {
             return Err(PlacementError::NoFileName(destination.to_path_buf()));
         };
-        // The temporary file must sit in the destination's directory: rename is only
-        // atomic within one filesystem.
         let directory = match destination.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => parent,
             _ => Path::new("."),
@@ -286,7 +289,9 @@ impl Placement {
 
         let mut fell_back = Vec::new();
         for &method in &self.methods {
-            let temp = temp_path(directory, name);
+            // A crash's leftover, or the method before's: this Job's own, and it is the
+            // one placing now.
+            confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
             match attempt(method, &source, &temp) {
                 Ok(()) => {
                     if let Err(error) = fs::rename(&temp, destination) {
@@ -322,23 +327,6 @@ impl Placement {
         }
         Err(PlacementError::Unsupported(fell_back))
     }
-}
-
-// Hidden, and unique per process and call, so a crashed run's leftover never collides.
-fn temp_path(directory: &Path, name: &OsStr) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or_default();
-    let mut temp = OsString::from(".");
-    temp.push(name);
-    temp.push(format!(
-        ".bowerbird-{}-{}-{nanos}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    directory.join(temp)
 }
 
 #[allow(
@@ -433,6 +421,7 @@ mod tests {
     use std::os::unix::fs::MetadataExt;
 
     use bowerbird_core::FilesystemPreset;
+    use bowerbird_core::plugin::is_placing_name;
 
     use super::*;
 
@@ -455,11 +444,12 @@ mod tests {
             Placement {
                 source: SourcePath::new(self.path("source")),
                 destination: DestinationPath::new(self.path("library/film.mkv")),
+                job: JobId::generate(),
                 methods: methods.to_vec(),
             }
         }
 
-        /// Everything in the destination directory, to catch leftover temporary files.
+        /// Everything in the destination directory, to catch leftover placing files.
         fn library(&self) -> Vec<String> {
             let mut names: Vec<String> = fs::read_dir(self.path("library"))
                 .unwrap()
@@ -494,7 +484,7 @@ mod tests {
             [PlacementMethod::BlockShare, PlacementMethod::Hardlink]
         );
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
-        assert_eq!(dir.library(), ["film.mkv"], "no temporary file left");
+        assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
     }
 
     #[test]
@@ -565,6 +555,7 @@ mod tests {
         let directory = Placement {
             source: SourcePath::new(dir.dir.path()),
             destination: DestinationPath::new(dir.path("x")),
+            job: JobId::generate(),
             methods: vec![PlacementMethod::Copy],
         };
         assert!(matches!(
@@ -602,6 +593,42 @@ mod tests {
         assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, 4));
         fs::write(dir.path("library/film.mkv"), b"edited").unwrap();
         assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
+    }
+
+    /// A crash mid-copy leaves the Job's placing file; placing again replaces it, and
+    /// leaves every look-alike that is not that Job's.
+    #[test]
+    fn placing_again_replaces_only_its_own_leftover() {
+        let dir = Dir::new();
+        let placement = dir.placement(FilesystemPreset::Zfs.methods());
+        let other = JobId::generate();
+        let ours = format!(".film.mkv.bowerbird-{}", placement.job);
+        let theirs = [
+            format!(".film.mkv.bowerbird-{other}"),
+            format!(".other.mkv.bowerbird-{other}"),
+            format!("film.mkv.bowerbird-{}", placement.job),
+            format!(".film.mkv.bowerbird-{}x", placement.job),
+            ".film.mkv.bowerbird-41-0-123".to_owned(),
+        ];
+        fs::create_dir(dir.path("library")).unwrap();
+        fs::write(dir.path(&format!("library/{ours}")), b"fi").unwrap();
+        for name in &theirs {
+            fs::write(dir.path(&format!("library/{name}")), name).unwrap();
+        }
+        placement.place_blocking().unwrap();
+        assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
+        let mut kept: Vec<String> = theirs.to_vec();
+        kept.push("film.mkv".to_owned());
+        kept.sort();
+        assert_eq!(dir.library(), kept);
+        for name in &theirs {
+            assert_eq!(
+                fs::read(dir.path(&format!("library/{name}"))).unwrap(),
+                name.as_bytes()
+            );
+            assert!(!is_placing_name(name.as_ref(), &placement.job), "{name}");
+        }
+        assert!(is_placing_name(ours.as_ref(), &placement.job));
     }
 
     #[test]

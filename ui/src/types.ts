@@ -942,8 +942,10 @@ export type RootStatus = {
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: RootProbe | null;
   /**
-   * The latest scan of the path refused it, so `last_scan` is older. Gone once a scan
-   * succeeds; this process only, while its `scan_refused` Warning outlives a restart.
+   * Why scans refuse the path: the latest scan's refusal, kept by this process only
+   * while its `scan_refused` Warning outlives a restart; or, as the disk is now, an
+   * overlap with another Root or one of Bowerbird's own folders, which placements refuse
+   * too.
    */
   refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */
@@ -976,7 +978,7 @@ export type ScanRefusal = {
 };
 
 /** Why a scan refused a Root. */
-export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "failed";
+export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "overlap" | "failed";
 
 /**
  * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether

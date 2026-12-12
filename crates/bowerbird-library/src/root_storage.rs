@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use bowerbird_core::id::RootId;
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
-use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Storage};
+use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, Storage};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -130,8 +130,10 @@ pub struct RootStatus {
     /// This process's last scan of the path, else the last logged one. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
-    /// The latest scan of the path refused it, so `last_scan` is older. Gone once a scan
-    /// succeeds; this process only, while its `scan_refused` Warning outlives a restart.
+    /// Why scans refuse the path: the latest scan's refusal, kept by this process only
+    /// while its `scan_refused` Warning outlives a restart; or, as the disk is now, an
+    /// overlap with another Root or one of Bowerbird's own folders, which placements refuse
+    /// too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
 }
@@ -149,8 +151,9 @@ impl Operation for RootList {
         a Config change, and the methods a placement uses: Config's storage when it names \
         them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
         trying it; it is assumed on ZFS only. Each Root also says when it was last scanned and \
-        what that scan found, even a scan that changed nothing, and why the latest scan \
-        refused it, if it did.";
+        what that scan found, even a scan that changed nothing, and why scans refuse it: the \
+        latest scan's refusal, or an overlap with another Root or one of Bowerbird's own \
+        folders, which no scan or placement touches.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = RootListOutput;
@@ -172,11 +175,20 @@ impl Operation for RootList {
                 Ok((probes, scans))
             })
             .await?;
+        let mut overlaps = {
+            let (own, library) = (self.placement.own_folders().clone(), library.clone());
+            tokio::task::spawn_blocking(move || own.overlaps(&library))
+                .await
+                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
+        };
         let mut refusals = scan_refusal::kept(&library);
         let mut roots = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
-            let refused = refusals.remove(&id);
+            let refused = match overlaps.remove(&id) {
+                Some(why) => Some(ScanRefusal::overlap(why)),
+                None => refusals.remove(&id),
+            };
             let Some(root) = library.root(&id) else {
                 continue;
             };

@@ -10,6 +10,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::own_folders::OwnFolders;
+
 const FUNCTION: &str = "place";
 
 /// Chooses a Root for a Title from the one Library's Config. Cheap to clone.
@@ -17,6 +19,7 @@ const FUNCTION: &str = "place";
 pub struct PlacementScript {
     scripts: Arc<ScriptHost>,
     libraries: KindReceiver<Library>,
+    own_folders: OwnFolders,
 }
 
 /// Where a Title's files go, and why.
@@ -48,7 +51,20 @@ impl PlacementScript {
         Self {
             scripts: Arc::clone(scripts),
             libraries,
+            own_folders: OwnFolders::default(),
         }
+    }
+
+    /// The folders no Root may overlap; none unless given.
+    pub fn with_own_folders(self, own_folders: OwnFolders) -> Self {
+        Self {
+            own_folders,
+            ..self
+        }
+    }
+
+    pub fn own_folders(&self) -> &OwnFolders {
+        &self.own_folders
     }
 
     /// The one Library, as Config holds it now.
@@ -65,14 +81,20 @@ impl PlacementScript {
     }
 }
 
-/// For `Config::kind_validated`: a script that does not compile is refused at plan time.
+/// For `Config::kind_validated`: a script that does not compile, or a Root overlapping
+/// `own_folders` or another Root, is refused at load and plan time.
 pub fn validate_library(
     scripts: &Arc<ScriptHost>,
+    own_folders: &OwnFolders,
 ) -> impl Fn(&Library) -> Vec<ValidationError> + Send + Sync + 'static {
     let scripts = Arc::clone(scripts);
-    move |library: &Library| match compile(&scripts, &library.placement_script) {
-        Ok(_) => Vec::new(),
-        Err(error) => vec![ValidationError::new("placement_script", error.to_string())],
+    let own_folders = own_folders.clone();
+    move |library: &Library| {
+        let mut errors = own_folders.validate(library);
+        if let Err(error) = compile(&scripts, &library.placement_script) {
+            errors.push(ValidationError::new("placement_script", error.to_string()));
+        }
+        errors
     }
 }
 
@@ -246,7 +268,7 @@ mod tests {
     #[test]
     fn a_script_that_does_not_compile_is_refused() {
         let scripts = Arc::new(ScriptHost::new(ScriptSettings::default()));
-        let validate = validate_library(&scripts);
+        let validate = validate_library(&scripts, &OwnFolders::default());
         assert!(validate(&library(SWITCH)).is_empty());
         let errors = validate(&library("if tags.contains(\"x\" {"));
         assert_eq!(errors.len(), 1, "{errors:?}");

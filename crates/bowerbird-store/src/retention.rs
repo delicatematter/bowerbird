@@ -51,6 +51,8 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
            AND job.title_id NOT IN (SELECT title_id FROM want)
            AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
            AND job.id NOT IN (SELECT job_id FROM refusal)
+           -- Its placing file may still be on disk; the row goes once the file does.
+           AND job.id NOT IN (SELECT job_id FROM placing)
            AND NOT EXISTS (
                SELECT 1 FROM job_part AS mine
                WHERE mine.job_id = job.id AND NOT EXISTS (
@@ -195,6 +197,12 @@ mod tests {
                      VALUES ('warning_1', 'file_gone', 'title_warned', '[]', 'gone')",
                     [],
                 )?;
+                job(c, "job_7a", "title_a", &["part_7"], "failed", old - DAY);
+                job(c, "job_7b", "title_a", &["part_7"], "failed", old);
+                c.execute(
+                    "INSERT INTO placing (path, job_id) VALUES (CAST('/lib/.x' AS BLOB), 'job_7a')",
+                    [],
+                )?;
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 2);
                 assert_eq!(prune_jobs(c, cutoff, BATCH)?, 0);
                 Ok((
@@ -211,7 +219,11 @@ mod tests {
         for id in ["job_1a", "job_2b"] {
             assert!(!jobs.iter().any(|job| job == id), "{id} pruned: {jobs:?}");
         }
-        assert_eq!(jobs.len(), 11, "{jobs:?}");
+        assert_eq!(jobs.len(), 13, "{jobs:?}");
+        assert!(
+            jobs.iter().any(|job| job == "job_7a"),
+            "a placing row keeps its Job"
+        );
         assert_eq!(rows, jobs, "no step result or job_part outlives its Job");
     }
 }

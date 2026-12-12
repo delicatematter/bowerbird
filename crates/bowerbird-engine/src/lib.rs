@@ -12,6 +12,7 @@ mod indexer_settings;
 mod job;
 mod match_attempt;
 mod operations;
+mod placing;
 mod plugins;
 mod refusal;
 mod schedule;

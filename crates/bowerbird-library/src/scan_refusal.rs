@@ -24,6 +24,8 @@ text_enum! {
         Missing = "missing",
         /// Bowerbird may not read it.
         Unreadable = "unreadable",
+        /// It overlaps another Root or one of Bowerbird's own folders.
+        Overlap = "overlap",
         /// Bowerbird failed while scanning it; the log says why.
         Failed = "failed",
     }
@@ -59,6 +61,14 @@ impl ScanRefusal {
         }
     }
 
+    pub(crate) fn overlap(why: String) -> Self {
+        Self::new(
+            ScanRefusalCause::Overlap,
+            why,
+            "move the Root or the folder apart",
+        )
+    }
+
     pub(crate) fn failed(error: &OperationError) -> Self {
         let hint = error.hint.as_deref().unwrap_or("the log says more");
         Self::new(ScanRefusalCause::Failed, error.message.clone(), hint)
@@ -67,7 +77,7 @@ impl ScanRefusal {
     /// The operation's error when every Root refused.
     pub(crate) fn error(&self, root_id: &RootId) -> OperationError {
         let kind = match self.cause {
-            ScanRefusalCause::TooManyGone => ErrorKind::Conflict,
+            ScanRefusalCause::TooManyGone | ScanRefusalCause::Overlap => ErrorKind::Conflict,
             ScanRefusalCause::Missing => ErrorKind::NotFound,
             ScanRefusalCause::Empty | ScanRefusalCause::Unreadable => ErrorKind::Unavailable,
             ScanRefusalCause::Failed => ErrorKind::Internal,

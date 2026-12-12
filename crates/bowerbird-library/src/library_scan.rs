@@ -127,10 +127,11 @@ impl Operation for LibraryScan {
         are only listed. Lists what it could not match and why. A recorded file missing \
         from disk is marked gone and raises a file_gone Warning; nothing is downloaded by \
         itself. A Root that is empty, unreadable or has more than max_gone_percent missing \
-        is refused, changing nothing in it, unless confirm_gone is set; the other Roots are \
-        still scanned; root_list shows the refusal, and a scan_refused Warning stays open \
-        until a scan of that Root succeeds. Answers with counts and the first 20 of each \
-        list: title_list, library_unmatched and warning_list hold the rest. The worker \
+        is refused, changing nothing in it, unless confirm_gone is set; one that overlaps \
+        another Root or one of Bowerbird's own folders is always refused. The other Roots \
+        are still scanned; root_list shows the refusal, and a scan_refused Warning stays \
+        open until a scan of that Root succeeds. Answers with counts and the first 20 of \
+        each list: title_list, library_unmatched and warning_list hold the rest. The worker \
         also scans every library.scan_interval_hours.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
@@ -233,6 +234,13 @@ impl LibraryScan {
                 tracing::error!(%error, "closing the Warnings of Roots no longer configured");
             }
         }
+        // Config refused this at load; a symlink changed since is caught here.
+        let overlaps = {
+            let (own, library) = (self.placement.own_folders().clone(), library.clone());
+            tokio::task::spawn_blocking(move || own.overlaps(&library))
+                .await
+                .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?
+        };
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
         for (root_id, path) in roots {
@@ -251,7 +259,11 @@ impl LibraryScan {
                 bus: &self.bus,
                 root_id: &root_id,
             };
-            let scanned_root = match self.scan_root(&root_id, path.clone(), options).await {
+            let stopped = match overlaps.get(&root_id) {
+                Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
+                None => self.scan_root(&root_id, path.clone(), options).await,
+            };
+            let scanned_root = match stopped {
                 Ok(scan) => Ok(scan),
                 Err(Stopped::Recorded(refusal)) => Err(refusal),
                 Err(Stopped::Refused(refusal)) => {
@@ -2108,6 +2120,84 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::NotFound, "{error}");
         assert!(error.message.starts_with("root absent: "), "{error}");
+    }
+
+    /// A Root whose symlink now leads into a Workspace is refused, adopting nothing there,
+    /// and `root_list` says why. A placing file a crash left is never adopted or listed.
+    #[tokio::test]
+    async fn a_root_now_overlapping_an_own_folder_is_refused_and_placing_files_are_unseen() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::own_folders::OwnFolders;
+        use crate::root_storage::RootList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
+        touch(
+            &films,
+            "Dune (2021)/.Dune (2021) [Bluray-1080p].mkv.bowerbird-job_0000000000000000a",
+            2000,
+        );
+        touch(
+            &films,
+            ".Arrival (2016).mkv.bowerbird-job_0000000000000000a",
+            2000,
+        );
+        let workspaces = dir.path().join("workspaces");
+        touch(&workspaces, "job_1/Arrival (2016).mkv", 2000);
+        let shows = dir.path().join("shows");
+        touch(&shows, "Heat (1995).mkv", 2000);
+        let link = dir.path().join("linked");
+        std::os::unix::fs::symlink(&shows, &link).unwrap();
+        let store = store_in(dir.path());
+        let roots = [("films", films), ("linked", link.clone())];
+        let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+        let own = OwnFolders::data_dir(dir.path()).with("engine.workspace_dir", &workspaces);
+        let scan = LibraryScan {
+            placement: scan.placement.clone().with_own_folders(own),
+            ..scan
+        };
+        let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
+        let films = &scanned.roots[&RootId::new("films")];
+        assert_eq!(films.adopted, 1, "{films:?}");
+        assert_eq!(films.unmatched, 0, "{films:?}");
+        assert_eq!(scanned.roots[&RootId::new("linked")].adopted, 1);
+
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&workspaces, &link).unwrap();
+        let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
+        let linked = &scanned.roots[&RootId::new("linked")];
+        assert!(
+            linked
+                .refused
+                .as_ref()
+                .is_some_and(|r| r.cause == ScanRefusalCause::Overlap
+                    && r.reason.contains("engine.workspace_dir")),
+            "{linked:?}"
+        );
+        assert_eq!(linked.adopted, 0);
+
+        let listed = RootList {
+            store: store.clone(),
+            placement: scan.placement.clone(),
+        }
+        .call(
+            CallContext {
+                caller: Caller::Local,
+            },
+            NoInput {},
+        )
+        .await
+        .unwrap();
+        let refused = listed.roots[&RootId::new("linked")].refused.as_ref();
+        assert!(
+            refused.is_some_and(|r| r.cause == ScanRefusalCause::Overlap
+                && r.reason
+                    .contains("is the same folder as engine.workspace_dir")),
+            "{refused:?}"
+        );
+        assert!(listed.roots[&RootId::new("films")].refused.is_none());
     }
 
     #[test]

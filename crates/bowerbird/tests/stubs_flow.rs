@@ -1125,6 +1125,33 @@ async fn an_agent_changes_config_through_operations_alone() {
         .await;
     let shown = plan["changes"][0]["diff"].as_str().unwrap();
     assert!(shown.contains("+  \"standup\""), "{shown}");
+    // A Root inside Bowerbird's own folders, or inside another Root, is refused.
+    let mut overlapping = item.clone();
+    overlapping["roots"]["work"] = json!({"path": bowerbird.dir.join("workspaces/films")});
+    overlapping["roots"]["inner"] = json!({"path": bowerbird.dir.join("films/inner")});
+    let refused = bowerbird
+        .call(
+            "config_plan",
+            json!({"changes": [{"kind": "library", "id": "library", "item": overlapping}]}),
+        )
+        .await;
+    let fields: Vec<&str> = refused["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|error| error["field"].as_str())
+        .collect();
+    assert_eq!(
+        fields,
+        ["roots.films.path", "roots.inner.path", "roots.work.path"],
+        "{refused:#}"
+    );
+    assert!(
+        refused
+            .to_string()
+            .contains("is inside engine.workspace_dir"),
+        "{refused:#}"
+    );
     bowerbird.config_apply(changes).await;
     let add = json!({"kind": "film", "name": "The Godfather", "year": 1972, "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;

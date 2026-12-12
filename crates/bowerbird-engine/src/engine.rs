@@ -37,6 +37,7 @@ use crate::feed;
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
 use crate::match_attempt;
+use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::schedule::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
@@ -233,6 +234,7 @@ impl Engine {
         });
         let engine = self.clone();
         tokio::spawn(async move {
+            engine.remove_placing_leftovers().await;
             loop {
                 engine.schedule().await;
                 if let Err(error) = engine.tick().await {
@@ -2000,7 +2002,7 @@ impl Engine {
         let retire = !job.shadow && profile.is_some();
         let placing = self
             .place(
-                &workspace_dir,
+                &job.id,
                 title,
                 profile.as_ref(),
                 held.clone(),
@@ -2071,13 +2073,14 @@ impl Engine {
     /// for refuse the Release; any other failure needs help.
     async fn place(
         &self,
-        workspace_dir: &Path,
+        job_id: &JobId,
         title: &Title,
         profile: Option<&CompiledProfile>,
         held: Vec<Part>,
         release_name: Option<&str>,
         files: Vec<DownloadFile>,
     ) -> Placing {
+        let workspace_dir = &self.inner.settings.workspace_dir.join(job_id.to_string());
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
         let processors: Vec<_> = plugins
@@ -2094,7 +2097,7 @@ impl Engine {
                         .iter()
                         .any(|processor| processor.plugin.reads_in_place(file))
                 });
-            let mut workspace = match self.workspace(workspace_dir, copied).await {
+            let mut workspace = match self.workspace(job_id, workspace_dir, copied).await {
                 Ok(files) => Workspace {
                     dir: workspace_dir.to_path_buf(),
                     files,
@@ -2161,6 +2164,25 @@ impl Engine {
             return Placing::NeedsHelp(steps);
         };
         let root_id = choice.root_id;
+        // A failed check refuses: placing into an overlap is what it guards against.
+        let overlap = {
+            let (own, library) = (self.inner.placement.own_folders().clone(), library.clone());
+            match tokio::task::spawn_blocking(move || own.overlaps(&library)).await {
+                Ok(mut overlaps) => overlaps.remove(&root_id),
+                Err(error) => Some(format!(
+                    "checking Root {root_id} for overlap failed: {error}"
+                )),
+            }
+        };
+        if let Some(why) = overlap {
+            steps.push(NewStepResult::new(
+                Stage::Place,
+                job::GUARD_STEP,
+                StepOutcome::Failed,
+                format!("{why}; nothing is placed there until they are apart"),
+            ));
+            return Placing::NeedsHelp(steps);
+        }
         let probe = {
             let id = root_id.clone();
             self.inner
@@ -2323,11 +2345,32 @@ impl Engine {
                 continue;
             }
             let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
-            let placed = match plugins
+            let temp = destination.placing_path(job_id);
+            if let Some(temp) = temp.clone() {
+                let job_id = job_id.clone();
+                let recorded = self
+                    .inner
+                    .store
+                    .call(move |c| placing::record(c, &job_id, &temp))
+                    .await;
+                if let Err(error) = recorded {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        "placer",
+                        StepOutcome::Failed,
+                        format!("recording {placed_path} before placing it: {error}"),
+                    ));
+                    continue;
+                }
+            }
+            let placed = plugins
                 .placer
-                .place(SourcePath::new(&path), destination, &methods)
-                .await
-            {
+                .place(SourcePath::new(&path), destination, job_id, &methods)
+                .await;
+            if let Some(temp) = temp {
+                self.forget_placing(temp).await;
+            }
+            let placed = match placed {
                 Ok(placed) => placed,
                 Err(error) => {
                     steps.push(failed(Stage::Place, "placer", error));
@@ -2446,6 +2489,7 @@ impl Engine {
     /// keeping their layout below the deepest directory they share.
     async fn workspace(
         &self,
+        job_id: &JobId,
         dir: &Path,
         files: Vec<DownloadFile>,
     ) -> Result<Vec<DownloadFile>, OperationError> {
@@ -2485,6 +2529,7 @@ impl Engine {
                 .place(
                     SourcePath::new(&file.path),
                     DestinationPath::new(&target),
+                    job_id,
                     &self.inner.settings.workspace_methods(),
                 )
                 .await?;
@@ -2665,6 +2710,63 @@ impl Engine {
             }
         }
         absolute
+    }
+
+    /// Drops the record of a placing file once it is gone; one the Placer could not
+    /// remove stays recorded for [`Self::remove_placing_leftovers`].
+    async fn forget_placing(&self, temp: PathBuf) {
+        let gone = tokio::task::spawn_blocking({
+            let temp = temp.clone();
+            move || {
+                std::fs::symlink_metadata(&temp)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            }
+        })
+        .await
+        .unwrap_or(false);
+        if gone
+            && let Err(error) = self
+                .inner
+                .store
+                .call(move |c| placing::forget(c, &temp))
+                .await
+        {
+            tracing::warn!(%error, "forgetting a placement's placing file");
+        }
+    }
+
+    /// Removes the placing files placements recorded and a crash left in the Library.
+    /// Only at startup, before the worker places anything: none is in use.
+    pub async fn remove_placing_leftovers(&self) {
+        let recorded = match self.inner.store.call(|c| placing::all(c)).await {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                tracing::error!(%error, "reading placements' placing files");
+                return;
+            }
+        };
+        for (job_id, temp) in recorded {
+            let removing = temp.clone();
+            let removed = tokio::task::spawn_blocking(move || placing::remove(&job_id, &removing))
+                .await
+                .unwrap_or_else(|error| Err(std::io::Error::other(error)));
+            match removed {
+                Ok(()) => {
+                    let forgetting = temp.clone();
+                    if let Err(error) = self
+                        .inner
+                        .store
+                        .call(move |c| placing::forget(c, &forgetting))
+                        .await
+                    {
+                        tracing::warn!(%error, "forgetting a placement's placing file");
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, path = %temp.display(), "removing a placement's placing file a crash left");
+                }
+            }
+        }
     }
 
     /// Why placing at `placed_path` would overwrite a file the Guard does not let it

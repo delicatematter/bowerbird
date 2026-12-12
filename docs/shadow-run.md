@@ -22,7 +22,7 @@ With `engine.shadow: true` (the default, see [Shadow mode](architecture/vocabula
 
 Two things write anyway, shadow mode or not:
 
-- A **live Want** grabs, downloads into qBittorrent's `bowerbird` category, unpacks into `workspaces/` and places into a Root, which must be writable.
+- A **live Want** grabs, downloads into qBittorrent's `bowerbird` category, unpacks into `workspaces/` and places into a Root, which must be writable. Each file is written as a hidden `.<name>.bowerbird-<job id>` beside its destination, then renamed; one a crash leaves is removed at the next start.
 - `title_remove`, and answering a Warning `remove`, delete the Title's files only with `engine.delete_removed_files: true`. Leave it off (the default) for the whole run.
 
 ## Prepare
@@ -37,6 +37,8 @@ Two things write anyway, shadow mode or not:
 | Existing library folders | **read-only** | Scans only read. A read-only mount proves nothing can be written there. |
 | One empty folder, e.g. `/library/bowerbird` | read-write | The `default_root`, where a live Want's new film lands. Use the same filesystem as the downloads so placing can share blocks or hardlink. |
 | qBittorrent's download folder | read-write, at the path `path_mappings` maps to | Only a live Want reads from it and, with `downloads.after_placing` set to remove, deletes from it. |
+
+Keep the library folders apart from `/data` and from each other: Config refuses a Root that holds `/data` or lies in its `config/`, `cache/`, `backups/` or `workspaces/`, and two Roots where one is inside the other.
 
 The published image (`ghcr.io/delicatematter/bowerbird:main`) runs as uid 65534: the library must be readable by it.
 

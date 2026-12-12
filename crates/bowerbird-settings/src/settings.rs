@@ -186,6 +186,11 @@ impl Settings {
         Self::from_sources(None, [], &[])
     }
 
+    /// `paths.data_dir`, which relative paths in every section resolve against.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     /// Claims section `S`: its merged, typed value. Call once per section, before
     /// [`Settings::finish`].
     pub fn section<S: SettingsSection>(&mut self) -> Result<S, SettingsError> {

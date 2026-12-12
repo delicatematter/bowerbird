@@ -17,9 +17,11 @@ const OTHERS: &[Migrations] = &[
     },
     Migrations {
         area: "engine",
-        steps: &[include_str!(
-            "../../bowerbird-engine/migrations/0001_job.sql"
-        )],
+        steps: &[
+            include_str!("../../bowerbird-engine/migrations/0001_job.sql"),
+            include_str!("../../bowerbird-engine/migrations/0002_match_attempt_by_title.sql"),
+            include_str!("../../bowerbird-engine/migrations/0003_placing.sql"),
+        ],
     },
 ];
 
