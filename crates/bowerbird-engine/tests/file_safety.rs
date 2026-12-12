@@ -682,6 +682,19 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
     }
 }
 
+/// INVARIANTS.md 7: by default removing a Title hides it and deletes nothing.
+#[tokio::test]
+async fn removing_a_title_keeps_its_files_unless_settings_permit() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+
+    let removed = lib.engine.remove_title(title, Commit::Apply).await.unwrap();
+    assert!(!removed.deletes_files);
+    assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
+}
+
 /// The download client saving into a Root: nothing is placed from it, and when its Job
 /// is cancelled the client is told to keep the files.
 #[tokio::test]

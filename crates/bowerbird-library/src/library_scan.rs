@@ -154,6 +154,13 @@ pub(crate) fn no_library() -> OperationError {
     ))
 }
 
+/// What every operation that names a Root answers when the Library has no such Root.
+pub(crate) fn no_root(library: &Library, id: &RootId) -> OperationError {
+    let names: Vec<&str> = library.roots.keys().map(RootId::as_str).collect();
+    OperationError::new(ErrorKind::NotFound, format!("no Root {id}"))
+        .with_hint(format!("the Roots are {}", names.join(", ")))
+}
+
 impl LibraryScan {
     pub fn new(
         store: Store,
@@ -204,11 +211,7 @@ impl LibraryScan {
         let roots: Vec<(RootId, PathBuf)> = match &root_id {
             Some(id) => {
                 let Some(root) = library.root(id) else {
-                    let names: Vec<&str> = library.roots.keys().map(RootId::as_str).collect();
-                    return Err(
-                        OperationError::new(ErrorKind::NotFound, format!("root {id}"))
-                            .with_hint(format!("the Roots are {}", names.join(", "))),
-                    );
+                    return Err(no_root(&library, id));
                 };
                 vec![(id.clone(), root.path.clone())]
             }

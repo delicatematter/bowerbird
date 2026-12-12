@@ -3,19 +3,19 @@
 
 /** A file the scan recorded as a media file. */
 export type Adopted = {
-  media_file_id: string;
-  part_id: string;
+  media_file_id: MediaFileId;
+  part_id: PartId;
   path: LibraryPath;
   /** No Title matched the name and year, so the scan created one. */
   title_created: boolean;
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type AllWord = "all";
 
 export type AttemptFile = {
   path: LibraryPath;
-  root_id: string;
+  root_id: RootId;
 };
 
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
@@ -131,7 +131,7 @@ export type DownloadProgress = {
   client_download_id: ClientDownloadId;
   message: string | null;
   /** Every Part the Download is for. */
-  part_ids: string[];
+  part_ids: PartId[];
   /** 0.0 to 1.0. */
   progress: number;
   seconds_left: number | null;
@@ -155,6 +155,9 @@ export type Evaluated = {
   /** Which part of the expression was false, or the error that stopped it. */
   why: string;
 };
+
+/** An Event's id, `event_` and 17 letters or digits. */
+export type EventId = string;
 
 /** What the whole chain says about one Release. */
 export type ExplainedRelease = {
@@ -218,7 +221,7 @@ export type Feed = {
   gap_opened_at: string | null;
   /** Whether the worker follows it; an Indexer without one is searched daily. */
   has_feed: boolean;
-  indexer_id: string;
+  indexer_id: IndexerId;
   interval_minutes: number | null;
   /** Why the Indexer turns down Release links; its Jobs wait. */
   link_error: string | null;
@@ -263,6 +266,9 @@ export type HardcodedSubs = "generic" | {
 
 export type Hdr = "hdr10" | "hdr10_plus" | "dolby_vision" | "hlg";
 
+/** An Indexer's id: its Config item's name. */
+export type IndexerId = string;
+
 /** One file as it is on disk. */
 export type Item = {
   /** Non-empty when the running process ignores this file. */
@@ -287,11 +293,11 @@ export type Job = {
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
-  id: string;
+  id: JobId;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
-  part_ids: string[];
+  part_ids: PartId[];
   /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
-  release_id: string | null;
+  release_id: ReleaseId | null;
   release_name: string | null;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
@@ -299,11 +305,14 @@ export type Job = {
   /** RFC 3339, UTC. */
   started_at: string;
   state: JobState;
-  title_id: string;
+  title_id: TitleId;
   updated_at: string;
   /** The Want it was started for; none for an upgrade. The Want may be gone since. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
+
+/** A Job's id, `job_` and 17 letters or digits. */
+export type JobId = string;
 
 /** A Refusal recorded by a Job. */
 export type JobRefusal = {
@@ -318,15 +327,15 @@ export type JobSummary = {
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
-  id: string;
+  id: JobId;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
-  part_ids: string[];
+  part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
   /** Its Refusals, oldest first. */
   refusals: JobRefusal[];
   /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
-  release_id: string | null;
+  release_id: ReleaseId | null;
   release_name: string | null;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
@@ -335,10 +344,10 @@ export type JobSummary = {
   started_at: string;
   state: JobState;
   title: Title;
-  title_id: string;
+  title_id: TitleId;
   updated_at: string;
   /** The Want it was started for; none for an upgrade. The Want may be gone since. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
 
 /**
@@ -356,9 +365,9 @@ export type KindItems = {
 };
 
 export type Known = {
-  title_id: string;
+  title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
 
 /** An audio language a release names. */
@@ -381,7 +390,7 @@ export type LibraryPath = string;
 export type LoggedEvent = {
   /** RFC 3339, UTC. */
   happened_at: string;
-  id: string;
+  id: EventId;
 } & ({
   name: "want_added";
   want: Want;
@@ -443,56 +452,56 @@ export type LoggedEvent = {
   changes: ConfigChange[];
   name: "config_applied";
 } | {
-  job_id: string;
+  job_id: JobId;
   name: "release_chosen";
   /** Every Part the Release holds that the Job takes. */
   parts: Part[];
-  release_id: string;
+  release_id: ReleaseId;
   release_name: string;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
-  want_id: string | null;
+  want_id: WantId | null;
 } | {
   client_download_id: ClientDownloadId;
-  job_id: string;
+  job_id: JobId;
   name: "release_grabbed";
   parts: Part[];
-  release_id: string;
+  release_id: ReleaseId;
   release_name: string;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
-  want_id: string | null;
+  want_id: WantId | null;
 } | {
   /** The files placed, absolute, as Bowerbird sees them. */
   files: string[];
-  job_id: string;
+  job_id: JobId;
   name: "release_placed";
   parts: Part[];
-  release_id: string | null;
+  release_id: ReleaseId | null;
   release_name: string | null;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
-  want_id: string | null;
+  want_id: WantId | null;
 } | {
   /** None on rows logged before it. */
   cause: RefusalCause | null;
-  job_id: string;
+  job_id: JobId;
   name: "release_refused";
   parts: Part[];
   reason: string;
-  release_id: string;
+  release_id: ReleaseId;
   release_name: string;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
-  want_id: string | null;
+  want_id: WantId | null;
 } | {
-  job_id: string;
+  job_id: JobId;
   name: "part_needs_help";
   part: Part;
   reason: string;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
-  want_id: string | null;
+  want_id: WantId | null;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
@@ -507,7 +516,7 @@ export type LoggedEvent = {
 } | {
   name: "placement_defaulted";
   reason: string;
-  root_id: string;
+  root_id: RootId;
   title: Title;
 } | {
   adopted: number;
@@ -518,7 +527,7 @@ export type LoggedEvent = {
   name: "library_scanned";
   /** Titles given the Library's `adopted_profile`, from any Root. */
   profiled: number;
-  root_id: string;
+  root_id: RootId;
   /** Titles that got a newly adopted media file. */
   titles: number;
   unmatched: number;
@@ -528,23 +537,23 @@ export type LoggedEvent = {
   name: "library_adopted";
   /** Relative to the Root. */
   path: string;
-  root_id: string;
+  root_id: RootId;
   title: Title;
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
   name: "library_ignored";
   path: string;
-  root_id: string;
+  root_id: RootId;
 } | {
-  indexer_id: string;
+  indexer_id: IndexerId;
   name: "feed_gap";
   /** Pages read without reaching the Cursor. */
   pages: number;
   /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
   since: string | null;
 } | {
-  indexer_id: string;
+  indexer_id: IndexerId;
   name: "indexer_failing";
   reason: string;
 } | {
@@ -582,11 +591,11 @@ export type LoggedEvent = {
   /** Unmonitored, or removed from the Library. */
   skipped: number;
   /** Every Title and Want it changed, so open pages can tell. */
-  title_ids: string[];
+  title_ids: TitleId[];
   /** Titles in the Library that got a Profile or follow choice. */
   titles_set: number;
   unchanged: number;
-  want_ids: string[];
+  want_ids: WantId[];
   wants_added: number;
   wants_changed: number;
 });
@@ -612,27 +621,30 @@ export type MatchAttempt = {
    */
   not_found: boolean;
   reason: string;
-  title_id: string;
+  title_id: TitleId;
   /** The pending Want; absent for a Title a scan adopted, which has none. */
-  want_id: string | null;
+  want_id: WantId | null;
   year: number | null;
 };
 
 /** A media file row. */
 export type MediaFile = {
   bytes: number;
-  id: string;
-  part_id: string;
+  id: MediaFileId;
+  part_id: PartId;
   path: LibraryPath;
   quality: Quality;
   revision: Revision;
-  root_id: string;
+  root_id: RootId;
   /**
    * The container is one Bowerbird does not read. A placed one had only its size held
    * to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
 };
+
+/** A media file's id, `media_file_` and 17 letters or digits. */
+export type MediaFileId = string;
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
@@ -662,7 +674,7 @@ export type ParsedRelease = {
 };
 
 export type Part = {
-  id: string;
+  id: PartId;
   /** An episode's name from the metadata source. */
   name: string | null;
   number: number | null;
@@ -673,7 +685,7 @@ export type Part = {
    */
   season: number | null;
   state: PartState;
-  title_id: string;
+  title_id: TitleId;
 };
 
 /**
@@ -689,6 +701,9 @@ export type PartGroup = {
   parts: Part[];
   season: number | null;
 };
+
+/** A Part's id (one film, or one episode), `part_` and 17 letters or digits. */
+export type PartId = string;
 
 export type PartMetadata = {
   name: string | null;
@@ -740,11 +755,14 @@ export type Profile = {
   tiers: Tier[];
 };
 
+/** A Profile's id: its Config item's name, or a built-in Profile's. */
+export type ProfileId = string;
+
 export type ProfileOrigin = "builtin" | "config";
 
 export type ProfileSummary = {
   cutoff: string | null;
-  id: string;
+  id: ProfileId;
   origin: ProfileOrigin;
   /** Best first, each with its expression as written. */
   tiers: Tier[];
@@ -801,29 +819,29 @@ export type QualityInput = {
 
 export type RefreshFailure = {
   error: string;
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type RefreshedTitle = {
-  added: string[];
+  added: PartId[];
   /** Parts whose release dates changed; their states did not. */
-  redated: string[];
-  title_id: string;
+  redated: PartId[];
+  title_id: TitleId;
   /** The Want a followed show got for its new episodes. */
-  wanted: string | null;
+  wanted: WantId | null;
 };
 
 export type Refusal = {
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
-  id: string;
+  id: RefusalId;
   /** The Job that gave up on it; its step results say more. */
-  job_id: string;
-  part_id: string;
+  job_id: JobId;
+  part_id: PartId;
   reason: string;
   /** RFC 3339, UTC. */
   refused_at: string;
-  release_id: string;
+  release_id: ReleaseId;
   release_name: string;
 };
 
@@ -833,16 +851,19 @@ export type Refusal = {
  */
 export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "unchecked";
 
+/** A Refusal's id, `refusal_` and 17 letters or digits. */
+export type RefusalId = string;
+
 /** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
   /** Newznab category numbers, after the Indexer's remapping. */
   categories: number[];
   /** The same for every sighting: a hash of the Indexer and the name. */
-  id: string;
+  id: ReleaseId;
   /** What the Indexer says the Release is; often empty. */
   ids: ExternalIds;
-  indexer_id: string;
+  indexer_id: IndexerId;
   /** The Indexer's page for it, for a person to look at. */
   info_url: string | null;
   link: DownloadLink;
@@ -865,6 +886,9 @@ export type ReleaseDates = {
   digital: string | null;
   physical: string | null;
 };
+
+/** A Release's id, `release_` and 17 letters or digits; the same wherever it is seen. */
+export type ReleaseId = string;
 
 /** What an Indexer would report; size and seeders are optional so a bare name can be tried. */
 export type ReleaseInput = {
@@ -900,8 +924,11 @@ export type RootChoice = {
   /** The Root's absolute path. */
   path: string;
   reason: string;
-  root_id: string;
+  root_id: RootId;
 };
+
+/** A Root's id, as the Library's Config item names it. */
+export type RootId = string;
 
 /** A Root's last probe. */
 export type RootProbe = {
@@ -969,7 +996,7 @@ export type RootStatus = {
 export type RootUnmatched = {
   path: LibraryPath;
   reason: Unmatchable;
-  root_id: string;
+  root_id: RootId;
 };
 
 /** One Rule's verdict on one Release, with a reason a person can read later. */
@@ -1094,7 +1121,7 @@ export type ShowStatus = "continuing" | "ended";
 /** A Sink `serve` runs, and how its sending goes. */
 export type SinkStatus = {
   /** The last Event it is done with. */
-  cursor: string | null;
+  cursor: EventId | null;
   /** RFC 3339, UTC. */
   failed_at: string | null;
   /**
@@ -1127,11 +1154,11 @@ export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "annou
  */
 export type StepDetail = {
   feed: boolean;
-  indexer_ids: string[];
+  indexer_ids: IndexerId[];
   name: "searched";
   releases: number;
 } | {
-  indexer_id: string;
+  indexer_id: IndexerId;
   name: "judged";
   /** How many Parts it holds: more than one is a season pack or multi-episode file. */
   parts: number;
@@ -1237,14 +1264,14 @@ export type TakeoverItem = {
   monitored: boolean;
   name: string;
   /** The Bowerbird Profile it maps to; none for an unmonitored item. */
-  profile_id: string | null;
+  profile_id: ProfileId | null;
   /** The source's quality profile. */
   quality_profile: string;
   /** A show's monitored seasons and episodes; `future` is whether new ones are followed. */
   scope: Scope | null;
   source: TakeoverSource;
   /** The Title in the Library with one of its ids. */
-  title_id: string | null;
+  title_id: TitleId | null;
   year: number | null;
 };
 
@@ -1268,7 +1295,7 @@ export type Title = {
   aliases?: string[];
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
-  id: string;
+  id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
@@ -1289,7 +1316,7 @@ export type Title = {
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
-  profile_id: string | null;
+  profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** The Classifier's, with what people added and without what they removed. */
@@ -1309,6 +1336,9 @@ export type TitleFacts = {
   /** A film's production companies, a show's networks. */
   studios: string[];
 };
+
+/** A Title's id, `title_` and 17 letters or digits. */
+export type TitleId = string;
 
 /** What a metadata source knows about a Title. */
 export type TitleMetadata = {
@@ -1360,11 +1390,14 @@ export type TitleTag = {
 export type Token = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: TokenId;
   name: string;
   /** The user it signs in as. */
   user: Email;
 };
+
+/** A Token's id, `token_` and 17 letters or digits. */
+export type TokenId = string;
 
 /** Why a media file's container is one Bowerbird does not read. */
 export type Unchecked = "disc" | "container";
@@ -1388,10 +1421,13 @@ export type User = {
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
-  id: string;
+  id: UserId;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
+
+/** A User's id, `user_` and 17 letters or digits. */
+export type UserId = string;
 
 export type ValidationError = {
   /** Dotted path inside the item; empty for the item as a whole. */
@@ -1405,7 +1441,7 @@ export type Verdict = "accept" | "reject";
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
    * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
@@ -1417,13 +1453,16 @@ export type Want = {
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
-  profile_id: string;
+  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
 };
+
+/** A Want's id, `want_` and 17 letters or digits. */
+export type WantId = string;
 
 /** Where a Want stands: its Parts in scope, by what each waits on. */
 export type WantProgress = {
@@ -1445,7 +1484,7 @@ export type WantProgress = {
 export type Warning = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
-  id: string;
+  id: WarningId;
   kind: WarningKind;
   message: string;
   /** The Parts it is about; empty for the whole Title. */
@@ -1453,14 +1492,17 @@ export type Warning = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /** The Root a `scan_refused` is about. */
-  root_id?: string | null;
+  root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
 
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
+
+/** A Warning's id, `warning_` and 17 letters or digits. */
+export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused";
 
@@ -1472,8 +1514,8 @@ export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan
 export type WouldTake = {
   /** RFC 3339, UTC. */
   decided_at: string;
-  job_id: string;
-  part_ids: string[];
+  job_id: JobId;
+  part_ids: PartId[];
   /** Size per Part, as Decide judged it. */
   quality: Quality;
   release_name: string;
@@ -1490,9 +1532,9 @@ export type WouldTakeSummary = {
   bytes: number | null;
   /** RFC 3339, UTC. */
   decided_at: string;
-  indexer_id: string;
-  job_id: string;
-  part_ids: string[];
+  indexer_id: IndexerId;
+  job_id: JobId;
+  part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
   /** Size per Part, as Decide judged it. */
@@ -1502,7 +1544,7 @@ export type WouldTakeSummary = {
   tier: string;
   title: Title;
   /** None for an upgrade of what is on disk. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
 
 export type WouldTakeTotal = {
@@ -1539,7 +1581,7 @@ export type CacheStatsOutput = {
 export type ConfigApplyOutput = {
   changes: PlannedChange[];
   /** The `config_applied` Event in the event log; absent when nothing changed. */
-  event_id: string | null;
+  event_id: EventId | null;
 };
 
 export type ConfigGetOutput = {
@@ -1683,7 +1725,7 @@ export type ProfileCheckOutput = {
 
 export type ProfileListOutput = {
   /** What want_add uses when given no Profile: the setting `wants.default_profile`. */
-  default_profile_id: string;
+  default_profile_id: ProfileId;
   /** By id. */
   profiles: ProfileSummary[];
 };
@@ -1703,7 +1745,7 @@ export type RefusalListOutput = {
 };
 
 export type ReleaseExplainOutput = {
-  profile: string;
+  profile: ProfileId;
   /**
    * Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
    * then the rest.
@@ -1780,7 +1822,7 @@ export type TagAddOutput = {
   aliases?: string[];
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
-  id: string;
+  id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
@@ -1801,7 +1843,7 @@ export type TagAddOutput = {
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
-  profile_id: string | null;
+  profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** The Classifier's, with what people added and without what they removed. */
@@ -1825,7 +1867,7 @@ export type TagRemoveOutput = {
   aliases?: string[];
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
-  id: string;
+  id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
@@ -1846,7 +1888,7 @@ export type TagRemoveOutput = {
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
-  profile_id: string | null;
+  profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** The Classifier's, with what people added and without what they removed. */
@@ -1949,7 +1991,7 @@ export type TitleSetOutput = {
   aliases?: string[];
   /** A show's newly announced episodes are wanted by themselves. */
   follow: boolean;
-  id: string;
+  id: TitleId;
   /** Empty until a metadata source matches the Title. */
   ids: ExternalIds;
   kind: Kind;
@@ -1970,7 +2012,7 @@ export type TitleSetOutput = {
    * What it is looked for and upgraded with. A Want sets it and it stays after the Want
    * is gone; `None` for a Title only adopted from disk, which is never upgraded.
    */
-  profile_id: string | null;
+  profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
   /** The Classifier's, with what people added and without what they removed. */
@@ -1994,7 +2036,7 @@ export type TokenListOutput = {
 export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: TokenId;
   name: string;
   /** The user it signs in as. */
   user: Email;
@@ -2006,7 +2048,7 @@ export type UserAddOutput = {
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
-  id: string;
+  id: UserId;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -2021,7 +2063,7 @@ export type UserRemoveOutput = {
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
-  id: string;
+  id: UserId;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -2032,7 +2074,7 @@ export type UserSetOutput = {
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
-  id: string;
+  id: UserId;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -2040,7 +2082,7 @@ export type UserSetOutput = {
 export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
    * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
@@ -2052,7 +2094,7 @@ export type WantAddOutput = {
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
-  profile_id: string;
+  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
   title: Title;
@@ -2063,7 +2105,7 @@ export type WantAddOutput = {
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
    * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
@@ -2075,7 +2117,7 @@ export type WantCancelOutput = {
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
-  profile_id: string;
+  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
   title: Title;
@@ -2107,7 +2149,7 @@ export type WantListOutput = {
 export type WantLiveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
    * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
@@ -2119,7 +2161,7 @@ export type WantLiveOutput = {
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
-  profile_id: string;
+  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
   title: Title;
@@ -2152,7 +2194,7 @@ export type WantSearchOutput = {
 export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  id: string;
+  id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
    * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
@@ -2164,7 +2206,7 @@ export type WantSetOutput = {
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
-  profile_id: string;
+  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
   title: Title;
@@ -2175,7 +2217,7 @@ export type WantSetOutput = {
 export type WarningAnswerOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
-  id: string;
+  id: WarningId;
   kind: WarningKind;
   message: string;
   /** The Parts it is about; empty for the whole Title. */
@@ -2183,11 +2225,11 @@ export type WarningAnswerOutput = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /** The Root a `scan_refused` is about. */
-  root_id?: string | null;
+  root_id?: RootId | null;
   /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
   title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
-  want_id: string | null;
+  want_id: WantId | null;
 };
 
 export type WarningListOutput = {
@@ -2236,7 +2278,9 @@ export type ConfigApplyInput = {
 };
 
 export type ConfigGetInput = {
+  /** The item's id: its file name without `.yaml`. */
   id: string;
+  /** The item's kind, as config_schema names it, e.g. `indexer`. */
   kind: string;
 };
 
@@ -2246,6 +2290,7 @@ export type ConfigListInput = {
 };
 
 export type ConfigPlanInput = {
+  /** Items to create, replace or delete; pass the same list to config_apply. */
   changes: Change[];
 };
 
@@ -2269,12 +2314,13 @@ export type IndexerTestInput = {
   /** A recorded response, parsed as it would be from an Indexer; `query` is ignored. */
   fixture?: Fixture | null;
   /** An Indexer from Config, searched live with `query`. Give this or `fixture`. */
-  indexer_id?: string | null;
+  indexer_id?: IndexerId | null;
+  /** What to search `indexer_id` for; required with it. */
   query?: SearchQuery | null;
 };
 
 export type JobGetInput = {
-  job_id: string;
+  job_id: JobId;
 };
 
 export type JobListInput = {
@@ -2282,9 +2328,12 @@ export type JobListInput = {
   limit?: number;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Only Jobs in this state. */
   state?: JobState | null;
-  title_id?: string | null;
-  want_id?: string | null;
+  /** Only this Title's Jobs. */
+  title_id?: TitleId | null;
+  /** Only this Want's Jobs. */
+  want_id?: WantId | null;
 };
 
 export type LibraryAdoptInput = {
@@ -2293,10 +2342,11 @@ export type LibraryAdoptInput = {
   /** From title_search: the Title with these ids is the one, whatever its name. */
   ids?: ExternalIdsInput;
   kind: Kind;
+  /** The film or show the file holds, by name. */
   name: string;
   /** A video file, relative to the Root, as library_unmatched lists it. */
   path: LibraryPath;
-  root_id: string;
+  root_id: RootId;
   /** Required for a film. */
   year?: number | null;
 };
@@ -2304,7 +2354,7 @@ export type LibraryAdoptInput = {
 export type LibraryIgnoreInput = {
   /** A file or folder relative to the Root; a folder covers everything in it. */
   path: LibraryPath;
-  root_id: string;
+  root_id: RootId;
 };
 
 export type LibraryScanInput = {
@@ -2319,7 +2369,7 @@ export type LibraryScanInput = {
    */
   confirm_gone?: boolean;
   /** Scan only this Root. Default: every Root. */
-  root_id?: string | null;
+  root_id?: RootId | null;
 };
 
 export type LibraryUnmatchedInput = {
@@ -2330,7 +2380,7 @@ export type LibraryUnmatchedInput = {
   /** Only these reasons. Default: every reason. */
   reasons?: Unmatchable[];
   /** Only this Root's. */
-  root_id?: string | null;
+  root_id?: RootId | null;
   /** Only this path and those inside it, as library_unmatched lists paths. */
   under?: LibraryPath | null;
 };
@@ -2348,7 +2398,7 @@ export type MatchAttemptListInput = {
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only this Title's attempt, if it has one. */
-  title_id?: string | null;
+  title_id?: TitleId | null;
 };
 
 export type PlaceFileInput = {
@@ -2362,7 +2412,7 @@ export type PlaceFileInput = {
 };
 
 export type PlacementExplainInput = {
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type ProfileCheckInput = {
@@ -2377,7 +2427,7 @@ export type ProfileCheckInput = {
   /** How many films or episodes the release holds; 1 when absent. */
   parts?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
-  profile?: string | null;
+  profile?: ProfileId | null;
   /** The quality to judge, as is; `name` and `bytes` are then ignored. */
   quality?: QualityInput | null;
 };
@@ -2387,15 +2437,15 @@ export type ProfileListInput = Record<string, never>;
 export type QbittorrentListInput = Record<string, never>;
 
 export type RefusalClearInput = {
-  part_id: string;
+  part_id: PartId;
   /** Only this one; every Refusal of the Part when absent. */
-  refusal_id?: string | null;
+  refusal_id?: RefusalId | null;
 };
 
 export type RefusalListInput = {
-  title_id?: string | null;
+  title_id?: TitleId | null;
   /** One of `want_id` and `title_id`. */
-  want_id?: string | null;
+  want_id?: WantId | null;
 };
 
 export type ReleaseExplainInput = {
@@ -2409,10 +2459,12 @@ export type ReleaseExplainInput = {
    */
   on_disk_name?: string | null;
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`. */
-  profile: string;
+  profile: ProfileId;
+  /** The Releases to judge and rank. */
   releases: ReleaseInput[];
   /** The film or show the releases are wanted for. */
   title: string;
+  /** The film's year, which a Release name must match. */
   year?: number | null;
 };
 
@@ -2446,22 +2498,22 @@ export type SystemInfoInput = Record<string, never>;
 export type TagAddInput = {
   /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type TagListInput = {
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type TagRemoveInput = {
   /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type TakeoverInput = {
   /** The Profile for a quality profile not in `profiles`. */
-  default_profile?: string | null;
+  default_profile?: ProfileId | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Skip this many. A page's `next_offset` reads the next. */
@@ -2472,13 +2524,13 @@ export type TakeoverInput = {
    */
   plan?: boolean;
   /** Their quality profile names to Profile ids, e.g. {"HD-1080p": "1080p"}. */
-  profiles?: Record<string, string>;
+  profiles?: Record<string, ProfileId>;
   /** Leave out to read each source set in settings. */
   source?: TakeoverSource | null;
 };
 
 export type TitleGetInput = {
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type TitleListInput = {
@@ -2503,7 +2555,7 @@ export type TitleRefreshInput = {
    * Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
    * Without it, every matched show that is followed or has a Want.
    */
-  title_id?: string | null;
+  title_id?: TitleId | null;
   /**
    * For a Title a library scan adopted that has no metadata yet, the one to match it
    * to, from match_attempt_list's candidates or title_search. Without it such a Title
@@ -2516,7 +2568,7 @@ export type TitleRefreshInput = {
 export type TitleRemoveInput = {
   /** Say what removing would do, change nothing. */
   plan?: boolean;
-  title_id: string;
+  title_id: TitleId;
 };
 
 export type TitleSearchInput = {
@@ -2524,6 +2576,7 @@ export type TitleSearchInput = {
   kind: Kind;
   /** The Title's name, or part of it. */
   name: string;
+  /** The year it came out, to narrow the matches. */
   year?: number | null;
 };
 
@@ -2536,8 +2589,8 @@ export type TitleSetInput = {
    */
   never_upgrade?: boolean | null;
   /** The Profile upgrades and new episodes are looked for with. */
-  profile_id?: string | null;
-  title_id: string;
+  profile_id?: ProfileId | null;
+  title_id: TitleId;
 };
 
 export type TokenAddInput = {
@@ -2553,7 +2606,7 @@ export type TokenListInput = {
 };
 
 export type TokenRemoveInput = {
-  token_id: string;
+  token_id: TokenId;
 };
 
 export type UserAddInput = {
@@ -2571,6 +2624,7 @@ export type UserRemoveInput = {
 };
 
 export type UserSetInput = {
+  /** The name the web UI shows for the user. */
   display_name?: string | null;
   /** The user to change. Defaults to the caller; required from the CLI. */
   email?: Email | null;
@@ -2591,7 +2645,7 @@ export type WantAddInput = {
    * Default: the setting `wants.default_profile` (`any` unless changed); profile_list
    * names it.
    */
-  profile_id?: string | null;
+  profile_id?: ProfileId | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A film takes
    * only "all".
@@ -2602,11 +2656,11 @@ export type WantAddInput = {
 };
 
 export type WantCancelInput = {
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantGetInput = {
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantListInput = {
@@ -2622,7 +2676,7 @@ export type WantLiveInput = {
    * again, from the next Job on.
    */
   live: boolean;
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantMatchInput = {
@@ -2633,32 +2687,32 @@ export type WantMatchInput = {
    * leave the Want needing a pick.
    */
   tmdb_id?: number | null;
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantRescopeInput = {
   /** Report what would change, change nothing. */
   plan?: boolean;
   scope: ScopeInput;
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantSearchInput = {
-  want_id: string;
+  want_id: WantId;
 };
 
 export type WantSetInput = {
   /** The Profile to look for; its Title keeps it after the Want is gone. */
-  profile_id: string;
-  want_id: string;
+  profile_id: ProfileId;
+  want_id: WantId;
 };
 
 export type WarningAnswerInput = {
   /** One of the Warning's `answers`. */
   answer: WarningAnswer;
   /** For `want` on a Title with no Profile yet, such as one only a scan adopted. */
-  profile_id?: string | null;
-  warning_id: string;
+  profile_id?: ProfileId | null;
+  warning_id: WarningId;
 };
 
 export type WarningListInput = {
@@ -2667,7 +2721,7 @@ export type WarningListInput = {
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only this Want's Warnings. */
-  want_id?: string | null;
+  want_id?: WantId | null;
 };
 
 export type WouldTakeListInput = {

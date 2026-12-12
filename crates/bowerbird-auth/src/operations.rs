@@ -200,6 +200,7 @@ pub struct UserSetInput {
     /// The user to change. Defaults to the caller; required from the CLI.
     #[serde(default)]
     pub email: Option<Email>,
+    /// The name the web UI shows for the user.
     #[serde(default)]
     pub display_name: Option<String>,
     /// A new password, at least 8 characters. Signs the user out everywhere.

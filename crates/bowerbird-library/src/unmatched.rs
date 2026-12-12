@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::episode_matcher::EpisodeMatcher;
 use crate::film_matcher::is_video;
-use crate::library_scan::no_library;
+use crate::library_scan::{no_library, no_root};
 use crate::media_file::{self, Adopted, LibraryPath, NewMediaFile};
 use crate::placement_script::PlacementScript;
 
@@ -71,7 +71,7 @@ fn root_path(
     let library = placement.library().ok_or_else(no_library)?;
     let root = library
         .root(root_id)
-        .ok_or_else(|| OperationError::new(ErrorKind::NotFound, format!("root {root_id}")))?;
+        .ok_or_else(|| no_root(&library, root_id))?;
     Ok(root.path.clone())
 }
 
@@ -82,6 +82,7 @@ pub struct LibraryAdoptInput {
     /// A video file, relative to the Root, as library_unmatched lists it.
     pub path: LibraryPath,
     pub kind: Kind,
+    /// The film or show the file holds, by name.
     pub name: String,
     /// Required for a film.
     #[serde(default)]

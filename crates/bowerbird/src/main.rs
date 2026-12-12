@@ -1,5 +1,7 @@
 mod cli;
 #[cfg(test)]
+mod described;
+#[cfg(test)]
 mod lists;
 mod serve;
 mod system;

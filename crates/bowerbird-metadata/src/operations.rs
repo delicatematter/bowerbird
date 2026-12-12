@@ -53,6 +53,7 @@ pub struct TitleSearchInput {
     pub kind: Kind,
     /// The Title's name, or part of it.
     pub name: String,
+    /// The year it came out, to narrow the matches.
     #[serde(default)]
     pub year: Option<u16>,
 }

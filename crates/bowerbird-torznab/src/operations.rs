@@ -34,6 +34,7 @@ pub struct IndexerTestInput {
     /// A recorded response, parsed as it would be from an Indexer; `query` is ignored.
     #[serde(default)]
     pub fixture: Option<Fixture>,
+    /// What to search `indexer_id` for; required with it.
     #[serde(default)]
     pub query: Option<SearchQuery>,
 }

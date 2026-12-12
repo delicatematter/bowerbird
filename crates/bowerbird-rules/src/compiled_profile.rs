@@ -492,6 +492,12 @@ mod tests {
         let big = quality("Dune.2021.2160p.UHD.BluRay.REMUX-B", 60);
         assert!(!cut.upgrade(&uhd, &big).is_upgrade);
         assert!(cut.upgrade(&hd, &big).is_upgrade);
+        // #159 2.6: an HD Tier fits it, but without a source it may be a remux.
+        let sourceless = quality("Dune.2021.1080p.mkv", 30);
+        assert!(
+            !cut.upgrade(&sourceless, &big).is_upgrade,
+            "unknown quality"
+        );
     }
 
     #[test]

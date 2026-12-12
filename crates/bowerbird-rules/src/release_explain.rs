@@ -19,11 +19,13 @@ pub struct ReleaseExplainInput {
     pub profile: ProfileId,
     /// The film or show the releases are wanted for.
     pub title: String,
+    /// The film's year, which a Release name must match.
     #[serde(default)]
     pub year: Option<u16>,
     /// How to read the names; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
+    /// The Releases to judge and rank.
     pub releases: Vec<ReleaseInput>,
     /// The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
     /// Given, each Release says whether it is an upgrade over it.

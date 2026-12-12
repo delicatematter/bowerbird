@@ -275,18 +275,31 @@ impl<'de> Deserialize<'de> for ConfigItemId {
     }
 }
 
+// The doc comments are each id's schema description, which agents read.
 entity_id! {
+    /// A Want's id, `want_` and 17 letters or digits.
     WantId = "want",
+    /// A Title's id, `title_` and 17 letters or digits.
     TitleId = "title",
+    /// A Part's id (one film, or one episode), `part_` and 17 letters or digits.
     PartId = "part",
+    /// A media file's id, `media_file_` and 17 letters or digits.
     MediaFileId = "media_file",
+    /// A Release's id, `release_` and 17 letters or digits; the same wherever it is seen.
     ReleaseId = "release",
+    /// A Job's id, `job_` and 17 letters or digits.
     JobId = "job",
+    /// A Step result's id, `step_result_` and 17 letters or digits.
     StepResultId = "step_result",
+    /// A Refusal's id, `refusal_` and 17 letters or digits.
     RefusalId = "refusal",
+    /// An Event's id, `event_` and 17 letters or digits.
     EventId = "event",
+    /// A User's id, `user_` and 17 letters or digits.
     UserId = "user",
+    /// A Token's id, `token_` and 17 letters or digits.
     TokenId = "token",
+    /// A Warning's id, `warning_` and 17 letters or digits.
     WarningId = "warning",
 }
 
@@ -323,12 +336,19 @@ impl ReleaseId {
 }
 
 config_id! {
+    /// An Indexer's id: its Config item's name.
     IndexerId,
+    /// A Profile's id: its Config item's name, or a built-in Profile's.
     ProfileId,
+    /// The Library's id: its Config item's name.
     LibraryId,
+    /// A Root's id, as the Library's Config item names it.
     RootId,
+    /// A Webhook's id: its Config item's name.
     WebhookId,
+    /// A Webhook sink's id: its Config item's name.
     WebhookSinkId,
+    /// A Jellyfin sink's id: its Config item's name.
     JellyfinSinkId,
 }
 

@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn a_release_holds_the_parts_it_names() {
-        use PartState::{Available, Downloading, Missing, Searching, Skipped};
+        use PartState::{Available, Downloading, Missing, Searching, Skipped, Unreleased};
         let episode = |id, season, number, state| part(id, Some(season), Some(number), state);
         // S01E03 is outside the Scope, S02E01 has a file, S03E03 is another Job's.
         let parts = [
@@ -582,6 +582,8 @@ mod tests {
             episode(8, 3, 3, Downloading),
             episode(9, 4, 1, Searching),
             episode(10, 4, 2, Searching),
+            episode(12, 5, 1, Searching),
+            episode(13, 5, 2, Unreleased),
         ];
         // Release name, the Job's Parts, the Parts it holds or why not.
         type Case<'a> = (&'a str, &'a [i64], Result<&'a [i64], &'a str>);
@@ -621,6 +623,12 @@ mod tests {
                 "Show.S02E02.1080p.WEB-DL-G",
                 &[6, 7],
                 Err("holds none of the Job's 2 Parts"),
+            ),
+            // #159 10.1: no pack while its season still airs.
+            (
+                "Show.S05.1080p.WEB-DL-G",
+                &[12],
+                Err("also holds S05E02, which is unreleased"),
             ),
             ("Show.1080p.WEB-DL-G", &[1], Err("names no episode")),
         ];

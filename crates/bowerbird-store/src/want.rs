@@ -2704,6 +2704,15 @@ mod tests {
                 0,
                 "too soon"
             );
+            connection.execute(
+                "UPDATE want SET matched_at = '2025-01-01T00:00:00Z' WHERE id = ?1",
+                [&want.id],
+            )?;
+            assert_eq!(
+                warning::ask_still_wanted(connection, &bus, TODAY, 200)?,
+                0,
+                "asked for long ago, but out only 193 days"
+            );
             assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
             assert_eq!(
                 warning::ask_still_wanted(connection, &bus, TODAY, 180)?,

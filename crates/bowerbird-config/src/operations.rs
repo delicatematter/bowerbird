@@ -104,7 +104,9 @@ impl Operation for ConfigList {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigGetInput {
+    /// The item's kind, as config_schema names it, e.g. `indexer`.
     pub kind: String,
+    /// The item's id: its file name without `.yaml`.
     pub id: String,
 }
 
@@ -127,6 +129,7 @@ impl Operation for ConfigGet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigPlanInput {
+    /// Items to create, replace or delete; pass the same list to config_apply.
     pub changes: Vec<Change>,
 }
 

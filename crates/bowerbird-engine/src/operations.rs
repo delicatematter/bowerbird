@@ -303,10 +303,13 @@ impl Operation for WantSearch {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobListInput {
+    /// Only this Want's Jobs.
     #[serde(default)]
     pub want_id: Option<WantId>,
+    /// Only this Title's Jobs.
     #[serde(default)]
     pub title_id: Option<TitleId>,
+    /// Only Jobs in this state.
     #[serde(default)]
     pub state: Option<JobState>,
     #[serde(default)]
