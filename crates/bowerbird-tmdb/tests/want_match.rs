@@ -104,7 +104,15 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
-    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();
+    bowerbird_metadata::register(
+        &mut registry,
+        &source,
+        &store,
+        &bus,
+        &no_placement(),
+        &caches,
+    )
+    .unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
                      "profile_id": "1080p"});
@@ -175,6 +183,7 @@ async fn without_a_key_it_says_what_to_set() {
         &store,
         &EventBus::default(),
         &no_placement(),
+        &caches,
     )
     .unwrap();
     let found = call(

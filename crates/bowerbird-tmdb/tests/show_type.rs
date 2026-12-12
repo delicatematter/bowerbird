@@ -72,7 +72,8 @@ async fn surface() -> Surface {
     let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
     let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
-    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &placement).unwrap();
+    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &placement, &caches)
+        .unwrap();
     Surface {
         registry,
         _dir: dir,

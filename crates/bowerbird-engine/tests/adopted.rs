@@ -164,6 +164,7 @@ impl Harness {
             &self.store,
             &self.bus,
             &placement(self.dir.path().join("films")),
+            &bowerbird_cache::Caches::new(bowerbird_cache::CacheSettings::default()),
         )
         .unwrap();
         registry
@@ -420,6 +421,23 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
         .await
         .unwrap();
     assert_eq!(picks["total"], 0, "{picks:#}");
+
+    // #345: its only file gone, nobody is asked what it is; file_gone asks the rest.
+    let gone_id = id.clone();
+    h.store
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE media_file SET gone_at = '2026-12-12T00:00:00Z' WHERE part_id IN
+                     (SELECT id FROM part WHERE title_id = ?1)",
+                [&gone_id],
+            )?)
+        })
+        .await
+        .unwrap();
+    let not_found = call(&registry, "match_attempt_list", json!({"not_found": true}))
+        .await
+        .unwrap();
+    assert_eq!(not_found["total"], 0, "{not_found:#}");
 }
 
 /// #255: a library of a thousand films fills in within minutes on the default budget, oldest

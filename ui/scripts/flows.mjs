@@ -3,8 +3,10 @@
 // #341): the four top-level pages, every old address landing on its new one, a Warning raised
 // on disk showing at the top of the Library without a reload and dismissed in one browser
 // hiding in a second, a wanted film with nothing on disk on Wants and not in the Library until
-// a file of it is placed, every Settings subpage, and the search bar finding a held Title and
-// the metadata source's, one click making a Want and a second click not another.
+// a file of it is placed, every Settings subpage, the Library narrowed by Tag and back with
+// a Title leaving it live, and the search bar (#346): what Bowerbird knows at once, the
+// metadata source's answer held back until those rows show, then merged with each title once;
+// one click making a Want and a second click not another.
 // `--shots <dir>` saves screenshots. Needs the playground's Library folder (`--library`) to
 // put files on disk. Usage: playground/README.md.
 import { spawn } from "node:child_process";
@@ -48,8 +50,10 @@ class Cdp {
     this.ws = ws;
     this.next = 1;
     this.pending = new Map();
+    this.listeners = new Set();
     ws.addEventListener("message", (message) => {
       const data = JSON.parse(message.data);
+      if (data.method) for (const listener of this.listeners) listener(data);
       if (!data.id || !this.pending.has(data.id)) return;
       const { resolve, reject } = this.pending.get(data.id);
       this.pending.delete(data.id);
@@ -162,6 +166,31 @@ class Tab {
     writeFileSync(path, Buffer.from(data, "base64"));
     console.log(`screenshot: ${path}`);
   }
+  /**
+   * Holds every `title_search` that asks the metadata source until `release`; the local ones
+   * pass. Proves the order without timing it.
+   */
+  async holdMetadataSearches() {
+    const held = [];
+    let open = false;
+    const listener = (data) => {
+      if (data.method !== "Fetch.requestPaused" || data.sessionId !== this.sessionId) return;
+      const { requestId, request } = data.params;
+      if (open || JSON.parse(request.postData ?? "{}").local) void this.send("Fetch.continueRequest", { requestId });
+      else held.push(requestId);
+    };
+    this.cdp.listeners.add(listener);
+    await this.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/operations/title_search", requestStage: "Request" }] });
+    return {
+      held,
+      release: async () => {
+        open = true;
+        for (const requestId of held) await this.send("Fetch.continueRequest", { requestId }).catch(() => {});
+        await this.send("Fetch.disable");
+        this.cdp.listeners.delete(listener);
+      },
+    };
+  }
   async key(key, code, text) {
     await this.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, text });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code });
@@ -273,39 +302,116 @@ async function main() {
       }
     }
 
-    // A held Dune, then typing its name from a page that is not the Library.
+    // #346: the Library narrowed to films tagged drama, live, and back. The Godfather and
+    // Bo Burnham: Inside are dropped in and get their Tags from the metadata source.
+    for (const film of ["The Godfather (1972)", "Bo Burnham - Inside (2021)"]) {
+      mkdirSync(join(opts.library, film), { recursive: true });
+      writeFileSync(join(opts.library, film, `${film}.mkv`), "video");
+    }
+    await one.call("library_scan", {});
+    const tagged = (tag) => `fetch("/api/v1/operations/title_list", {method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({tags: [${JSON.stringify(tag)}]})}).then((r) => r.json()).then((l) => l.total)`;
+    await one.until("The Godfather tagged drama and Inside standup", `Promise.all([${tagged("drama")}, ${tagged("standup")}]).then(([a, b]) => a > 0 && b > 0)`);
+    await one.load("/");
+    await one.until("the Library", "!document.querySelector('.loading') && document.querySelectorAll('.grid .card').length > 1");
+    const everything = await one.evaluate(`${cards}.length`);
+    await one.evaluate(`[...document.querySelectorAll('.library-filters .segmented button')].find((b) => b.textContent === 'Films').click()`);
+    await one.evaluate("document.querySelector('.tag-filter input').focus()");
+    await one.send("Input.insertText", { text: "drama" });
+    await one.key("Enter", "Enter");
+    const narrowed = await one.until(
+      "the Library narrowed to films tagged drama",
+      `location.search.includes('tag=drama') && location.search.includes('kind=film') && ${cards}.length === 1 && ${cards}`,
+    );
+    check(narrowed[0] === "The Godfather", `films tagged drama: ${narrowed}`);
+    const count = await one.evaluate("document.querySelector('.page-head .count').textContent");
+    check(count === "1 matching in the library", `the count says what matches: ${count}`);
+    await one.shot("library-filtered.png");
+    await one.evaluate(`document.querySelector('.grid a[href^="/titles/"]').click()`);
+    await one.until("The Godfather's page", "location.pathname.startsWith('/titles/')");
+    await one.evaluate("history.back()");
+    await one.until("Back to the filtered Library", `location.search.includes('tag=drama') && ${cards}.length === 1`);
+    check(true, "Back returns to the filtered Library");
+    await one.load(`/?kind=film&tag=drama`);
+    await one.until("a reload keeps the filters", `${cards}.length === 1 && !!document.querySelector('.tag-filter .tag')`);
+    check(true, "a reload keeps the filters");
+    await one.evaluate("window.flowsMark = 2");
+    const godfather = (await one.call("title_list", { tags: ["drama"] })).items[0].title;
+    await one.call("tag_remove", { title_id: godfather.id, tag: "drama" });
+    await one.until("The Godfather to leave the filtered list", `${cards}.length === 0`);
+    check(await one.evaluate("window.flowsMark === 2"), "a Title that stops matching leaves without a reload");
+    await one.call("tag_add", { title_id: godfather.id, tag: "drama" });
+    await one.until("The Godfather back", `${cards}.length === 1`);
+    await one.evaluate("document.querySelector('.clear-filters').click()");
+    await one.until("every Title again", `location.search === '' && ${cards}.length === ${everything}`);
+    check(true, `Clear shows all ${everything} again`);
+
+    // Dune (2021) wanted, then typed from a page that is not the Library. The metadata
+    // source's answer is held until the local rows show.
     await one.call("want_add", { kind: "film", name: "Dune", year: 2021, profile_id: "1080p" });
+    await one.until("Dune matched", `fetch("/api/v1/operations/want_list", {method: "POST", headers: {"content-type": "application/json"}, body: "{}"})
+      .then((r) => r.json()).then((l) => l.items.some((w) => w.title.name === "Dune" && w.title.ids.tmdb_id))`);
     await one.evaluate(`document.querySelector('a[href="/activity"]').click()`);
     await one.until("Activity", "location.pathname === '/activity'");
     await one.key("/", "Slash", "/");
     check(await one.evaluate("document.activeElement?.getAttribute('role') === 'combobox'"), "/ puts the cursor in the search bar");
+    const metadata = await one.holdMetadataSearches();
+    const rowsOf = `[...document.querySelectorAll('.search-panel .search-row')].map((r) => ({
+      from: r.dataset.from, name: r.querySelector('.card-name')?.textContent, year: r.querySelector('.card-meta')?.textContent,
+      text: r.textContent }))`;
+    // Key to rows, timed in the page: from the input event to the first Dune row drawn.
+    await one.evaluate(`window.searchTiming = new Promise((resolve) => {
+      const input = document.querySelector('[role=combobox]');
+      let typed;
+      input.addEventListener('input', () => { typed ??= performance.now(); });
+      const seen = new MutationObserver(() => {
+        if (typed === undefined || !document.querySelector('.search-row[data-from]')?.textContent.includes('Dune')) return;
+        seen.disconnect();
+        resolve(performance.now() - typed);
+      });
+      seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+    }); 1`);
     await one.send("Input.insertText", { text: "dune" });
-    const found = await one.until(
-      "a held Dune and the metadata source's Dunes",
-      `(() => {
-        const groups = [...document.querySelectorAll('.search-panel ul')];
-        const held = groups[0]?.textContent.includes('Dune');
-        const rows = [...(groups[1]?.querySelectorAll('.search-row') ?? [])].filter((r) => r.textContent.includes('Dune'));
-        return held && rows.length >= 2 && rows.map((r) => r.textContent);
-      })()`,
+    const local = await one.until("Dune from what Bowerbird knows", `(() => {
+      const rows = ${rowsOf};
+      return rows.some((r) => r.name === 'Dune' && r.year === '(2021)' && r.from === 'local') && rows;
+    })()`);
+    const keyToRows = await one.evaluate("window.searchTiming");
+    check(true, `local rows ${keyToRows.toFixed(1)} ms after the key`);
+    await one.until("'Searching TMDB…' under the rows", "!!document.querySelector('.search-asking')");
+    for (const start = Date.now(); metadata.held.length < 2 && Date.now() - start < WITHIN_MS; ) await sleep(50);
+    check(metadata.held.length >= 2, `the metadata source's film and show searches are held (${metadata.held.length})`);
+    const before = await one.evaluate(rowsOf);
+    check(
+      before.every((r) => r.from === "local") && before.some((r) => r.name === "Dune" && !r.text.includes("+ Want")),
+      `only local rows while the metadata source is held, Dune marked as Bowerbird's: ${before.map((r) => `${r.name} ${r.year} ${r.from}`)}`,
     );
-    check(true, `held and found: ${found.length} Dunes from the metadata source`);
+    check(!!local, "local rows before the metadata answer");
+    await one.shot("search-local.png");
+    await metadata.release();
+    const merged = await one.until("the metadata answer merged", `(() => {
+      const rows = ${rowsOf};
+      return rows.some((r) => r.year === '(1984)') && !document.querySelector('.search-asking') && rows;
+    })()`);
+    const dunes = merged.filter((r) => r.name === "Dune" && r.year === "(2021)");
+    check(dunes.length === 1 && dunes[0].from === "both", `Dune (2021) is one row both answers know: ${dunes.map((r) => r.from)}`);
+    check(merged[0].name === "Dune" && merged[0].year === "(2021)", "the local row kept its place at the top");
     const line = await one.evaluate(`document.querySelector('.search-panel .attribution-line')?.textContent ?? ''`);
     check(line.includes("not endorsed or certified by TMDB"), "the search panel's results carry TMDB's notice");
-    await one.shot("search.png");
+    await one.shot("search-merged.png");
 
     const wanted = async () =>
       (await one.call("want_list", { limit: 500 })).items.filter((w) => w.title.name === "Dune" && w.title.year === 1984).length;
-    const before = await wanted();
-    const row = `[...document.querySelectorAll('.search-panel ul')[1].querySelectorAll('.search-row')].find((r) => r.textContent.includes('(1984)'))`;
+    const wantedBefore = await wanted();
+    const row = `[...document.querySelectorAll('.search-panel .search-row')].find((r) => r.textContent.includes('(1984)'))`;
     const offered = await one.evaluate(`${row}?.textContent.includes('+ Want')`);
     check(offered, "Dune (1984) is offered to want");
     await one.evaluate(`${row}.querySelector('.search-main').click()`);
     await one.until("the panel to say it is wanted", `${row}?.querySelector('.notice')?.textContent.includes('Wanted')`);
-    check((await wanted()) === before + 1, "one click made a Want");
+    check((await wanted()) === wantedBefore + 1, "one click made a Want");
     await one.evaluate(`${row}.querySelector('.search-main').click()`);
     await one.until("the second click to open the Want", "location.pathname.startsWith('/wants/want_')");
-    check((await wanted()) === before + 1, "a second click opened the Want and made no other");
+    check((await wanted()) === wantedBefore + 1, "a second click opened the Want and made no other");
 
     // Keys, on a phone-wide window.
     await one.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: true });

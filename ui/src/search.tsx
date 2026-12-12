@@ -1,5 +1,8 @@
-// The header's search bar: what Bowerbird holds or wants, then the metadata source's films and shows,
-// each wanted in one step. Every step is an operation an agent calls the same way.
+// The header's search bar. It never lists the Library: it answers from what Bowerbird
+// already knows at every key (`title_search` with `local`), then from the metadata source
+// once typing pauses, in one list with each title once. A result Bowerbird holds or wants
+// is marked so and opens it; any other is wanted in one step. Every step is an operation an
+// agent calls the same way.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
 import { TmdbLine } from "./attribution";
@@ -8,21 +11,20 @@ import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "./scope";
 import type {
   Found,
+  Known,
   Kind,
   Scope,
-  TitleListOutput,
   TitleLookupOutput,
   TitleMetadata,
   TitleSearchOutput,
-  TitleSummary,
   Want,
   WantMatchOutput,
 } from "./types";
 import { KIND_LABEL, isShow, placementWords, profileWords } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
-const PAUSE_MS = 300;
-const HELD = 5;
+/** #346: the local answer at every key, the metadata source after this pause. */
+const PAUSE_MS = 500;
 const FOUND = 8;
 const SHOW_KINDS: Kind[] = ["show", "daily_show", "anime"];
 
@@ -82,40 +84,74 @@ async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{
   }
 }
 
-type Row = { key: string; choose: () => void };
-
-/**
- * A held Title not matched yet has no tmdb id for `title_search` to know it by: the same kind,
- * name and year is it, so it opens rather than being wanted twice.
- */
-function knownFrom(result: Found, held: TitleSummary[]): Found {
-  if (result.known) return result;
-  const { title } = result;
-  const same = held.find(
-    ({ title: h }) =>
-      (h.ids.tmdb_id != null && h.ids.tmdb_id === title.ids.tmdb_id && isShow(h.kind) === isShow(title.kind)) ||
-      (h.ids.tmdb_id == null &&
-        isShow(h.kind) === isShow(title.kind) &&
-        h.name.toLowerCase() === title.name.toLowerCase() &&
-        h.year === title.year),
-  );
-  if (!same) return result;
-  return { ...result, known: { title_id: same.title.id, want_id: null } };
+/** Near enough to `title::comparable` to tell one title in two answers. */
+function comparable(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
-type Held = { status: "idle" } | { status: "ready"; value: TitleSummary[]; text: string } | { status: "failed"; error: OperationError };
+const group = (kind: Kind) => (isShow(kind) ? "show" : "film");
+const idKey = (title: TitleMetadata) =>
+  title.ids.tmdb_id != null ? `tmdb:${group(title.kind)}:${title.ids.tmdb_id}` : undefined;
+const nameKey = (title: TitleMetadata) => `name:${group(title.kind)}:${comparable(title.name)}:${title.year ?? ""}`;
+
+/** A result, under the key it first showed with, and which answers listed it. */
+type Row = { key: string; result: Found; from: "local" | "metadata" | "both" };
+
+/**
+ * The local answer in its order, then the metadata source's titles it lacks. A metadata
+ * result for a listed title fills that row in where it is, so nothing moves under the
+ * pointer. One title: the same TMDB id, else Kind, name and year for a Title not matched yet.
+ */
+function merge(local: Found[], found: Found[]): Row[] {
+  const rows: Row[] = local.map((result) => ({
+    key: idKey(result.title) ?? result.known?.title_id ?? nameKey(result.title),
+    result,
+    from: "local",
+  }));
+  for (const result of found) {
+    const id = idKey(result.title);
+    const same = rows.find(
+      ({ result: { title } }) =>
+        (id !== undefined && idKey(title) === id) || (title.ids.tmdb_id == null && nameKey(title) === nameKey(result.title)),
+    );
+    if (!same) {
+      rows.push({ key: id ?? nameKey(result.title), result, from: "metadata" });
+    } else if (same.from === "local") {
+      same.result = { title: result.title, known: same.result.known ?? result.known };
+      same.from = "both";
+    }
+  }
+  return rows;
+}
+
+/** Where a result Bowerbird has opens: the Library's page while held, else its Want. */
+function knownPath(known: Known): string {
+  if (!known.held && known.want_id) return `/wants/${known.want_id}`;
+  return `/titles/${known.title_id}`;
+}
+
+function knownWords(known: Known): string {
+  if (known.held) return known.want_id ? "In the library, more wanted" : "In the library";
+  return known.want_id ? "Already wanted" : "Not on disk";
+}
 
 export function SearchBar() {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  const [activeKey, setActiveKey] = useState<string>();
   const [added, setAdded] = useState<Record<string, Added>>({});
   const [expanded, setExpanded] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const { path } = useLocation();
   const { name, year } = parse(text);
-  const held = useHeld(text.trim(), added);
+  const local = useLocal(name, year, added);
   const found = useFound(name, year);
 
   useEffect(() => {
@@ -144,7 +180,7 @@ export function SearchBar() {
   }, []);
   // A page opened from the panel, or by Back, closes it.
   useEffect(() => setOpen(false), [path]);
-  useEffect(() => setActive(0), [text]);
+  useEffect(() => setActiveKey(undefined), [text]);
 
   const leave = () => {
     setOpen(false);
@@ -168,20 +204,18 @@ export function SearchBar() {
       (e: unknown) => setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } })),
     );
   };
+  const choose = ({ result: { title, known } }: Row) => {
+    const pick = pickOf(title);
+    const done = added[keyOf(pick)];
+    if (done?.status === "added") go(`/wants/${done.want.id}`);
+    else if (known) go(knownPath(known));
+    else add(pick);
+  };
 
-  const titles = held.status === "ready" ? held.value : [];
-  const results = found.status === "ready" ? found.value.map((result) => knownFrom(result, titles)) : [];
-  const rows: Row[] = [
-    ...titles.map((summary) => ({ key: summary.title.id, choose: () => go(`/titles/${summary.title.id}`) })),
-    ...results.map(({ title, known }) => {
-      const pick = pickOf(title);
-      const done = added[keyOf(pick)];
-      const wanted = done?.status === "added" ? `/wants/${done.want.id}` : undefined;
-      const to = wanted ?? (known && (known.want_id ? `/wants/${known.want_id}` : `/titles/${known.title_id}`));
-      return { key: keyOf(pick), choose: () => (to ? go(to) : add(pick)) };
-    }),
-  ];
-  const current = Math.min(active, Math.max(rows.length - 1, 0));
+  const fresh = found.status === "ready" && found.name === name && found.year === year ? found.value : [];
+  const rows = merge(local.value, fresh);
+  const index = rows.findIndex((row) => row.key === activeKey);
+  const current = index < 0 ? 0 : index;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
@@ -192,16 +226,20 @@ export function SearchBar() {
       setOpen(true);
       if (rows.length === 0) return;
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((current + step + rows.length) % rows.length);
+      setActiveKey(rows[(current + step + rows.length) % rows.length]?.key);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      rows[current]?.choose();
+      const row = rows[current];
+      if (row) choose(row);
     }
   };
 
-  const shown = open && text.trim() !== "";
-  const activeKey = shown ? rows[current]?.key : undefined;
+  const shown = open && name !== "";
+  const activeRow = shown ? rows[current]?.key : undefined;
   const optionId = (key: string) => `search-${key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  const answered = found.status === "ready" && found.name === name && found.year === year;
+  const asking = name.length >= 2 && found.status !== "failed" && !answered;
+  const nothing = rows.length === 0 && local.settled && answered;
 
   return (
     <div className="search" ref={box}>
@@ -209,10 +247,10 @@ export function SearchBar() {
         ref={input}
         type="search"
         role="combobox"
-        aria-label="Search the library and the metadata source"
+        aria-label="Search films and shows"
         aria-expanded={shown}
         aria-controls="search-panel"
-        aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
+        aria-activedescendant={activeRow ? optionId(activeRow) : undefined}
         placeholder="Search films and shows  /"
         value={text}
         onChange={(event) => {
@@ -224,51 +262,33 @@ export function SearchBar() {
       />
       {shown && (
         <div className="search-panel" id="search-panel" role="listbox" aria-label="Search results">
-          <h3>In Bowerbird</h3>
-          {held.status === "failed" && <ErrorBox error={held.error} />}
-          {held.status === "ready" && titles.length === 0 && (
-            <p className="muted">Nothing in the library or wanted by that name.</p>
-          )}
+          {local.error && <ErrorBox error={local.error} />}
           <ul>
-            {titles.map((summary, index) => (
-              <HeldRow
-                key={summary.title.id}
-                id={optionId(summary.title.id)}
-                summary={summary}
-                active={index === current}
-                onChoose={() => go(`/titles/${summary.title.id}`)}
-              />
-            ))}
-          </ul>
-          <h3>From the metadata source</h3>
-          {name.length < 2 && <p className="muted">Type a little more of the name.</p>}
-          {name.length >= 2 && found.status === "loading" && <Loading />}
-          {found.status === "failed" && (
-            <FoundFailed error={found.error} name={name} year={year} added={added} onAdd={add} />
-          )}
-          {found.status === "ready" && results.length === 0 && (
-            <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>
-          )}
-          <ul>
-            {results.map((result, index) => {
-              const pick = pickOf(result.title);
-              const key = keyOf(pick);
+            {rows.map((row, at) => {
+              const key = keyOf(pickOf(row.result.title));
               return (
-                <FoundRow
-                  key={key}
-                  id={optionId(key)}
-                  result={result}
-                  ours={titles.find((t) => t.title.id === result.known?.title_id)}
-                  active={titles.length + index === current}
+                <ResultRow
+                  key={row.key}
+                  id={optionId(row.key)}
+                  row={row}
+                  active={at === current}
                   added={added[key]}
                   expanded={expanded === key}
                   onExpand={() => setExpanded(expanded === key ? undefined : key)}
-                  onChoose={() => rows[titles.length + index]?.choose()}
+                  onChoose={() => choose(row)}
                   onAdd={add}
                 />
               );
             })}
           </ul>
+          {name.length < 2 && rows.length === 0 && local.settled && (
+            <p className="muted">Type a little more of the name.</p>
+          )}
+          {asking && <p className="muted search-asking">Searching TMDB…</p>}
+          {found.status === "failed" && (
+            <FoundFailed error={found.error} name={name} year={year} added={added} onAdd={add} />
+          )}
+          {nothing && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
           <TmdbLine />
         </div>
       )}
@@ -276,27 +296,35 @@ export function SearchBar() {
   );
 }
 
-/** Titles in the Library or wanted whose name holds the text, held or not: at once, from Bowerbird. */
-function useHeld(text: string, added: Record<string, Added>): Held {
-  const [state, setState] = useState<Held>({ status: "idle" });
+type Local = { value: Found[]; settled: boolean; error?: OperationError };
+
+/**
+ * What Bowerbird already knows by that name, asked at every key; the last answer stays
+ * shown until the next arrives, so the list does not blink while typing.
+ */
+function useLocal(name: string, year: number | undefined, added: Record<string, Added>): Local {
+  const [state, setState] = useState<Local>({ value: [], settled: true });
   const wanted = Object.values(added).filter((a) => a.status === "added").length;
   useEffect(() => {
-    if (!text) {
-      setState({ status: "idle" });
+    if (!name) {
+      setState({ value: [], settled: true });
       return;
     }
+    setState((now) => ({ ...now, settled: false }));
     const abort = new AbortController();
-    call<TitleListOutput>("title_list", { name: text, held: null, limit: HELD }, abort.signal).then(
-      (listed) => setState({ status: "ready", value: listed.items, text }),
-      (e: unknown) => !abort.signal.aborted && setState({ status: "failed", error: toOperationError(e) }),
+    call<TitleSearchOutput>("title_search", { local: true, name, year }, abort.signal).then(
+      (found) => setState({ value: found.titles, settled: true }),
+      (e: unknown) => !abort.signal.aborted && setState({ value: [], settled: true, error: toOperationError(e) }),
     );
     return () => abort.abort();
-  }, [text, wanted]);
-  // Until title_list answers for the new text, the last answer is stale: Enter must not open it.
-  return state.status === "ready" && state.text !== text ? { status: "idle" } : state;
+  }, [name, year, wanted]);
+  return state;
 }
 
-type FoundState = { status: "idle" | "loading" } | { status: "ready"; value: Found[] } | { status: "failed"; error: OperationError };
+type FoundState =
+  | { status: "idle" | "loading" }
+  | { status: "ready"; value: Found[]; name: string; year?: number }
+  | { status: "failed"; error: OperationError };
 
 /** After a pause in typing; a newer search cancels the one in flight. The server rate-limits the source. */
 function useFound(name: string, year?: number): FoundState {
@@ -324,7 +352,7 @@ function useFound(name: string, year?: number): FoundState {
         for (let i = 0; merged.length < FOUND && lists.some((list) => i < list.length); i++) {
           for (const list of lists) if (list[i] && merged.length < FOUND) merged.push(list[i] as Found);
         }
-        setState({ status: "ready", value: merged });
+        setState({ status: "ready", value: merged, name, year });
       });
     }, PAUSE_MS);
     return () => {
@@ -335,44 +363,9 @@ function useFound(name: string, year?: number): FoundState {
   return state;
 }
 
-function HeldRow(props: { id: string; summary: TitleSummary; active: boolean; onChoose: () => void }) {
-  const { summary, active, onChoose } = props;
-  const { title } = summary;
-  return (
-    <li id={props.id} role="option" aria-selected={active} className={active ? "search-row on" : "search-row"}>
-      <a
-        href={`/titles/${title.id}`}
-        className="search-main"
-        onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-          event.preventDefault();
-          onChoose();
-        }}
-      >
-        <Poster name={title.name} url={title.poster} small />
-        <span className="result-words">
-          <span>
-            <span className="card-name">{title.name}</span>{" "}
-            <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
-          </span>
-          <span className="muted">{heldWords(summary)}</span>
-        </span>
-      </a>
-    </li>
-  );
-}
-
-/** The Library is what is held: a Title wanted with nothing on disk is only wanted. */
-function heldWords(summary: TitleSummary): string {
-  if (!summary.held) return summary.want_count > 0 ? "Wanted" : "Not on disk";
-  return summary.want_count > 0 ? "In the library, more wanted" : "In the library";
-}
-
-function FoundRow(props: {
+function ResultRow(props: {
   id: string;
-  result: Found;
-  /** The same Title among Bowerbird's, when the search listed it. */
-  ours?: TitleSummary;
+  row: Row;
   active: boolean;
   added?: Added;
   expanded: boolean;
@@ -380,26 +373,27 @@ function FoundRow(props: {
   onChoose: () => void;
   onAdd: (pick: Pick, profileId?: string, scope?: Scope) => void;
 }) {
-  const { result, active, added, expanded } = props;
-  const { title, known } = result;
+  const { row, active, added, expanded } = props;
+  const { title, known } = row.result;
   const pick = pickOf(title);
   let state: ReactNode;
   if (added?.status === "added") {
     state = <span className="known">Wanted</span>;
   } else if (known) {
-    const wanted = known.want_id != null || (props.ours?.want_count ?? 0) > 0;
-    state = (
-      <span className="known">
-        {props.ours?.held ? "Already in the library" : wanted ? "Already wanted" : props.ours ? "Not on disk" : "Already known"}
-      </span>
-    );
+    state = <span className="known">{knownWords(known)}</span>;
   } else if (added?.status === "adding") {
     state = <span className="muted">Adding…</span>;
   } else {
     state = <span className="search-add">+ Want</span>;
   }
   return (
-    <li id={props.id} role="option" aria-selected={active} className={active ? "search-row on" : "search-row"}>
+    <li
+      id={props.id}
+      role="option"
+      aria-selected={active}
+      className={active ? "search-row on" : "search-row"}
+      data-from={row.from}
+    >
       <div className="search-line">
         <button type="button" className="search-main" disabled={added?.status === "adding"} onClick={props.onChoose}>
           <Poster name={title.name} url={title.poster} small />
@@ -408,10 +402,10 @@ function FoundRow(props: {
               <span className="card-name">{title.name}</span>{" "}
               <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
             </span>
-            {title.original_name && title.original_name !== title.name && (
+            {!known && title.original_name && title.original_name !== title.name && (
               <span className="muted">Originally “{title.original_name}”</span>
             )}
-            {title.overview && <span className="overview">{title.overview}</span>}
+            {!known && title.overview && <span className="overview">{title.overview}</span>}
           </span>
           {state}
         </button>

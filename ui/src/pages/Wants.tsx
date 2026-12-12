@@ -12,7 +12,8 @@ import {
   useLoad,
 } from "../common";
 import { liveDownload, useNow } from "../live";
-import { Link, useLocation } from "../router";
+import { useEffect, useRef, useState } from "react";
+import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
 import {
@@ -32,11 +33,29 @@ const PAGE = 50;
 export function Wants() {
   const { query } = useLocation();
   const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const name = query.get("name") ?? "";
+  const [typed, setTyped] = useState(name);
+  // As the Library's name filter: the address holds it, and Back or a link types over it.
+  const written = useRef(name);
+  useEffect(() => {
+    if (name === written.current) return;
+    written.current = name;
+    setTyped(name);
+  }, [name]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = typed.trim();
+      if (next === name) return;
+      written.current = next;
+      redirect(next ? `/wants?${new URLSearchParams({ name: next }).toString()}` : "/wants");
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
   const loaded = useLoad(
-    `wants:${page}`,
+    `wants:${name}:${page}`,
     async () => {
       const [{ items: wants, total }, { items: jobs }] = await Promise.all([
-        call<WantListOutput>("want_list", { offset: page * PAGE, limit: PAGE }),
+        call<WantListOutput>("want_list", { name: name || undefined, offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
@@ -69,12 +88,34 @@ export function Wants() {
     <section>
       <div className="page-head">
         <h1>Wants</h1>
-        {loaded.status === "ready" && <span className="count">{loaded.value.total} pending or on the way</span>}
+        {loaded.status === "ready" && (
+          <span className="count">
+            {loaded.value.total} {name ? "matching" : "pending or on the way"}
+          </span>
+        )}
+      </div>
+      <div className="toolbar">
+        <input
+          type="search"
+          aria-label="Filter by name"
+          placeholder="Filter by name"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        {name && (
+          <button type="button" className="link clear-filters" onClick={() => setTyped("")}>
+            Clear
+          </button>
+        )}
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.total === 0 ? (
+        (loaded.value.total === 0 && name ? (
+          <Empty title="Nothing matches">
+            <p>No Want by that name is pending or on the way.</p>
+          </Empty>
+        ) : loaded.value.total === 0 ? (
           <Empty title="Nothing is wanted right now">
             <p>
               <SearchLink>Search for a film or show</SearchLink> to want it.

@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::id::TitleId;
+use bowerbird_core::id::{RootId, TitleId};
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page,
-    Registry, RegistryError, Tag, TagOrigin, Title, Want, WouldTake,
+    Registry, RegistryError, Resolution, Tag, TagOrigin, Title, Want, WouldTake,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
@@ -91,6 +91,16 @@ pub struct TitleListInput {
     /// a Want nothing has arrived for yet; null: both. Default true.
     #[serde(default = "held_default")]
     pub held: Option<bool>,
+    /// Only Titles with every one of these Tags.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Only Titles with a file on disk in this Root.
+    #[serde(default)]
+    pub root_id: Option<RootId>,
+    /// Only Titles whose every file on disk is at least this resolution; a file whose
+    /// resolution is unknown is below every one.
+    #[serde(default)]
+    pub min_resolution: Option<Resolution>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -115,7 +125,8 @@ impl Operation for TitleList {
     const NAME: &'static str = "title_list";
     const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, by name, a leading \"The\", \"A\" or \"An\" \
         aside, or only those whose name contains `name`; `held: false` lists the Titles with \
-        nothing on disk instead (Wants nothing has arrived for), `held: null` both. Each comes \
+        nothing on disk instead (Wants nothing has arrived for), `held: null` both. `kinds`, \
+        `tags`, `root_id` and `min_resolution` narrow it further, all together. Each comes \
         with how many of their Parts are out, how many of those are available, how \
         many are not out yet, and the progress of their running Downloads. Titles adopted by \
         library_scan are here without a Want.";
@@ -132,6 +143,9 @@ impl Operation for TitleList {
             kinds: input.kinds,
             name: input.name.filter(|name| !name.trim().is_empty()),
             held: input.held,
+            tags: input.tags,
+            root_id: input.root_id,
+            min_resolution: input.min_resolution,
             offset: input.offset.get(),
             limit: input.limit.get(),
         };

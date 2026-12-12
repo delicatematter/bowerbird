@@ -131,10 +131,10 @@ function SignOut({ onDone }: { onDone: () => void }) {
 }
 
 /** How many wait for a person; nothing when none does. */
-function Waiting({ count, what }: { count: number; what: string }) {
+function Waiting({ count, words }: { count: number; words: string }) {
   if (count === 0) return null;
   return (
-    <span className="nav-count" aria-label={`${count} ${what}`}>
+    <span className="nav-count" aria-label={words} title={words}>
       {count}
     </span>
   );
@@ -142,7 +142,12 @@ function Waiting({ count, what }: { count: number; what: string }) {
 
 function OnDiskCount() {
   const { files, picks, notFound } = useOnDiskWaiting();
-  return <Waiting count={files + picks + notFound} what="on disk to say what they are" />;
+  const words = [
+    files > 0 && `${files} unrecognised`,
+    picks > 0 && `${picks} to pick`,
+    notFound > 0 && `${notFound} not found`,
+  ].filter(Boolean);
+  return <Waiting count={files + picks + notFound} words={`On disk: ${words.join(", ")}`} />;
 }
 
 function Page({ path, user, onChanged }: { path: string; user: User; onChanged: () => void }) {

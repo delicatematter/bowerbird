@@ -25,7 +25,7 @@ A change that moves one of these behaviours updates its row.
 | 1.6 | `want::fulfil` (`bowerbird-store/src/want.rs`) | `a_want_goes_once_fulfilled_and_the_log_keeps_it`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | fulfilled Want kept |
 | 1.7 | | `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed` | |
 | 1.8 | `want::fulfil`; Held in `want::titles` (#340) | `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`; `title_list_finds_a_wanted_title_by_part_of_its_name` | audited with 1.6: fulfilled Want kept |
-| 1.9 | `SearchBar` (`ui/src/search.tsx`) | `title_list_finds_a_wanted_title_by_part_of_its_name`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
+| 1.9 | `SearchBar` (`ui/src/search.tsx`), `title_search` `local` | `a_local_title_search_answers_from_what_bowerbird_knows`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 1.10 | `want::IN_LIBRARY` in `want::titles` (#340) | `titles_filter_page_and_count`; `a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
 | 2.2 | `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`) | `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`; `the_old_form_is_refused_with_a_way_out` | last meeting Level taken |

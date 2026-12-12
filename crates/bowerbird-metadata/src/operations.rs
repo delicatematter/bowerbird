@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
@@ -14,7 +15,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::attempt::leave_adopted_unmatched;
+use crate::local::{Query, SearchedCache, local, remember, searched_cache};
 use crate::pick::{Pick, find, pick};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegisterError {
+    #[error(transparent)]
+    Registry(#[from] RegistryError),
+    #[error(transparent)]
+    Cache(#[from] CacheError),
+}
 
 pub fn register(
     registry: &mut Registry,
@@ -22,11 +32,14 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     placement: &PlacementScript,
-) -> Result<(), RegistryError> {
+    caches: &Caches,
+) -> Result<(), RegisterError> {
+    let searched = searched_cache(caches)?;
     registry
         .register(TitleSearch {
             source: Arc::clone(source),
             store: store.clone(),
+            searched,
         })?
         .register(TitleLookup {
             source: Arc::clone(source),
@@ -49,13 +62,20 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// `film`, or a show: `show`, `daily_show`, `anime`.
-    pub kind: Kind,
+    /// `film`, or a show: `show`, `daily_show`, `anime`. Needed unless `local`, where
+    /// leaving it out finds both.
+    #[serde(default)]
+    pub kind: Option<Kind>,
     /// The Title's name, or part of it.
     pub name: String,
     /// The year it came out, to narrow the matches.
     #[serde(default)]
     pub year: Option<u16>,
+    /// Only what Bowerbird already knows, without asking the metadata source: its Titles,
+    /// held, wanted or neither, and the source's answers to recent searches. Ranked by
+    /// the whole name, then its start, then the start of a later word.
+    #[serde(default)]
+    pub local: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -65,24 +85,31 @@ pub struct TitleSearchOutput {
 }
 
 /// A metadata source's Title, and whether Bowerbird already has it.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
-    /// Parts are not filled in: a film has only its cinema date, a show none.
+    /// Parts are not filled in: a film has only its cinema date, a show none. From a
+    /// `local` search, a Title's own fields: no overview or original name.
     pub title: TitleMetadata,
-    /// Set when it is in the Library or wanted; want_add would change that Title.
+    /// Set when it is a Title Bowerbird has; want_add would change that Title.
     pub known: Option<Known>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Known {
     pub title_id: TitleId,
     /// Its Want, while anything of it is still missing.
     pub want_id: Option<WantId>,
+    /// In the Library: a file of it is on disk.
+    pub held: bool,
 }
+
+/// Local answers are a short list under the search field.
+const LOCAL_LIMIT: usize = 8;
 
 pub struct TitleSearch {
     source: Arc<dyn MetadataSource>,
     store: Store,
+    searched: SearchedCache,
 }
 
 impl Operation for TitleSearch {
@@ -90,7 +117,9 @@ impl Operation for TitleSearch {
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
         (what every search operation calls it), and `year` if known. Same-named results \
         differ in year, original_name and overview. Pass the chosen one's ids.tmdb_id to \
-        title_lookup (its Tags and where it would be placed) and to want_add. `known` means it is already in the Library or wanted.";
+        title_lookup (its Tags and where it would be placed) and to want_add. `known` means \
+        it is a Title Bowerbird has, `held` that it is in the Library. `local: true` asks \
+        only what Bowerbird already knows, at once: its Titles and recent search answers.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -100,8 +129,32 @@ impl Operation for TitleSearch {
         _: CallContext,
         input: TitleSearchInput,
     ) -> Result<TitleSearchOutput, OperationError> {
+        if input.local {
+            let searched = self.searched.clone();
+            let titles = self
+                .store
+                .call(move |connection| {
+                    let titles = want::known_titles(connection)?;
+                    let query = Query {
+                        kind: input.kind,
+                        name: &input.name,
+                        year: input.year,
+                        limit: LOCAL_LIMIT,
+                    };
+                    Ok(local(titles, &searched, &query))
+                })
+                .await?;
+            return Ok(TitleSearchOutput { titles });
+        }
+        let Some(kind) = input.kind else {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "kind: needed to search the metadata source",
+            )
+            .with_hint("pass film or show, or local: true to search what Bowerbird knows"));
+        };
         let query = TitleQuery {
-            kind: input.kind,
+            kind,
             name: input.name,
             year: input.year,
         };
@@ -118,6 +171,7 @@ impl Operation for TitleSearch {
                     .collect::<Result<Vec<_>, StoreError>>()
             })
             .await?;
+        remember(&self.searched, &titles);
         Ok(TitleSearchOutput { titles })
     }
 }
@@ -127,7 +181,11 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         return Ok(None);
     };
     let known = want::by_tmdb_id(connection, title.kind, tmdb_id)?;
-    Ok(known.map(|(title_id, want_id)| Known { title_id, want_id }))
+    Ok(known.map(|known| Known {
+        title_id: known.title.id,
+        want_id: known.want_id,
+        held: known.held,
+    }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

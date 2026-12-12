@@ -430,6 +430,7 @@ dependencies = [
 name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
+ "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-library",
  "bowerbird-metadata",
@@ -535,6 +536,7 @@ dependencies = [
 name = "bowerbird-metadata"
 version = "0.1.0"
 dependencies = [
+ "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-library",
  "bowerbird-store",
@@ -542,6 +544,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 

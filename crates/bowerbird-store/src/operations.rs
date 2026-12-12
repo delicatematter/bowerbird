@@ -159,6 +159,9 @@ pub struct WantView {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantListInput {
+    /// Only Wants whose Title's name contains this, case aside.
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -180,9 +183,9 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List the open Wants, oldest first: what is still \
-        missing or on its way. A fulfilled or cancelled Want is gone; its Title stays in \
-        the Library. `needs_pick` marks one whose name fits several Titles: pass the \
+    const DESCRIPTION: &'static str = "List the open Wants, oldest first, or only those \
+        whose name contains `name`: what is still missing or on its way. A fulfilled or \
+        cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. While `shadow` is on, a Want that is not `live` is \
         shadowed: its Jobs stop after Decide and `would_take` says what they chose. \
         `missed` says why the last search of a missing film or episode took nothing.";
@@ -196,11 +199,13 @@ impl Operation for WantList {
         input: WantListInput,
     ) -> Result<WantListOutput, OperationError> {
         let view = self.view;
+        let (offset, limit) = (input.offset, input.limit.get());
+        let name = input.name.filter(|name| !name.trim().is_empty());
         let (wants, total) = self
             .store
             .call(move |connection| {
                 let (mut wants, total) =
-                    want::list(connection, input.offset.get(), input.limit.get())?;
+                    want::list(connection, name.as_deref(), offset.get(), limit)?;
                 for want in &mut wants {
                     want::with_search_times(
                         connection,
@@ -216,7 +221,7 @@ impl Operation for WantList {
             .await?;
         Ok(WantListOutput {
             shadow: view.shadow,
-            page: Page::new(wants, total, input.offset),
+            page: Page::new(wants, total, offset),
         })
     }
 }

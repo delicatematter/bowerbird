@@ -292,9 +292,12 @@ export type Fixture = "prowlarr_search" | "jackett_search";
 
 /** A metadata source's Title, and whether Bowerbird already has it. */
 export type Found = {
-  /** Set when it is in the Library or wanted; want_add would change that Title. */
+  /** Set when it is a Title Bowerbird has; want_add would change that Title. */
   known: Known | null;
-  /** Parts are not filled in: a film has only its cinema date, a show none. */
+  /**
+   * Parts are not filled in: a film has only its cinema date, a show none. From a
+   * `local` search, a Title's own fields: no overview or original name.
+   */
   title: TitleMetadata;
 };
 
@@ -426,6 +429,8 @@ export type KindItems = {
 };
 
 export type Known = {
+  /** In the Library: a file of it is on disk. */
+  held: boolean;
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
   want_id: WantId | null;
@@ -2933,10 +2938,19 @@ export type TitleListInput = {
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /**
+   * Only Titles whose every file on disk is at least this resolution; a file whose
+   * resolution is unknown is below every one.
+   */
+  min_resolution?: Resolution | null;
   /** Only Titles whose name contains this, case aside. */
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Only Titles with a file on disk in this Root. */
+  root_id?: RootId | null;
+  /** Only Titles with every one of these Tags. */
+  tags?: Tag[];
 };
 
 export type TitleLookupInput = {
@@ -2967,8 +2981,17 @@ export type TitleRemoveInput = {
 };
 
 export type TitleSearchInput = {
-  /** `film`, or a show: `show`, `daily_show`, `anime`. */
-  kind: Kind;
+  /**
+   * `film`, or a show: `show`, `daily_show`, `anime`. Needed unless `local`, where
+   * leaving it out finds both.
+   */
+  kind?: Kind | null;
+  /**
+   * Only what Bowerbird already knows, without asking the metadata source: its Titles,
+   * held, wanted or neither, and the source's answers to recent searches. Ranked by
+   * the whole name, then its start, then the start of a later word.
+   */
+  local?: boolean;
   /** The Title's name, or part of it. */
   name: string;
   /** The year it came out, to narrow the matches. */
@@ -3061,6 +3084,8 @@ export type WantGetInput = {
 export type WantListInput = {
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** Only Wants whose Title's name contains this, case aside. */
+  name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
 };

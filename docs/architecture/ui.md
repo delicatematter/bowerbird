@@ -53,7 +53,7 @@
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
 ### The Library is what is held; `title_list` lists it by default
-**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default, the search bar `held: null`. A Title page with no file and an open Want redirects to the Want's page.
+**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default. A Title page with no file and an open Want redirects to the Want's page.
 **Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
 **Because:** the project's call (#340): something asked for with nothing on disk is a Want only. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not.
 **Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
@@ -81,6 +81,18 @@
 **Over:** a Nudge, or hiding it per browser.
 **Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
 **Revisit if:** dismissals become frequent enough to crowd Activity.
+
+### The search bar answers from what Bowerbird knows at every key, and from TMDB after 500 ms
+**Chose:** `title_search` with `local: true` at every key, never waiting on the network (about 3.5 ms from key to rows against 563 Titles); the metadata source half a second after the last key, a newer key cancelling it. One list: local rows in their order, the metadata answer filling a row it shares in place (same TMDB id, else Kind, name and year) and adding the rest below, so nothing moves under the pointer; the highlighted row is kept by key, not position. The bar never lists the Library: a result Bowerbird has carries `known` (with `held`) and opens its Title, or its Want while nothing is held.
+**Over:** `title_list` by name in an "In Bowerbird" group above TMDB's; a new operation for the local answer; merging in the browser by name alone.
+**Because:** the project's call (#346): filters belong on the Library, the header finds titles. A mode on `title_search` keeps one operation and one result shape (`Found`) for both answers, so an agent asks the same way, and an offline title index (docs/architecture/metadata.md) joins the local answer without a UI change. Ranking (whole name, start, start of a word, by `title::comparable`) lives on the server with the names; the browser only matches rows.
+**Revisit if:** the local answer needs more than 8 rows, or the offline index makes it slow enough to need its own debounce.
+
+### Library filters are `title_list` filters, held in the address
+**Chose:** name, Kind, Tags (all of them), Root and a resolution floor, each a `title_list` input (`name`, `kinds`, `tags`, `root_id`, `min_resolution`), combined by the server and paged as before; the page writes them to `/?name=…&kind=film&tag=…&root=…&quality=1080p` with `history.replaceState`. Wants has `want_list`'s `name` the same way.
+**Over:** filtering the loaded page in the browser; pushing a history entry per filter change; Tags matching any of several.
+**Because:** a filter over a paged list must run where the whole list is; and the Live re-read then drops a Title that stops matching with no extra code. Replacing the entry lets a reload and Back from a Title return to the same view, without Back stepping through every keystroke. Several Tags narrow, as every other filter does. "At least 1080p" means every file on disk is, since a show half in 720p is not held in 1080p.
+**Revisit if:** people want "any of these Tags", or a filter per season of a show.
 
 ### The search bar asks `title_search` twice, film and show
 **Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.

@@ -480,6 +480,11 @@ main {
   justify-content: space-between;
 }
 
+/* A description sits under its heading, as a table under one does. */
+.panel-head + p {
+  margin-top: 0.4rem;
+}
+
 .files {
   list-style: none;
   padding: 0;
@@ -1377,6 +1382,43 @@ tr.arrived {
   color: var(--muted);
   font-size: 1.1rem;
   line-height: 1;
+}
+
+/* Not a Warning, so not its colour: what waits for a person on disk. */
+.waiting-lines {
+  border-left-color: var(--accent);
+}
+
+.waiting-lines b {
+  color: var(--accent);
+}
+
+.warning-line > a.line-action {
+  flex: none;
+  color: var(--accent);
+}
+
+.library-filters {
+  align-items: center;
+}
+
+.library-filters input[type="search"] {
+  max-width: 16rem;
+}
+
+.tag-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tag-filter .tags {
+  margin: 0;
+}
+
+.tag-filter input[type="search"] {
+  min-width: 7rem;
+  max-width: 10rem;
 }
 
 .settings-layout {

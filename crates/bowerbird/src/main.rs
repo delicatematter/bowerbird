@@ -107,7 +107,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         config.kind_validated(bowerbird_library::validate_library(&scripts, &own_folders))?;
     let placement =
         bowerbird_library::PlacementScript::new(&scripts, libraries).with_own_folders(own_folders);
-    bowerbird_metadata::register(&mut registry, &metadata_source, &store, &bus, &placement)?;
+    bowerbird_metadata::register(
+        &mut registry,
+        &metadata_source,
+        &store,
+        &bus,
+        &placement,
+        &caches,
+    )?;
     let profiles = Profiles::new(
         config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
         &scripts,

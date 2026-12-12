@@ -109,6 +109,18 @@ where
         );
     }
 
+    /// What `pick` takes from each live entry, under the lock: a search over the cache that
+    /// clones only what it keeps. Not counted as hits or misses.
+    pub fn filter_map<T>(&self, mut pick: impl FnMut(&K, &V) -> Option<T>) -> Vec<T> {
+        let now = Instant::now();
+        let entries = lock::lock_or_reset(&self.inner.entries);
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.expires > now)
+            .filter_map(|(key, entry)| pick(key, &entry.value))
+            .collect()
+    }
+
     pub fn remove(&self, key: &K) {
         lock::lock_or_reset(&self.inner.entries).remove(key);
     }

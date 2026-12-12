@@ -6,16 +6,17 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
-use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleMetadata,
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Collecting, Event, EventBus, ExternalIds, FileNumbering, Kind,
-    LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Scope, Selection, Tag, Title,
-    Want, WantProgress, WouldTake,
+    LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Resolution, Scope, Selection,
+    Tag, Title, Want, WantProgress, WouldTake,
 };
+use rusqlite::ToSql;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
@@ -767,7 +768,7 @@ macro_rules! in_library_unwanted {
 }
 
 /// In the Library with a file on disk: what `title_list` and the gauges call held.
-pub(crate) const IN_LIBRARY: &str = in_library!();
+pub const IN_LIBRARY: &str = in_library!();
 
 /// In the Library with a file on disk, and no Want.
 const IN_LIBRARY_UNWANTED: &str = in_library_unwanted!();
@@ -1419,18 +1420,37 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
 /// Oldest first, `limit` from `offset`, with how many there are in all.
 pub fn list(
     connection: &Connection,
+    name: Option<&str>,
     offset: u32,
     limit: u32,
 ) -> Result<(Vec<Want>, u32), StoreError> {
-    let mut statement =
-        connection.prepare(&format!("{} ORDER BY want.id LIMIT ?1 OFFSET ?2", select()))?;
-    let rows = statement.query_map([limit, offset], WantRow::read)?;
+    let name = name.map(like_pattern);
+    let mut statement = connection.prepare(&format!(
+        "{} WHERE (?1 IS NULL OR title.name LIKE ?1 ESCAPE '\\')
+         ORDER BY want.id LIMIT ?2 OFFSET ?3",
+        select()
+    ))?;
+    let rows = statement.query_map((name.as_deref(), limit, offset), WantRow::read)?;
     let mut wants = Vec::new();
     for row in rows {
         wants.push(row?.into_want(connection)?);
     }
-    let total = connection.query_row("SELECT count(*) FROM want", [], |row| row.get(0))?;
+    let total = connection.query_row(
+        "SELECT count(*) FROM want JOIN title ON title.id = want.title_id
+         WHERE (?1 IS NULL OR title.name LIKE ?1 ESCAPE '\\')",
+        [name.as_deref()],
+        |row| row.get(0),
+    )?;
     Ok((wants, total))
+}
+
+/// `LIKE` for a name that contains `part`: ASCII case aside, good enough for a filter box.
+fn like_pattern(part: &str) -> String {
+    let escaped = part
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
 }
 
 /// The Title's Want, if it has one.
@@ -1441,24 +1461,60 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
     }
 }
 
-/// The Title in the Library with this TMDB id, and its Want if it has one. Show Kinds count
-/// as one, as in [`is_same`]; a removed Title is absent.
+/// A Title Bowerbird has, with its Want and whether the Library holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KnownTitle {
+    pub title: Title,
+    pub want_id: Option<WantId>,
+    pub held: bool,
+}
+
+fn known_select() -> String {
+    format!(
+        "SELECT {TITLE_COLUMNS},
+             (SELECT want.id FROM want WHERE want.title_id = title.id LIMIT 1),
+             {IN_LIBRARY}
+         FROM title"
+    )
+}
+
+fn read_known(row: &Row<'_>) -> rusqlite::Result<KnownTitle> {
+    Ok(KnownTitle {
+        title: read_title(row, 0)?,
+        want_id: row.get(16)?,
+        held: row.get(17)?,
+    })
+}
+
+/// The Title with this TMDB id. Show Kinds count as one, as in [`is_same`]; a removed
+/// Title is absent.
 pub fn by_tmdb_id(
     connection: &Connection,
     kind: Kind,
     tmdb_id: u64,
-) -> Result<Option<(TitleId, Option<WantId>)>, StoreError> {
-    let id: Option<TitleId> = connection
+) -> Result<Option<KnownTitle>, StoreError> {
+    Ok(connection
         .query_row(
-            "SELECT id FROM title WHERE tmdb_id = ?1 AND removed_at IS NULL
-             AND (kind = ?2 OR (?3 AND kind != 'film')) ORDER BY id LIMIT 1",
+            &format!(
+                "{} WHERE title.tmdb_id = ?1 AND title.removed_at IS NULL
+                 AND (title.kind = ?2 OR (?3 AND title.kind != 'film'))
+                 ORDER BY title.id LIMIT 1",
+                known_select()
+            ),
             (sql_id(Some(tmdb_id))?, kind.as_str(), kind.is_show()),
-            |row| row.get(0),
+            read_known,
         )
-        .optional()?;
-    let Some(id) = id else { return Ok(None) };
-    let want = held_by(connection, &id, None)?;
-    Ok(Some((id, want)))
+        .optional()?)
+}
+
+/// Every Title not removed, held, wanted or neither: what a search by name ranks locally.
+pub fn known_titles(connection: &Connection) -> Result<Vec<KnownTitle>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{} WHERE title.removed_at IS NULL",
+        known_select()
+    ))?;
+    let rows = statement.query_map([], read_known)?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 /// The Title [`ask_in`] with no `title_id` would ask for, removed ones included.
@@ -1492,7 +1548,7 @@ pub fn title(connection: &Connection, id: &TitleId) -> Result<Title, StoreError>
         .ok_or_else(|| StoreError::NotFound(format!("title {id}")))
 }
 
-/// Which Titles `titles` returns.
+/// Which Titles `titles` returns. Every filter given narrows: they combine with AND.
 #[derive(Debug, Clone, Default)]
 pub struct TitleFilter {
     /// Empty: every Kind.
@@ -1502,6 +1558,12 @@ pub struct TitleFilter {
     /// `Some(true)`: only Titles the Library holds; `Some(false)`: only those it does not;
     /// `None`: both.
     pub held: Option<bool>,
+    /// Titles with every one of these Tags.
+    pub tags: Vec<Tag>,
+    /// Titles with a live file in this Root.
+    pub root_id: Option<RootId>,
+    /// Titles whose every live file is at least this resolution, and that have one.
+    pub min_resolution: Option<Resolution>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -1552,66 +1614,99 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     } else {
         Some(serde_json::to_string(&filter.kinds)?)
     };
-    // LIKE ignores ASCII case only; good enough for a filter box.
-    let name = filter.name.as_deref().map(|name| {
-        let escaped = name
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        format!("%{escaped}%")
-    });
+    let name = filter.name.as_deref().map(like_pattern);
+    let tags = if filter.tags.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&filter.tags)?)
+    };
+    let root_id = filter.root_id.as_ref().map(RootId::as_str);
+    // The resolutions at or above the floor; a file with none read is below every floor.
+    let resolutions = filter
+        .min_resolution
+        .map(|floor| {
+            let at_least: Vec<Resolution> = Resolution::ALL
+                .iter()
+                .copied()
+                .filter(|resolution| *resolution >= floor)
+                .collect();
+            serde_json::to_string(&at_least)
+        })
+        .transpose()?;
+    // `+media_file.root_id` keeps SQLite off the (root_id, path) index, which made it walk
+    // every file in the Root for each Title: 1.2 s for 5,000 episodes against 1 ms.
     let condition = concat!(
         "title.removed_at IS NULL
-         AND (?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
-         AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')
-         AND (?3 IS NULL OR ?3 = (",
+         AND (:kinds IS NULL OR title.kind IN (SELECT value FROM json_each(:kinds)))
+         AND (:name IS NULL OR title.name LIKE :name ESCAPE '\\')
+         AND (:held IS NULL OR :held = (",
         in_library!(),
-        "))"
+        "))
+         AND (:tags IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(:tags) AS wanted_tag
+             WHERE wanted_tag.value NOT IN (SELECT tag FROM title_tag
+                 WHERE title_tag.title_id = title.id AND origin != 'removed')))
+         AND (:root_id IS NULL OR EXISTS (SELECT 1 FROM part JOIN media_file
+             ON media_file.part_id = part.id
+             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
+             AND media_file.gone_at IS NULL AND +media_file.root_id = :root_id))
+         AND (:resolutions IS NULL OR (",
+        in_library!(),
+        " AND NOT EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
+             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
+             AND media_file.gone_at IS NULL
+             AND coalesce(json_extract(media_file.quality, '$.resolution'), '')
+                 NOT IN (SELECT value FROM json_each(:resolutions)))))"
     );
+    let filtered: [(&str, &dyn ToSql); 6] = [
+        (":kinds", &kinds),
+        (":name", &name),
+        (":held", &filter.held),
+        (":tags", &tags),
+        (":root_id", &root_id),
+        (":resolutions", &resolutions),
+    ];
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM title WHERE {condition}"),
-        (kinds.as_deref(), name.as_deref(), filter.held),
+        &filtered[..],
         |row| row.get(0),
     )?;
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS},
              (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND part.state NOT IN (?4, ?8)),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?5),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?8),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?9),
+                 AND part.state NOT IN (:skipped, :unreleased)),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id
+                 AND part.state = :available),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id
+                 AND part.state = :unreleased),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id
+                 AND part.state = :needs_help),
              (SELECT count(*) FROM want WHERE want.title_id = title.id),
              {IN_LIBRARY}
          FROM title WHERE {condition}
          ORDER BY {SORT_NAME}, title.year, title.id
-         LIMIT ?6 OFFSET ?7"
+         LIMIT :limit OFFSET :offset"
     ))?;
-    let rows = statement.query_map(
-        // Bound by position: ?1 to ?3 are shared with `condition` above.
-        (
-            kinds.as_deref(),
-            name.as_deref(),
-            filter.held,
-            PartState::Skipped.as_str(),
-            PartState::Available.as_str(),
-            filter.limit,
-            filter.offset,
-            PartState::Unreleased.as_str(),
-            PartState::NeedsHelp.as_str(),
-        ),
-        |row| {
-            Ok(TitleSummary {
-                title: read_title(row, 0)?,
-                parts_out: row.get(16)?,
-                parts_available: row.get(17)?,
-                parts_unreleased: row.get(18)?,
-                parts_needs_help: row.get(19)?,
-                want_count: row.get(20)?,
-                held: row.get(21)?,
-                downloads: Vec::new(),
-            })
-        },
-    )?;
+    let states: [(&str, &dyn ToSql); 6] = [
+        (":skipped", &PartState::Skipped.as_str()),
+        (":available", &PartState::Available.as_str()),
+        (":unreleased", &PartState::Unreleased.as_str()),
+        (":needs_help", &PartState::NeedsHelp.as_str()),
+        (":limit", &filter.limit),
+        (":offset", &filter.offset),
+    ];
+    let params: Vec<(&str, &dyn ToSql)> = filtered.into_iter().chain(states).collect();
+    let rows = statement.query_map(&params[..], |row| {
+        Ok(TitleSummary {
+            title: read_title(row, 0)?,
+            parts_out: row.get(16)?,
+            parts_available: row.get(17)?,
+            parts_unreleased: row.get(18)?,
+            parts_needs_help: row.get(19)?,
+            want_count: row.get(20)?,
+            held: row.get(21)?,
+            downloads: Vec::new(),
+        })
+    })?;
     let mut titles = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
     let ids: Vec<TitleId> = titles
         .iter()
@@ -2336,7 +2431,7 @@ mod tests {
             .call(move |connection| {
                 connection.execute_batch(
                     "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
-                         root_id TEXT, replaced_by TEXT, gone_at TEXT)",
+                         root_id TEXT, quality TEXT, replaced_by TEXT, gone_at TEXT)",
                 )?;
                 f(connection)
             })
@@ -2735,7 +2830,7 @@ mod tests {
             assert_eq!(again.id, first.id, "one Want per Title");
             assert_eq!(again.profile_id, ProfileId::new("4k"));
             assert_eq!(again.progress.missing, 3);
-            assert_eq!(list(connection, 0, 100)?.0.len(), 1);
+            assert_eq!(list(connection, None, 0, 100)?.0.len(), 1);
             assert!(event_names(connection).contains(&"want_changed".to_owned()));
 
             // Same show, named so only the match can tell.
@@ -3021,7 +3116,7 @@ mod tests {
 
         let store = Store::new(settings, &[]);
         let (wants, _) = store
-            .call(|connection| list(connection, 0, 100))
+            .call(|connection| list(connection, None, 0, 100))
             .await
             .unwrap();
         assert_eq!(wants, vec![added.clone()]);
@@ -3094,6 +3189,7 @@ mod tests {
                 held: None,
                 offset,
                 limit: 1,
+                ..TitleFilter::default()
             };
             let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
             let article = titles(connection, &filter(vec![], "alien", 2))?;

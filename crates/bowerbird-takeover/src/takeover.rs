@@ -444,7 +444,7 @@ mod tests {
     }
 
     fn all_wants(connection: &Connection) -> Result<Vec<bowerbird_core::Want>, StoreError> {
-        Ok(want::list(connection, 0, u32::MAX)?.0)
+        Ok(want::list(connection, None, 0, u32::MAX)?.0)
     }
 
     fn actions(items: &[TakeoverItem]) -> Vec<(&str, TakeoverAction)> {

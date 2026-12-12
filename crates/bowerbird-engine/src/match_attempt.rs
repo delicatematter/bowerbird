@@ -7,7 +7,7 @@ use bowerbird_core::Kind;
 use bowerbird_core::id::{RootId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_library::LibraryPath;
-use bowerbird_store::StoreError;
+use bowerbird_store::{StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -102,14 +102,20 @@ pub(crate) fn list(
     connection: &Connection,
     filter: Filter,
 ) -> Result<(Vec<MatchAttempt>, u32), StoreError> {
+    // An adopted Title whose files are all gone asks nobody what it is: its file_gone
+    // Warning asks whether to want it again.
     let mut only = String::new();
     if filter.needs_pick {
         only.push_str(" AND want.id IS NULL AND title.needs_pick = 1");
+        only.push_str(" AND ");
+        only.push_str(want::IN_LIBRARY);
     }
     if filter.not_found {
         only.push_str(
             " AND want.id IS NULL AND title.needs_pick = 0 AND match_attempt.not_found = 1",
         );
+        only.push_str(" AND ");
+        only.push_str(want::IN_LIBRARY);
     }
     let from = "FROM match_attempt JOIN title ON title.id = match_attempt.title_id
          LEFT JOIN want ON want.title_id = title.id";

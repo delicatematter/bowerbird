@@ -1401,7 +1401,7 @@ async fn a_dismissed_warning_stays_open_and_shows_again_when_raised_again() {
     );
 }
 
-/// #338, #340: the search bar finds what Bowerbird holds by name, wanted or in the Library;
+/// #338, #340: `title_list` finds a Title by part of its name, wanted or in the Library;
 /// a film wanted with nothing on disk is a Want only, not in the Library.
 #[tokio::test]
 async fn title_list_finds_a_wanted_title_by_part_of_its_name() {
@@ -1425,6 +1425,119 @@ async fn title_list_finds_a_wanted_title_by_part_of_its_name() {
         .call("title_list", json!({"name": "zzz", "held": null}))
         .await;
     assert_eq!(none["total"], 0, "{none:#}");
+}
+
+/// #346: the Library narrows by Tag, Root and resolution together, and Wants by name.
+#[tokio::test]
+async fn the_library_narrows_by_tag_root_and_resolution() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    for (root, name) in [
+        ("standup", "Bo Burnham - Inside (2021) 1080p"),
+        ("films", "The Godfather (1972) 2160p"),
+        ("films", "Pulp Fiction (1994) 720p"),
+    ] {
+        let folder = bowerbird.dir.join(root).join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{name}.mkv")), b"video").unwrap();
+    }
+    bowerbird.call("library_scan", json!({})).await;
+    bowerbird.adopted_matched().await;
+    let names = async |filter: Value| {
+        let listed = bowerbird.call("title_list", filter).await;
+        let names: Vec<String> = listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|summary| summary["title"]["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(listed["total"], names.len(), "{listed:#}");
+        names
+    };
+    let (inside, godfather) = ("Bo Burnham: Inside", "The Godfather");
+    assert_eq!(names(json!({"tags": ["standup"]})).await, [inside]);
+    assert_eq!(
+        names(json!({"tags": ["drama"], "kinds": ["film"]})).await,
+        [godfather]
+    );
+    assert!(
+        names(json!({"tags": ["drama", "standup"]}))
+            .await
+            .is_empty(),
+        "every Tag given"
+    );
+    assert_eq!(names(json!({"root_id": "standup"})).await, [inside]);
+    assert_eq!(
+        names(json!({"root_id": "films"})).await,
+        [godfather, "Pulp Fiction"]
+    );
+    assert_eq!(
+        names(json!({"min_resolution": "1080p"})).await,
+        [inside, godfather]
+    );
+    assert_eq!(
+        names(json!({"min_resolution": "1080p", "root_id": "films", "name": "god"})).await,
+        [godfather]
+    );
+
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "4k-bluray"});
+    bowerbird.call("want_add", add).await;
+    let wants = bowerbird.call("want_list", json!({"name": "DUN"})).await;
+    assert_eq!(wants["total"], 1, "{wants:#}");
+    let none = bowerbird.call("want_list", json!({"name": "pulp"})).await;
+    assert_eq!(none["total"], 0, "{none:#}");
+}
+
+/// #346: `title_search` with `local` answers from Bowerbird's Titles, held or wanted, and
+/// then from what the metadata source answered before, each title once.
+#[tokio::test]
+async fn a_local_title_search_answers_from_what_bowerbird_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let folder = bowerbird.dir.join("films").join("The Godfather (1972)");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("The Godfather (1972).mkv"), b"video").unwrap();
+    bowerbird.call("library_scan", json!({})).await;
+    // No Release fits 4k-bluray, so nothing ever arrives.
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "4k-bluray"});
+    let want = bowerbird.call("want_add", add).await;
+    let local = async |input: Value| {
+        let found = bowerbird.call("title_search", input).await;
+        found["titles"].as_array().unwrap().clone()
+    };
+    let named = |found: &[Value]| -> Vec<String> {
+        found
+            .iter()
+            .map(|f| format!("{} ({})", f["title"]["name"], f["title"]["year"]))
+            .collect()
+    };
+
+    let godfather = local(json!({"local": true, "name": "the god"})).await;
+    assert_eq!(named(&godfather), [r#""The Godfather" (1972)"#]);
+    assert_eq!(godfather[0]["known"]["held"], true, "{godfather:#?}");
+    let dune = local(json!({"local": true, "name": "dune"})).await;
+    assert_eq!(named(&dune), [r#""Dune" (2021)"#], "the source not asked");
+    assert_eq!(dune[0]["known"]["want_id"], want["id"], "{dune:#?}");
+    assert_eq!(dune[0]["known"]["held"], false, "{dune:#?}");
+
+    let source = local(json!({"kind": "film", "name": "Dune"})).await;
+    assert!(source.len() >= 2, "{source:#?}");
+    let dune = local(json!({"local": true, "name": "dune"})).await;
+    assert_eq!(
+        named(&dune),
+        [
+            r#""Dune" (2021)"#,
+            r#""Dune" (1984)"#,
+            r#""Dune: Part Two" (2024)"#
+        ],
+        "the whole name first, the Title before the source's; the Title's Dune once"
+    );
+    assert_eq!(dune[1]["known"], Value::Null, "{dune:#?}");
+    assert!(dune[1]["title"]["ids"]["tmdb_id"].is_u64(), "{dune:#?}");
+    let older = local(json!({"local": true, "name": "dune", "year": 1984})).await;
+    assert_eq!(named(&older), [r#""Dune" (1984)"#]);
+    let shows = local(json!({"local": true, "kind": "show", "name": "dune"})).await;
+    assert!(shows.is_empty(), "{shows:#?}");
 }
 
 /// #181: a film held in 1080p is replaced once its Profile prefers

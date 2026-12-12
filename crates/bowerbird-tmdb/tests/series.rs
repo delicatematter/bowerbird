@@ -130,7 +130,15 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
-    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();
+    bowerbird_metadata::register(
+        &mut registry,
+        &source,
+        &store,
+        &bus,
+        &no_placement(),
+        &caches,
+    )
+    .unwrap();
 
     let add = json!({"kind": "show", "name": "severance",
                      "profile_id": "1080p"});

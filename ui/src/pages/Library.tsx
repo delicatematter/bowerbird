@@ -7,15 +7,17 @@ import {
   KindTag,
   Loading,
   Poster,
+  Tags,
   remember,
   remembered,
   rereader,
   toOperationError,
+  useLoad,
 } from "../common";
 import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
-import { Link } from "../router";
-import type { Kind, TitleListOutput, TitleSummary } from "../types";
+import { Link, redirect, useLocation } from "../router";
+import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } from "../types";
 import { SearchLink } from "../search";
 import { useOnDiskWaiting } from "./OnDisk";
 import { WarningLines } from "./Warnings";
@@ -23,51 +25,97 @@ import { PART_STATE_LABEL, downloadsLabel, helpLabel, inLibraryWords, notOutWord
 
 const PAGE = 60;
 
-const FILTERS: { label: string; kinds: Kind[] }[] = [
-  { label: "Everything", kinds: [] },
-  { label: "Films", kinds: ["film"] },
-  { label: "Shows", kinds: ["show", "daily_show", "anime"] },
+const KINDS: { label: string; value: string; kinds: Kind[] }[] = [
+  { label: "Everything", value: "", kinds: [] },
+  { label: "Films", value: "film", kinds: ["film"] },
+  { label: "Shows", value: "show", kinds: ["show", "daily_show", "anime"] },
 ];
+
+const QUALITIES: { label: string; value: Resolution | "" }[] = [
+  { label: "Any quality", value: "" },
+  { label: "720p or better", value: "720p" },
+  { label: "1080p or better", value: "1080p" },
+  { label: "2160p", value: "2160p" },
+];
+
+/** The Library's filters, as its address holds them (`/?kind=film&tag=documentary`). */
+type Filters = { name: string; kind: string; tags: string[]; root: string; quality: Resolution | "" };
+
+function filtersOf(query: URLSearchParams): Filters {
+  const quality = query.get("quality") ?? "";
+  return {
+    name: query.get("name") ?? "",
+    kind: KINDS.some((k) => k.value === query.get("kind")) ? (query.get("kind") ?? "") : "",
+    tags: query.getAll("tag"),
+    root: query.get("root") ?? "",
+    quality: QUALITIES.some((q) => q.value === quality) ? (quality as Resolution | "") : "",
+  };
+}
+
+function addressOf(filters: Filters): string {
+  const query = new URLSearchParams();
+  if (filters.name) query.set("name", filters.name);
+  if (filters.kind) query.set("kind", filters.kind);
+  for (const tag of filters.tags) query.append("tag", tag);
+  if (filters.root) query.set("root", filters.root);
+  if (filters.quality) query.set("quality", filters.quality);
+  const search = query.toString();
+  return search ? `/?${search}` : "/";
+}
+
+/** As the server spells a Tag: lowercase, words joined by `-`. */
+const tagOf = (typed: string) => typed.trim().toLowerCase().replace(/\s+/g, "-");
 
 type Window = { titles: TitleSummary[]; total: number };
 
 // The Library is what is held (`title_list`'s default): a Want with nothing on disk is on
-// Wants only, and joins the grid when its first file is placed.
-// Kept across visits, so the Library comes back as it was left: filter, name and list.
+// Wants only, and joins the grid when its first file is placed. The filters live in the
+// address, replaced rather than pushed, so a reload keeps them and Back from a Title
+// returns to them.
 // Not useLoad: 'Show more' grows the list past one read, which useLoad's cache cannot hold.
-let view = { filter: 0, typed: "" };
-
 export function Library() {
-  const [filter, setFilterState] = useState(view.filter);
-  const [typed, setTypedState] = useState(view.typed);
-  const [name, setName] = useState(view.typed.trim());
-  const setFilter = (next: number) => {
-    view = { ...view, filter: next };
-    setFilterState(next);
-  };
-  const setTyped = (next: string) => {
-    view = { ...view, typed: next };
-    setTypedState(next);
-  };
-  const key = `title_list:${filter}:${name}`;
+  const { query } = useLocation();
+  const filters = filtersOf(query);
+  const address = addressOf(filters);
+  const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
+  const [typed, setTyped] = useState(filters.name);
+  // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
+  const written = useRef(filters.name);
+  useEffect(() => {
+    if (filters.name === written.current) return;
+    written.current = filters.name;
+    setTyped(filters.name);
+  }, [filters.name]);
+  // The timer reads the filters live, so a filter changed while it waits is kept.
+  const live = useRef(filters);
+  live.current = filters;
+  // Wait for a pause in typing so every keystroke is not a request.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const name = typed.trim();
+      if (name === live.current.name) return;
+      written.current = name;
+      redirect(addressOf({ ...live.current, name }));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const key = `title_list:${address}`;
   const [list, setList] = useState<Window | undefined>(() => remembered<Window>(key));
   const [loading, setLoading] = useState(list === undefined);
   const [error, setError] = useState<OperationError>();
-  // Bumped when the filter or name changes, so an answer for the old list is dropped.
+  // Bumped when the filters change, so an answer for the old list is dropped.
   const generation = useRef(0);
   const shown = useRef(list?.titles.length ?? 0);
   shown.current = list?.titles.length ?? 0;
 
-  // Wait for a pause in typing so every keystroke is not a request.
-  useEffect(() => {
-    const timer = setTimeout(() => setName(typed.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [typed]);
-
   const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
-      kinds: FILTERS[filter]?.kinds ?? [],
-      name: name || undefined,
+      kinds: KINDS.find((k) => k.value === filters.kind)?.kinds ?? [],
+      name: filters.name || undefined,
+      tags: filters.tags,
+      root_id: filters.root || undefined,
+      min_resolution: filters.quality || undefined,
       offset,
       limit,
     });
@@ -77,8 +125,8 @@ export function Library() {
     setList(next);
   };
 
-  // Re-reads every Title shown, from the top: a new film lands in its place by name, and
-  // a card that changed updates where it is.
+  // Re-reads every Title shown, from the top: a new film lands in its place by name, a
+  // card that changed updates where it is, and one that no longer matches leaves.
   const reread = (started: number) => {
     const limit = Math.min(Math.max(shown.current, PAGE), MAX_PAGE);
     return page(0, limit).then(
@@ -124,8 +172,8 @@ export function Library() {
       again.stop();
       off();
     };
-    // `page` reads exactly these.
-  }, [filter, name]);
+    // `page` reads exactly what `key` names.
+  }, [key]);
 
   const more = () => {
     const started = ++generation.current;
@@ -142,7 +190,12 @@ export function Library() {
 
   const titles = list?.titles ?? [];
   const total = list?.total;
-  const filtered = filter !== 0 || name !== "";
+  const filtered = address !== "/";
+  const clear = () => {
+    written.current = "";
+    setTyped("");
+    redirect("/");
+  };
 
   return (
     <section>
@@ -156,13 +209,13 @@ export function Library() {
       </div>
       <WarningLines />
       <UnmatchedPanel />
-      <div className="toolbar">
-        <div className="segmented" role="group" aria-label="Show">
-          {FILTERS.map((option, index) => (
+      <div className="toolbar library-filters">
+        <div className="segmented" role="group" aria-label="Kind">
+          {KINDS.map((option) => (
             <button
               key={option.label}
-              className={index === filter ? "on" : undefined}
-              onClick={() => setFilter(index)}
+              className={option.value === filters.kind ? "on" : undefined}
+              onClick={() => setFilters({ kind: option.value })}
             >
               {option.label}
             </button>
@@ -170,15 +223,46 @@ export function Library() {
         </div>
         <input
           type="search"
+          aria-label="Filter by name"
           placeholder="Filter by name"
           value={typed}
           onChange={(event) => setTyped(event.target.value)}
         />
+        <TagFilter
+          tags={filters.tags}
+          seen={titles.flatMap((summary) => summary.title.tags)}
+          onChange={(tags) => setFilters({ tags })}
+        />
+        <RootFilter root={filters.root} onChange={(root) => setFilters({ root })} />
+        <select
+          aria-label="Quality held"
+          value={filters.quality}
+          onChange={(event) => setFilters({ quality: event.target.value as Resolution | "" })}
+        >
+          {QUALITIES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {filtered && (
+          <button type="button" className="link clear-filters" onClick={clear}>
+            Clear
+          </button>
+        )}
       </div>
       {error && <ErrorBox error={error} />}
       {!error && total === 0 && !loading && (
         filtered ? (
-          <Empty title="Nothing matches">Try another name, or show everything.</Empty>
+          <Empty title="Nothing matches">
+            <p>
+              Try another name or Tag, or{" "}
+              <button type="button" className="link" onClick={clear}>
+                clear the filters
+              </button>
+              .
+            </p>
+          </Empty>
         ) : (
           <Empty title="The library is empty">
             <img className="empty-mascot" src={mascot} alt="" />
@@ -204,6 +288,69 @@ export function Library() {
         </div>
       )}
     </section>
+  );
+}
+
+/** Tags chosen, each removable, and a field offering the Tags on the cards shown. */
+function TagFilter(props: { tags: string[]; seen: string[]; onChange: (tags: string[]) => void }) {
+  const { tags, onChange } = props;
+  const [typed, setTyped] = useState("");
+  const offered = [...new Set(props.seen)].filter((tag) => !tags.includes(tag)).sort();
+  const add = (text: string) => {
+    const tag = tagOf(text);
+    setTyped("");
+    if (tag && !tags.includes(tag)) onChange([...tags, tag]);
+  };
+  return (
+    <div className="tag-filter">
+      {tags.length > 0 && (
+        <Tags tags={tags} onRemove={(tag) => onChange(tags.filter((t) => t !== tag))} />
+      )}
+      <input
+        type="search"
+        aria-label="Filter by Tag"
+        placeholder="Tag"
+        list="library-tags"
+        value={typed}
+        onChange={(event) => {
+          const text = event.target.value;
+          // Picked from the list: a whole Tag at once, not typed letter by letter.
+          if (offered.includes(text)) add(text);
+          else setTyped(text);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          add(typed);
+        }}
+      />
+      <datalist id="library-tags">
+        {offered.map((tag) => (
+          <option key={tag} value={tag} />
+        ))}
+      </datalist>
+    </div>
+  );
+}
+
+/** Only with more than one Root to tell apart. */
+function RootFilter({ root, onChange }: { root: string; onChange: (root: string) => void }) {
+  const roots = useLoad(
+    "root_list",
+    () => call<RootListOutput>("root_list"),
+    (change) => change.kind === "event" && change.event.name === "config_applied",
+  );
+  const ids = roots.status === "ready" ? Object.keys(roots.value.roots).sort() : [];
+  if (ids.length < 2 && !root) return null;
+  return (
+    <select aria-label="Root" value={root} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Every Root</option>
+      {ids.map((id) => (
+        <option key={id} value={id}>
+          {id}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -284,9 +431,17 @@ function UnmatchedPanel() {
     notFound > 0 &&
       `${notFound} ${notFound === 1 ? "film or show" : "films and shows"} from disk whose details were not found`,
   ].filter(Boolean);
+  // One width and look with the Warning lines above it.
   return (
-    <p className="notice">
-      {words.join("; ")}. <Link to="/settings/disk">Say what they are</Link>
-    </p>
+    <ul className="warning-lines waiting-lines" aria-label="Waiting on disk">
+      <li className="warning-line">
+        <Link to="/settings/disk">
+          <b>On disk</b> {words.join("; ")}
+        </Link>
+        <Link to="/settings/disk" className="line-action">
+          Say what they are
+        </Link>
+      </li>
+    </ul>
   );
 }
