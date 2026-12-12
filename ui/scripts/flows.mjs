@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Walks the UI's shape in headless Chrome against a running playground (#337, #338): the
-// four top-level pages, every old address landing on its new one, a Warning raised on disk
-// showing at the top of the Library without a reload and dismissed in one browser hiding in
-// a second, and the search bar finding a held Title and the metadata source's, one click
-// making a Want and a second click not another. `--shots <dir>` saves screenshots. Needs the
-// playground's Library folder (`--library`) to raise the Warnings. Usage: playground/README.md.
+// Walks the UI's shape in headless Chrome against a running playground (#337, #338, #340,
+// #341): the four top-level pages, every old address landing on its new one, a Warning raised
+// on disk showing at the top of the Library without a reload and dismissed in one browser
+// hiding in a second, a wanted film with nothing on disk on Wants and not in the Library until
+// a file of it is placed, every Settings subpage, and the search bar finding a held Title and
+// the metadata source's, one click making a Want and a second click not another.
+// `--shots <dir>` saves screenshots. Needs the playground's Library folder (`--library`) to
+// put files on disk. Usage: playground/README.md.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +32,9 @@ const MOVED = [
   ["/disk", "/settings/disk"],
   ["/warnings", "/settings/warnings"],
   ["/profiles", "/settings/profiles"],
-  ["/config", "/settings/config"],
+  ["/config", "/settings/library"],
+  ["/settings", "/settings/library"],
+  ["/settings/config", "/settings/library"],
   ["/account", "/settings/account"],
   ["/add", "/"],
 ];
@@ -218,9 +222,54 @@ async function main() {
     const listed = await one.call("warning_list", { dismissed: true });
     check(listed.items.some((w) => w.message.includes(heat) && w.dismissed?.by), "the dismissal is recorded on the Warning, which stays open");
 
-    await one.evaluate(`document.querySelector('a[href="/settings"]').click()`);
-    await one.until("the Settings list", "!!document.querySelector('.settings-entries')");
-    await one.shot("settings.png");
+    // #340: wanted with nothing on disk, Arrival is a Want only; its Releases are all refused.
+    const arrival = await one.call("want_add", { kind: "film", name: "Arrival", year: 2016, profile_id: "1080p" });
+    await one.evaluate(`document.querySelector('a[href="/wants"]').click()`);
+    const wantRow = `[...document.querySelectorAll('table.list tbody tr')].find((tr) => tr.textContent.includes('Arrival'))`;
+    await one.until("Arrival on Wants", `!!${wantRow}`);
+    check(!(await one.evaluate(`!!document.querySelector('main a[href^="/titles/"]')`)), "Wants links to no Library page");
+    await one.shot("wants.png");
+    await one.evaluate(`${wantRow}.querySelector('a[href^="/wants/"]').click()`);
+    await one.until("Arrival's Want page", `location.pathname === '/wants/${arrival.id}' && document.querySelector('h1')?.textContent === 'Arrival'`);
+    const alone = await one.until(
+      "the Want page drawn",
+      `!document.querySelector('.loading') && document.querySelector('.choices') && [...document.querySelectorAll('h2')].map((h) => h.textContent)`,
+    );
+    check(alone.includes("Quality"), `a Want's page stands alone while nothing is held: ${alone.join(", ")}`);
+    check(!(await one.evaluate(`!!document.querySelector('main a[href^="/titles/"]')`)), "nothing held, so no link to the Library");
+    await one.shot("want-nothing-held.png");
+    await one.evaluate(`document.querySelector('.site-header nav a[href="/"]').click()`);
+    await one.until("the Library", "location.pathname === '/' && !document.querySelector('.loading')");
+    const cards = `[...document.querySelectorAll('.grid .card-name')].map((n) => n.textContent)`;
+    check(!(await one.evaluate(`${cards}.includes('Arrival')`)), "Arrival is not in the Library");
+    const title = await one.call("title_get", { title_id: arrival.title.id });
+    check(title.media_files.length === 0, "nothing of Arrival on disk yet");
+    const folder = join(opts.library, "Arrival (2016)");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "Arrival (2016).mkv"), "video");
+    await one.call("library_scan", {});
+    await one.until("Arrival in the Library", `${cards}.includes('Arrival')`);
+    check(await one.evaluate("window.flowsMark === 1"), "its file placed, Arrival joined the Library without a reload");
+    await one.shot("library.png");
+
+    // #341: Settings opens its first subpage; every subpage is reached from the side list.
+    await one.evaluate(`document.querySelector('.site-header a[href="/settings"]').click()`);
+    await one.until("Settings to open its first subpage", "location.pathname === '/settings/library' && !!document.querySelector('.settings-side')");
+    const subpages = await one.evaluate(`[...document.querySelectorAll('.settings-side a')].map((a) => a.getAttribute('href'))`);
+    for (const to of subpages) {
+      await one.evaluate(`document.querySelector('.settings-side a[href="${to}"]').click()`);
+      const heading = await one.until(
+        `${to} drawn`,
+        `location.pathname === '${to}' && !document.querySelector('.settings-page .loading') && document.querySelector('.settings-page h1')?.textContent`,
+      );
+      const screens = await one.evaluate("document.documentElement.scrollHeight / innerHeight");
+      check(screens <= 3, `${to} (${heading}): ${screens.toFixed(1)} screens tall`);
+      if (to === "/settings/library" || to === "/settings/metadata") await one.shot(`settings-${to.split("/")[2]}.png`);
+      if (to === "/settings/metadata") {
+        const notice = await one.evaluate(`document.querySelector('.settings-page .attribution')?.textContent ?? ''`);
+        check(notice.includes("not endorsed or certified by TMDB"), "the Metadata subpage carries TMDB's notice");
+      }
+    }
 
     // A held Dune, then typing its name from a page that is not the Library.
     await one.call("want_add", { kind: "film", name: "Dune", year: 2021, profile_id: "1080p" });
@@ -239,6 +288,8 @@ async function main() {
       })()`,
     );
     check(true, `held and found: ${found.length} Dunes from the metadata source`);
+    const line = await one.evaluate(`document.querySelector('.search-panel .attribution-line')?.textContent ?? ''`);
+    check(line.includes("not endorsed or certified by TMDB"), "the search panel's results carry TMDB's notice");
     await one.shot("search.png");
 
     const wanted = async () =>

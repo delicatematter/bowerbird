@@ -4,6 +4,8 @@ mod described;
 #[cfg(test)]
 mod lists;
 mod serve;
+#[cfg(test)]
+mod settings_homes;
 mod system;
 #[cfg(test)]
 mod ui_types;

@@ -14,7 +14,7 @@ import {
   useLoad,
 } from "../common";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
-import { Link, navigate } from "../router";
+import { Link, navigate, redirect } from "../router";
 import { SearchLink } from "../search";
 import type {
   DownloadProgress,
@@ -56,7 +56,6 @@ import {
 import { AttemptPick, picksChanged } from "./OnDisk";
 import { ProfileChooser } from "./WantPage";
 
-/** A film or show in the library: its files, Tags, Profile and where it lives. */
 /** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
  * moving, or a Download for its Parts that the page does not show yet. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
@@ -70,13 +69,24 @@ export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean 
   return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
 }
 
+/** A film or show in the library: its files, Tags, Profile and where it lives. */
 export function TitlePage({ titleId }: { titleId: string }) {
   const loaded = useLoad(
     `title_get:${titleId}`,
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
     touchesTitle,
   );
-  if (loaded.status === "loading") return <Loading />;
+  // Wanted with nothing on disk, it is only a Want (#340): its page is the Want's.
+  // Relies on title_get returning live files only (as IN_LIBRARY counts them), or
+  // this and WantPage would redirect to each other.
+  const wantOnly =
+    loaded.status === "ready" && loaded.value.media_files.length === 0 && !loaded.value.title.removed
+      ? loaded.value.want?.id
+      : undefined;
+  useEffect(() => {
+    if (wantOnly) redirect(`/wants/${wantOnly}`);
+  }, [wantOnly]);
+  if (loaded.status === "loading" || wantOnly) return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { title, seasons, media_files: files, want, downloads, would_take: wouldTake } = loaded.value;
   const show = isShow(title.kind);

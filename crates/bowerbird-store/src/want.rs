@@ -708,6 +708,9 @@ macro_rules! in_library_unwanted {
     };
 }
 
+/// In the Library with a file on disk: what `title_list` and the gauges call held.
+pub(crate) const IN_LIBRARY: &str = in_library!();
+
 /// In the Library with a file on disk, and no Want.
 const IN_LIBRARY_UNWANTED: &str = in_library_unwanted!();
 
@@ -1438,6 +1441,9 @@ pub struct TitleFilter {
     pub kinds: Vec<Kind>,
     /// Part of the name, case aside.
     pub name: Option<String>,
+    /// `Some(true)`: only Titles the Library holds; `Some(false)`: only those it does not;
+    /// `None`: both.
+    pub held: Option<bool>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -1449,7 +1455,7 @@ pub struct TitleSummary {
     /// Parts out and not `skipped`, whether a Want covers them or they are already in the
     /// Library.
     pub parts_out: u32,
-    /// Of those, the ones in the Library.
+    /// Of those, the ones `available`.
     pub parts_available: u32,
     /// Parts not out yet and not `skipped`; not in `parts_out`.
     pub parts_unreleased: u32,
@@ -1457,6 +1463,9 @@ pub struct TitleSummary {
     pub parts_needs_help: u32,
     /// 1 while a Want for it is open, else 0.
     pub want_count: u32,
+    /// In the Library: at least one of its files is on disk. A Title wanted with nothing
+    /// held yet is only a Want.
+    pub held: bool,
     /// Its running Downloads, one each.
     pub downloads: Vec<DownloadProgress>,
 }
@@ -1467,8 +1476,6 @@ pub struct TitleListPage {
     pub titles: Vec<TitleSummary>,
     /// Titles matching the filter in all.
     pub total: u32,
-    /// Of those, the ones with an `available` Part.
-    pub available: u32,
 }
 
 /// A leading article does not count in the order, so The Godfather sorts under G, beside
@@ -1495,38 +1502,38 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             .replace('_', "\\_");
         format!("%{escaped}%")
     });
-    let condition = "title.removed_at IS NULL
-        AND (?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
-        AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')";
-    let (total, available): (u32, u32) = connection.query_row(
-        &format!(
-            "SELECT count(*), coalesce(sum(EXISTS (SELECT 1 FROM part
-                 WHERE part.title_id = title.id AND part.state = ?3)), 0)
-             FROM title WHERE {condition}"
-        ),
-        (
-            kinds.as_deref(),
-            name.as_deref(),
-            PartState::Available.as_str(),
-        ),
-        |row| Ok((row.get(0)?, row.get(1)?)),
+    let condition = concat!(
+        "title.removed_at IS NULL
+         AND (?1 IS NULL OR title.kind IN (SELECT value FROM json_each(?1)))
+         AND (?2 IS NULL OR title.name LIKE ?2 ESCAPE '\\')
+         AND (?3 IS NULL OR ?3 = (",
+        in_library!(),
+        "))"
+    );
+    let total: u32 = connection.query_row(
+        &format!("SELECT count(*) FROM title WHERE {condition}"),
+        (kinds.as_deref(), name.as_deref(), filter.held),
+        |row| row.get(0),
     )?;
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS},
              (SELECT count(*) FROM part WHERE part.title_id = title.id
-                 AND part.state NOT IN (?3, ?7)),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?4),
-             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?7),
+                 AND part.state NOT IN (?4, ?8)),
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?5),
              (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?8),
-             (SELECT count(*) FROM want WHERE want.title_id = title.id)
+             (SELECT count(*) FROM part WHERE part.title_id = title.id AND part.state = ?9),
+             (SELECT count(*) FROM want WHERE want.title_id = title.id),
+             {IN_LIBRARY}
          FROM title WHERE {condition}
          ORDER BY {SORT_NAME}, title.year, title.id
-         LIMIT ?5 OFFSET ?6"
+         LIMIT ?6 OFFSET ?7"
     ))?;
     let rows = statement.query_map(
+        // Bound by position: ?1 to ?3 are shared with `condition` above.
         (
             kinds.as_deref(),
             name.as_deref(),
+            filter.held,
             PartState::Skipped.as_str(),
             PartState::Available.as_str(),
             filter.limit,
@@ -1542,6 +1549,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
                 parts_unreleased: row.get(18)?,
                 parts_needs_help: row.get(19)?,
                 want_count: row.get(20)?,
+                held: row.get(21)?,
                 downloads: Vec::new(),
             })
         },
@@ -1555,11 +1563,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
     }
-    Ok(TitleListPage {
-        titles,
-        total,
-        available,
-    })
+    Ok(TitleListPage { titles, total })
 }
 
 /// Wants no metadata source has matched yet, oldest first.
@@ -2963,7 +2967,7 @@ mod tests {
 
     #[tokio::test]
     async fn titles_filter_page_and_count() {
-        let (page, article, shows, literal) = with_store("titles", |connection| {
+        let (page, article, shows, literal, held) = with_store("titles", |connection| {
             for (n, kind, name) in [
                 (1, Kind::Film, "Alien"),
                 (2, Kind::Film, "Aliens"),
@@ -2995,9 +2999,18 @@ mod tests {
                  VALUES (printf('want_%017d', 1), printf('title_%017d', 3), '{}')",
                 [],
             )?;
+            // Alien has a live file beside a replaced one; Alien: Earth's is gone.
+            connection.execute(
+                "INSERT INTO media_file (id, part_id, replaced_by, gone_at)
+                 VALUES ('a', printf('part_%017d', 1), NULL, NULL),
+                        ('b', printf('part_%017d', 1), 'a', NULL),
+                        ('c', printf('part_%017d', 3), NULL, '2026-12-11T00:00:00Z')",
+                [],
+            )?;
             let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {
                 kinds,
                 name: Some(name.to_owned()),
+                held: None,
                 offset,
                 limit: 1,
             };
@@ -3005,14 +3018,41 @@ mod tests {
             let article = titles(connection, &filter(vec![], "alien", 2))?;
             let shows = titles(connection, &filter(vec![Kind::Show], "alien", 0))?;
             let literal = titles(connection, &filter(vec![], "%_", 0))?;
-            Ok((page, article, shows, literal))
+            let names = |held| {
+                let filter = TitleFilter {
+                    held: Some(held),
+                    limit: 10,
+                    ..filter(vec![], "alien", 0)
+                };
+                titles(connection, &filter).map(|page| {
+                    page.titles
+                        .into_iter()
+                        .map(|summary| (summary.title.name, summary.held))
+                        .collect::<Vec<_>>()
+                })
+            };
+            let held = (names(true)?, names(false)?);
+            Ok((page, article, shows, literal, held))
         })
         .await;
         assert_eq!(
             page.total, 4,
             "case aside, every Kind, the removed one hidden"
         );
-        assert_eq!(page.available, 1, "only Alien has an available Part");
+        assert_eq!(
+            held.0,
+            [("Alien".to_owned(), true)],
+            "held: only a live file counts"
+        );
+        assert_eq!(
+            held.1,
+            [
+                ("Alien: Earth".to_owned(), false),
+                ("The Alienist".to_owned(), false),
+                ("Aliens".to_owned(), false)
+            ],
+            "not held: wanted, gone or never on disk"
+        );
         assert_eq!(page.titles[0].title.name, "Alien: Earth", "second by name");
         assert_eq!(
             article.titles[0].title.name, "The Alienist",

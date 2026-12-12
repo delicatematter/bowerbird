@@ -29,8 +29,10 @@ const FILTERS: { label: string; kinds: Kind[] }[] = [
   { label: "Shows", kinds: ["show", "daily_show", "anime"] },
 ];
 
-type Window = { titles: TitleSummary[]; total: number; available: number };
+type Window = { titles: TitleSummary[]; total: number };
 
+// The Library is what is held (`title_list`'s default): a Want with nothing on disk is on
+// Wants only, and joins the grid when its first file is placed.
 // Kept across visits, so the Library comes back as it was left: filter, name and list.
 // Not useLoad: 'Show more' grows the list past one read, which useLoad's cache cannot hold.
 let view = { filter: 0, typed: "" };
@@ -85,11 +87,7 @@ export function Library() {
         setList((before) => {
           // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
           const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
-          const next = {
-            titles: [...fresh.items, ...tail],
-            total: fresh.total,
-            available: fresh.available,
-          };
+          const next = { titles: [...fresh.items, ...tail], total: fresh.total };
           remember(key, next);
           return next;
         });
@@ -136,7 +134,7 @@ export function Library() {
     page(list?.titles.length ?? 0, PAGE)
       .then((next) => {
         if (!current() || !list) return;
-        keep({ titles: [...list.titles, ...next.items], total: next.total, available: next.available });
+        keep({ titles: [...list.titles, ...next.items], total: next.total });
       })
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));
@@ -144,17 +142,15 @@ export function Library() {
 
   const titles = list?.titles ?? [];
   const total = list?.total;
-  const available = list?.available;
   const filtered = filter !== 0 || name !== "";
 
   return (
     <section>
       <div className="page-head">
         <h1>Library</h1>
-        {total !== undefined && available !== undefined && (
+        {total !== undefined && (
           <span className="count">
-            {available} {filtered ? "matching in the library" : "in the library"}
-            {total > available && ` · ${total - available} wanted, not in it yet`}
+            {total} {filtered ? "matching in the library" : "in the library"}
           </span>
         )}
       </div>
@@ -188,7 +184,8 @@ export function Library() {
             <img className="empty-mascot" src={mascot} alt="" />
             <p>
               <Link to="/settings/disk">Scan what is on disk</Link> to take in the films and shows already there, or{" "}
-              <SearchLink>search for a film or show</SearchLink> to want it.
+              <SearchLink>search for a film or show</SearchLink> to want it. What is wanted waits on{" "}
+              <Link to="/wants">Wants</Link> until its first file arrives.
             </p>
           </Empty>
         )

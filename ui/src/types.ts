@@ -1041,7 +1041,7 @@ export type RootScan = {
    * file marked gone that is back counts again.
    */
   adopted: number;
-  /** The first 20 adopted; `title_list` lists every Title. */
+  /** The first 20 adopted; `title_list` lists every Held Title. */
   first_adopted: Adopted[];
   /** The first 20 marked gone; `warning_list` has their `file_gone` Warnings. */
   first_gone: LibraryPath[];
@@ -1479,7 +1479,12 @@ export type TitleMetadata = {
 export type TitleSummary = {
   /** Its running Downloads, one each. */
   downloads: DownloadProgress[];
-  /** Of those, the ones in the Library. */
+  /**
+   * In the Library: at least one of its files is on disk. A Title wanted with nothing
+   * held yet is only a Want.
+   */
+  held: boolean;
+  /** Of those, the ones `available`. */
   parts_available: number;
   /** Of `parts_out`, the ones in `needs_help`. */
   parts_needs_help: number;
@@ -2079,8 +2084,6 @@ export type TitleGetOutput = {
 };
 
 export type TitleListOutput = {
-  /** Of `total`, those with at least one `available` Part. */
-  available: number;
   items: TitleSummary[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
@@ -2794,6 +2797,11 @@ export type TitleGetInput = {
 };
 
 export type TitleListInput = {
+  /**
+   * true: only the Library, Titles with a file on disk; false: only those with none, as
+   * a Want nothing has arrived for yet; null: both. Default true.
+   */
+  held?: boolean | null;
   /** Only Titles of these Kinds. Default: every Kind. */
   kinds?: Kind[];
   /** At most this many, 1 to 500. Default 100. */

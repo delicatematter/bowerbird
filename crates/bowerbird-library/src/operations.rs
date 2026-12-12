@@ -87,18 +87,24 @@ pub struct TitleListInput {
     /// Only Titles whose name contains this, case aside.
     #[serde(default)]
     pub name: Option<String>,
+    /// true: only the Library, Titles with a file on disk; false: only those with none, as
+    /// a Want nothing has arrived for yet; null: both. Default true.
+    #[serde(default = "held_default")]
+    pub held: Option<bool>,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
     pub limit: Limit,
 }
 
+fn held_default() -> Option<bool> {
+    Some(true)
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListOutput {
     #[serde(flatten)]
     pub page: Page<TitleSummary>,
-    /// Of `total`, those with at least one `available` Part.
-    pub available: u32,
 }
 
 pub struct TitleList {
@@ -107,8 +113,10 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List Titles by name, a leading \"The\", \"A\" or \"An\" aside, or only those whose name contains \
-        `name`, with how many of their Parts are out, how many of those are available, how \
+    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, by name, a leading \"The\", \"A\" or \"An\" \
+        aside, or only those whose name contains `name`; `held: false` lists the Titles with \
+        nothing on disk instead (Wants nothing has arrived for), `held: null` both. Each comes \
+        with how many of their Parts are out, how many of those are available, how \
         many are not out yet, and the progress of their running Downloads. Titles adopted by \
         library_scan are here without a Want.";
     const READ_ONLY: bool = true;
@@ -123,6 +131,7 @@ impl Operation for TitleList {
         let filter = TitleFilter {
             kinds: input.kinds,
             name: input.name.filter(|name| !name.trim().is_empty()),
+            held: input.held,
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
@@ -132,7 +141,6 @@ impl Operation for TitleList {
             .await?;
         Ok(TitleListOutput {
             page: Page::new(page.titles, page.total, input.offset),
-            available: page.available,
         })
     }
 }

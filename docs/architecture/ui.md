@@ -52,11 +52,29 @@
 **Because:** CI's `cargo test` already catches a forgotten regeneration, the UI build needs no binary, and no npm dependency joins the lockfile. The generator handles only what schemars emits, and owning it keeps the output readable: one name per `$defs` entry, which is the Rust type's.
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
+### The Library is what is held; `title_list` lists it by default
+**Chose:** `title_list` returns only Held Titles (a live media file) unless `held` says otherwise; the Library page reads the default, the search bar `held: null`. A Title page with no file and an open Want redirects to the Want's page.
+**Over:** listing every Title with an `available` count beside it, filtering in the browser; a default of both.
+**Because:** the project's call (#340): something asked for with nothing on disk is a Want only. An agent asking for the Library should get the Library without knowing a flag. A live file, not an `available` Part, is the test, so a Part gone `needs_help` in an upgrade whose old file stays is still held, and a gone file is not.
+**Revisit if:** a page needs Held and not Held Titles in one sorted list with paging; then a sort key, not two calls.
+
 ### Four top-level pages; the rest under Settings
 **Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. The old addresses redirect with `history.replaceState`, so Back skips them.
 **Over:** a sidebar or nested router; dropping the old addresses.
 **Because:** the project's call (#337): the header holds what people use daily. Bookmarks and links in issues keep working.
 **Revisit if:** a page under Settings becomes a daily one.
+
+### Settings subpages home each key by prefix, in a JSON file both sides read
+**Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_effective` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
+**Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.
+**Because:** prefixes put a whole section (`tmdb`) on a page while single `engine` keys go beside what they configure, and a new key under a homed section needs no edit. CI runs `cargo test`, not the UI, so the check lives where it runs; JSON is the one format both read without a parser of our own.
+**Revisit if:** settings become editable in the UI, when a key's page needs more than a place to be listed.
+
+### TMDB's notice in words, without their logo
+**Chose:** a plain-text notice ("uses the TMDB API but is not endorsed or certified by TMDB") with a link to themoviedb.org, on the Metadata subpage and under the search panel's results. No logo, and nothing fetched at runtime.
+**Over:** their logo file in the repository; a mark drawn after it.
+**Because:** their terms ask for the logo too, but its use rules (approved files only, unaltered) make a redrawn mark an alteration, and a vendored file brings terms of its own into the repository; the notice in words is what is clearly asked and clearly allowed (#330).
+**Revisit if:** someone confirms the logo's terms allow shipping their file in the binary; then add it beside the notice.
 
 ### Dismissing a Warning is a write, logged as an Event
 **Chose:** `warning_dismiss` records who and when on the Warning and logs `warning_dismissed`; the Library's lines read `warning_list` with `dismissed: false, newest_first: true`. Raising the Warning again clears it.

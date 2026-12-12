@@ -1,7 +1,8 @@
-// The header's search bar: what Bowerbird holds, then the metadata source's films and shows,
+// The header's search bar: what Bowerbird holds or wants, then the metadata source's films and shows,
 // each wanted in one step. Every step is an operation an agent calls the same way.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
+import { TmdbLine } from "./attribution";
 import { ErrorBox, KindTag, Loading, Poster, Tags, announceChange, toOperationError, useChoices, useLoad } from "./common";
 import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "./scope";
@@ -225,7 +226,9 @@ export function SearchBar() {
         <div className="search-panel" id="search-panel" role="listbox" aria-label="Search results">
           <h3>In Bowerbird</h3>
           {held.status === "failed" && <ErrorBox error={held.error} />}
-          {held.status === "ready" && titles.length === 0 && <p className="muted">Nothing held by that name.</p>}
+          {held.status === "ready" && titles.length === 0 && (
+            <p className="muted">Nothing in the library or wanted by that name.</p>
+          )}
           <ul>
             {titles.map((summary, index) => (
               <HeldRow
@@ -255,7 +258,7 @@ export function SearchBar() {
                   key={key}
                   id={optionId(key)}
                   result={result}
-                  wanted={titles.some((t) => t.title.id === result.known?.title_id && t.want_count > 0)}
+                  ours={titles.find((t) => t.title.id === result.known?.title_id)}
                   active={titles.length + index === current}
                   added={added[key]}
                   expanded={expanded === key}
@@ -266,13 +269,14 @@ export function SearchBar() {
               );
             })}
           </ul>
+          <TmdbLine />
         </div>
       )}
     </div>
   );
 }
 
-/** Titles in the Library or wanted whose name holds the text: at once, from Bowerbird. */
+/** Titles in the Library or wanted whose name holds the text, held or not: at once, from Bowerbird. */
 function useHeld(text: string, added: Record<string, Added>): Held {
   const [state, setState] = useState<Held>({ status: "idle" });
   const wanted = Object.values(added).filter((a) => a.status === "added").length;
@@ -282,7 +286,7 @@ function useHeld(text: string, added: Record<string, Added>): Held {
       return;
     }
     const abort = new AbortController();
-    call<TitleListOutput>("title_list", { name: text, limit: HELD }, abort.signal).then(
+    call<TitleListOutput>("title_list", { name: text, held: null, limit: HELD }, abort.signal).then(
       (listed) => setState({ status: "ready", value: listed.items, text }),
       (e: unknown) => !abort.signal.aborted && setState({ status: "failed", error: toOperationError(e) }),
     );
@@ -351,18 +355,24 @@ function HeldRow(props: { id: string; summary: TitleSummary; active: boolean; on
             <span className="card-name">{title.name}</span>{" "}
             <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
           </span>
-          <span className="muted">{summary.want_count > 0 ? "Wanted" : "In the library"}</span>
+          <span className="muted">{heldWords(summary)}</span>
         </span>
       </a>
     </li>
   );
 }
 
+/** The Library is what is held: a Title wanted with nothing on disk is only wanted. */
+function heldWords(summary: TitleSummary): string {
+  if (!summary.held) return summary.want_count > 0 ? "Wanted" : "Not on disk";
+  return summary.want_count > 0 ? "In the library, more wanted" : "In the library";
+}
+
 function FoundRow(props: {
   id: string;
   result: Found;
-  /** Known and wanted, though `known` may not name the Want. */
-  wanted: boolean;
+  /** The same Title among Bowerbird's, when the search listed it. */
+  ours?: TitleSummary;
   active: boolean;
   added?: Added;
   expanded: boolean;
@@ -377,7 +387,12 @@ function FoundRow(props: {
   if (added?.status === "added") {
     state = <span className="known">Wanted</span>;
   } else if (known) {
-    state = <span className="known">{known.want_id || props.wanted ? "Already wanted" : "Already in the library"}</span>;
+    const wanted = known.want_id != null || (props.ours?.want_count ?? 0) > 0;
+    state = (
+      <span className="known">
+        {props.ours?.held ? "Already in the library" : wanted ? "Already wanted" : props.ours ? "Not on disk" : "Already known"}
+      </span>
+    );
   } else if (added?.status === "adding") {
     state = <span className="muted">Adding…</span>;
   } else {
@@ -424,6 +439,20 @@ function FoundRow(props: {
         <WantOptions pick={pick} adding={added?.status === "adding"} onAdd={props.onAdd} />
       )}
     </li>
+  );
+}
+
+/** `title_lookup`'s suggestion, said and offered; never applied by itself. */
+function Suggested({ kind, title, onTake }: { kind: Kind; title: TitleMetadata; onTake: (kind: Kind) => void }) {
+  const what = title.facts.show_type === "news" ? "a news show" : "a talk show";
+  const label = KIND_LABEL[kind].toLowerCase();
+  return (
+    <p className="notice">
+      TMDB calls this {what}: its episodes are known by the day they air, so it may be better wanted as a {label}.{" "}
+      <button type="button" className="link" onClick={() => onTake(kind)}>
+        Want it as a {label}
+      </button>
+    </p>
   );
 }
 
@@ -499,6 +528,7 @@ function WantOptions(props: { pick: Pick; adding: boolean; onAdd: (pick: Pick, p
         </p>
       )}
       {looked && looked.tags.length > 0 && <Tags tags={looked.tags} />}
+      {looked?.suggested_kind && <Suggested kind={looked.suggested_kind} title={looked.title} onTake={setKind} />}
       {choices.status === "loading" && <Loading />}
       {choices.status === "failed" && <ErrorBox error={choices.error} />}
       {choices.status === "ready" && (

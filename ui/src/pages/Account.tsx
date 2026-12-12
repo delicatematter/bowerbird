@@ -9,7 +9,7 @@ export function Account({ user, onChanged }: { user: User; onChanged: () => void
   return (
     <section>
       <div className="page-head">
-        <h1>Account</h1>
+        <h1>Sign-in and Tokens</h1>
         <span className="muted">{user.email}</span>
       </div>
       <DisplayName user={user} onChanged={onChanged} />

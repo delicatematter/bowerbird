@@ -27,17 +27,24 @@ const BASE = opts.url.replace(/\/$/, "");
 const TABS = Number(opts.tabs);
 const ROUNDS = Number(opts.rounds);
 const LIMIT = Number(opts["limit-ms"]);
-// Each page links to the next: the header to Settings, Settings to every page under it.
+// Each page links to the next: the header to Settings, whose side list links every subpage.
 const PAGES = [
   "/",
   "/wants",
   "/activity",
   "/settings",
+  "/settings/library",
   "/settings/disk",
-  "/settings/warnings",
   "/settings/profiles",
-  "/settings/config",
+  "/settings/indexers",
+  "/settings/downloads",
+  "/settings/metadata",
   "/settings/account",
+  "/settings/connections",
+  "/settings/backups",
+  "/settings/takeover",
+  "/settings/warnings",
+  "/settings/advanced",
 ];
 const LIVE = "/api/v1/live";
 

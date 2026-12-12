@@ -1,0 +1,56 @@
+{
+  "library": {
+    "settings": ["engine.delete_removed_files", "engine.place_unchecked"],
+    "config": ["library"]
+  },
+  "disk": { "settings": [], "config": [] },
+  "profiles": { "settings": ["wants.default_profile"], "config": ["profile"] },
+  "indexers": {
+    "settings": ["indexers", "http.indexer_rate_limit"],
+    "config": ["indexer"]
+  },
+  "downloads": {
+    "settings": [
+      "qbittorrent",
+      "downloads",
+      "engine.shadow",
+      "engine.max_failures",
+      "engine.start_spacing_seconds",
+      "engine.workspace_dir",
+      "engine.workspace_storage"
+    ],
+    "config": []
+  },
+  "metadata": {
+    "settings": [
+      "tmdb",
+      "engine.match_interval_minutes",
+      "engine.match_max_interval_minutes",
+      "engine.refresh_interval_hours",
+      "engine.ended_refresh_interval_hours",
+      "engine.adopted_calls_per_minute"
+    ],
+    "config": []
+  },
+  "account": { "settings": ["auth", "serve.mcp_allowed_hosts"], "config": [] },
+  "connections": { "settings": [], "config": ["jellyfin_sink", "webhook", "webhook_sink"] },
+  "backups": { "settings": ["backups"], "config": [] },
+  "takeover": { "settings": ["takeover"], "config": [] },
+  "warnings": { "settings": ["wants.ask_after_days"], "config": [] },
+  "advanced": {
+    "settings": [
+      "paths",
+      "store",
+      "config",
+      "cache",
+      "script",
+      "observability",
+      "events",
+      "jobs",
+      "http",
+      "serve",
+      "engine"
+    ],
+    "config": []
+  }
+}

@@ -1240,6 +1240,8 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
     let placed = bowerbird.placed(&want["id"]).await;
     let title_id = &placed["want"]["title"]["id"];
     let files = bowerbird.media_files(title_id).await;
+    let library = || bowerbird.call("title_list", json!({"name": "Dune"}));
+    assert_eq!(library().await["items"][0]["held"], true, "placed: held");
     let on_disk = bowerbird.dir.join("films").join(&files[0]);
     let film = std::fs::read(&on_disk).unwrap();
     std::fs::remove_file(&on_disk).unwrap();
@@ -1257,6 +1259,12 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
     let warning = &warnings["items"][0];
     assert_eq!(warning["kind"], "file_gone", "{warnings:#}");
     assert_eq!(warning["answers"], json!(["want", "remove"]));
+    // #340: its last file gone, it leaves the Library; the Warning asks whether to want it.
+    assert_eq!(library().await["total"], 0, "gone: not held");
+    let gone = bowerbird
+        .call("title_list", json!({"name": "Dune", "held": false}))
+        .await;
+    assert_eq!(&gone["items"][0]["title"]["id"], title_id, "{gone:#}");
     let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
     let before = jobs().await["items"].as_array().unwrap().len();
     // A Part put back to missing would be searched in one.
@@ -1367,20 +1375,29 @@ async fn a_dismissed_warning_stays_open_and_shows_again_when_raised_again() {
     );
 }
 
-/// #338: the search bar finds what Bowerbird holds by name, wanted or in the Library.
+/// #338, #340: the search bar finds what Bowerbird holds by name, wanted or in the Library;
+/// a film wanted with nothing on disk is a Want only, not in the Library.
 #[tokio::test]
 async fn title_list_finds_a_wanted_title_by_part_of_its_name() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
-    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    // No Release fits 4k-bluray, so nothing ever arrives.
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "4k-bluray"});
     let want = bowerbird.call("want_add", add).await;
-    let listed = bowerbird.call("title_list", json!({"name": "dun"})).await;
-    assert_eq!(
-        listed["items"][0]["title"]["id"], want["title"]["id"],
-        "{listed:#}"
-    );
-    assert_eq!(listed["items"][0]["want_count"], 1, "{listed:#}");
-    let none = bowerbird.call("title_list", json!({"name": "zzz"})).await;
+    for held in [json!(false), Value::Null] {
+        let listed = bowerbird
+            .call("title_list", json!({"name": "dun", "held": held}))
+            .await;
+        let summary = &listed["items"][0];
+        assert_eq!(summary["title"]["id"], want["title"]["id"], "{listed:#}");
+        assert_eq!(summary["want_count"], 1, "{listed:#}");
+        assert_eq!(summary["held"], false, "{listed:#}");
+    }
+    let library = bowerbird.call("title_list", json!({"name": "dun"})).await;
+    assert_eq!(library["total"], 0, "held by default: {library:#}");
+    let none = bowerbird
+        .call("title_list", json!({"name": "zzz", "held": null}))
+        .await;
     assert_eq!(none["total"], 0, "{none:#}");
 }
 
@@ -1781,7 +1798,10 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
         .call("title_get", json!({"title_id": title_id}))
         .await;
     assert_eq!(title["downloads"].as_array().unwrap().len(), 1, "{title:#}");
-    let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
+    // Nothing held yet, so only a Want.
+    let listed = bowerbird
+        .call("title_list", json!({"name": "Dune", "held": false}))
+        .await;
     let summary = listed["items"]
         .as_array()
         .unwrap()

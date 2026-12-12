@@ -61,13 +61,13 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
         metrics::gauge!("bowerbird_warnings", "kind" => kind.as_str()).set(count as f64);
     }
 
-    // As `title_list` counts the Library: Titles with an `available` Part.
+    // As `title_list` counts the Library: Titles held.
     let titles = counts(
         connection,
-        "SELECT kind, count(*) FROM title
-         WHERE removed_at IS NULL AND EXISTS (SELECT 1 FROM part
-             WHERE part.title_id = title.id AND part.state = 'available')
-         GROUP BY kind",
+        &format!(
+            "SELECT kind, count(*) FROM title WHERE {} GROUP BY kind",
+            crate::want::IN_LIBRARY
+        ),
     )?;
     for kind in Kind::ALL {
         let count = titles.get(kind.as_str()).copied().unwrap_or(0);
@@ -177,6 +177,10 @@ mod tests {
                 want::match_title(connection, &bus, &dune.id, &dune_metadata, today)?;
                 let dune_part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &dune_part, PartState::Available)?;
+                connection.execute(
+                    "INSERT INTO media_file (id, part_id) VALUES ('dune', ?1)",
+                    [&dune_part],
+                )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");
                 let future = want::add(connection, &bus, future)?;
                 want::match_title(connection, &bus, &future.id, &future_metadata, today)?;

@@ -4,18 +4,15 @@ import { SIGNED_OUT } from "./api";
 import { session, signOut, type SessionState } from "./auth";
 import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
 import { startLive, useLiveDown } from "./live";
-import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
-import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
-import { OnDisk, useOnDiskWaiting } from "./pages/OnDisk";
-import { Profiles } from "./pages/Profiles";
+import { useOnDiskWaiting } from "./pages/OnDisk";
 import { ChooseName, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { MOVED, Settings, SettingsNav } from "./pages/Settings";
-import { WarningPage, Warnings } from "./pages/Warnings";
+import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
+import { WarningPage } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar, focusSearch } from "./search";
 import type { User } from "./types";
@@ -87,11 +84,12 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </p>
       )}
       <main>
-        {path.startsWith("/settings/") && <SettingsNav path={path} />}
-        {moved !== undefined ? null : path === "/settings/account" ? (
-          <Account user={user} onChanged={onChanged} />
+        {moved !== undefined ? null : path.startsWith("/settings/") ? (
+          <SettingsLayout path={path}>
+            <Page path={path} user={user} onChanged={onChanged} />
+          </SettingsLayout>
         ) : (
-          <Page path={path} />
+          <Page path={path} user={user} onChanged={onChanged} />
         )}
       </main>
     </>
@@ -101,6 +99,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
 /** Where an old address lives now: under Settings, or for Add the search bar. */
 function movedTo(path: string): string | undefined {
   if (path === "/add") return "/";
+  if (RENAMED[path] !== undefined) return RENAMED[path];
   const top = `/${path.split("/")[1] ?? ""}`;
   const to = MOVED[top];
   return to === undefined ? undefined : to + path.slice(top.length);
@@ -139,15 +138,12 @@ function OnDiskCount() {
   return <Waiting count={files + picks + notFound} what="on disk to say what they are" />;
 }
 
-function Page({ path }: { path: string }) {
+function Page({ path, user, onChanged }: { path: string; user: User; onChanged: () => void }) {
   if (path === "/") return <Library />;
   if (path === "/wants") return <Wants />;
   if (path === "/activity") return <Activity />;
-  if (path === "/settings") return <Settings />;
-  if (path === "/settings/config") return <Config />;
-  if (path === "/settings/profiles") return <Profiles />;
-  if (path === "/settings/warnings") return <Warnings />;
-  if (path === "/settings/disk") return <OnDisk />;
+  const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
+  if (settings && isSettingsPage(settings)) return <SettingsSubpage page={settings} user={user} onChanged={onChanged} />;
   const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);
   if (warning?.[1]) return <WarningPage key={warning[1]} warningId={warning[1]} />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);

@@ -26,7 +26,7 @@ import {
   wantState,
 } from "../words";
 
-/** The queue: what is pending or on its way. A fulfilled Want is gone, so this is never the library. */
+/** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
 
 export function Wants() {
@@ -77,7 +77,7 @@ export function Wants() {
         (loaded.value.total === 0 ? (
           <Empty title="Nothing is wanted right now">
             <p>
-              Everything asked for is in the <Link to="/">library</Link>. <SearchLink>Search for a film or show</SearchLink> to want it.
+              <SearchLink>Search for a film or show</SearchLink> to want it.
             </p>
           </Empty>
         ) : (
@@ -98,9 +98,6 @@ export function Wants() {
                     <Link to={`/wants/${want.id}`}>{want.title.name}</Link>
                     {want.title.year != null && <span className="muted"> ({want.title.year})</span>}{" "}
                     <KindTag kind={want.title.kind} />
-                    <span className="cell-note">
-                      <Link to={`/titles/${want.title.id}`}>Library page</Link>
-                    </span>
                   </td>
                   <td>
                     <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
@@ -123,7 +120,7 @@ export function Wants() {
                       <span className="cell-note">{profileWordsById.get(want.profile_id)}</span>
                     )}
                   </td>
-                  <td className="muted">
+                  <td className="muted added">
                     <Ago at={want.added_at} />
                   </td>
                 </tr>

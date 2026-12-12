@@ -151,14 +151,14 @@ pub async fn run() -> anyhow::Result<()> {
     }
 }
 
-struct Loaded {
+pub(crate) struct Loaded {
     observability: ObservabilitySettings,
     serve: ServeSettings,
-    app: crate::App,
+    pub(crate) app: crate::App,
 }
 
 impl Loaded {
-    fn new(mut settings: Settings) -> anyhow::Result<Self> {
+    pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
         Ok(Self {
             observability: settings.section()?,
             serve: settings.section()?,

@@ -10,6 +10,7 @@ import {
   Poster,
   SearchTimes,
   StatePill,
+  Tags,
   announceChange,
   toOperationError,
   useAction,
@@ -54,7 +55,10 @@ import {
 import { touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
 
-/** A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled. */
+/**
+ * A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled. It
+ * stands alone while nothing is held, since the Title is not in the Library until a file is.
+ */
 export function WantPage({ wantId }: { wantId: string }) {
   // What the last search or clear did; the Part's new state alone is easy to miss.
   const [notice, setNotice] = useState<string>();
@@ -103,9 +107,15 @@ export function WantPage({ wantId }: { wantId: string }) {
           <p className="muted">Wanted</p>
           <h1>{title.name}</h1>
           <p className="card-meta">
-            {title.year ?? "Year unknown"} · <KindTag kind={title.kind} /> · added {dateLabel(want.added_at)} ·{" "}
-            <Link to={`/titles/${title.id}`}>Library page</Link>
+            {title.year ?? "Year unknown"} · <KindTag kind={title.kind} /> · added {dateLabel(want.added_at)}
+            {got.media_files.length > 0 && (
+              <>
+                {" · "}
+                <Link to={`/titles/${title.id}`}>In the library</Link>
+              </>
+            )}
           </p>
+          {title.tags.length > 0 && <Tags tags={title.tags} />}
           <p>
             <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />{" "}
             {want.matched && progressWords(want.progress, title.kind)}

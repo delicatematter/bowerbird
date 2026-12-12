@@ -1,60 +1,96 @@
+// What a Settings subpage shows of Config and settings.yaml: only the keys and Config kinds
+// `settings-homes.json` gives it. Read-only: Config changes go through the API (#159 9.6).
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
+import type { LiveMessage } from "../live";
+import HOMES from "../settings-homes.json";
 import type { ConfigListOutput, Item, KindItems, RootListOutput, RootStatus, SettingsEffectiveOutput } from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
 
-/** Read-only: Config changes go through the API (#159 9.6). */
-export function Config() {
+export type SettingsPage = keyof typeof HOMES;
+
+const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
+
+/** The page whose prefix is the longest `key` falls under; the Rust test `settings_homes` holds every key to one. */
+export function homeOf(key: string): SettingsPage | undefined {
+  let best: { page: SettingsPage; length: number } | undefined;
+  for (const [page, home] of Object.entries(HOMES) as [SettingsPage, { settings: string[] }][]) {
+    for (const prefix of home.settings) {
+      if ((key === prefix || key.startsWith(`${prefix}.`)) && prefix.length > (best?.length ?? -1)) {
+        best = { page, length: prefix.length };
+      }
+    }
+  }
+  return best?.page;
+}
+
+/** Every setting homed on `page`, by section, with its value and where it came from. */
+export function SettingValues({ page }: { page: SettingsPage }) {
+  return HOMES[page].settings.length === 0 ? null : <Values page={page} />;
+}
+
+function Values({ page }: { page: SettingsPage }) {
   const loaded = useLoad(
-    "config",
-    () =>
-      Promise.all([
-        call<ConfigListOutput>("config_list", {}),
-        call<SettingsEffectiveOutput>("settings_effective", {}),
-      ]),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    "settings_effective",
+    () => call<SettingsEffectiveOutput>("settings_effective", {}),
+    configApplied,
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const [{ kinds }, effective] = loaded.value;
-
+  const { settings, origins } = loaded.value;
+  const sections = Object.entries(settings)
+    .map(([section, value]) => [section, leaves(section, value).filter(([key]) => homeOf(key) === page)] as const)
+    .filter(([, keys]) => keys.length > 0);
   return (
-    <section>
-      <div className="page-head">
-        <h1>Config</h1>
-      </div>
-      <p className="muted">
-        What Bowerbird runs with. Agents change it through Bowerbird's API, which checks each change and writes the
-        files shown here.
-      </p>
-      <Roots />
-      {kinds.map((kind) => (
-        <Kind key={kind.kind} kind={kind} />
-      ))}
+    <>
       <h2 className="section-title">
         Settings <span className="muted">· settings.yaml, environment and flags; set by the operator</span>
       </h2>
-      {Object.entries(effective.settings).map(([section, value]) => (
+      {sections.map(([section, keys]) => (
         <div key={section} className="panel">
           <div className="panel-head">
             <h2>{section}</h2>
           </div>
           <dl className="settings-list">
-            {leaves(section, value).map(([key, leaf]) => (
-              <div key={key}>
+            {keys.map(([key, leaf]) => (
+              <div key={key} data-setting={key}>
                 <dt>
-                  <code>{key.slice(section.length + 1)}</code>
+                  <code>{key.slice(section.length + 1) || section}</code>
                 </dt>
                 <dd>
                   <span className="setting-value">{valueWords(leaf)}</span>
-                  <span className="muted setting-origin">{originOf(key, effective.origins)}</span>
+                  <span className="muted setting-origin">{originOf(key, origins)}</span>
                 </dd>
               </div>
             ))}
           </dl>
         </div>
       ))}
-    </section>
+    </>
+  );
+}
+
+/** The Config items of `page`'s kinds, as their files hold them. */
+export function ConfigItems({ page }: { page: SettingsPage }) {
+  return (
+    <>
+      {HOMES[page].config.map((kind) => (
+        <ConfigKind key={kind} kind={kind} />
+      ))}
+    </>
+  );
+}
+
+function ConfigKind({ kind }: { kind: string }) {
+  const loaded = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  return (
+    <>
+      {loaded.value.kinds.map((items) => (
+        <Kind key={items.kind} kind={items} />
+      ))}
+    </>
   );
 }
 
@@ -147,12 +183,8 @@ function originOf(key: string, origins: Record<string, string>): string {
 }
 
 /** Each place on disk, and how a file gets there: sharing blocks costs no space, a copy costs all of it. */
-function Roots() {
-  const loaded = useLoad(
-    "root_list",
-    () => call<RootListOutput>("root_list"),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
-  );
+export function Roots() {
+  const loaded = useLoad("root_list", () => call<RootListOutput>("root_list"), configApplied);
   return (
     <>
       <h2 className="section-title">Places on disk</h2>

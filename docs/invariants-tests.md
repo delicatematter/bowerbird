@@ -24,7 +24,7 @@ A change that moves one of these behaviours updates its row.
 | 1.5 | | `cancelling_leaves_the_library_alone` | No pause: no operation offers one |
 | 1.6 | `want::fulfil` (`bowerbird-store/src/want.rs`) | `a_want_goes_once_fulfilled_and_the_log_keeps_it`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | fulfilled Want kept |
 | 1.7 | | `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed` | |
-| 1.8 | `want::fulfil` | `a_film_is_in_the_library_wanted_or_absent` | audited with 1.6: fulfilled Want kept |
+| 1.8 | `want::fulfil`; Held in `want::titles` (#340) | `a_film_is_in_the_library_wanted_or_absent`; `titles_filter_page_and_count`; `title_list_finds_a_wanted_title_by_part_of_its_name` | audited with 1.6: fulfilled Want kept |
 | 1.9 | `SearchBar` (`ui/src/search.tsx`) | `title_list_finds_a_wanted_title_by_part_of_its_name`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
 | 2.2 | `CompiledProfile::tier` (`bowerbird-rules/src/compiled_profile.rs`) | `tiers_need_a_unique_name_and_an_expression`; `upgrading_stops_at_the_cutoff_or_else_the_top_tier`; `a_release_falls_in_the_first_tier_it_matches` | last matching Tier taken |

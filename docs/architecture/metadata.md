@@ -24,7 +24,7 @@
 **Because:** only real answers show the shapes the client must survive, and CI must not need a key or the network.
 **Revisit if:** the client starts reading a field the trim drops (`BULKY` in `tests/record.rs`), or the answers go stale enough to mislead.
 
-TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for the TMDB logo and a "not endorsed or certified by TMDB" notice in the application, forbid caching their content for more than six months, and treat handing cached datasets to others as commercial use. Not verified: whether test Fixtures count as caching under the six-month rule (if so, record again by 2027-06), and the UI does not show the attribution yet (#330).
+TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for the TMDB logo and a "not endorsed or certified by TMDB" notice in the application, forbid caching their content for more than six months, and treat handing cached datasets to others as commercial use. Not verified: whether test Fixtures count as caching under the six-month rule (if so, record again by 2027-06). The UI shows the notice in words, without the logo (docs/architecture/ui.md).
 
 ### A Title a scan adopted is matched like a Want, by the worker
 **Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.

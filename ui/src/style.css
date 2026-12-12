@@ -1379,43 +1379,75 @@ tr.arrived {
   line-height: 1;
 }
 
-.settings-entries {
+.settings-layout {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.settings-side {
+  position: sticky;
+  top: 1rem;
+}
+
+.settings-side ul {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: 0.75rem;
 }
 
-.settings-entry {
-  display: grid;
-  gap: 0.3rem;
-  margin: 0;
-  height: 100%;
-  color: var(--text);
-}
-
-.settings-entry:hover {
-  text-decoration: none;
-  border-color: var(--blue);
-}
-
-.settings-nav {
+.settings-side a {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  margin-bottom: 1.25rem;
-  font-size: 0.9rem;
-}
-
-.settings-nav a {
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius);
   color: var(--muted);
 }
 
-.settings-nav a.on {
+.settings-side a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.settings-side a.on {
   color: var(--text);
   font-weight: 600;
+  background: var(--surface);
+}
+
+@media (max-width: 48rem) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .settings-side {
+    position: static;
+  }
+
+  .settings-side ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+  }
+
+  .settings-side a {
+    padding: 0.25rem 0.5rem;
+  }
+}
+
+.attribution p {
+  margin: 0.25rem 0;
+}
+
+.attribution-line {
+  margin: 0.75rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.75rem;
 }
 
 @media (max-width: 48rem) {
@@ -1435,4 +1467,8 @@ tr.arrived {
     right: auto;
     width: 100%;
   }
+}
+
+.list .added {
+  white-space: nowrap;
 }

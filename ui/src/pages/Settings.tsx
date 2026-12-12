@@ -1,46 +1,54 @@
+import type { ReactNode } from "react";
 import { call } from "../api";
-import { useLoad } from "../common";
+import { TmdbNotice } from "../attribution";
+import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { Link } from "../router";
-import type { WarningListOutput } from "../types";
-import { useOnDiskWaiting } from "./OnDisk";
-import { warningsChanged } from "./Warnings";
+import type { BackupListOutput, User, WarningListOutput } from "../types";
+import { sizeLabel } from "../words";
+import { Account } from "./Account";
+import { OnDisk, useOnDiskWaiting } from "./OnDisk";
+import { Profiles } from "./Profiles";
+import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { Warnings, warningsChanged } from "./Warnings";
 
-type Entry = { path: string; label: string; words: string };
+type Entry = { page: SettingsPage; label: string };
 
-/** Everything but the four top-level pages, grouped. */
-export const SETTINGS: { group: string; entries: Entry[] }[] = [
-  {
-    group: "Library",
-    entries: [
-      { path: "/settings/disk", label: "On disk", words: "The Library's folders: scans, and files to say what they are." },
-      { path: "/settings/warnings", label: "Warnings", words: "Everything waiting for a person to decide, dismissed ones too." },
-    ],
-  },
-  {
-    group: "Searching and fetching",
-    entries: [
-      { path: "/settings/profiles", label: "Profiles", words: "The qualities a Want can ask for." },
-      {
-        path: "/settings/config",
-        label: "Config",
-        words: "Library roots, Indexers, Sinks and the settings Bowerbird runs with.",
-      },
-    ],
-  },
-  {
-    group: "You",
-    entries: [{ path: "/settings/account", label: "Account", words: "Your display name, and Tokens for agents." }],
-  },
+/** The subpages in the side list; the first is where `/settings` lands. */
+export const SETTINGS: Entry[] = [
+  { page: "library", label: "Library" },
+  { page: "disk", label: "On disk" },
+  { page: "profiles", label: "Profiles" },
+  { page: "indexers", label: "Indexers" },
+  { page: "downloads", label: "Downloads" },
+  { page: "metadata", label: "Metadata" },
+  { page: "account", label: "Sign-in and Tokens" },
+  { page: "connections", label: "Connections" },
+  { page: "backups", label: "Backups" },
+  { page: "takeover", label: "Takeover" },
+  { page: "warnings", label: "Warnings" },
+  { page: "advanced", label: "Advanced" },
 ];
+
+const FIRST = `/settings/${SETTINGS[0]?.page ?? "library"}`;
 
 /** Old top-level addresses and where they live now. */
 export const MOVED: Record<string, string> = {
   "/disk": "/settings/disk",
   "/warnings": "/settings/warnings",
   "/profiles": "/settings/profiles",
-  "/config": "/settings/config",
+  "/config": "/settings/library",
   "/account": "/settings/account",
 };
+
+/** Settings addresses that changed: Settings itself opens its first subpage; Config was split up. */
+export const RENAMED: Record<string, string> = {
+  "/settings": FIRST,
+  "/settings/config": FIRST,
+};
+
+export function isSettingsPage(page: string): page is SettingsPage {
+  return SETTINGS.some((entry) => entry.page === page);
+}
 
 export function useOpenWarnings(): { open: number; dismissed: number } {
   const all = useLoad("warning_list", () => call<WarningListOutput>("warning_list", { limit: 1 }), warningsChanged);
@@ -55,65 +63,148 @@ export function useOpenWarnings(): { open: number; dismissed: number } {
   };
 }
 
-function Count({ path }: { path: string }) {
+function Count({ page }: { page: SettingsPage }) {
   const disk = useOnDiskWaiting();
   const warnings = useOpenWarnings();
-  if (path === "/settings/disk") {
-    const waiting = disk.files + disk.picks + disk.notFound;
-    return waiting > 0 ? <span className="nav-count">{waiting} to say what they are</span> : null;
-  }
-  if (path === "/settings/warnings" && warnings.open > 0) {
-    return (
-      <span className="nav-count">
-        {warnings.open} open{warnings.dismissed > 0 && `, ${warnings.dismissed} dismissed`}
-      </span>
-    );
-  }
-  return null;
+  const count = page === "disk" ? disk.files + disk.picks + disk.notFound : page === "warnings" ? warnings.open : 0;
+  return count > 0 ? <span className="nav-count">{count}</span> : null;
 }
 
-/** The list at `/settings`, and the row of links above each page under it. */
-export function Settings() {
+/** A side list of the subpages beside the one open; a list across the top on a narrow window. */
+export function SettingsLayout({ path, children }: { path: string; children: ReactNode }) {
+  return (
+    <div className="settings-layout">
+      <nav className="settings-side" aria-label="Settings">
+        <ul>
+          {SETTINGS.map(({ page, label }) => {
+            const to = `/settings/${page}`;
+            const on = path === to || path.startsWith(`${to}/`);
+            return (
+              <li key={page}>
+                <Link to={to} className={on ? "on" : undefined}>
+                  {label}
+                  <Count page={page} />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="settings-page">{children}</div>
+    </div>
+  );
+}
+
+function Subpage(props: { page: SettingsPage; title: string; words?: ReactNode; children?: ReactNode }) {
   return (
     <section>
       <div className="page-head">
-        <h1>Settings</h1>
+        <h1>{props.title}</h1>
       </div>
-      {SETTINGS.map(({ group, entries }) => (
-        <div key={group} className="settings-group">
-          <h2 className="section-title">{group}</h2>
-          <ul className="settings-entries">
-            {entries.map((entry) => (
-              <li key={entry.path}>
-                <Link to={entry.path} className="panel settings-entry">
-                  <span className="card-name">
-                    {entry.label} <Count path={entry.path} />
-                  </span>
-                  <span className="muted">{entry.words}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+      {props.words && <p className="muted">{props.words}</p>}
+      {props.children}
+      <ConfigItems page={props.page} />
+      <SettingValues page={props.page} />
     </section>
   );
 }
 
-export function SettingsNav({ path }: { path: string }) {
+/** One subpage: what it configures, its Config items, then its settings. */
+export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
+  switch (page) {
+    case "library":
+      return (
+        <Subpage page={page} title="Library" words="Where the Library's files live, how they get there, and what removing does.">
+          <Roots />
+        </Subpage>
+      );
+    case "disk":
+      return <OnDisk />;
+    case "profiles":
+      return (
+        <>
+          <Profiles />
+          <ConfigItems page={page} />
+          <SettingValues page={page} />
+        </>
+      );
+    case "indexers":
+      return <Subpage page={page} title="Indexers" words="Where Bowerbird searches for releases, and how often." />;
+    case "downloads":
+      return (
+        <Subpage
+          page={page}
+          title="Downloads"
+          words="The download client, what happens to a download once placed, and shadow mode, which decides and grabs nothing."
+        />
+      );
+    case "metadata":
+      return (
+        <Subpage page={page} title="Metadata" words="Where names, episodes, posters and Tags come from, and how often they are asked again.">
+          <TmdbNotice />
+        </Subpage>
+      );
+    case "account":
+      return (
+        <>
+          <Account user={user} onChanged={onChanged} />
+          <SettingValues page={page} />
+        </>
+      );
+    case "connections":
+      return <Subpage page={page} title="Connections" words="Jellyfin servers and webhooks told about what happens." />;
+    case "backups":
+      return (
+        <Subpage page={page} title="Backups" words="Copies of the database and Config, made on their own; docs/restore.md says how to restore one.">
+          <BackupList />
+        </Subpage>
+      );
+    case "takeover":
+      return (
+        <Subpage
+          page={page}
+          title="Takeover"
+          words="Radarr and Sonarr, read to take over what they monitor. Agents run it with the takeover operation, planning first."
+        />
+      );
+    case "warnings":
+      return (
+        <>
+          <Warnings />
+          <SettingValues page={page} />
+        </>
+      );
+    case "advanced":
+      return <Subpage page={page} title="Advanced" words="Everything else Bowerbird runs with." />;
+  }
+}
+
+function BackupList() {
+  const loaded = useLoad(
+    "backup_list",
+    () => call<BackupListOutput>("backup_list", {}),
+    (change) => change.kind === "event" && change.event.name.startsWith("backup_"),
+  );
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { backups } = loaded.value;
+  if (backups.length === 0) return <Empty title="No backup yet" />;
   return (
-    <nav className="settings-nav" aria-label="Settings">
-      <Link to="/settings">Settings</Link>
-      <span className="muted">›</span>
-      {SETTINGS.flatMap(({ entries }) => entries).map((entry) => (
-        <Link
-          key={entry.path}
-          to={entry.path}
-          className={path === entry.path || path.startsWith(`${entry.path}/`) ? "on" : undefined}
-        >
-          {entry.label}
-        </Link>
-      ))}
-    </nav>
+    <table className="list">
+      <tbody>
+        {backups.map((backup) => (
+          <tr key={backup.name}>
+            <td>
+              <code>{backup.name}</code>
+            </td>
+            <td className="muted">
+              <Ago at={backup.created_at} />
+            </td>
+            <td className="muted">{sizeLabel(backup.size_bytes)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
+

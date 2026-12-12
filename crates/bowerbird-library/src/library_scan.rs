@@ -69,7 +69,7 @@ pub struct RootScan {
     /// Media files missing from disk, now marked gone. Each Title that lost its file
     /// raises a `file_gone` Warning; nothing is fetched until a person answers it.
     pub gone: u32,
-    /// The first 20 adopted; `title_list` lists every Title.
+    /// The first 20 adopted; `title_list` lists every Held Title.
     pub first_adopted: Vec<Adopted>,
     /// The first 20 not matched, by path; `library_unmatched` lists them all.
     pub first_unmatched: Vec<Unmatched>,
