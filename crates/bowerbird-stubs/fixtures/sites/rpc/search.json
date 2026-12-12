@@ -1,0 +1,93 @@
+{
+  "id": 7,
+  "jsonrpc": "2.0",
+  "result": {
+    "results": "6",
+    "torrents": {
+      "15115069": {
+        "Category": "Episode",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/15115069?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "0E6A33D82A00FA632E80CD0180B0113A6BB3AC52",
+        "Leechers": "3",
+        "ReleaseName": "Breaking.Bad.S01E03.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+        "Seeders": "15",
+        "Size": "6582037381",
+        "Time": "1202040000",
+        "TmdbID": "1396",
+        "TorrentID": "15115069",
+        "TvdbID": "81189"
+      },
+      "171303735": {
+        "Category": "Episode",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/171303735?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "A35E337FE705FFA6F0458AF563579C98A9AAC6EB",
+        "Leechers": "45",
+        "ReleaseName": "Breaking.Bad.S01E03.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+        "Seeders": "180",
+        "Size": "601295421",
+        "Time": "1202040000",
+        "TmdbID": "1396",
+        "TorrentID": "171303735",
+        "TvdbID": "81189"
+      },
+      "181380919": {
+        "Category": "Season",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/181380919?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "ACFA7375C2731F1B6112B0F5BC1AF61A1FBF48D0",
+        "Leechers": "30",
+        "ReleaseName": "Breaking.Bad.S01.1080p.BluRay.x264-PLUME",
+        "Seeders": "120",
+        "Size": "8869107466",
+        "Time": "1204459200",
+        "TmdbID": "1396",
+        "TorrentID": "181380919",
+        "TvdbID": "81189"
+      },
+      "36007364": {
+        "Category": "Episode",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/36007364?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "2256DC42324591ABF6EFB25A7769A8D920B032A8",
+        "Leechers": "75",
+        "ReleaseName": "Breaking.Bad.S01E03.1080p.HC.WEBRip.x264-MOSS",
+        "Seeders": "300",
+        "Size": "332859965",
+        "Time": "1202040000",
+        "TmdbID": "1396",
+        "TorrentID": "36007364",
+        "TvdbID": "81189"
+      },
+      "49142363": {
+        "Category": "Episode",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/49142363?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "2EDDA5B3DB5CE10A1C98718977B9A51AAA173DB7",
+        "Leechers": "25",
+        "ReleaseName": "Breaking.Bad.S01E03.720p.WEB-DL.DDP5.1.x264-NESTLE",
+        "Seeders": "103",
+        "Size": "257698037",
+        "Time": "1202040000",
+        "TmdbID": "1396",
+        "TorrentID": "49142363",
+        "TvdbID": "81189"
+      },
+      "81891091": {
+        "Category": "Episode",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/81891091?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0903747",
+        "InfoHash": "4E18F1395249A2E72CB4C3D99F2D506BFF058CB9",
+        "Leechers": "18",
+        "ReleaseName": "Breaking.Bad.S01E03.1080p.BluRay.x264-PLUME",
+        "Seeders": "73",
+        "Size": "1267015352",
+        "Time": "1202040000",
+        "TmdbID": "1396",
+        "TorrentID": "81891091",
+        "TvdbID": "81189"
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "data": {
+    "count": 182,
+    "limit": 5,
+    "page": 1,
+    "torrents": [
+      {
+        "id": 44403446,
+        "imdb_code": "tt9990001",
+        "magnet": "magnet:?xt=urn:btih:2a58af6c349fb369fa5441618d12125cff47a7e2&dn=Kestrel.Point.2026.1080p.WEB-DL.DDP5.1.H.264-TWIG&xl=8053063680",
+        "peers": 500,
+        "seeds": 400,
+        "size_bytes": 8053063680,
+        "title": "Kestrel.Point.2026.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+        "tmdb_id": 1990001,
+        "torrent_url": "http://127.0.0.1:7981/sites/public/torrent/44403446",
+        "tvdb_id": null,
+        "type": "movie",
+        "uploaded_unix": 1797098847
+      },
+      {
+        "id": 231542635,
+        "imdb_code": "tt0110912",
+        "magnet": "magnet:?xt=urn:btih:dcd0f6bd40c320d5587d2da240ba3ff9f54c365a&dn=Pulp.Fiction.1994.1080p.BluRay.x264-FEED4&xl=12670153523",
+        "peers": 187,
+        "seeds": 150,
+        "size_bytes": 12670153523,
+        "title": "Pulp.Fiction.1994.1080p.BluRay.x264-FEED4",
+        "tmdb_id": 680,
+        "torrent_url": "http://127.0.0.1:7981/sites/public/torrent/231542635",
+        "tvdb_id": null,
+        "type": "movie",
+        "uploaded_unix": 1797098847
+      },
+      {
+        "id": 82283996,
+        "imdb_code": "tt6751668",
+        "magnet": "magnet:?xt=urn:btih:4e78ddcb89735c674274d50c8ced2ae412e4d42b&dn=Parasite.2019.1080p.BluRay.x264-FEED4&xl=12670153523",
+        "peers": 187,
+        "seeds": 150,
+        "size_bytes": 12670153523,
+        "title": "Parasite.2019.1080p.BluRay.x264-FEED4",
+        "tmdb_id": 496243,
+        "torrent_url": "http://127.0.0.1:7981/sites/public/torrent/82283996",
+        "tvdb_id": null,
+        "type": "movie",
+        "uploaded_unix": 1797098827
+      },
+      {
+        "id": 248475621,
+        "imdb_code": "tt15398776",
+        "magnet": "magnet:?xt=urn:btih:ecf6fe5ea95093f19900bf0042aaedd69b771da4&dn=Oppenheimer.2023.1080p.BluRay.x264-FEED4&xl=12670153523",
+        "peers": 187,
+        "seeds": 150,
+        "size_bytes": 12670153523,
+        "title": "Oppenheimer.2023.1080p.BluRay.x264-FEED4",
+        "tmdb_id": 872585,
+        "torrent_url": "http://127.0.0.1:7981/sites/public/torrent/248475621",
+        "tvdb_id": null,
+        "type": "movie",
+        "uploaded_unix": 1797098807
+      },
+      {
+        "id": 228099008,
+        "imdb_code": "tt1392190",
+        "magnet": "magnet:?xt=urn:btih:d9883c026d06895fe57c236386a29157542351c7&dn=Mad.Max.Fury.Road.2015.1080p.BluRay.x264-FEED4&xl=12670153523",
+        "peers": 187,
+        "seeds": 150,
+        "size_bytes": 12670153523,
+        "title": "Mad.Max.Fury.Road.2015.1080p.BluRay.x264-FEED4",
+        "tmdb_id": 76341,
+        "torrent_url": "http://127.0.0.1:7981/sites/public/torrent/228099008",
+        "tvdb_id": null,
+        "type": "movie",
+        "uploaded_unix": 1797098787
+      }
+    ]
+  },
+  "status": "ok"
+}

@@ -1,6 +1,6 @@
-//! Stubs: very dumb HTTP stand-ins for TMDB, a Torznab Indexer, qBittorrent, Jellyfin,
-//! Radarr and Sonarr, so Bowerbird's real clients run the whole flow with no keys and no
-//! network.
+//! Stubs: very dumb HTTP stand-ins for TMDB, a Torznab Indexer and tracker-shaped sites,
+//! qBittorrent, Jellyfin, Radarr and Sonarr, so Bowerbird's real clients run the whole
+//! flow with no keys and no network.
 
 mod arr;
 pub mod avi;
@@ -14,6 +14,7 @@ mod not_found;
 mod poster;
 mod qbittorrent;
 pub mod rar;
+mod sites;
 mod stubs;
 mod tmdb;
 pub mod tmdb_fixtures;
@@ -25,5 +26,6 @@ pub use generated_catalogue::{GeneratedCatalogue, Trouble, Troubled};
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
 pub use library_tree::{LibraryTree, write_library_tree};
 pub use qbittorrent::QbittorrentStubSettings;
+pub use sites::{SITE_API_KEY, SITE_PASSKEY, SiteFault};
 pub use stubs::{BindError, REQUESTS_PATH, StubSettings, Stubs, today};
 pub use torznab::{OUT_TODAY_SEQUENCE, PACK_SEQUENCE};

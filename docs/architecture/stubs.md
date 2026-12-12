@@ -34,6 +34,20 @@
 **Because:** a Want added after release chooses at once, so collecting shows only for releases still to come. Every other Title is long out. Starting at Stub start would publish everything before anyone wants it; the Feed is read whether anything is wanted or not. The first search comes with `want_add`, so the sequence starts when someone wants the film.
 **Revisit if:** a test wants the sequence again in one Stub run; it runs once per process.
 
+### Stub sites shaped like trackers, misbehaving by URL
+**Chose:** three sites on the Torznab Stub's port over its catalogue, Feed and out-today film (table below). Keys are fixed test values (`SITE_API_KEY`, `SITE_PASSKEY`). `/fault/<fault>/sites/...` misbehaves: `signed-out`, `reshaped`, `empty`, `slow-<seconds>`, so an Indexer's `url` in its Config file picks the fault. The Torznab Stub keeps its own prefixes (`/busy/`, `/quiet/`, `/few/`); new site faults go under `/fault/`. Torrent links redirect to the magnet, as `/passkey/` does, and fetch only a torrent the site listed.
+**Over:** a flag or settings file on the Stubs to switch faults; serving `.torrent` files.
+**Because:** a fault in the URL needs no Stub state or restart, and two Indexers can face the same site behaving and misbehaving at once. The torrent client Stub takes only magnets. Each site refuses a wrong key the way its kind does, so scripts meet the real traps: the passkey site answers **200 with an HTML error page**, not a 401.
+**Revisit if:** a script needs a fault to start partway through a run.
+
+| Site | Feed | Search | Paging | Key | Wrong key | A script must handle |
+|---|---|---|---|---|---|---|
+| `POST /sites/rpc` | JSON-RPC `getTorrents`, `[api_key, {}, limit, offset]` | filter `search`, `name` (`S01E03`), `imdb`, `tmdb`, `tvdb`, `category` (`Movie`, `Episode`, `Season`) | `offset`, `limit` (10, at most 100); `results` is the total | first param; `DownloadURL` carries it as `torrent_pass` | JSON-RPC error `-32001`, status 200; download 403 | torrents as an object keyed by id, in no order (sort by `Time`); every number a string; `Time` in Unix seconds; `ImdbID` without `tt`; null ids |
+| `GET /sites/rss/<passkey>` | RSS, newest 50, one page | `GET /sites/rss/search?passkey=&q=&cat=movies\|tv&page=`, a bare array; no `q` browses the newest | `page` from 1, 25 a page, no total | in the path and in every link | HTML error page, **status 200**, on feed, search and download | size from `enclosure`, seeders only in `description` text; search gives no link, build `download/<id>/<passkey>`; `added` is UTC with no zone |
+| `GET /sites/public/torrents` | no `query` and no id | `query`, `imdb`, `tmdb`, `tvdb`, `season`, `episode`, `type` (`movie`, `tv`) | `page` from 1, `limit` (20, at most 50); `count` is the total | none | `signed-out` answers an HTML 403 | magnets in the listing; `torrent_url` redirects to the same magnet |
+
+`reshaped` makes `torrents` an array with ISO `Time` (rpc); the feed Atom and the search `{"results": [...]}` (rss); `data.items` with `size` as text (public). Recorded answers: `crates/bowerbird-stubs/fixtures/sites/`.
+
 ### Misbehaving Releases by name, on by default
 **Chose:** the torrent client Stub stalls with no data, stalls a third done with no seeders, errors, leaves only a sample or will not add a Release whose group is `STALL`, `NOSEEDS`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Pulp Fiction, Inception, Interstellar and Whiplash each get one such Release that wins Decide.
 **Over:** a Stubs flag that turns misbehaviour on.

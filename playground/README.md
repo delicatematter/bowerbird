@@ -37,9 +37,9 @@ A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNL
 
 ## Watching it choose
 
-Kestrel Point is made up and out today, whenever the playground starts. The first search for it starts its releases: a 1080p web at once, a 2160p web 2 minutes later, a PROPER of that at 4 minutes, and a remux at 15, each dated when it appears. Every other film is long out, so it chooses at once. The Profile `4k-in-minutes` (`config/profiles/`) collects for 6 minutes instead of an hour. Quicker downloads (`DOWNLOAD_MAX_SECONDS=60`) let the remux find the first file in place.
+Kestrel Point is made up and out today, whenever the playground starts. The first search for it starts its releases: a 1080p web at once, a 2160p web 2 minutes later, a PROPER of that at 4 minutes, and a remux at 15, each dated when it appears. Every other film is long out, so it chooses at once. The Profile `4k-in-minutes` (`config/profiles/`) chooses 6 minutes after the first better release is published, instead of an hour. Quicker downloads (`DOWNLOAD_MAX_SECONDS=60`) let the remux find the first file in place.
 
-1. Search for Kestrel Point and want it with ▾ and `4k-in-minutes`. Its page says **Collecting**: what it has seen, each release's level and when it came out, and when it chooses, 6 minutes after the first.
+1. Search for Kestrel Point and want it with ▾ and `4k-in-minutes`. Its page says **Collecting**: what it has seen, each release's level and when it came out, and when it chooses, 6 minutes after the first better release.
 2. A few minutes later the 2160p web and its PROPER join the list. At the stated time it chooses the PROPER, at level 2: it beat the plain 2160p web on being a PROPER. Activity has the Job's story: what it looked at, what it picked with its size and GB per hour, and why.
 3. At 15 minutes the remux comes, a higher level (20 to 45 GB/h). It collects again from the remux's publish time and replaces the web file 6 minutes later.
 

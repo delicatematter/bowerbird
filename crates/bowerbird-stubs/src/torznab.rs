@@ -11,6 +11,7 @@
 //! `/linked/api` and `/passkey/api` answer as `/api` with download links that carry the
 //! search's `apikey`, in the query or the path, and redirect to the magnet; a PLUME
 //! Release's link is gone (404).
+//! `/sites/` and `/fault/` are the Stub sites over the same catalogue and Feed (`sites.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -171,8 +172,9 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .route("/passkey/api", get(passkey))
         .route("/passkey/dl/{key}/{file}", get(passkey_download))
         .fallback(not_found)
-        .with_state(stub)
+        .with_state(Arc::clone(&stub))
         .merge(busy)
+        .merge(crate::sites::router(stub))
 }
 
 struct Busy {
@@ -201,7 +203,7 @@ async fn busy(
     answer(&busy.stub, &params, Answer::Full, &Links::Magnet)
 }
 
-struct TorznabStub {
+pub(crate) struct TorznabStub {
     catalogue: Arc<Catalogue>,
     started: Timestamp,
     feed_every: Duration,
@@ -344,6 +346,38 @@ impl TorznabStub {
         episode_releases(show, episode).into_iter().nth(1)
     }
 
+    /// How many entries of the usual Feed are published by `now`.
+    fn published_count(&self, now: Timestamp) -> usize {
+        let elapsed = now.duration_since(self.started).unsigned_abs();
+        let every = self.feed_every.as_nanos().max(1);
+        usize::try_from(elapsed.as_nanos() / every)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1)
+    }
+
+    /// The Feed `/api` reads, from `offset`: the usual Feed and the out-today Releases
+    /// merged newest first.
+    pub(crate) fn feed_page(&self, offset: usize, limit: usize) -> Vec<StubRelease> {
+        let at = self.clock.now(self.started);
+        let usual = self.feed(at, 0, offset.saturating_add(limit));
+        let mut merged = self.out_today_feed(at);
+        merged.extend(usual);
+        merged.sort_by_key(|release| std::cmp::Reverse(release.published_at));
+        merged.into_iter().skip(offset).take(limit).collect()
+    }
+
+    /// How many Releases [`TorznabStub::feed_page`] holds now, every page together.
+    pub(crate) fn feed_total(&self) -> usize {
+        let at = self.clock.now(self.started);
+        self.published_count(at) + self.out_today_feed(at).len()
+    }
+
+    /// What a search finds, the out-today Releases dated as they appear.
+    pub(crate) fn found(&self, mode: &str, params: &HashMap<String, String>) -> Vec<StubRelease> {
+        let found = search(&self.catalogue, self.today(), mode, params);
+        self.published_by(self.clock.now(self.started), found)
+    }
+
     /// Entries `0..` published one every `feed_every` from the start, newest first.
     fn published(
         &self,
@@ -352,11 +386,7 @@ impl TorznabStub {
         limit: usize,
         entry: impl Fn(usize, Timestamp) -> Option<StubRelease>,
     ) -> Vec<StubRelease> {
-        let elapsed = now.duration_since(self.started).unsigned_abs();
-        let every = self.feed_every.as_nanos().max(1);
-        let published = usize::try_from(elapsed.as_nanos() / every)
-            .unwrap_or(usize::MAX)
-            .saturating_add(1);
+        let published = self.published_count(now);
         let mut page = Vec::new();
         for k in (0..published).rev().skip(offset).take(limit) {
             // From the start, not back from now: a date that moved with each read would put
@@ -581,7 +611,7 @@ impl TorznabStub {
     }
 }
 
-fn host(headers: &HeaderMap) -> &str {
+pub(crate) fn host(headers: &HeaderMap) -> &str {
     headers
         .get(header::HOST)
         .and_then(|host| host.to_str().ok())
@@ -681,22 +711,14 @@ fn answer(
         let page = match how {
             Answer::Week => stub.week_feed(at, offset, limit),
             Answer::Packs => stub.packs_feed(at, offset, limit),
-            _ => {
-                // The usual Feed and the out-today Releases, merged newest first.
-                let usual = stub.feed(at, 0, offset.saturating_add(limit));
-                let mut merged = stub.out_today_feed(at);
-                merged.extend(usual);
-                merged.sort_by_key(|release| std::cmp::Reverse(release.published_at));
-                merged.into_iter().skip(offset).take(limit).collect()
-            }
+            _ => stub.feed_page(offset, limit),
         };
         return xml(rss(&page.iter().collect::<Vec<_>>(), links));
     }
     let mut releases = if matches!(how, Answer::Quiet | Answer::Packs) {
         Vec::new()
     } else {
-        let found = search(&stub.catalogue, stub.today(), mode, params);
-        stub.published_by(stub.clock.now(stub.started), found)
+        stub.found(mode, params)
     };
     if how == Answer::FewSeeders {
         for release in &mut releases {
@@ -1059,7 +1081,7 @@ fn rss(releases: &[&StubRelease], links: &Links) -> String {
     body
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

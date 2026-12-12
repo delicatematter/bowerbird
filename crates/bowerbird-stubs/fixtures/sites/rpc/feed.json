@@ -1,0 +1,79 @@
+{
+  "id": 7,
+  "jsonrpc": "2.0",
+  "result": {
+    "results": "182",
+    "torrents": {
+      "228099008": {
+        "Category": "Movie",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/228099008?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "1392190",
+        "InfoHash": "D9883C026D06895FE57C236386A29157542351C7",
+        "Leechers": "37",
+        "ReleaseName": "Mad.Max.Fury.Road.2015.1080p.BluRay.x264-FEED4",
+        "Seeders": "150",
+        "Size": "12670153523",
+        "Time": "1797098787",
+        "TmdbID": "76341",
+        "TorrentID": "228099008",
+        "TvdbID": null
+      },
+      "231542635": {
+        "Category": "Movie",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/231542635?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "0110912",
+        "InfoHash": "DCD0F6BD40C320D5587D2DA240BA3FF9F54C365A",
+        "Leechers": "37",
+        "ReleaseName": "Pulp.Fiction.1994.1080p.BluRay.x264-FEED4",
+        "Seeders": "150",
+        "Size": "12670153523",
+        "Time": "1797098847",
+        "TmdbID": "680",
+        "TorrentID": "231542635",
+        "TvdbID": null
+      },
+      "248475621": {
+        "Category": "Movie",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/248475621?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "15398776",
+        "InfoHash": "ECF6FE5EA95093F19900BF0042AAEDD69B771DA4",
+        "Leechers": "37",
+        "ReleaseName": "Oppenheimer.2023.1080p.BluRay.x264-FEED4",
+        "Seeders": "150",
+        "Size": "12670153523",
+        "Time": "1797098807",
+        "TmdbID": "872585",
+        "TorrentID": "248475621",
+        "TvdbID": null
+      },
+      "44403446": {
+        "Category": "Movie",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/44403446?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "9990001",
+        "InfoHash": "2A58AF6C349FB369FA5441618D12125CFF47A7E2",
+        "Leechers": "100",
+        "ReleaseName": "Kestrel.Point.2026.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+        "Seeders": "400",
+        "Size": "8053063680",
+        "Time": "1797098847",
+        "TmdbID": "1990001",
+        "TorrentID": "44403446",
+        "TvdbID": null
+      },
+      "82283996": {
+        "Category": "Movie",
+        "DownloadURL": "http://127.0.0.1:7981/sites/rpc/torrents/82283996?torrent_pass=stub-api-key-0123456789abcdef",
+        "ImdbID": "6751668",
+        "InfoHash": "4E78DDCB89735C674274D50C8CED2AE412E4D42B",
+        "Leechers": "37",
+        "ReleaseName": "Parasite.2019.1080p.BluRay.x264-FEED4",
+        "Seeders": "150",
+        "Size": "12670153523",
+        "Time": "1797098827",
+        "TmdbID": "496243",
+        "TorrentID": "82283996",
+        "TvdbID": null
+      }
+    }
+  }
+}
