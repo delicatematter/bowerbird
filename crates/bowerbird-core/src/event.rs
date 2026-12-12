@@ -157,6 +157,13 @@ pub enum Event {
         /// Pages read without reaching the Cursor.
         pages: u32,
     },
+    /// The Indexer turned down a Release link (401 or 403), usually a wrong or expired
+    /// key. Its Jobs wait rather than refuse; logged once per reason, until a grab from it
+    /// works.
+    IndexerFailing {
+        indexer_id: IndexerId,
+        reason: String,
+    },
 }
 
 impl Event {
@@ -185,6 +192,7 @@ impl Event {
             Self::PlacementDefaulted { .. } => "placement_defaulted",
             Self::LibraryScanned { .. } => "library_scanned",
             Self::FeedGap { .. } => "feed_gap",
+            Self::IndexerFailing { .. } => "indexer_failing",
         }
     }
 }

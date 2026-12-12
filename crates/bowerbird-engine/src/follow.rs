@@ -332,6 +332,7 @@ impl Engine {
                 }),
                 polled_at: stored.and_then(|stored| stored.polled_at.clone()),
                 error: row.error,
+                link_error: stored.and_then(|stored| stored.link_error.clone()),
                 seen: row.seen,
                 matched: row.matched,
                 gap_open: row

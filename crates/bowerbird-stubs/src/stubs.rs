@@ -7,6 +7,7 @@ use tokio::net::TcpListener;
 
 use crate::catalogue::{Catalogue, add_days};
 use crate::qbittorrent::{QbittorrentStub, QbittorrentStubSettings};
+use crate::torznab::FeedClock;
 
 #[derive(Debug, Clone)]
 pub struct StubSettings {
@@ -25,6 +26,7 @@ pub struct Stubs {
     pub tmdb: SocketAddr,
     pub torznab: SocketAddr,
     pub qbittorrent: SocketAddr,
+    feed_clock: FeedClock,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +45,7 @@ impl Stubs {
         let catalogue = Arc::new(Catalogue::new(today));
         let qbittorrent = QbittorrentStub::new(settings.qbittorrent);
         let host = settings.host;
+        let feed_clock = FeedClock::default();
         Ok(Self {
             tmdb: serve(
                 "tmdb",
@@ -53,7 +56,7 @@ impl Stubs {
             torznab: serve(
                 "torznab",
                 (host, settings.torznab_port).into(),
-                crate::torznab::router(catalogue, settings.feed_every),
+                crate::torznab::router(catalogue, settings.feed_every, feed_clock.clone()),
             )
             .await?,
             qbittorrent: serve(
@@ -62,7 +65,14 @@ impl Stubs {
                 qbittorrent.router(),
             )
             .await?,
+            feed_clock,
         })
+    }
+
+    /// Stops the Torznab Feed's clock `since_start` after the stubs started, so pages read
+    /// one after another line up.
+    pub fn hold_feed(&self, since_start: Duration) {
+        self.feed_clock.hold(since_start);
     }
 
     /// What `tmdb.url` points at.

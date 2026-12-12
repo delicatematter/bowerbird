@@ -73,7 +73,8 @@ async fn the_feed_is_read_newest_first_a_page_at_a_time() {
     })
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    // Held, or a Release published between the two pages shifts the second (#223).
+    stubs.hold_feed(Duration::from_millis(250));
     let http = HttpClient::new(&HttpSettings {
         per_host_interval_ms: 0,
         ..HttpSettings::default()

@@ -20,7 +20,7 @@ use bowerbird_library::{
 use bowerbird_metadata::Pick;
 use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
-use bowerbird_store::{Store, StoreError, WantSettings, warning};
+use bowerbird_store::{Store, StoreError, WantSettings, event_log, warning};
 use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Judged, Wanted};
@@ -1071,6 +1071,63 @@ impl Engine {
         }
     }
 
+    /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
+    /// rather than ask again every poll (INVARIANTS.md 15). Store errors are logged.
+    async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
+        const RETRY_SECONDS: i64 = 600;
+        let id = indexer_id.clone();
+        match self.inner.store.call(move |c| feed::get(c, &id)).await {
+            Ok(stored) => stored.link_failed_at.is_some_and(|at| {
+                at.saturating_add(RETRY_SECONDS) > bowerbird_core::date::now_seconds()
+            }),
+            Err(error) => {
+                tracing::error!(%indexer_id, %error, "reading the Indexer's link failure");
+                false
+            }
+        }
+    }
+
+    /// Marks the Indexer failing with `reason`; the first time for this reason, an
+    /// `indexer_failing` Event says so.
+    async fn link_failed(&self, indexer_id: &IndexerId, reason: String) {
+        let id = indexer_id.clone();
+        let now = bowerbird_core::date::now_seconds();
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                if !feed::link_failed(&transaction, &id, &reason, now)? {
+                    return Ok(None);
+                }
+                let event = Event::IndexerFailing {
+                    indexer_id: id,
+                    reason,
+                };
+                let logged = event_log::append(&transaction, &event)?;
+                transaction.commit()?;
+                Ok(Some(logged))
+            })
+            .await;
+        match logged {
+            Ok(Some(logged)) => self.inner.bus.publish(logged),
+            Ok(None) => {}
+            Err(error) => tracing::error!(%indexer_id, %error, "marking the Indexer failing"),
+        }
+    }
+
+    async fn link_worked(&self, indexer_id: &IndexerId) {
+        let id = indexer_id.clone();
+        if let Err(error) = self
+            .inner
+            .store
+            .call(move |c| feed::link_worked(c, &id))
+            .await
+        {
+            tracing::error!(%indexer_id, %error, "clearing the Indexer's link failure");
+        }
+    }
+
     /// A crash between `add` and the write below adds the Release again on restart; a
     /// torrent client sees the same info hash and keeps one.
     async fn fetch(
@@ -1091,8 +1148,13 @@ impl Engine {
                 ),
             }));
         };
+        let indexer_id = &release.indexer_id;
+        if self.turning_down_links(indexer_id).await {
+            return None;
+        }
         match client.add(release).await {
             Ok(id) => {
+                self.link_worked(indexer_id).await;
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
                     "download client",
@@ -1132,6 +1194,12 @@ impl Engine {
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
                 tracing::warn!(%error, "download client unavailable; retrying");
+                None
+            }
+            // A wrong or expired key would refuse every Release from the Indexer in turn.
+            Err(error) if error.kind == ErrorKind::Forbidden => {
+                tracing::warn!(%indexer_id, %error, "the Indexer turned down a link; waiting");
+                self.link_failed(indexer_id, error.message).await;
                 None
             }
             // A plain failure would grab the same Release again at the next search.

@@ -410,6 +410,55 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     assert_eq!(published.map(|p| p.state), Some(PartState::Available));
 }
 
+/// A link the Indexer turns down (401, 403) is its fault: the Job waits, the Indexer is
+/// marked failing once, and nothing is refused (#229). Other refusals stay refusals.
+#[tokio::test]
+async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
+    for (kind, refuses, failing) in [
+        (ErrorKind::Forbidden, false, true),
+        (ErrorKind::InvalidInput, true, false),
+        (ErrorKind::Unavailable, false, false),
+    ] {
+        let h = harness(false, false);
+        let mut events = h.bus.subscribe();
+        h.client
+            .fail_adds(Some(OperationError::new(kind, "fake.test answered 403")));
+        let want_id = h.matched_want().await;
+        h.engine.search(want_id.clone()).await.unwrap();
+        h.engine.tick().await.unwrap();
+        h.engine.tick().await.unwrap();
+
+        let refusals: u32 = h
+            .store
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM refusal", [], |r| r.get(0))?))
+            .await
+            .unwrap();
+        assert_eq!(refusals > 0, refuses, "{kind}: {refusals} Refusals");
+        let mut said = 0;
+        while let Ok(logged) = events.try_recv() {
+            if let Event::IndexerFailing { indexer_id, .. } = logged.event {
+                assert_eq!(indexer_id, IndexerId::new("fake"));
+                said += 1;
+            }
+        }
+        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing Events");
+        let feeds = h.engine.feeds().await.unwrap();
+        assert_eq!(
+            feeds[0].link_error.as_deref(),
+            failing.then_some("fake.test answered 403"),
+            "{kind}"
+        );
+        if failing {
+            assert_eq!(
+                h.client.added().len(),
+                1,
+                "the Job waits, not asks every tick"
+            );
+            assert_eq!(h.part_state(want_id).await, PartState::Searching);
+        }
+    }
+}
+
 #[tokio::test]
 async fn shadow_mode_stops_after_the_decision() {
     let h = harness(true, false);

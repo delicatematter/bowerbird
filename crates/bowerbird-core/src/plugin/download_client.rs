@@ -13,6 +13,8 @@ use crate::text_enum;
 /// Add, status, remove a Download. One value per configured client; category and save
 /// path are its own settings.
 pub trait DownloadClient: Send + Sync {
+    /// `forbidden` when the Indexer turns down the Release's link (401, 403), so the Job
+    /// waits; `invalid_input` refuses the Release; `unavailable` retries.
     fn add<'a>(
         &'a self,
         release: &'a Release,

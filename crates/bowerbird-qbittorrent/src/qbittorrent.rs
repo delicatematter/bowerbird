@@ -266,10 +266,17 @@ impl Qbittorrent {
         }
         if !status.is_success() {
             let error = HttpError::status(response.url(), status);
+            // A wrong or expired key is the Indexer's fault, not the Release's. The message
+            // names no Release: the Engine says so once per reason.
+            if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+                return Err(OperationError::new(
+                    ErrorKind::Forbidden,
+                    format!("{error} for a Release link: check its key"),
+                ));
+            }
             // The link expired or was removed: retrying it every poll would never end.
             // 408 and 429 are transient, as in `SinkError::is_permanent`; a 5xx is the Indexer
-            // being down. A 401/403 from a bad API key also refuses: fixing the key later does
-            // not bring those Releases back.
+            // being down.
             if status.is_client_error()
                 && status != StatusCode::REQUEST_TIMEOUT
                 && status != StatusCode::TOO_MANY_REQUESTS

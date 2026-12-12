@@ -279,6 +279,12 @@ function describe(event: LoggedEvent) {
           everything missing sooner for a while
         </>
       );
+    case "indexer_failing":
+      return (
+        <>
+          Indexer <b>{event.indexer_id}</b> needs attention: {event.reason}. Its downloads wait
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;
@@ -311,6 +317,7 @@ function Feeds() {
                 )}
                 {feed.gap_open && <span className="cell-note">Missed releases; looking through everything missing</span>}
                 {feed.error && <span className="cell-note">{feed.error}</span>}
+                {feed.link_error && <span className="cell-note">Turning down release links: {feed.link_error}</span>}
               </td>
               <td className="muted">
                 {feed.polled_at

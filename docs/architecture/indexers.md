@@ -47,3 +47,9 @@
 **Over:** keeping them forever; judging only what is newer than the Cursor.
 **Because:** a busy Indexer shows thousands a day, and a Release older than a Cursor never comes back through a Feed. Pages after a Gap overlap what an earlier poll read, which the table filters.
 **Revisit if:** Feeds resurface old Releases under their old names.
+
+### A link turned down with 401 or 403 is the Indexer failing
+**Chose:** `forbidden` from the download client; the Job waits, the Indexer's `link_error` shows as the Feed's `link_error`, one `indexer_failing` Event per reason, and Jobs from it try again ten minutes later. A grab from it clears it.
+**Over:** refusing the Release, as every other 4xx does; storing it in the Feed's own `error`.
+**Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so a good poll must not clear the link failure, nor the failure send the Indexer to daily searches.
+**Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.

@@ -91,7 +91,11 @@ CREATE TABLE feed (
     seen INTEGER NOT NULL DEFAULT 0,
     matched INTEGER NOT NULL DEFAULT 0,
     -- Set when a poll did not reach the Cursor.
-    gap_opened_at TEXT
+    gap_opened_at TEXT,
+    -- Set while the Indexer turns down Release links (401, 403); a grab from it clears
+    -- them. Apart from `error`: the Feed may still work.
+    link_error TEXT,
+    link_failed_at TEXT
 ) STRICT;
 
 -- Every Release a Feed showed, so none is judged twice.

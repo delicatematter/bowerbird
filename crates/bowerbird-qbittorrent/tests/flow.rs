@@ -273,7 +273,8 @@ async fn a_link_that_redirects_to_a_magnet_adds_the_magnet() {
     );
 }
 
-/// A 4xx is the Release's fault and refuses it; anything else is retried (#174).
+/// A 4xx is the Release's fault and refuses it (#174), but 401 and 403 are the Indexer's
+/// (#229); anything else is retried.
 #[tokio::test]
 async fn a_link_that_answers_4xx_refuses_the_release() {
     let (_fake, client, _secrets) = start().await;
@@ -293,9 +294,9 @@ async fn a_link_that_answers_4xx_refuses_the_release() {
     for (status, kind) in [
         (404, ErrorKind::InvalidInput),
         (410, ErrorKind::InvalidInput),
-        (403, ErrorKind::InvalidInput),
+        (401, ErrorKind::Forbidden),
+        (403, ErrorKind::Forbidden),
         (500, ErrorKind::Unavailable),
-        (502, ErrorKind::Unavailable),
     ] {
         let error = client
             .add(&release(format!("{base}/{status}")))

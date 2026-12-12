@@ -18,6 +18,7 @@ use serde::Serialize;
 use crate::event_log;
 use crate::store::StoreError;
 use crate::tag;
+use crate::warning;
 
 /// A Want to add, with the Title as the user named it.
 #[derive(Debug, Clone)]
@@ -536,10 +537,10 @@ pub fn rescope(
     )?];
     let fulfilled = fulfil(&transaction, &want_title(&transaction, id)?)?;
     let rescoped = Rescoped {
-        want: snapshot(&transaction, id, fulfilled.as_slice())?,
+        want: snapshot(&transaction, id, &fulfilled)?,
         unskipped,
         skipped,
-        fulfilled: fulfilled.is_some(),
+        fulfilled: count_fulfilled(&fulfilled) > 0,
     };
     if commit == Commit::Plan {
         // Dropping the transaction rolls it back.
@@ -638,27 +639,33 @@ fn refuse_held(
 }
 
 /// When the Title's matched Want has nothing missing, deletes it and logs
-/// `want_fulfilled` with the Parts it got. Every caller that can complete a Want calls
-/// this in its own transaction.
-pub fn fulfil(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<Option<LoggedEvent>, StoreError> {
+/// `want_fulfilled` with the Parts it got. Either way a `still_wanted` Warning none of
+/// whose Parts is still waiting closes. Every caller that can complete a Want or move a
+/// Part off waiting calls this in its own transaction.
+pub fn fulfil(connection: &Connection, title_id: &TitleId) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = warning::close_settled(connection, title_id)?;
     let Some(id) = held_by(connection, title_id, None)? else {
-        return Ok(None);
+        return Ok(logged);
     };
     let want = get(connection, &id)?;
     if !want.matched || !want.progress.fulfilled() {
-        return Ok(None);
+        return Ok(logged);
     }
     let got: Vec<Part> = parts(connection, title_id)?
         .into_iter()
         .filter(|part| part.state == PartState::Available)
         .collect();
     let event = Event::WantFulfilled { want, parts: got };
-    let logged = event_log::append(connection, &event)?;
-    let_go(connection, &id, title_id)?;
-    Ok(Some(logged))
+    logged.push(event_log::append(connection, &event)?);
+    logged.extend(let_go(connection, &id, title_id)?);
+    Ok(logged)
+}
+
+fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
+    logged
+        .iter()
+        .filter(|logged| matches!(logged.event, Event::WantFulfilled { .. }))
+        .count()
 }
 
 /// Every matched Want with nothing missing goes, as [`fulfil`]: what the worker runs for
@@ -676,15 +683,21 @@ pub fn fulfil_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, St
         logged.extend(fulfil(&transaction, &title_id)?);
     }
     transaction.commit()?;
-    let count = u32::try_from(logged.len()).unwrap_or(u32::MAX);
+    let count = u32::try_from(count_fulfilled(&logged)).unwrap_or(u32::MAX);
     publish(bus, logged);
     Ok(count)
 }
 
 /// Deletes the Want. A Part with a live file is `available`, whatever the Scope said; any
 /// other Part not available is no longer wanted, so `skipped`, and a running Job for it
-/// stops at its next Step.
-fn let_go(connection: &Connection, id: &WantId, title_id: &TitleId) -> Result<(), StoreError> {
+/// stops at its next Step. Its open Warnings close rather than vanish by cascade, so the
+/// UI hears of it.
+fn let_go(
+    connection: &Connection,
+    id: &WantId,
+    title_id: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let logged = warning::close_of_want(connection, id)?;
     connection.execute("DELETE FROM want WHERE id = ?1", [id])?;
     for part in parts(connection, title_id)? {
         if part.state == PartState::Available {
@@ -699,7 +712,7 @@ fn let_go(connection: &Connection, id: &WantId, title_id: &TitleId) -> Result<()
             set_part_state(connection, &part.id, to)?;
         }
     }
-    Ok(())
+    Ok(logged)
 }
 
 /// Withdraws a Want: it is deleted, nothing more is searched or fetched for it, a running
@@ -713,13 +726,19 @@ pub fn cancel(
     let want = get(&transaction, id)?;
     let logged = cancel_in(&transaction, &want)?;
     transaction.commit()?;
-    bus.publish(logged);
+    publish(bus, logged);
     Ok(want)
 }
 
-pub(crate) fn cancel_in(connection: &Connection, want: &Want) -> Result<LoggedEvent, StoreError> {
-    let logged = event_log::append(connection, &Event::WantCancelled { want: want.clone() })?;
-    let_go(connection, &want.id, &want.title.id)?;
+pub(crate) fn cancel_in(
+    connection: &Connection,
+    want: &Want,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = vec![event_log::append(
+        connection,
+        &Event::WantCancelled { want: want.clone() },
+    )?];
+    logged.extend(let_go(connection, &want.id, &want.title.id)?);
     connection.execute(
         "UPDATE title SET follow = 0 WHERE id = ?1",
         [&want.title.id],
@@ -818,7 +837,7 @@ pub fn remove_title(
     let mut logged = Vec::new();
     if let Some(want_id) = held_by(connection, id, None)? {
         let want = get(connection, &want_id)?;
-        logged.push(cancel_in(connection, &want)?);
+        logged.extend(cancel_in(connection, &want)?);
     }
     connection.execute(
         "UPDATE title SET follow = 0,
@@ -2258,6 +2277,60 @@ mod tests {
             Ok(())
         })
         .await;
+    }
+
+    /// A `still_wanted` Warning closes once nothing it asks about is still waiting (#221).
+    #[tokio::test]
+    async fn a_still_wanted_warning_closes_when_it_no_longer_applies() {
+        for (case, closes) in [
+            ("searching", false),
+            ("downloading", true),
+            ("placed", true),
+            ("cancelled", true),
+            ("removed", true),
+        ] {
+            with_store(&format!("still-wanted-{case}"), move |connection| {
+                let bus = EventBus::default();
+                let want = add(connection, &bus, input())?;
+                let want = match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    &film_metadata("2026-06-01"),
+                    TODAY,
+                )?;
+                connection.execute(
+                    "UPDATE want SET matched_at = '2026-06-01T00:00:00Z' WHERE id = ?1",
+                    [&want.id],
+                )?;
+                assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+                let part_id = parts(connection, &want.title.id)?[0].id.clone();
+                match case {
+                    "searching" => {
+                        set_part_state(connection, &part_id, PartState::Searching)?;
+                        fulfil(connection, &want.title.id)?;
+                    }
+                    "downloading" => {
+                        set_part_state(connection, &part_id, PartState::Downloading)?;
+                        fulfil(connection, &want.title.id)?;
+                    }
+                    "placed" => place(connection, &part_id)?,
+                    "cancelled" => {
+                        cancel(connection, &bus, &want.id)?;
+                    }
+                    _ => {
+                        remove_title(connection, &want.title.id)?;
+                    }
+                }
+                let open = warning::list(connection)?;
+                assert_eq!(open.is_empty(), closes, "{case}: {open:?}");
+                let names = event_names(connection);
+                let closed = names.iter().any(|name| name == "warning_closed");
+                assert_eq!(closed, closes, "{case}: {names:?}");
+                Ok(())
+            })
+            .await;
+        }
     }
 
     #[tokio::test]

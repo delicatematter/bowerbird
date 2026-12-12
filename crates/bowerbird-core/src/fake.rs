@@ -112,9 +112,15 @@ struct FakeDownloads {
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, DownloadStatus>,
     removed: Vec<ClientDownloadId>,
+    add_error: Option<OperationError>,
 }
 
 impl FakeDownloadClient {
+    /// Every `add` from now on fails with `error`, or works again with `None`.
+    pub fn fail_adds(&self, error: Option<OperationError>) {
+        lock(&self.downloads).add_error = error;
+    }
+
     pub fn set_status(&self, id: &ClientDownloadId, status: DownloadStatus) {
         lock(&self.downloads).statuses.insert(id.clone(), status);
     }
@@ -154,6 +160,9 @@ impl DownloadClient for FakeDownloadClient {
     ) -> BoxFuture<'a, Result<ClientDownloadId, OperationError>> {
         let mut downloads = lock(&self.downloads);
         downloads.added.push(release.clone());
+        if let Some(error) = &downloads.add_error {
+            return future::ready(Err(error.clone())).boxed();
+        }
         let id = ClientDownloadId::new(format!("fake-{}", downloads.added.len()));
         downloads.statuses.insert(
             id.clone(),

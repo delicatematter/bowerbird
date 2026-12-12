@@ -200,6 +200,8 @@ export type Feed = {
   has_feed: boolean;
   indexer_id: string;
   interval_minutes: number | null;
+  /** Why the Indexer turns down Release links; its Jobs wait. */
+  link_error: string | null;
   matched: number;
   /** RFC 3339, UTC. */
   polled_at: string | null;
@@ -456,6 +458,10 @@ export type LoggedEvent = {
   pages: number;
   /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
   since: string | null;
+} | {
+  indexer_id: string;
+  name: "indexer_failing";
+  reason: string;
 });
 
 export type MatchAttempt = {

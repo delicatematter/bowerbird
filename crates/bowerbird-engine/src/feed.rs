@@ -36,6 +36,9 @@ pub(crate) struct Stored {
     pub polled_at: Option<String>,
     pub succeeded_at: Option<String>,
     pub gap_opened_at: Option<String>,
+    /// Kept by [`link_failed`] and [`link_worked`], never by [`put`].
+    pub link_error: Option<String>,
+    pub link_failed_at: Option<i64>,
 }
 
 /// An Indexer's Feed in `feed_list`.
@@ -49,6 +52,8 @@ pub struct Feed {
     pub polled_at: Option<String>,
     /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.
     pub error: Option<String>,
+    /// Why the Indexer turns down Release links; its Jobs wait.
+    pub link_error: Option<String>,
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
@@ -95,7 +100,7 @@ impl Read {
 
 const COLUMNS: &str = "indexer_id, cursor, cursor_published_at, unixepoch(polled_at), error,
     unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), polled_at,
-    succeeded_at, gap_opened_at";
+    succeeded_at, gap_opened_at, link_error, unixepoch(link_failed_at)";
 
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 
@@ -119,6 +124,8 @@ fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
         polled_at: row.get(9)?,
         succeeded_at: row.get(10)?,
         gap_opened_at: row.get(11)?,
+        link_error: row.get(12)?,
+        link_failed_at: row.get(13)?,
     })
 }
 
@@ -136,7 +143,42 @@ pub(crate) fn get(connection: &Connection, indexer_id: &IndexerId) -> Result<Sto
         polled_at: None,
         succeeded_at: None,
         gap_opened_at: None,
+        link_error: None,
+        link_failed_at: None,
     }))
+}
+
+/// Records that the Indexer turned down a Release link at `now`. Returns whether it was
+/// not already failing for this reason, so the caller says so once.
+pub(crate) fn link_failed(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+    reason: &str,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let before = get(connection, indexer_id)?.link_error;
+    connection.execute(
+        &format!(
+            "INSERT INTO feed (indexer_id, link_error, link_failed_at) VALUES (?, ?, {TEXT_TIME})
+             ON CONFLICT (indexer_id) DO UPDATE SET link_error = excluded.link_error,
+                 link_failed_at = excluded.link_failed_at"
+        ),
+        rusqlite::params![indexer_id.as_str(), reason, now],
+    )?;
+    Ok(before.as_deref() != Some(reason))
+}
+
+/// The Indexer handed over a Release link: whatever [`link_failed`] recorded is over.
+pub(crate) fn link_worked(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE feed SET link_error = NULL, link_failed_at = NULL
+         WHERE indexer_id = ?1 AND link_error IS NOT NULL",
+        [indexer_id.as_str()],
+    )?;
+    Ok(())
 }
 
 pub(crate) fn put(

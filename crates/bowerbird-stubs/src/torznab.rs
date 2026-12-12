@@ -80,11 +80,32 @@ static SEASON_EPISODE: LazyLock<regex::Regex> = LazyLock::new(|| {
 const FEED_GROUP: &str = "FEED";
 const FEED_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 150);
 
-pub fn router(catalogue: Arc<Catalogue>, feed_every: Duration) -> Router {
+/// Where the Feed's clock stands: real time, or held a set time after the stub started so
+/// a test reads pages from a Feed that does not move.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FeedClock(Arc<Mutex<Option<Duration>>>);
+
+impl FeedClock {
+    pub(crate) fn hold(&self, since_start: Duration) {
+        if let Ok(mut held) = self.0.lock() {
+            *held = Some(since_start);
+        }
+    }
+
+    fn now(&self, started: Timestamp) -> Timestamp {
+        match self.0.lock().ok().and_then(|held| *held) {
+            Some(since_start) => started + since_start,
+            None => Timestamp::now(),
+        }
+    }
+}
+
+pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: FeedClock) -> Router {
     let stub = Arc::new(TorznabStub {
         catalogue,
         started: Timestamp::now(),
         feed_every: feed_every.max(Duration::from_millis(1)),
+        clock,
     });
     let busy = Router::new()
         .route("/busy/{seconds}/api", get(busy))
@@ -130,6 +151,7 @@ struct TorznabStub {
     catalogue: Arc<Catalogue>,
     started: Timestamp,
     feed_every: Duration,
+    clock: FeedClock,
 }
 
 impl TorznabStub {
@@ -269,7 +291,7 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, quiet: bool) -> 
         .unwrap_or(PAGE)
         .min(PAGE);
     if is_feed(mode, params) {
-        let page = stub.feed(Timestamp::now(), offset, limit);
+        let page = stub.feed(stub.clock.now(stub.started), offset, limit);
         return xml(rss(&page.iter().collect::<Vec<_>>()));
     }
     let releases = if quiet {
@@ -720,6 +742,7 @@ mod tests {
             catalogue: Arc::new(catalogue()),
             started: Timestamp::from_second(1_000_000).unwrap(),
             feed_every: Duration::from_secs(20),
+            clock: FeedClock::default(),
         };
         let at = |seconds: i64| Timestamp::from_second(1_000_000 + seconds).unwrap();
         let names = |page: Vec<StubRelease>| -> Vec<String> {

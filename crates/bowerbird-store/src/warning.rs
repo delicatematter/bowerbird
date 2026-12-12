@@ -109,6 +109,41 @@ pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, Sto
     event_log::append(connection, &Event::WarningClosed { warning })
 }
 
+/// Closes every open Warning about the Want, which is going.
+pub fn close_of_want(
+    connection: &Connection,
+    want_id: &WantId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut statement = connection.prepare("SELECT id FROM warning WHERE want_id = ?1")?;
+    let ids = statement
+        .query_map([want_id], |row| row.get::<_, WarningId>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| close(connection, id)).collect()
+}
+
+/// Closes each `still_wanted` Warning about the Title none of whose Parts is still
+/// waiting: found, placed or no longer wanted, the question no longer applies.
+pub fn close_settled(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    for warning in of_title(connection, title_id, WarningKind::StillWanted)? {
+        if !warning.parts.iter().any(|part| waiting(part.state)) {
+            logged.push(close(connection, &warning.id)?);
+        }
+    }
+    Ok(logged)
+}
+
+/// A Part `still_wanted` asks about: wanted, and nothing found for it yet.
+fn waiting(state: PartState) -> bool {
+    matches!(
+        state,
+        PartState::Missing | PartState::Searching | PartState::NeedsHelp
+    )
+}
+
 /// Open Warnings of `kind` about the Title, oldest first.
 pub fn of_title(
     connection: &Connection,
@@ -159,7 +194,7 @@ pub fn answer(
         }
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(want_id)) => {
             let want = want::get(&transaction, want_id)?;
-            logged.push(want::cancel_in(&transaction, &want)?);
+            logged.extend(want::cancel_in(&transaction, &want)?);
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
             logged.extend(want_again(&transaction, &warning, profile_id)?);
@@ -293,13 +328,11 @@ pub fn ask_still_wanted(
         let waiting: Vec<_> = want::parts(&transaction, &want.title.id)?
             .into_iter()
             .filter(|part| {
-                matches!(
-                    part.state,
-                    PartState::Missing | PartState::Searching | PartState::NeedsHelp
-                ) && part
-                    .release_dates
-                    .out_day()
-                    .is_some_and(|out| out <= cutoff)
+                waiting(part.state)
+                    && part
+                        .release_dates
+                        .out_day()
+                        .is_some_and(|out| out <= cutoff)
             })
             .collect();
         if waiting.is_empty() {
