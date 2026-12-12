@@ -66,7 +66,8 @@ fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) 
     let page: ListingPage = serde_json::from_value(parsed)
         .unwrap_or_else(|error| panic!("{id}: parse: not a Listing page: {error}"));
     // Markers stand for values; any value fills them for the host check.
-    let access = (script.access.iter()).fold(Access::default(), |access, name| {
+    let names = script.access.iter().chain(&script.link_access);
+    let access = names.fold(Access::default(), |access, name| {
         access.with(name, &format!("fixture-{name}"))
     });
     let url = Url::parse(response["url"].as_str().unwrap()).unwrap();

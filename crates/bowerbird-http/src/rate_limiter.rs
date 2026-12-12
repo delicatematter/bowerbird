@@ -267,6 +267,10 @@ impl RateLimiter {
             .limit = limit;
     }
 
+    pub(crate) fn default_limit(&self) -> RateLimit {
+        self.default
+    }
+
     pub(crate) fn limit(&self, key: &RateLimitKey) -> RateLimit {
         self.services()
             .get(key)

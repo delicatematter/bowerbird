@@ -1982,7 +1982,7 @@ impl Engine {
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
-                tracing::warn!(%error, "download client unavailable; retrying");
+                tracing::warn!(%indexer_id, %error, "fetch unavailable; retrying");
                 None
             }
             // A wrong or expired key would refuse every Release from the Indexer in turn.

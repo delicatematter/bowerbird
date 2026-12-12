@@ -164,6 +164,8 @@ export type Access = {
   note?: (field: Field) => ReactNode;
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
+  /** What an unset group holds instead, such as a Rate limit from elsewhere. */
+  inForce?: (field: Field) => ReactNode;
   disabled?: boolean;
 };
 
@@ -254,7 +256,7 @@ function Group({ field, access, name, value }: { field: Field; access: Access; n
         )}
       </legend>
       {unset ? (
-        <span className="muted">not set</span>
+        <span className="muted">{access.inForce?.(field) ?? "not set"}</span>
       ) : (
         field.fields.map((child) => <FieldEditor key={child.key} field={child} access={access} />)
       )}

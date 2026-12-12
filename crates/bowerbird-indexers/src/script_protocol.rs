@@ -196,9 +196,10 @@ impl ScriptIndexer {
                 ));
             }
         };
+        let access = self.access_now();
         let contract = Contract {
             indexer_id: &self.indexer_id,
-            access: &self.access,
+            access: &access,
             hosts: &self.hosts,
             categories: &self.script.categories,
             feed,
@@ -253,7 +254,11 @@ impl ScriptIndexer {
             let why = wrong_field(&page).unwrap_or_else(|| error.to_string());
             OperationError::new(
                 ErrorKind::Unavailable,
-                format!("{}: parse: {}", self.script_name(), self.access.mark(&why)),
+                format!(
+                    "{}: parse: {}",
+                    self.script_name(),
+                    self.access_now().mark(&why)
+                ),
             )
             .with_hint(REPAIR)
         })
@@ -337,7 +342,14 @@ impl ScriptIndexer {
         jar: Option<&mut Jar>,
     ) -> Result<SiteResponse, OperationError> {
         let response = self.send_raw(request, jar.as_deref()).await?;
-        let mut marking = self.access.clone();
+        let status = response.status().as_u16();
+        let url = response.url().to_string();
+        let headers: Vec<(String, String)> = (response.headers().iter())
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            })
+            .collect();
+        let mut jar_values = Vec::new();
         if let Some(jar) = jar {
             let before = jar.clone();
             jar.take(response.headers());
@@ -346,25 +358,30 @@ impl ScriptIndexer {
                 _ => SESSION,
             };
             for value in jar.values().chain(before.values()) {
-                marking = marking.with(name, value);
+                jar_values.push((name, value.to_owned()));
             }
         }
-        let status = response.status().as_u16();
-        let url = marking.mark(response.url().as_str());
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| {
-                let value = value.to_str().ok()?;
-                Some((name.as_str().to_owned(), marking.mark(value)))
-            })
-            .collect();
         let body = read_body(response, self.host.limits().max_string_size).await?;
+        let body = String::from_utf8_lossy(&body);
+        let texts = [url.as_str(), &body]
+            .into_iter()
+            .chain(headers.iter().map(|(_, value)| value.as_str()));
+        let learned = self.sessions.links().learn(
+            &self.indexer_id,
+            &self.access,
+            &self.script.link_access,
+            texts,
+        );
+        let marking =
+            (jar_values.iter()).fold(learned, |marking, (name, value)| marking.with(name, value));
         Ok(SiteResponse {
             status,
-            url,
-            headers,
-            body: marking.mark(&String::from_utf8_lossy(&body)),
+            url: marking.mark(&url),
+            headers: headers
+                .into_iter()
+                .map(|(name, value)| (name, marking.mark(&value)))
+                .collect(),
+            body: marking.mark(&body),
             state: request.state.clone(),
         })
     }
@@ -374,7 +391,8 @@ impl ScriptIndexer {
         request: &SiteRequest,
         jar: Option<&Jar>,
     ) -> Result<reqwest::Response, OperationError> {
-        let fill = |text: &str| self.access.fill_text(text);
+        let access = self.access_now();
+        let fill = |text: &str| access.fill_text(text);
         let mut url = Url::parse(&fill(&request.url)?).map_err(|_| {
             OperationError::new(
                 ErrorKind::InvalidInput,
@@ -425,7 +443,7 @@ impl ScriptIndexer {
             builder = builder.body(fill(body)?);
         }
         if let Some(value) = &request.json {
-            builder = builder.json(&fill_json(value, &self.access)?);
+            builder = builder.json(&fill_json(value, &access)?);
         }
         if let Some(form) = &request.form {
             let mut encoded = url::form_urlencoded::Serializer::new(String::new());
@@ -650,7 +668,29 @@ impl ScriptIndexer {
     }
 
     fn redacted(&self, error: OperationError) -> OperationError {
-        bowerbird_http::redact_error(error, &self.access)
+        bowerbird_http::redact_error(error, &self.access_now())
+    }
+
+    /// The Config's Access and the Link Access learned so far.
+    fn access_now(&self) -> Access {
+        self.sessions.links().access(&self.indexer_id, &self.access)
+    }
+
+    /// A link needing Link Access no Site response has given since start waits for the
+    /// next one, as a site down does: the next Feed poll or search brings it.
+    fn link_access_known(&self, link: &str, access: &Access) -> Result<(), OperationError> {
+        let needs = |name: &str| {
+            link.contains(&format!("⟦access:{name}⟧")) || link.contains(&format!("⟦access:{name}:"))
+        };
+        let missing =
+            (self.script.link_access.iter()).find(|name| needs(name) && !access.gives(name));
+        match missing {
+            Some(name) => Err(OperationError::new(
+                ErrorKind::Unavailable,
+                format!("link access {name}: none since start"),
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -864,6 +904,8 @@ impl IndexerProtocol for ScriptIndexer {
         release: &'a Release,
     ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
         async move {
+            let access = self.access_now();
+            self.link_access_known(release.link.as_str(), &access)?;
             let by_script = !release.link.is_magnet()
                 && self
                     .compiled
@@ -888,7 +930,7 @@ impl IndexerProtocol for ScriptIndexer {
             self.http
                 .fetch_link(
                     &self.rate_limit_key,
-                    &self.access,
+                    &access,
                     &release.link,
                     &headers,
                     &within,

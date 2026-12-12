@@ -42,6 +42,8 @@ pub struct ListedScript {
     pub id: IndexerScriptId,
     pub name: Option<String>,
     pub url: Option<String>,
+    /// What a new Indexer using it is held to: the script's, else `http.indexer_rate_limit`.
+    pub rate_limit: RateLimit,
     pub sign_in: Vec<SignIn>,
     /// The Access names it gives with the first Sign-in.
     pub access: Vec<String>,
@@ -74,7 +76,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -103,6 +105,9 @@ impl Operation for IndexerList {
                 id,
                 name: script.name,
                 url: script.url,
+                rate_limit: script
+                    .rate_limit
+                    .unwrap_or_else(|| http.default_rate_limit()),
                 sign_in: script.sign_in,
             })
             .collect();

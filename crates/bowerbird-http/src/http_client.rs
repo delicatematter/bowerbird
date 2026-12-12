@@ -251,9 +251,15 @@ impl HttpClient {
         })
     }
 
-    /// `None` is `indexer_rate_limit`. A key never set gets that too.
+    /// `None` is `http.indexer_rate_limit`. A key never set gets that too.
     pub fn set_rate_limit(&self, key: &RateLimitKey, limit: Option<RateLimit>) {
         self.rate_limiter.set_limit(key, limit);
+    }
+
+    /// `http.indexer_rate_limit`, what an Indexer is held to when neither it nor its script
+    /// sets one.
+    pub fn default_rate_limit(&self) -> RateLimit {
+        self.rate_limiter.default_limit()
     }
 
     /// The key's limit; the default if never set.

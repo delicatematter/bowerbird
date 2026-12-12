@@ -67,6 +67,10 @@ pub struct IndexerScript {
     /// using it gives each.
     #[serde(default)]
     pub access: Vec<String>,
+    /// Access names its site puts in its own links as `name=value` (a passkey), taken from
+    /// each Site response instead of Config and marked like the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link_access: Vec<String>,
     /// The Kinds it can search. Empty: no search.
     #[serde(default)]
     pub search: Vec<Kind>,
@@ -142,14 +146,23 @@ impl ConfigKind for IndexerScript {
                 ));
             }
         }
-        for (index, name) in self.access.iter().enumerate() {
+        let names = (self
+            .access
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (format!("access.{i}"), name)))
+        .chain(
+            (self.link_access.iter().enumerate())
+                .map(|(i, name)| (format!("link_access.{i}"), name)),
+        );
+        for (field, name) in names {
             let plain = !name.is_empty()
                 && name
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
             if !plain {
                 errors.push(ValidationError::new(
-                    format!("access.{index}"),
+                    field,
                     "lowercase letters, digits and _, e.g. api_key",
                 ));
             }
@@ -331,9 +344,11 @@ mod tests {
         }
         let one = &built_in()[&IndexerScriptId::new("tracker_one")];
         assert_eq!(
-            one.missing_access(given(&["api_key"])),
-            ["authkey", "torrent_pass"]
+            one.missing_access(given(&[])),
+            ["api_key"],
+            "authkey and torrent_pass come with the site's answers"
         );
+        assert!(one.missing_access(given(&["api_key"])).is_empty());
     }
 
     #[test]
@@ -345,6 +360,7 @@ mod tests {
             rate_limit: None,
             hosts: vec!["https://x".to_owned()],
             access: vec!["Api-Key".to_owned()],
+            link_access: Vec::new(),
             search: vec![Kind::Film],
             feed: FeedOrder::NewestFirst,
             sign_in: vec![SignIn::Cookie, SignIn::Form],

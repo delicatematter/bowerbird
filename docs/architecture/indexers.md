@@ -2,9 +2,9 @@
 
 ### The Indexer kind stays in `bowerbird-torznab`, with a `protocol` tag
 **Chose:** `protocol: torznab | script` on the existing kind, defaulting to `torznab`; building per protocol, `indexer_test` and the script protocol live in `bowerbird-indexers`, which depends on `bowerbird-torznab`.
-**Over:** moving the kind to core, as this entry used to plan.
-**Because:** its fields hold a `Secret` and a `RateLimit`, which core cannot name without depending on settings and the HTTP client. Every existing file loads unchanged.
-**Revisit if:** a third protocol arrives, or the Torznab-only fields (`api_key`, `categories`) start to confuse script Indexers.
+**Over:** moving the kind to core, as this entry used to plan; splitting `indexer` into one kind per protocol.
+**Because:** its fields hold a `Secret` and a `RateLimit`, which core cannot name without depending on settings and the HTTP client. Every existing file loads unchanged. The Torznab-only fields are hidden per protocol on Settings > Indexers and refused on a script Indexer, which is cheaper than a second kind.
+**Revisit if:** a third protocol arrives.
 
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `feed`, `categories`), checked when the Config item is written.
@@ -31,6 +31,12 @@
 **Because:** a jar reqwest keeps would follow the client, not the Indexer, and send one site's session to another site sharing a host. A script that saw the cookie could leak it into a Listing. Sites lock accounts after a few failed sign-ins, so a wrong password is tried once; a second factor or a CAPTCHA needs a person by design, so Bowerbird never tries one. The day's cap stops a site that ends every session from turning each poll into a sign-in. The sign-in requests count against the daily quota like any other.
 **Revisit if:** a site sets its session through script on the page rather than Set-Cookie, or needs a sign-in field `login` cannot see (a JavaScript-computed token).
 
+### Link Access: a site's own secrets, taken from its answers ([#477](https://github.com/delicatematter/bowerbird/issues/477))
+**Chose:** a header's `link_access` names values the site puts in its links as `name=value`; `send` takes them from every raw Site response (URL, headers and body) before marking it with them and the Access. Kept per Indexer in memory alone, cleared when the Config's Access changes. A link needing one not seen since start fails `unavailable`, so its Job waits for the next poll or search to bring it.
+**Over:** asking the operator for them (three Secrets for Tracker One, #486); letting `parse` hand them over; storing them.
+**Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that a script sees markers only. Memory alone, as for a Site session: a stored copy protects nothing a stored key does not. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
+**Revisit if:** a site's answers carry the value only transformed, or a grab after a restart cannot wait for a poll (a Feed turned off with searches rare).
+
 ### A Site session lives in memory alone
 **Chose:** the cookies a form sign-in got live in `SiteSessions`, per Indexer, shared by every build of it so a Config apply keeps them; a restart signs in again.
 **Over:** storing them encrypted; storing them hashed.
@@ -56,7 +62,7 @@
 
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
-| `tracker_one` | none: `api_key` in the JSON-RPC params | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477) |
+| `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477) |
 | `tracker_two` | `[form, cookie]` | the settings' | by hand (#469) |
 | `tracker_three` | `[form]` | the settings' | by hand (#470); fetching a Release: #472 |
 

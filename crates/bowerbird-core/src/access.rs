@@ -31,6 +31,10 @@ impl Access {
         self
     }
 
+    pub fn gives(&self, name: &str) -> bool {
+        self.values.iter().any(|(known, _)| known == name)
+    }
+
     /// `text` with every value replaced by its Secret marker: plain, base64, hex or as its
     /// SHA-1 or SHA-256, each plain or percent-encoded once or twice. A marker already in
     /// `text` is left alone, so marking twice is marking once.

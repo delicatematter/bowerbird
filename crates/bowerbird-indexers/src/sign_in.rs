@@ -7,6 +7,8 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::{Access, OperationError};
 use reqwest::header::{HeaderMap, SET_COOKIE};
 
+use crate::link_access::LinkAccess;
+
 /// Form sign-ins an Indexer may make in a UTC day, its first included. Each is a few
 /// Site requests counted against the daily quota, and sites lock accounts that sign in
 /// too often.
@@ -15,20 +17,30 @@ pub const SIGN_INS_PER_DAY: u32 = 3;
 /// Requests one sign-in may take: a form token, the form, a redirect or two.
 pub(crate) const SIGN_IN_STEPS: usize = 4;
 
-/// Each Indexer's Site session, shared by every build of it so a Config apply keeps it.
+/// Each Indexer's Site session and Link Access, shared by every build of it so a Config
+/// apply keeps them.
 #[derive(Clone, Default)]
-pub struct SiteSessions(Arc<Mutex<HashMap<IndexerId, Arc<tokio::sync::Mutex<SiteSession>>>>>);
+pub struct SiteSessions {
+    sessions: Arc<Mutex<HashMap<IndexerId, Arc<tokio::sync::Mutex<SiteSession>>>>>,
+    /// Apart from the sessions: a sign-in holds its session's lock across Site requests,
+    /// each of which learns Link Access.
+    links: LinkAccess,
+}
 
 impl SiteSessions {
+    pub(crate) fn links(&self) -> &LinkAccess {
+        &self.links
+    }
+
     /// Held across a sign-in, so a poll and a search racing sign in once.
     pub(crate) fn of(&self, indexer_id: &IndexerId) -> Arc<tokio::sync::Mutex<SiteSession>> {
         // A poisoned map is reset: losing it costs each Indexer one sign-in.
-        let mut sessions = match self.0.lock() {
+        let mut sessions = match self.sessions.lock() {
             Ok(sessions) => sessions,
             Err(poisoned) => {
                 let mut sessions = poisoned.into_inner();
                 *sessions = HashMap::default();
-                self.0.clear_poison();
+                self.sessions.clear_poison();
                 sessions
             }
         };

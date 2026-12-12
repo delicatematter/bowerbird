@@ -597,6 +597,8 @@ export type ListedScript = {
   access: string[];
   id: IndexerScriptId;
   name: string | null;
+  /** What a new Indexer using it is held to: the script's, else `http.indexer_rate_limit`. */
+  rate_limit: RateLimit;
   sign_in: SignIn[];
   url: string | null;
 };

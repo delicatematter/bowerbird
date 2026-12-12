@@ -159,6 +159,17 @@ main {
   margin-bottom: 1.25rem;
 }
 
+.trackers {
+  list-style: none;
+  padding: 0;
+}
+
+.trackers li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
 .toolbar input {
   flex: 1;
   min-width: 12rem;

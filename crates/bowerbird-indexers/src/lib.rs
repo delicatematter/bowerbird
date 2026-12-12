@@ -5,6 +5,7 @@ mod host_functions;
 mod html;
 mod indexer_script;
 mod indexers;
+mod link_access;
 mod listing;
 mod operations;
 mod recent_responses;

@@ -22,12 +22,12 @@ qBittorrent needs no password from Bowerbird; from the host it wants the tempora
 
 ## Indexers
 
-Settings > Indexers offers each tracker by name; or copy its example into `~/.config/bowerbird-local/config/indexers/`. Each Secret is a file holding the value alone, mode 600, in `~/.config/bowerbird-local/secrets/`. An Indexer whose file is missing shows `ignored` and Bowerbird starts without it.
+Put each Secret in its own file in `~/.config/bowerbird-local/secrets/`, the value alone, mode 600; the container sees it under `/secrets/`. Then Settings > Indexers > Trackers: Add, the file's path in `access` (`/secrets/tracker_one.api_key`), Save. Or copy the tracker's example into `~/.config/bowerbird-local/config/indexers/`. An Indexer whose file is missing shows `ignored` and Bowerbird starts without it.
 
-| Tracker | Example | Secret files |
+| Tracker | Secret files | Example |
 |---|---|---|
-| Tracker One | [`indexers/tracker_one.yaml.example`](indexers/tracker_one.yaml.example) | `tracker_one.api_key`, `.authkey`, `.torrent_pass` |
-| Tracker Two | [`indexers/tracker_two.yaml.example`](indexers/tracker_two.yaml.example) | `tracker_two.username`, `.password`; or `tracker_two.cookie` |
-| Tracker Three | [`indexers/tracker_three.yaml.example`](indexers/tracker_three.yaml.example) | `tracker_three.username`, `.password` |
+| Tracker One | `tracker_one.api_key` | [`indexers/tracker_one.yaml.example`](indexers/tracker_one.yaml.example) |
+| Tracker Two | `tracker_two.username`, `.password`; or `tracker_two.cookie` | [`indexers/tracker_two.yaml.example`](indexers/tracker_two.yaml.example) |
+| Tracker Three | `tracker_three.username`, `.password` | [`indexers/tracker_three.yaml.example`](indexers/tracker_three.yaml.example) |
 
 Prowlarr and Bowerbird behind one public address count together against a tracker's limits.

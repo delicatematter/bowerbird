@@ -108,12 +108,17 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
 
-/** Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item, `state` beside one that loads. */
+/**
+ * Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item, `state` beside one that
+ * loads. `shows` picks an item's fields by its values; `inForce` is what an unset field holds.
+ */
 export function ConfigKind(props: {
   kind: string;
   seeds?: Seed[];
   extra?: (id: string) => ReactNode;
   state?: (id: string) => ReactNode;
+  shows?: (item: unknown, field: Field) => boolean;
+  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
   const { kind } = props;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
@@ -164,6 +169,8 @@ export function ConfigKind(props: {
           open={ids.length === 1}
           extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
           state={onDisk.get(id)?.errors.length === 0 ? props.state?.(id) : undefined}
+          shows={props.shows}
+          inForce={props.inForce}
         />
       ))}
       <div className="toolbar add-item">
@@ -217,8 +224,10 @@ function ItemPanel(props: {
   seed?: Seed;
   extra?: ReactNode;
   state?: ReactNode;
+  shows?: (item: unknown, field: Field) => boolean;
+  inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
-  const { kind, id, fields, file, seed } = props;
+  const { kind, id, fields, file, seed, shows, inForce } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -226,11 +235,15 @@ function ItemPanel(props: {
   const item = drafted ? drafted.item : original;
   const removed = drafted !== undefined && drafted.item === null;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
+  // A hidden field draws no error of its own, so its error goes with the item's.
+  const shown = shows ? fields.filter((field) => shows(item, field)) : fields;
   const access: Access = {
     read: (key) => ({ value: at(item, key), original: at(original, key) }),
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
     pinned: (key) => at(item, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
+    shows: shows && ((field) => shows(item, field)),
+    inForce: inForce && ((field) => inForce(id, item, field)),
   };
   const remove = () => {
     // A new item is only dropped: null against null leaves no draft.
@@ -280,7 +293,7 @@ function ItemPanel(props: {
         </ul>
       )}
       {errors
-        .filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
+        .filter((error) => !shown.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
         .map((error, index) => (
           <p key={index} className="field-error">
             {error.field && <code>{error.field}</code>} {error.message}

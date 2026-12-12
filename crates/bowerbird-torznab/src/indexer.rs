@@ -38,12 +38,12 @@ pub struct Indexer {
     /// The script sees only markers for them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access: BTreeMap<String, Secret>,
-    /// Prowlarr's API key (Settings > General), e.g. `{env: PROWLARR_API_KEY}`. Unset for
-    /// an Indexer that needs none.
+    /// Torznab: Prowlarr's API key (Settings > General), e.g. `{env: PROWLARR_API_KEY}`.
+    /// Unset for an Indexer that needs none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<Secret>,
-    /// The Indexer's own category numbers to Newznab ones, e.g. `100001: 2040`. Applied to
-    /// every Release it returns.
+    /// Torznab: the Indexer's own category numbers to Newznab ones, e.g. `100001: 2040`.
+    /// Applied to every Release it returns.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub categories: BTreeMap<u32, u32>,
     /// At most this many pages per search.
@@ -119,6 +119,12 @@ impl ConfigKind for Indexer {
                     errors.push(ValidationError::new(
                         "api_key",
                         "a script's key goes in access, under the name the script uses",
+                    ));
+                }
+                if !self.categories.is_empty() {
+                    errors.push(ValidationError::new(
+                        "categories",
+                        "needs protocol: torznab; a script maps its site's categories itself",
                     ));
                 }
             }
