@@ -57,9 +57,6 @@ pub enum StoreError {
     Conflict(String),
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
-    /// A Backup's file cannot be used: unreadable, damaged, or from a newer binary.
-    #[error("{0}")]
-    BadBackup(String),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -84,7 +81,6 @@ impl From<StoreError> for OperationError {
         match error {
             StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
             StoreError::Conflict(_) => Self::new(ErrorKind::Conflict, error.to_string()),
-            StoreError::BadBackup(_) => Self::new(ErrorKind::InvalidInput, error.to_string()),
             StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
                 .with_hint("check the store path in settings and that it is writable"),
             StoreError::NewerMigrations { .. } => {
@@ -135,14 +131,6 @@ impl Store {
 
     pub fn path(&self) -> &Path {
         &self.inner.settings.path
-    }
-
-    /// Every area this binary migrates, with the newest migration it knows.
-    pub fn known_migrations(&self) -> Vec<(&'static str, u32)> {
-        std::iter::once(&MIGRATIONS)
-            .chain(self.inner.migrations)
-            .map(|area| (area.area, area.steps.len() as u32))
-            .collect()
     }
 
     /// A call panicked holding the connection; every later call fails until a restart.

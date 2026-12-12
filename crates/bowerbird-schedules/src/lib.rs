@@ -15,5 +15,8 @@ pub use schedules::{Outcome, Run, Schedule, ScheduleRun, Schedules, SchedulesErr
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "schedules",
-    steps: &[include_str!("../migrations/0001_schedule.sql")],
+    steps: &[
+        include_str!("../migrations/0001_schedule.sql"),
+        include_str!("../migrations/0002_drop_backup_schedule.sql"),
+    ],
 };

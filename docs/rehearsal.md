@@ -93,6 +93,8 @@ The CI guard runs 100 films and 20 shows: a scan within 10 s and a page of `titl
 
 The same catalogue and tree, shadow mode on, run through [shadow-run.md](shadow-run.md)'s steps (Config through the API, scan, details, Takeover, a Backup, one Want live), then left for a week on the [Playground clock](architecture/vocabulary.md) at 168 (a week in an hour) against the Torznab Stub's week Feed (`/week/api`: every ten minutes a near-identical Release, a better one, an episode just out, or the usual entry; down for hour 50). Real intervals throughout: Feed every 15 minutes, comb 4 an hour, scans every 6 hours, a Backup a day; Retention at 2 days and `backups.keep: 3` so both prune within the week. Seed 1, release build, 2026-12-12. Bowerbird was killed and restarted twice: mid-download of the live Want (hour 10) and at hour 96.
 
+Backups were removed after this run (#390); the soak no longer takes them.
+
 | Hour | Memory | Database (+WAL) | Jobs shadowed / failed | Shadowed repeats | `would_take_list` | Events | Torznab calls | Backups |
 |---|---|---|---|---|---|---|---|---|
 | 24 | 67 MB | 12.8 + 4.1 MB | 417 / 9 | 0 | 417, 4.1 TB | 729 | 4,160 | 2 |
@@ -150,4 +152,4 @@ node playground/rehearsal/soak.mjs setup --dir $D --clock $CLOCK  # --trouble pi
 node playground/rehearsal/soak.mjs sample --dir $D --clock $CLOCK --hours 180
 ```
 
-`sample` appends a line per simulated hour to `$D/samples.jsonl`: memory, rows and bytes per table, log lines by level and message, calls per Stub, Jobs by state and shadowed repeats, Events by kind, open Warnings by kind, `would_take_list` totals, Backups, Feeds and `/metrics`. Restart Bowerbird with the same `--playground-clock`, writing its new pid to `$D/pid`; time carries on. `--feed-seconds` is on the Playground clock; download times are real.
+`sample` appends a line per simulated hour to `$D/samples.jsonl`: memory, rows and bytes per table, log lines by level and message, calls per Stub, Jobs by state and shadowed repeats, Events by kind, open Warnings by kind, `would_take_list` totals, Feeds and `/metrics`. Restart Bowerbird with the same `--playground-clock`, writing its new pid to `$D/pid`; time carries on. `--feed-seconds` is on the Playground clock; download times are real.

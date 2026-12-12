@@ -16,7 +16,6 @@ A library may have no backup. Every way Bowerbird deletes, overwrites or renames
 | Probe: `placement::probe` | `serve` at startup, on a Library Config change, every ten minutes while a Root fails or is read-only | `.bowerbird-probe-<pid>-<n>` in the Root | created with `create_new`; removed through `confined`; a crash's leftovers removed only by that exact shape; nothing written on a read-only mount | `placer` `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers`; `stubs_flow` `in_shadow_mode_with_no_live_want_nothing_under_a_root_changes` |
 | A placement's placing file: `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>` | each Placement, `place_file`'s under a fresh job id; the Placer first removes one of the same Job left there | that file | `confined` to the destination's folder; the name holds the Job's id, unique to this database, and the Job placing now is the only one using it | `placer` `placing_again_replaces_only_its_own_leftover`; `file_safety.rs` `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else` |
 | Placing files a crash left: `Engine::remove_placing_leftovers` | the Job worker's start, before it places anything | paths in table `placing` | `confined` to the file's folder; only a file (not a folder) whose name is the recorded id's placing name; the row is written before the file and dropped once it is gone | `a_restart_removes_what_a_crash_left_while_placing_and_nothing_else`, `a_place_file_leftover_is_removed_at_restart` |
-| Backups: `Backups::remove`, `write` | `backup_remove`, retention, `backup_create` | folders in `backups.dir` named like a Backup | `confined`; only names `list` returns | `store/src/backup.rs` tests |
 | Caches: `FileCache` `put`, `remove`, `sweep`, `clear` | every cached fetch, and the worker's sweep | files in the cache folder | `confined`; only names the cache gives (64 hex digits, `.tmp-`), so a cache set to any other folder deletes nothing there | `cache/src/file_cache.rs` tests |
 | Config writes: `write_atomically`, item removal | `config_apply` | `<config>/<kind>/<id>.yaml` | `confined`; ids are validated names | `config/src/config.rs` tests |
 | The qBittorrent Stub deleting its payload | stubs only, not the product | the Stub's own files | | |
@@ -66,7 +65,7 @@ Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there
 
 | Pair | Decision | Why |
 |---|---|---|
-| A Root and `config.dir`, `engine.workspace_dir`, `backups.dir`, `cache.dir` or `store.path`, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace or pruning a backup would delete Library files |
+| A Root and `config.dir`, `engine.workspace_dir`, `cache.dir` or `store.path`, either inside the other | refused | a scan would adopt Workspace files, and clearing a Workspace would delete Library files |
 | A Root that holds `paths.data_dir` | refused | it holds all of the above |
 | A Root inside `paths.data_dir`, beside those folders | allowed | nothing removes anything in the Data dir itself, only in the folders checked above |
 | A Root inside or equal to another Root | refused | the outer Root's scan adopts the inner's files a second time, under another path |

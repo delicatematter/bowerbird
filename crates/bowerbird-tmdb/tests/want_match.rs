@@ -83,18 +83,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::fake::want_add_profiles();
-    let backups = bowerbird_store::Backups::new(
-        &bowerbird_store::BackupSettings::default(),
-        store.clone(),
-        bus.clone(),
-        dir.path().join("config"),
-    );
     bowerbird_store::register(
         &mut registry,
         &store,
         &bus,
         &profiles,
-        &backups,
         bowerbird_store::WantView {
             shadow: true,
             ..Default::default()

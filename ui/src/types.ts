@@ -21,20 +21,6 @@ export type AttemptFile = {
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
-export type Backup = {
-  /** RFC 3339, UTC. */
-  created_at: string;
-  name: BackupName;
-  /** The database and Config files together. */
-  size_bytes: number;
-};
-
-/**
- * A Backup's folder name: `2026-12-12T101500Z-schema9`, when it was made and the
- * database's schema version. One path component, so it never leaves `backups.dir`.
- */
-export type BackupName = string;
-
 /**
  * The Release that came closest: the right film, meeting the best Level, else of the
  * highest resolution, then the largest.
@@ -735,22 +721,6 @@ export type LoggedEvent = {
   name: "sink_failing";
   reason: string;
 } | {
-  /** The Backup's folder name, as `backup_list` shows it. */
-  backup: string;
-  /** The Caller, as `Caller` displays; none when the `backup` Schedule made it. */
-  by: string | null;
-  name: "backup_created";
-  size_bytes: number;
-} | {
-  name: "backup_failed";
-  reason: string;
-} | {
-  /** The Backup's folder name, as `backup_list` shows it. */
-  backup: string;
-  /** The Caller; none when `backups.keep` let it go. */
-  by: string | null;
-  name: "backup_removed";
-} | {
   events: number;
   jobs: number;
   name: "history_pruned";
@@ -1332,8 +1302,8 @@ export type Schedule = {
 /** A Schedule's id, `schedule_` and 17 letters or digits. */
 export type ScheduleId = string;
 
-/** One of the six built-in Schedules. */
-export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "backup" | "retention";
+/** One of the five built-in Schedules. */
+export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "retention";
 
 export type ScheduleRun = {
   /** The Caller of `schedule_run`; absent when it ran on time. */
@@ -2033,24 +2003,6 @@ export type WouldTakeSummary = {
 export type WouldTakeTotal = {
   bytes: number;
   jobs: number;
-};
-
-export type BackupCreateOutput = {
-  backup: Backup;
-  duration_ms: number;
-};
-
-export type BackupListOutput = {
-  /** Newest first. */
-  backups: Backup[];
-};
-
-export type BackupRemoveOutput = {
-  /** RFC 3339, UTC. */
-  created_at: string;
-  name: BackupName;
-  /** The database and Config files together. */
-  size_bytes: number;
 };
 
 export type CacheClearOutput = {
@@ -2985,15 +2937,6 @@ export type WouldTakeListOutput = {
   shadow: boolean;
   /** Across every page. */
   total: number;
-};
-
-export type BackupCreateInput = Record<string, never>;
-
-export type BackupListInput = Record<string, never>;
-
-export type BackupRemoveInput = {
-  /** As backup_list names it. */
-  name: BackupName;
 };
 
 export type CacheClearInput = {

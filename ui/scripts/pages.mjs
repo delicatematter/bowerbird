@@ -37,7 +37,6 @@ const PAGES = [
   "/settings/metadata",
   "/settings/account",
   "/settings/connections",
-  "/settings/backups",
   "/settings/takeover",
   "/settings/warnings",
   "/settings/advanced",

@@ -14,7 +14,10 @@ use crate::sink::{Sink, SinkName};
 
 pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations {
     area: "events",
-    steps: &[include_str!("../migrations/0001_sink_cursor.sql")],
+    steps: &[
+        include_str!("../migrations/0001_sink_cursor.sql"),
+        include_str!("../migrations/0002_drop_backup_events.sql"),
+    ],
 };
 
 pub(crate) const BATCH: u32 = 100;

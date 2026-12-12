@@ -1,9 +1,9 @@
 # Schedules
 
-### Six built-in Schedules; the Engine's pacing is not one
-**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `backup`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Root probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Indexer rate limits stay inside the Engine.
+### Five built-in Schedules; the Engine's pacing is not one
+**Chose:** a Schedule is work a person would time, switch off or run now: `feed_poll`, `missing_search`, `library_scan`, `title_refresh`, `retention`. The list is fixed (`BUILT_IN` in bowerbird-schedules); nobody adds one. The worker round, Root probes, adopted and pending-Want matching with their back-off, the comb's rate and catch-up, seeding ends, sink and download-client polls, and Indexer rate limits stay inside the Engine.
 **Over:** every timer loop a Schedule, or a cron-like list anyone can add to.
-**Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. The six are each one job with a clear result to show (`outcome`), and each replaced a setting that already said how often.
+**Because:** the Engine's loops pace each other and back off on failure; a person retiming them could only break that. The five are each one job with a clear result to show (`outcome`), and each replaced a setting that already said how often.
 **Revisit if:** an Engine loop gets a "run now" ask; give it a Schedule rather than a setting.
 
 ### One `feed_poll` for every Indexer; an Indexer's own interval is a floor
@@ -17,7 +17,7 @@
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 
 ### Kept in the store; defaults from settings
-**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`, overridden by `schedules.defaults.<name>` (`on`, `when`) in settings. `schedule_set` changes it at once, no restart. The old interval settings (`indexers.feed_interval_minutes`, `indexers.search_interval_hours`, `engine.refresh_interval_hours`, `engine.ended_refresh_interval_hours`, `backups.every_hours`, Library `scan_interval_hours`) are refused at load with a message naming the Schedule (`SettingsSection::MOVED`, `ConfigKind::MOVED`).
+**Chose:** each Schedule's on/off, `when` and next run are rows in the database (`schedule`), with its last 10 runs (`schedule_run`). A row missing at start is seeded from `BUILT_IN`, overridden by `schedules.defaults.<name>` (`on`, `when`) in settings. `schedule_set` changes it at once, no restart. The old interval settings (`indexers.feed_interval_minutes`, `indexers.search_interval_hours`, `engine.refresh_interval_hours`, `engine.ended_refresh_interval_hours`, Library `scan_interval_hours`) are refused at load with a message naming the Schedule (`SettingsSection::MOVED`, `ConfigKind::MOVED`).
 **Over:** Schedules as Config items, or as settings read every start.
 **Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds: changing it later moves nothing already stored, so a test or playground setup sets it before first start.
 **Revisit if:** operators want Schedules in Git; then a Config kind, with `schedule_set` writing it.
@@ -25,7 +25,7 @@
 ### A fixed UTC offset, no time zone database
 **Chose:** `daily` and `weekly` times are read at `schedules.utc_offset` (`+HH:MM`, default `+00:00`). No daylight saving.
 **Over:** IANA zones through `chrono-tz` or the system's zoneinfo.
-**Because:** the container has no zoneinfo, and a zone database is a dependency to keep current for one hour twice a year. A backup at 03:00 that drifts to 04:00 in summer harms nothing.
+**Because:** the container has no zoneinfo, and a zone database is a dependency to keep current for one hour twice a year. A daily run at 03:00 that drifts to 04:00 in summer harms nothing.
 **Revisit if:** someone times something where the hour matters.
 
 ### No overlap, one catch-up, run now regardless

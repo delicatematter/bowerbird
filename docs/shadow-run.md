@@ -12,7 +12,7 @@ With `engine.shadow: true` (the default, see [Shadow mode](architecture/vocabula
 
 | Where | What |
 |---|---|
-| `paths.data_dir` | `bowerbird.db` (with `-wal`, `-shm`), `cache/`, `backups/` (one per `backup` Schedule run, newest `backups.keep` kept), `config/` (only through `config_apply`). `workspaces/` stays empty. |
+| `paths.data_dir` | `bowerbird.db` (with `-wal`, `-shm`), `cache/`, `config/` (only through `config_apply`). `workspaces/` stays empty. |
 | Each Root | The [Probe](architecture/vocabulary.md#placement) writes, copies and deletes a small `.probe.bowerbird-*` file. A read-only Root is logged once at info (`a Root is read-only`) and probed again every ten minutes; nothing else is affected. A Root's folder is created only when it is missing, its parent exists and it never held a file. Scans never write. |
 | Indexers (Prowlarr) | Searches and Feed polls, under each Indexer's rate limit. Torrent files are never fetched. |
 | TMDB | Lookups, cached. |
@@ -33,12 +33,12 @@ Two things write anyway, shadow mode or not:
 
 | Mount | Access | Why |
 |---|---|---|
-| `/data` (`paths.data_dir`) | read-write, Bowerbird's alone | State. Back it up with `backup_create`, not by copying a live database. |
+| `/data` (`paths.data_dir`) | read-write, Bowerbird's alone | State. Back it up with Bowerbird stopped, or from a filesystem snapshot ([store.md](architecture/store.md#no-backups-of-its-own)). |
 | Existing library folders | **read-only** | Scans only read. A read-only mount proves nothing can be written there. |
 | One empty folder, e.g. `/library/bowerbird` | read-write | The `default_root`, where a live Want's new film lands. Use the same filesystem as the downloads so placing can share blocks or hardlink. |
 | qBittorrent's download folder | read-write, at the path `path_mappings` maps to | Only a live Want reads from it and, with `downloads.after_placing` set to remove, deletes from it. |
 
-Keep the library folders apart from `/data` and from each other: Config refuses a Root that holds `/data` or lies in its `config/`, `cache/`, `backups/` or `workspaces/`, and two Roots where one is inside the other.
+Keep the library folders apart from `/data` and from each other: Config refuses a Root that holds `/data` or lies in its `config/`, `cache/` or `workspaces/`, and two Roots where one is inside the other.
 
 The published image (`ghcr.io/delicatematter/bowerbird:main`) runs as uid 65534: the library must be readable by it.
 
@@ -70,7 +70,6 @@ Examples below are MCP tool calls: the operation and its arguments.
 | 8 | Answer what needs a pick: pass a candidate's `tmdb_id`. A `not_found` Title stays as it is, unmatched and never upgraded; give it the right id if you know one. | `title_refresh {"title_id": "title_…", "tmdb_id": 2316}` |
 | 9 | Preview the takeover. It names every Radarr and Sonarr quality profile that has no Profile; map them all, or give a default. | `takeover {"plan": true, "profiles": {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}, "default_profile": "any"}` |
 | 10 | Apply it. Wants are searched at the worker's pace; a second run reports `unchanged`. | `takeover {"profiles": {…}, "default_profile": "any"}` |
-| 11 | Take a first Backup. | `backup_create` |
 
 What a Takeover does item by item is in [takeover.md](architecture/takeover.md). A Profile on a file whose name carries no quality (`Heat (1995).mkv`) upgrades nothing: Decide never replaces a file that meets no Level ([rules.md](architecture/rules.md)).
 
@@ -87,7 +86,7 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 | | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. Shadowed Jobs then level off: a Part whose shadowed choice meets its Profile is not combed again, so after the first days only new episodes and better Releases add any. Both counters restart with the process. |
 | | `warning_list` | Only `file_gone` for files you really deleted. A `scan_refused` means a Root looked unmounted or lost too many files, and nothing in it changed: the On disk page says what to do. |
 | After a week | Page through `would_take_list` and compare each choice with what Sonarr and Radarr grabbed for the same item (their History). | Same or better choices; anything worse is a Profile to change (`profile_check`, `release_explain`). |
-| | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds`, `backup_list` | 0; under a minute; a Backup a day, the oldest let go past `backups.keep`. No `still_wanted` yet: it asks only once a Want and its Part have both waited `wants.ask_after_days` (180). |
+| | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds` | 0; under a minute. No `still_wanted` yet: it asks only once a Want and its Part have both waited `wants.ask_after_days` (180). |
 
 Every metric: [metrics.md](metrics.md).
 
@@ -103,10 +102,6 @@ Pick a film that is **not** on disk and that Radarr does not have (or unmonitor 
 ## Stop the shadow run
 
 Stop Bowerbird. Nothing in the library, Sonarr, Radarr or qBittorrent needs undoing. What is left: `/data`, the films live Wants placed in the `default_root`, and their torrents in qBittorrent's `bowerbird` category. Delete any of them by hand, or keep `/data` to resume later.
-
-## Restore a Backup
-
-[restore.md](restore.md). On the host: `bowerbird backup-check <backups.dir>/<name>` (the `name` from `backup_create` or `backup_list`). It is CLI only, as is the restore itself: stop, replace `bowerbird.db` and `config/`, start. Tokens are in the database and come back with it.
 
 ## Cutover beside Sonarr and Radarr
 
@@ -138,7 +133,7 @@ Sonarr and Radarr keep monitoring, grabbing, importing and upgrading as before. 
 | Everything is unmonitored there, or Sonarr and Radarr are stopped. | Their Movies and Series pages; or their containers down. |
 | The Adopted Profile is decided: what the library already holds gets this Profile at the next scan and is upgraded by it; unset, nothing adopted is upgraded. | `config_get {"kind": "library", "id": "library"}`, `adopted_profile` |
 | The `default_root` is where new films and shows should go, and the Roots are mounted read-write. | `root_list`: no `probe.error`. |
-| A Backup was taken. | `backup_create`, then `backup-check` |
+| `/data` was backed up. | A copy taken with Bowerbird stopped, or a filesystem snapshot. |
 
 ### Turn shadow mode off
 

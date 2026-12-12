@@ -3,7 +3,7 @@
 ### Each area brings its own Migrations
 **Chose:** a crate with tables exports a `Migrations` (area name plus embedded SQL steps); the binary lists them in `Store::new`; `migration_version` keeps one version per area.
 **Over:** one shared migrations directory, or one global `user_version`.
-**Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier.
+**Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier. One exception: events migration 0002 deletes from the store's `event` table, because a Sink's cursor has to move in the same step.
 **Revisit if:** areas need to migrate each other's tables.
 
 ### One connection behind a mutex, on the blocking pool
@@ -23,17 +23,6 @@
 **Over:** a convention, or dropping the delete trigger for Retention.
 **Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `events.keep_days`) can still delete.
 
-### Backups copy with `VACUUM INTO` on their own connection
-**Chose:** a read-only second connection runs `VACUUM INTO`; the copy is switched to rollback journal, and the Config directory is copied beside it into one folder, written hidden and renamed when done.
-**Over:** the store's connection, the online backup API, or copying files.
-**Because:** the image has no shell or sqlite3, and a file copy of a WAL database loses commits. On the store's connection the copy would hold the lock and stall Jobs; its own connection reads one snapshot while writes go on. One folder restores the whole state.
-**Revisit if:** the database grows large enough that a full copy per day hurts; then the online backup API in steps.
-
-### Restore is by hand
-**Chose:** stop, put the files in place, start; `backup-check` is a CLI command rather than an operation, so it can read any path.
-**Over:** a `backup_restore` operation.
-**Because:** swapping the database under a running process needs every handle reopened and the worker stopped, which is a lot of code for a rare act. An operation that reads arbitrary paths would let a caller probe the filesystem.
-
 ### Retention reads other areas' tables
 **Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly.
 **Over:** each area pruning its own tables.
@@ -47,9 +36,15 @@
 **Revisit if:** another area writes `placing`; then the table moves to the store.
 
 ### Housekeeping runs apart from the Engine
-**Chose:** `Housekeeping::back_up` and `prune`, run by the `backup` and `retention` Schedules ([schedules.md](schedules.md)) in their own tasks.
+**Chose:** `Housekeeping::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
 **Over:** a step in the Engine's worker.
-**Because:** a Backup or a long prune never holds up Jobs, and Backups need the Config directory, which the Engine does not know.
+**Because:** a long prune never holds up Jobs.
+
+### No Backups of its own
+**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up `paths.data_dir`. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm` (at `store.path`) and the Config directory (`config.dir`, default `config/`); `cache/` and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant. `settings.yaml` and the secrets it references live with the deployment.
+**Over:** a `backup` Schedule and operations (#390 removed them).
+**Because:** not core, and the machine's own backup covers it. A copy of the live database, or of its three files at different moments, can be torn. An old `backups.dir` folder (default `backups/` in `paths.data_dir`) is safe to delete.
+**Revisit if:** an operator runs Bowerbird where nothing backs up the disk.
 
 ### Want operations live in the store crate
 **Chose:** `want_add`, `want_list` and `want_get` sit in `bowerbird-store` next to the Want tables.

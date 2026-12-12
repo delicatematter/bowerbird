@@ -97,14 +97,12 @@ async function setup() {
     await sleep(1000);
   }
   log("details", { matched: out.adopted_matched, waiting: out.adopted_waiting, needs_pick: out.total });
-  // Steps 9 to 11.
+  // Steps 9 and 10.
   const takeover = { default_profile: "any", profiles: { "HD-1080p": "1080p", "Ultra-HD": "4k-preferred" } };
   const planned = await call("takeover", { ...takeover, plan: true });
   log("takeover_plan", { total: planned.total, counts: planned.counts });
   const applied = await call("takeover", takeover);
   log("takeover_apply", { total: applied.total, counts: applied.counts });
-  const backup = await call("backup_create");
-  log("backup_create", { name: backup.backup?.name ?? backup.name });
   await live();
 }
 
@@ -204,7 +202,7 @@ function jobs() {
 
 async function metrics() {
   const text = await (await fetch(`${opts.url}/metrics`)).text();
-  const wanted = /^bowerbird_(jobs_finished_total|feed_releases_matched_total|parts|indexer_failing|feed_poll_failing|indexer_last_read_age_seconds|sink_behind_seconds|adopted_titles|library_scan_files|backups?_\w+|events?_\w+|wants?\w*|warnings?\w*)/;
+  const wanted = /^bowerbird_(jobs_finished_total|feed_releases_matched_total|parts|indexer_failing|feed_poll_failing|indexer_last_read_age_seconds|sink_behind_seconds|adopted_titles|library_scan_files|events?_\w+|wants?\w*|warnings?\w*)/;
   const values = {};
   for (const line of text.split("\n")) {
     if (line.startsWith("#") || !wanted.test(line)) continue;
@@ -235,7 +233,6 @@ async function sample() {
       const wouldTake = await call("would_take_list", { limit: 1 });
       line.would_take = { total: wouldTake.total, bytes: wouldTake.bytes, by_level: wouldTake.by_level, by_indexer: wouldTake.by_indexer };
       line.wants = (await call("want_list", { limit: 1 })).total;
-      line.backups = (await call("backup_list")).backups.map((b) => b.name);
       line.feed = (await call("feed_list")).feeds;
       line.metrics = await metrics();
     } catch (error) {

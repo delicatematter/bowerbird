@@ -143,11 +143,6 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     let now = date::now_seconds();
     h.schedules.run_due_at(now).await.unwrap();
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
-    assert_eq!(
-        h.runs_of(ScheduleName::Backup),
-        0,
-        "a time of day waits for it"
-    );
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     assert_eq!(scan.runs.len(), 1);
     assert_eq!(scan.runs[0].outcome.as_deref(), Some("done"));

@@ -11,14 +11,13 @@ use serde::{Deserialize, Serialize};
 use crate::text_enum;
 
 text_enum! {
-    /// One of the six built-in Schedules.
+    /// One of the five built-in Schedules.
     #[derive(PartialOrd, Ord)]
     pub enum ScheduleName ("schedule") {
         FeedPoll = "feed_poll",
         MissingSearch = "missing_search",
         LibraryScan = "library_scan",
         TitleRefresh = "title_refresh",
-        Backup = "backup",
         Retention = "retention",
     }
 }

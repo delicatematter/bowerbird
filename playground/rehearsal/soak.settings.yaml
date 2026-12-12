@@ -35,5 +35,3 @@ events:
   keep_days: 2
 jobs:
   keep_days: 2
-backups:
-  keep: 3

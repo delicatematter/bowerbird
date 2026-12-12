@@ -27,7 +27,6 @@ import {
   jobTone,
   partNumbers,
   scanWords,
-  sizeLabel,
   timeLabel,
   warningAnswerLabel,
   whenLabel,
@@ -358,20 +357,6 @@ function describe(event: LoggedEvent) {
       return (
         <>
           <b>{configItemWords(event.kind, event.id)}</b> failing: {event.reason}
-        </>
-      );
-    case "backup_created":
-      return (
-        <>
-          {event.by ?? "The schedule"} made backup <b>{event.backup}</b> ({sizeLabel(event.size_bytes)})
-        </>
-      );
-    case "backup_failed":
-      return <>The scheduled backup failed: {event.reason}</>;
-    case "backup_removed":
-      return (
-        <>
-          {event.by ?? "The schedule"} removed backup <b>{event.backup}</b>
         </>
       );
     case "history_pruned":

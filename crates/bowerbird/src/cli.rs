@@ -19,8 +19,6 @@ use crate::serve::ServeSettings;
 
 const SERVE: &str = "serve";
 const MCP: &str = "mcp";
-const BACKUP_CHECK: &str = "backup-check";
-const PATH: &str = "path";
 const JSON: &str = "json";
 const SERVER: &str = "server";
 const SETTINGS: &str = "settings";
@@ -32,7 +30,7 @@ const PLAYGROUND_CLOCK: &str = "playground-clock";
 const TOKEN_ENV: &str = "BOWERBIRD_TOKEN";
 /// Flags every operation subcommand already has, so no input property may become one.
 const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];
-const RESERVED_SUBCOMMANDS: [&str; 4] = ["help", SERVE, MCP, BACKUP_CHECK];
+const RESERVED_SUBCOMMANDS: [&str; 3] = ["help", SERVE, MCP];
 const RESERVED_ENV: [&str; 3] = [SETTINGS_ENV, SERVER_ENV, TOKEN_ENV];
 const SERVER_ENV: &str = "BOWERBIRD_SERVER";
 
@@ -111,18 +109,6 @@ pub async fn run() -> anyhow::Result<()> {
         MCP => Ok(bowerbird_mcp::McpServer::new(registry)
             .serve_stdio()
             .await?),
-        BACKUP_CHECK => {
-            let path = sub
-                .get_one::<PathBuf>(PATH)
-                .cloned()
-                .context("a path is required")?;
-            let known = store.known_migrations();
-            let checked =
-                tokio::task::spawn_blocking(move || bowerbird_store::backup::check(&path, &known))
-                    .await??;
-            println!("{}", serde_json::to_string_pretty(&checked)?);
-            Ok(())
-        }
         operation => {
             let name = operation.replace('-', "_");
             let spec = registry
@@ -267,20 +253,7 @@ fn command(registry: &Registry) -> anyhow::Result<Command> {
                         .help("Playground only: time runs RATE times real time from SINCE (Unix seconds), SQL's included; give the Stubs the same"),
                 ),
         )
-        .subcommand(Command::new(MCP).about("Serve MCP over stdio"))
-        .subcommand(
-            Command::new(BACKUP_CHECK)
-                .about(
-                    "Check a Backup before restoring it: opens it read-only, checks its \
-                     integrity and that this binary can run its schema, and counts what it holds",
-                )
-                .arg(
-                    Arg::new(PATH)
-                        .required(true)
-                        .value_parser(clap::value_parser!(PathBuf))
-                        .help("A Backup's folder, or its bowerbird.db"),
-                ),
-        );
+        .subcommand(Command::new(MCP).about("Serve MCP over stdio"));
     for spec in registry.iter() {
         command = command.subcommand(operation_command(spec)?);
     }
@@ -477,7 +450,7 @@ mod tests {
         assert_eq!(parse(&on_serve).unwrap(), Some(2.0));
         let spaced = ["bowerbird", "serve", "--playground-clock", "3@0"];
         assert_eq!(parse(&spaced).unwrap(), Some(3.0));
-        let elsewhere = ["bowerbird", "backup-check", "--playground-clock=2@0", "x"];
+        let elsewhere = ["bowerbird", "mcp", "--playground-clock=2@0", "x"];
         assert_eq!(parse(&elsewhere).unwrap(), None);
         let longer = ["bowerbird", "serve", "--playground-clockX"];
         assert_eq!(parse(&longer).unwrap(), None);

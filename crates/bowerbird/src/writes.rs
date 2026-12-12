@@ -45,8 +45,6 @@ const WRITES: &[(&str, &str)] = &[
         "schedule_run",
         "event schedule_ran when the run ends, unless it did nothing; nudge schedule",
     ),
-    ("backup_create", "event backup_created"),
-    ("backup_remove", "event backup_removed"),
     (
         "takeover",
         "event takeover_applied, once per run, naming the Titles and Wants it changed",

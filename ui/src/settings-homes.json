@@ -36,7 +36,6 @@
   "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth", "serve.mcp_allowed_hosts"], "config": [] },
   "connections": { "settings": [], "config": ["jellyfin_sink", "webhook", "webhook_sink"] },
-  "backups": { "settings": ["backups"], "config": [] },
   "takeover": { "settings": ["takeover"], "config": [] },
   "warnings": { "settings": ["wants.ask_after_days"], "config": [] },
   "advanced": {

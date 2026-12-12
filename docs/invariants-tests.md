@@ -80,7 +80,7 @@ A change that moves one of these behaviours updates its row.
 | 9.2 | | `setup_first_then_sign_in`; `a_first_oidc_sign_in_adds_its_user_and_ends_setup`; `tokens_verify_until_removed` | also invariant 3 |
 | 9.3 | | none | No role exists to test |
 | 9.4 | | `an_agent_changes_config_through_operations_alone` | also 9.6 |
-| 9.5 | | `backups_follow_the_interval_and_the_oldest_go_past_keep`; `events_before_the_cutoff_go_unless_something_still_needs_them` | |
+| 9.5 | | `events_before_the_cutoff_go_unless_something_still_needs_them` | |
 | 9.6 | `Config::apply` (`bowerbird-config/src/config.rs`) | `apply_writes_records_and_notifies`; `an_agent_changes_config_through_operations_alone` | files not written |
 | 9.7 | `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact` | `an_indexer_key_in_a_link_query_stays_in_the_requests`; `an_indexer_passkey_in_a_link_path_stays_in_the_requests` | links left unmarked (#334) |
 | 10.1 | | `a_release_holds_the_parts_it_names` (case added) | unreleased Parts allowed in a pack |

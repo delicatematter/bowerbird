@@ -29,7 +29,7 @@ pub struct ScheduleList(Schedules);
 impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
     const DESCRIPTION: &'static str = "Every Schedule: the recurring work Bowerbird does by \
-        itself (feed_poll, missing_search, library_scan, title_refresh, backup, retention), \
+        itself (feed_poll, missing_search, library_scan, title_refresh, retention), \
         each with whether it is on, when it runs (every so many minutes, daily at a time, or \
         weekly on a day at a time, in schedules.utc_offset), its next run, whether it runs \
         now, and its last few runs with what each did.";

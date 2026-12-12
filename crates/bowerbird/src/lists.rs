@@ -9,7 +9,6 @@ use bowerbird_settings::Settings;
 use serde_json::Value;
 
 const UNPAGED: &[(&str, &str)] = &[
-    ("backup_list", "a folder per Backup: tens, not thousands"),
     ("cache_stats", "one per registered cache"),
     ("config_get", "one Config item"),
     ("config_list", "Config, written by a person"),

@@ -223,7 +223,6 @@ mod tests {
         OwnFolders::data_dir(data)
             .with("config.dir", data.join("config"))
             .with("engine.workspace_dir", data.join("workspaces"))
-            .with("backups.dir", data.join("backups"))
             .with("cache.dir", data.join("cache"))
             .with("store.path", data.join("bowerbird.db"))
     }
@@ -253,7 +252,6 @@ mod tests {
             ),
             (data.join("workspaces/x"), "is inside engine.workspace_dir"),
             (data.join("config/films"), "is inside config.dir"),
-            (data.join("backups"), "is the same folder as backups.dir"),
             (data.join("cache/a"), "is inside cache.dir"),
             (data.clone(), "holds paths.data_dir"),
             (base.clone(), "holds paths.data_dir"),

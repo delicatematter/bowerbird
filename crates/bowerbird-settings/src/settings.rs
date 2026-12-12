@@ -16,6 +16,12 @@ use crate::PathsSettings;
 pub const DEFAULT_FILE: &str = "settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
+/// Sections Bowerbird no longer has, with the message to refuse each.
+const REMOVED: &[(&str, &str)] = &[(
+    "backups",
+    "Backups were removed; back up paths.data_dir with Bowerbird stopped, or from a \
+     filesystem snapshot, and delete this section",
+)];
 
 /// One crate's part of the settings, under its own top-level key.
 ///
@@ -257,6 +263,13 @@ impl Settings {
             .keys()
             .chain(self.overrides.iter().map(|o| &o.path[0]));
         for key in given {
+            if let Some((_, removed)) = REMOVED.iter().find(|(name, _)| name == key) {
+                return Err(SettingsError::Invalid {
+                    key: key.clone(),
+                    origin: self.origin_of(key),
+                    message: (*removed).to_owned(),
+                });
+            }
             if !self.claimed.contains_key(key.as_str()) {
                 let known: Vec<&str> = self.claimed.keys().copied().collect();
                 return Err(SettingsError::Invalid {
@@ -554,6 +567,11 @@ mod tests {
         s.section::<ServeSettings>().unwrap();
         let message = s.finish().unwrap_err().to_string();
         assert!(message.starts_with("store (from file s.yaml)"), "{message}");
+        let message = settings("backups:\n  keep: 3\n", &[], &[])
+            .finish()
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("Backups were removed"), "{message}");
     }
 
     #[test]

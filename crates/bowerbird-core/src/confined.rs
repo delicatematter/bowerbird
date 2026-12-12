@@ -1,4 +1,4 @@
-//! Deleting and renaming inside a folder of Bowerbird's own: a Workspace, the backups, a
+//! Deleting and renaming inside a folder of Bowerbird's own: a Workspace, a
 //! cache, the Config folder, a probe's file or a placing file. Library files go
 //! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
 #![allow(

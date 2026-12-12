@@ -81,24 +81,6 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
     );
     let h = housekeeping.clone();
     schedules.attach(
-        ScheduleName::Backup,
-        work(move |run: Run| {
-            let housekeeping = h.clone();
-            async move {
-                let made = housekeeping
-                    .back_up(run.started_at)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let mut said = format!("made {}", made.backup.name);
-                if !made.let_go.is_empty() {
-                    said.push_str(&format!(", let {} go", made.let_go.len()));
-                }
-                Ok(Outcome::did(said))
-            }
-        }),
-    );
-    let h = housekeeping.clone();
-    schedules.attach(
         ScheduleName::Retention,
         work(move |run: Run| {
             let housekeeping = h.clone();
@@ -216,12 +198,9 @@ mod tests {
             "1 adopted, 0 gone, 0 not recognised in 1 Root"
         );
         assert_eq!(outcome("title_refresh"), "0 followed shows due");
-        assert!(outcome("backup").starts_with("made "), "{outcomes:?}");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");
-        let backups = call(&registry, "backup_list", json!({})).await;
-        assert_eq!(backups["backups"].as_array().unwrap().len(), 1);
 
         let inside = json!({"root_id": "inside", "path": film});
         let refused = try_call(&registry, "root_add", inside).await.unwrap_err();
@@ -247,7 +226,6 @@ mod tests {
             ("indexers.feed_interval_minutes=5", "feed_poll"),
             ("indexers.search_interval_hours=5", "missing_search"),
             ("engine.refresh_interval_hours=5", "title_refresh"),
-            ("backups.every_hours=5", "backup"),
         ] {
             let settings = Settings::from_sources(None, [], &[flag.to_owned()]).unwrap();
             let Err(error) = crate::app(settings) else {

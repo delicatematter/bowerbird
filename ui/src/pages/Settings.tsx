@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
 import { MetadataNotice } from "../attribution";
-import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { useLoad } from "../common";
 import { Link } from "../router";
-import type { BackupListOutput, User, WarningListOutput } from "../types";
-import { sizeLabel } from "../words";
+import type { User, WarningListOutput } from "../types";
 import { Account } from "./Account";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
@@ -25,7 +24,6 @@ export const SETTINGS: Entry[] = [
   { page: "metadata", label: "Metadata" },
   { page: "account", label: "Sign-in and Tokens" },
   { page: "connections", label: "Connections" },
-  { page: "backups", label: "Backups" },
   { page: "schedules", label: "Schedules" },
   { page: "takeover", label: "Takeover" },
   { page: "warnings", label: "Warnings" },
@@ -152,12 +150,6 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
       );
     case "connections":
       return <Subpage page={page} title="Connections" />;
-    case "backups":
-      return (
-        <Subpage page={page} title="Backups">
-          <BackupList />
-        </Subpage>
-      );
     case "takeover":
       return <Subpage page={page} title="Takeover" />;
     case "warnings":
@@ -178,33 +170,3 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
       return <Subpage page={page} title="Advanced" />;
   }
 }
-
-function BackupList() {
-  const loaded = useLoad(
-    "backup_list",
-    () => call<BackupListOutput>("backup_list", {}),
-    (change) => change.kind === "event" && change.event.name.startsWith("backup_"),
-  );
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { backups } = loaded.value;
-  if (backups.length === 0) return <Empty title="No backup yet" />;
-  return (
-    <table className="list">
-      <tbody>
-        {backups.map((backup) => (
-          <tr key={backup.name}>
-            <td>
-              <code>{backup.name}</code>
-            </td>
-            <td className="muted">
-              <Ago at={backup.created_at} />
-            </td>
-            <td className="muted">{sizeLabel(backup.size_bytes)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-

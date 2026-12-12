@@ -2,7 +2,7 @@
 # Every secret is a reference: {env: NAME} or {file: PATH}, read at start.
 # `bowerbird settings-effective` shows what loaded and from where.
 paths:
-  data_dir: /data            # Bowerbird's own volume: database, cache, Backups, Config
+  data_dir: /data            # Bowerbird's own volume: database, cache, Config
 serve:
   listen: 0.0.0.0:7979
   mcp_allowed_hosts: [bowerbird:7979]   # Hosts other than loopback and auth.public_url's an agent reaches MCP by

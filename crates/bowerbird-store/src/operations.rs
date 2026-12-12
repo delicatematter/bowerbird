@@ -8,8 +8,6 @@ use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::backup::Backups;
-use crate::backup_operations;
 use crate::store::Store;
 use crate::{want, warning};
 
@@ -18,11 +16,9 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-    backups: &Backups,
     view: WantView,
     default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
-    backup_operations::register(registry, backups)?;
     registry
         .register(WantAdd {
             store: store.clone(),

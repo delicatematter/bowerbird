@@ -109,18 +109,11 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::fake::want_add_profiles();
-    let backups = bowerbird_store::Backups::new(
-        &bowerbird_store::BackupSettings::default(),
-        store.clone(),
-        bus.clone(),
-        dir.path().join("config"),
-    );
     bowerbird_store::register(
         &mut registry,
         &store,
         &bus,
         &profiles,
-        &backups,
         bowerbird_store::WantView {
             shadow: true,
             ..Default::default()

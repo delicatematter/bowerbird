@@ -25,7 +25,7 @@ use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
-use bowerbird_store::{Backups, Housekeeping, Store};
+use bowerbird_store::{Housekeeping, Store};
 
 /// The registry, and what `serve` runs beside it.
 struct App {
@@ -83,18 +83,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let config_settings: bowerbird_config::ConfigSettings = settings.section()?;
-    let backup_settings: bowerbird_store::BackupSettings = settings.section()?;
-    own_folders = own_folders.with("backups.dir", backup_settings.dir.clone());
-    let backups = Backups::new(
-        &backup_settings,
-        store.clone(),
-        bus.clone(),
-        config_settings.dir.clone(),
-    );
     let housekeeping = Housekeeping::new(
         store.clone(),
-        backups.clone(),
-        backup_settings,
+        bus.clone(),
         settings.section()?,
         settings.section()?,
     );
@@ -143,7 +134,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &store,
         &bus,
         &profiles,
-        &backups,
         bowerbird_store::WantView {
             shadow,
             comb_min_interval_seconds: indexer_settings.comb_min_interval(),
