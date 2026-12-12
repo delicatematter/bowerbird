@@ -20,6 +20,8 @@ async fn an_indexer_answering_429_is_left_alone_for_its_retry_after() {
         torznab_port: 0,
         qbittorrent_port: 0,
         jellyfin_port: 0,
+        radarr_port: 0,
+        sonarr_port: 0,
         qbittorrent: QbittorrentStubSettings {
             downloads: downloads.path().to_owned(),
             min_duration: Duration::ZERO,
@@ -66,6 +68,8 @@ async fn the_feed_is_read_newest_first_a_page_at_a_time() {
         torznab_port: 0,
         qbittorrent_port: 0,
         jellyfin_port: 0,
+        radarr_port: 0,
+        sonarr_port: 0,
         qbittorrent: QbittorrentStubSettings {
             downloads: downloads.path().to_owned(),
             min_duration: Duration::ZERO,

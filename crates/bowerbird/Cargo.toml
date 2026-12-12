@@ -28,6 +28,7 @@ bowerbird-rules.workspace = true
 bowerbird-script.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
+bowerbird-takeover.workspace = true
 bowerbird-torznab.workspace = true
 bowerbird-tmdb.workspace = true
 bowerbird-ui.workspace = true

@@ -541,6 +541,20 @@ export type LoggedEvent = {
   events: number;
   jobs: number;
   name: "history_pruned";
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "takeover_applied";
+  /** Unmonitored, or removed from the Library. */
+  skipped: number;
+  /** Every Title and Want it changed, so open pages can tell. */
+  title_ids: string[];
+  /** Titles in the Library that got a Profile or follow choice. */
+  titles_set: number;
+  unchanged: number;
+  want_ids: string[];
+  wants_added: number;
+  wants_changed: number;
 });
 
 export type MatchAttempt = {
@@ -1046,6 +1060,43 @@ export type Tag = string;
 
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
+
+/** What applying does to one item. */
+export type TakeoverAction = "unmonitored" | "removed" | "no_ids" | "unchanged" | "title_set" | "want_add" | "want_change";
+
+/** What a Takeover did, or for a plan would do. */
+export type TakeoverCounts = {
+  /** Unmonitored, removed or without ids. */
+  skipped: number;
+  titles_set: number;
+  unchanged: number;
+  wants_added: number;
+  wants_changed: number;
+};
+
+/** One film or show a source holds, and what applying does with it. */
+export type TakeoverItem = {
+  action: TakeoverAction;
+  ids: ExternalIds;
+  kind: Kind;
+  /** Monitored Parts not in the Library: a film's 1 or 0, a show's episodes. */
+  missing: number;
+  monitored: boolean;
+  name: string;
+  /** The Bowerbird Profile it maps to; none for an unmonitored item without a mapping. */
+  profile_id: string | null;
+  /** The source's quality profile. */
+  quality_profile: string;
+  /** A show's monitored seasons and episodes; `future` is whether new ones are followed. */
+  scope: Scope | null;
+  source: TakeoverSource;
+  /** The Title in the Library with one of its ids. */
+  title_id: string | null;
+  year: number | null;
+};
+
+/** A service whose monitored films or shows `takeover` reads. */
+export type TakeoverSource = "radarr" | "sonarr";
 
 export type Tier = {
   /**
@@ -1562,6 +1613,14 @@ export type TagRemoveOutput = {
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
+};
+
+export type TakeoverOutput = {
+  /** False for a plan. */
+  applied: boolean;
+  counts: TakeoverCounts;
+  /** Every film and show the sources hold, unmonitored ones included. */
+  items: TakeoverItem[];
 };
 
 export type TitleGetOutput = {
@@ -2083,6 +2142,17 @@ export type TagRemoveInput = {
   /** Lowercased, words joined with `-`: `Stand Up` is `stand-up`. */
   tag: Tag;
   title_id: string;
+};
+
+export type TakeoverInput = {
+  /** The Profile for a quality profile not in `profiles`. */
+  default_profile?: string | null;
+  /** Say what applying would do, change nothing. */
+  plan?: boolean;
+  /** Their quality profile names to Profile ids, e.g. {"HD-1080p": "1080p"}. */
+  profiles?: Record<string, string>;
+  /** Leave out to read each source set in settings. */
+  source?: TakeoverSource | null;
 };
 
 export type TitleGetInput = {

@@ -78,6 +78,8 @@ impl Bowerbird {
             torznab_port: 0,
             qbittorrent_port: 0,
             jellyfin_port: 0,
+            radarr_port: 0,
+            sonarr_port: 0,
             qbittorrent: QbittorrentStubSettings {
                 downloads: dir.join("downloads"),
                 min_duration: takes.start,
@@ -99,6 +101,7 @@ impl Bowerbird {
         };
         write("tmdb_key", "any-key\n");
         write("jellyfin_key", "any-key\n");
+        write("arr_key", "any-key\n");
         write("seed_token", SEED_TOKEN);
         let data = dir.display();
         write(
@@ -112,12 +115,17 @@ auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}
 tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
+takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
+           sonarr: {{url: '{sonarr}', api_key: {{file: '{data}/arr_key'}}}},
+           rate_limit: {{per_minute: 6000, burst: 100}}}}
 engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
 indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
                 tmdb = stubs.tmdb_url(),
                 qbittorrent = stubs.qbittorrent_url(),
+                radarr = stubs.radarr_url(),
+                sonarr = stubs.sonarr_url(),
                 after_placing = after_placing.as_str(),
                 comb = if comb_always {
                     ", comb_per_hour: 3600, comb_min_interval_hours: 0"
@@ -1611,4 +1619,89 @@ async fn in_shadow_mode_a_live_want_is_placed_and_the_rest_only_decide() {
         .call("title_get", json!({"title_id": shadowed["title"]["id"]}))
         .await;
     assert_eq!(title["want"]["would_take"], got["want"]["would_take"]);
+}
+
+/// #238: what Radarr and Sonarr monitor is taken over. The film on disk gets a Profile, a
+/// missing one is fetched and placed, and a second run changes and logs nothing.
+#[tokio::test]
+async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // As Radarr leaves it: the folder, the film and an .nfo with its TMDB id.
+    let folder = bowerbird.dir.join("films").join("The Matrix (1999)");
+    std::fs::create_dir_all(&folder).unwrap();
+    let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(8160), 1920, 1080);
+    std::fs::write(folder.join("The Matrix (1999).mkv"), film).unwrap();
+    std::fs::write(
+        folder.join("The Matrix (1999).nfo"),
+        "<movie><tmdbid>603</tmdbid></movie>",
+    )
+    .unwrap();
+    bowerbird.call("library_scan", json!({})).await;
+
+    let input = json!({"profiles": {"HD-1080p": "1080p", "Ultra-HD": "1080p"},
+                       "default_profile": "any"});
+    let mut plan_input = input.clone();
+    plan_input["plan"] = json!(true);
+    let plan = bowerbird.call("takeover", plan_input).await;
+    let action = |output: &Value, name: &str| {
+        let items = output["items"].as_array().unwrap();
+        let item = items.iter().find(|item| item["name"] == name).unwrap();
+        item["action"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(action(&plan, "The Matrix"), "title_set", "{plan:#}");
+    assert_eq!(action(&plan, "Toy Story"), "want_add");
+    assert_eq!(action(&plan, "Forrest Gump"), "unmonitored");
+    assert_eq!(action(&plan, "Game of Thrones"), "want_add");
+    assert_eq!(action(&plan, "Stranger Things"), "unmonitored");
+    assert_eq!(plan["applied"], false);
+    let wants = bowerbird.call("want_list", json!({})).await;
+    assert_eq!(wants["wants"], json!([]), "a plan changes nothing");
+
+    let applied = bowerbird.call("takeover", input.clone()).await;
+    assert_eq!(applied["counts"]["titles_set"], 1, "{applied:#}");
+    // Fight Club, Toy Story and Up; Breaking Bad, Game of Thrones and Severance.
+    assert_eq!(applied["counts"]["wants_added"], 6, "{applied:#}");
+    let matrix = applied["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "The Matrix")
+        .unwrap();
+    let title = bowerbird
+        .call("title_get", json!({"title_id": matrix["title_id"]}))
+        .await;
+    assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
+    let wants = bowerbird.call("want_list", json!({})).await;
+    let toy_story = wants["wants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|want| want["title"]["name"] == "Toy Story")
+        .unwrap()
+        .clone();
+    let placed = bowerbird.placed(&toy_story["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert!(files[0].starts_with("Toy Story (1995)/"), "{files:?}");
+
+    let again = bowerbird.call("takeover", input).await;
+    let counts = &again["counts"];
+    assert_eq!(
+        (
+            &counts["titles_set"],
+            &counts["wants_added"],
+            &counts["wants_changed"]
+        ),
+        (&json!(0), &json!(0), &json!(0)),
+        "{again:#}"
+    );
+    let runs = bowerbird
+        .call("event_list", json!({"name": "takeover_applied"}))
+        .await;
+    assert_eq!(
+        runs["events"].as_array().unwrap().len(),
+        1,
+        "one Event a run that changed something"
+    );
 }

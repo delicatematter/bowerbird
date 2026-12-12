@@ -328,6 +328,7 @@ dependencies = [
  "bowerbird-settings",
  "bowerbird-store",
  "bowerbird-stubs",
+ "bowerbird-takeover",
  "bowerbird-tmdb",
  "bowerbird-torznab",
  "bowerbird-ui",
@@ -713,6 +714,25 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+]
+
+[[package]]
+name = "bowerbird-takeover"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-library",
+ "bowerbird-rules",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "reqwest",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

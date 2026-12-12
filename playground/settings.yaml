@@ -18,6 +18,11 @@ tmdb:
   rate_limit: {per_minute: 6000, burst: 100}
   # The stub takes any key.
   api_key: {env: TMDB_API_KEY}
+# The Radarr and Sonarr Stubs, for `takeover`. They take any key.
+takeover:
+  radarr: {url: 'http://127.0.0.1:7983', api_key: {env: RADARR_API_KEY}}
+  sonarr: {url: 'http://127.0.0.1:7984', api_key: {env: SONARR_API_KEY}}
+  rate_limit: {per_minute: 6000, burst: 100}
 qbittorrent:
   url: http://127.0.0.1:7982
   save_path: /tmp/bowerbird-playground/downloads

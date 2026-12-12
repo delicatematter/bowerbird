@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{ConfigItemId, IndexerId, JobId, ReleaseId, RootId, WantId};
+use crate::id::{ConfigItemId, IndexerId, JobId, ReleaseId, RootId, TitleId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
@@ -248,6 +248,21 @@ pub enum Event {
         events: u64,
         jobs: u64,
     },
+    /// `takeover` applied what Radarr or Sonarr monitor: one Event per run, with counts.
+    TakeoverApplied {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        /// Titles in the Library that got a Profile or follow choice.
+        titles_set: u32,
+        wants_added: u32,
+        wants_changed: u32,
+        unchanged: u32,
+        /// Unmonitored, or removed from the Library.
+        skipped: u32,
+        /// Every Title and Want it changed, so open pages can tell.
+        title_ids: Vec<TitleId>,
+        want_ids: Vec<WantId>,
+    },
 }
 
 impl Event {
@@ -287,6 +302,7 @@ impl Event {
             Self::BackupFailed { .. } => "backup_failed",
             Self::BackupRemoved { .. } => "backup_removed",
             Self::HistoryPruned { .. } => "history_pruned",
+            Self::TakeoverApplied { .. } => "takeover_applied",
         }
     }
 }

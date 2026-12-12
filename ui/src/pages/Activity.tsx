@@ -383,6 +383,14 @@ function describe(event: LoggedEvent) {
           Deleted old history: {event.events} events and {event.jobs} finished jobs
         </>
       );
+    case "takeover_applied":
+      return (
+        <>
+          {event.by || "someone"} took over: {event.wants_added} wanted,{" "}
+          {event.wants_changed} changed, {event.titles_set} given a Profile, {event.unchanged} unchanged,{" "}
+          {event.skipped} skipped
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

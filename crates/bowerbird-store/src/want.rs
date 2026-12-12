@@ -1,4 +1,7 @@
 //! Want, Title and Part rows.
+//!
+//! An `_in` function runs in the caller's transaction. `add_in` returns its Events to
+//! publish; `ask_in` and `set_title_in` log none, for a caller that logs one Event for many.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
@@ -42,7 +45,6 @@ pub fn add(
     bus: &EventBus,
     input: NewWant,
 ) -> Result<Want, StoreError> {
-    check_scope(input.kind, &input.scope)?;
     let transaction = connection.transaction()?;
     let (id, logged) = add_in(&transaction, input, None)?;
     let want = snapshot(&transaction, &id, &logged)?;
@@ -58,6 +60,37 @@ pub(crate) fn add_in(
     input: NewWant,
     title_id: Option<TitleId>,
 ) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+    let asked = ask_in(transaction, input, title_id)?;
+    let want = get(transaction, &asked.want_id)?;
+    let title_id = want.title.id.clone();
+    let event = if asked.created {
+        Event::WantAdded { want }
+    } else {
+        Event::WantChanged { want }
+    };
+    let mut logged = vec![event_log::append(transaction, &event)?];
+    if !asked.created {
+        logged.extend(fulfil(transaction, &title_id)?);
+    }
+    Ok((asked.want_id, logged))
+}
+
+/// What [`ask_in`] did.
+#[derive(Debug)]
+pub struct Asked {
+    pub want_id: WantId,
+    /// False when the Title's open Want was changed instead; [`fulfil`] it then.
+    pub created: bool,
+}
+
+/// [`add`] in the caller's transaction, logging nothing: for a caller that logs one Event
+/// for many. Asks for `title_id` when given rather than the Title `input` names.
+pub fn ask_in(
+    transaction: &Connection,
+    input: NewWant,
+    title_id: Option<TitleId>,
+) -> Result<Asked, StoreError> {
+    check_scope(input.kind, &input.scope)?;
     let named = Named {
         kind: input.kind,
         name: &input.name,
@@ -86,18 +119,14 @@ pub(crate) fn add_in(
     // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
     // earlier match left waiting for a pick.
     transaction.execute("UPDATE title SET needs_pick = 0 WHERE id = ?1", [&title_id])?;
-    let mut logged = Vec::new();
-    let id = match held_by(transaction, &title_id, None)? {
+    match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let today = bowerbird_core::date::today();
             set_scope(transaction, &id, &input.scope, &today)?;
-            let want = get(transaction, &id)?;
-            logged.push(event_log::append(
-                transaction,
-                &Event::WantChanged { want },
-            )?);
-            logged.extend(fulfil(transaction, &title_id)?);
-            id
+            Ok(Asked {
+                want_id: id,
+                created: false,
+            })
         }
         None => {
             let id = WantId::generate();
@@ -105,12 +134,12 @@ pub(crate) fn add_in(
                 "INSERT INTO want (id, title_id, scope) VALUES (?1, ?2, ?3)",
                 (&id, &title_id, serde_json::to_string(&input.scope)?),
             )?;
-            let want = get(transaction, &id)?;
-            logged.push(event_log::append(transaction, &Event::WantAdded { want })?);
-            id
+            Ok(Asked {
+                want_id: id,
+                created: true,
+            })
         }
-    };
-    Ok((id, logged))
+    }
 }
 
 /// A show with `future` on follows: its newly announced episodes are wanted by themselves.
@@ -1021,7 +1050,26 @@ pub fn set_title(
     change: &TitleChange,
 ) -> Result<Title, StoreError> {
     let transaction = connection.transaction()?;
-    let title = title(&transaction, id)?;
+    let title = set_title_in(&transaction, id, change)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TitleChanged {
+            title: title.clone(),
+        },
+    )?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(title)
+}
+
+/// [`set_title`] in the caller's transaction, logging nothing: for a caller that logs one
+/// Event for many.
+pub fn set_title_in(
+    transaction: &Connection,
+    id: &TitleId,
+    change: &TitleChange,
+) -> Result<Title, StoreError> {
+    let title = title(transaction, id)?;
     if title.removed {
         return Err(StoreError::Conflict(format!(
             "title {id} is removed; want_add brings it back"
@@ -1043,8 +1091,8 @@ pub fn set_title(
         "UPDATE title SET profile_id = ?2, follow = ?3 WHERE id = ?1",
         (id, profile_id.as_ref().map(ProfileId::as_str), follow),
     )?;
-    if let Some(want_id) = held_by(&transaction, id, None)? {
-        let mut scope = get(&transaction, &want_id)?.scope;
+    if let Some(want_id) = held_by(transaction, id, None)? {
+        let mut scope = get(transaction, &want_id)?.scope;
         if title.kind.is_show() && scope.future != follow {
             scope.future = follow;
             transaction.execute(
@@ -1053,16 +1101,7 @@ pub fn set_title(
             )?;
         }
     }
-    let title = self::title(&transaction, id)?;
-    let logged = event_log::append(
-        &transaction,
-        &Event::TitleChanged {
-            title: title.clone(),
-        },
-    )?;
-    transaction.commit()?;
-    bus.publish(logged);
-    Ok(title)
+    self::title(transaction, id)
 }
 
 /// Takes the Title out of the Library: hidden from lists, no longer followed, and a scan
@@ -1160,6 +1199,26 @@ pub fn by_tmdb_id(
     let Some(id) = id else { return Ok(None) };
     let want = held_by(connection, &id, None)?;
     Ok(Some((id, want)))
+}
+
+/// The Title [`ask_in`] with no `title_id` would ask for, removed ones included.
+pub fn find(
+    connection: &Connection,
+    kind: Kind,
+    name: &str,
+    year: Option<u16>,
+    ids: &ExternalIds,
+) -> Result<Option<Title>, StoreError> {
+    let named = Named {
+        kind,
+        name,
+        year,
+        ids,
+    };
+    match find_title(connection, &named, None)? {
+        Some(id) => Ok(Some(title(connection, &id)?)),
+        None => Ok(None),
+    }
 }
 
 pub fn title(connection: &Connection, id: &TitleId) -> Result<Title, StoreError> {
@@ -1486,7 +1545,7 @@ fn is_same(existing: &Title, named: &Named<'_>) -> bool {
     !wanted.is_empty() && years && comparable(&existing.name) == wanted
 }
 
-/// The oldest Title [`is_same`] as `named`, other than `except`.
+/// The first Title by id [`is_same`] as `named`, other than `except`.
 fn find_title(
     connection: &Connection,
     named: &Named<'_>,

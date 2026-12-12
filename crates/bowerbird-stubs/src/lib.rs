@@ -1,6 +1,8 @@
-//! Stubs: very dumb HTTP stand-ins for TMDB, a Torznab Indexer, qBittorrent and
-//! Jellyfin, so Bowerbird's real clients run the whole flow with no keys and no network.
+//! Stubs: very dumb HTTP stand-ins for TMDB, a Torznab Indexer, qBittorrent, Jellyfin,
+//! Radarr and Sonarr, so Bowerbird's real clients run the whole flow with no keys and no
+//! network.
 
+mod arr;
 mod catalogue;
 mod jellyfin;
 mod magnet;

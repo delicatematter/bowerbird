@@ -95,6 +95,14 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let shadow = engine_settings.shadow;
     bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, shadow)?;
+    bowerbird_takeover::register(
+        &mut registry,
+        settings.section()?,
+        &http,
+        &store,
+        &bus,
+        &profiles,
+    )?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());

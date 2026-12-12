@@ -153,9 +153,11 @@ export function named(event: LoggedEvent): { titles: string[]; wants: string[]; 
     | { id: string }
     | undefined;
   if (title) titles.push(title.id);
+  if (Array.isArray(e.title_ids)) titles.push(...(e.title_ids as string[]));
   const want = e.want as { id: string } | undefined;
   if (want) wants.push(want.id);
   if (typeof e.want_id === "string") wants.push(e.want_id);
+  if (Array.isArray(e.want_ids)) wants.push(...(e.want_ids as string[]));
   const warningWant = (e.warning as { want_id?: string | null } | undefined)?.want_id;
   if (warningWant) wants.push(warningWant);
   if (typeof e.job_id === "string") jobs.push(e.job_id);

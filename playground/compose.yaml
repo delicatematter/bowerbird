@@ -24,6 +24,8 @@ services:
       - "127.0.0.1:${TORZNAB_PORT:-7981}:7981"
       - "127.0.0.1:${QBITTORRENT_PORT:-7982}:7982"
       - "127.0.0.1:${JELLYFIN_PORT:-7985}:7985"
+      - "127.0.0.1:${RADARR_PORT:-7983}:7983"
+      - "127.0.0.1:${SONARR_PORT:-7984}:7984"
     volumes:
       - downloads:/tmp/bowerbird-playground/downloads
 
@@ -40,6 +42,8 @@ services:
       BOWERBIRD_CONFIG__DIR: /playground/config
       TMDB_API_KEY: any-key
       JELLYFIN_API_KEY: any-key
+      RADARR_API_KEY: any-key
+      SONARR_API_KEY: any-key
       # Test credentials for the seeded user, not secrets.
       PLAYGROUND_PASSWORD: playground
       PLAYGROUND_TOKEN: bbt_playground-test-token

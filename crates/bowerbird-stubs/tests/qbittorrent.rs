@@ -40,6 +40,8 @@ async fn downloads_run_one_at_a_time_in_the_order_added() {
         torznab_port: 0,
         qbittorrent_port: 0,
         jellyfin_port: 0,
+        radarr_port: 0,
+        sonarr_port: 0,
         qbittorrent: QbittorrentStubSettings {
             downloads: downloads.path().to_owned(),
             min_duration: TAKES,

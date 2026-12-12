@@ -1,0 +1,192 @@
+//! What a Takeover source monitors, in Bowerbird's terms, whichever source said it.
+
+use std::collections::BTreeSet;
+
+use bowerbird_core::{ExternalIds, Kind, PartNumber, Scope, Selection};
+
+/// One film or show as its source holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Monitored {
+    pub kind: Kind,
+    pub name: String,
+    pub year: Option<u16>,
+    pub ids: ExternalIds,
+    pub monitored: bool,
+    /// The source's quality profile, by name.
+    pub quality_profile: String,
+    /// A show's; `None` for a film.
+    pub show: Option<ShowMonitoring>,
+}
+
+/// Which of a show's seasons and episodes its source monitors.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShowMonitoring {
+    pub seasons: Vec<SeasonMonitoring>,
+    /// Sonarr's "monitor new items": seasons announced later are monitored.
+    pub follow: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeasonMonitoring {
+    pub number: u32,
+    pub monitored: bool,
+    pub episodes: Vec<EpisodeMonitoring>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EpisodeMonitoring {
+    pub number: u32,
+    pub monitored: bool,
+}
+
+impl ShowMonitoring {
+    /// A monitored season with every episode monitored is a chosen season, which also takes
+    /// episodes announced later; otherwise its monitored episodes are chosen one by one.
+    /// Every season whole is `"all"`. Following is `future`.
+    pub fn scope(&self) -> Scope {
+        let mut seasons = BTreeSet::new();
+        let mut parts = BTreeSet::new();
+        let mut whole = !self.seasons.is_empty();
+        for season in &self.seasons {
+            if season.monitored && season.episodes.iter().all(|e| e.monitored) {
+                seasons.insert(season.number);
+                continue;
+            }
+            whole = false;
+            for episode in season.episodes.iter().filter(|e| e.monitored) {
+                parts.insert(PartNumber {
+                    season: season.number,
+                    number: episode.number,
+                });
+            }
+        }
+        let selection = if whole {
+            Selection::All
+        } else {
+            Selection::Chosen { seasons, parts }
+        };
+        Scope {
+            selection,
+            future: self.follow,
+        }
+    }
+
+    /// Every episode the source monitors.
+    pub fn monitored_parts(&self) -> BTreeSet<PartNumber> {
+        let mut parts = BTreeSet::new();
+        for season in &self.seasons {
+            for episode in season.episodes.iter().filter(|e| e.monitored) {
+                parts.insert(PartNumber {
+                    season: season.number,
+                    number: episode.number,
+                });
+            }
+        }
+        parts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn season(number: u32, monitored: bool, episodes: &[bool]) -> SeasonMonitoring {
+        SeasonMonitoring {
+            number,
+            monitored,
+            episodes: (1..)
+                .zip(episodes)
+                .map(|(number, &monitored)| EpisodeMonitoring { number, monitored })
+                .collect(),
+        }
+    }
+
+    fn chosen(seasons: &[u32], parts: &[(u32, u32)], future: bool) -> Scope {
+        Scope {
+            selection: Selection::Chosen {
+                seasons: seasons.iter().copied().collect(),
+                parts: parts
+                    .iter()
+                    .map(|&(season, number)| PartNumber { season, number })
+                    .collect(),
+            },
+            future,
+        }
+    }
+
+    #[test]
+    fn sonarr_monitoring_maps_to_a_scope() {
+        let show = |seasons: Vec<SeasonMonitoring>, follow| ShowMonitoring { seasons, follow };
+        let cases = [
+            (
+                "every season whole",
+                show(
+                    vec![season(1, true, &[true, true]), season(2, true, &[true])],
+                    true,
+                ),
+                Scope {
+                    selection: Selection::All,
+                    future: true,
+                },
+            ),
+            (
+                "specials left out, as Sonarr does by default",
+                show(
+                    vec![season(0, false, &[false]), season(1, true, &[true, true])],
+                    true,
+                ),
+                chosen(&[1], &[], true),
+            ),
+            (
+                "one season monitored, new ones not",
+                show(
+                    vec![season(1, false, &[false, false]), season(2, true, &[true])],
+                    false,
+                ),
+                chosen(&[2], &[], false),
+            ),
+            (
+                "a season monitored with an episode left out is chosen by episode",
+                show(vec![season(1, true, &[true, false, true])], true),
+                chosen(&[], &[(1, 1), (1, 3)], true),
+            ),
+            (
+                "future episodes only: the unaired ones, and new seasons",
+                show(
+                    vec![
+                        season(1, false, &[false, false]),
+                        season(2, true, &[false, true]),
+                    ],
+                    true,
+                ),
+                chosen(&[], &[(2, 2)], true),
+            ),
+            (
+                "a monitored season with no episodes yet takes those to come",
+                show(
+                    vec![season(1, false, &[false]), season(2, true, &[])],
+                    false,
+                ),
+                chosen(&[2], &[], false),
+            ),
+            ("nothing listed", show(vec![], true), chosen(&[], &[], true)),
+        ];
+        for (case, show, scope) in cases {
+            assert_eq!(show.scope(), scope, "{case}");
+        }
+    }
+
+    #[test]
+    fn monitored_parts_are_every_monitored_episode() {
+        let show = ShowMonitoring {
+            seasons: vec![season(1, true, &[true, false]), season(2, false, &[true])],
+            follow: false,
+        };
+        let parts: Vec<(u32, u32)> = show
+            .monitored_parts()
+            .into_iter()
+            .map(|p| (p.season, p.number))
+            .collect();
+        assert_eq!(parts, [(1, 1), (2, 1)]);
+    }
+}

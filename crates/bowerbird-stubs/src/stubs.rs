@@ -18,6 +18,8 @@ pub struct StubSettings {
     pub torznab_port: u16,
     pub qbittorrent_port: u16,
     pub jellyfin_port: u16,
+    pub radarr_port: u16,
+    pub sonarr_port: u16,
     pub qbittorrent: QbittorrentStubSettings,
     /// How often the Torznab stub's Feed gains a Release.
     pub feed_every: Duration,
@@ -29,6 +31,8 @@ pub struct Stubs {
     pub torznab: SocketAddr,
     pub qbittorrent: SocketAddr,
     pub jellyfin: SocketAddr,
+    pub radarr: SocketAddr,
+    pub sonarr: SocketAddr,
     feed_clock: FeedClock,
 }
 
@@ -59,7 +63,11 @@ impl Stubs {
             torznab: serve(
                 "torznab",
                 (host, settings.torznab_port).into(),
-                crate::torznab::router(catalogue, settings.feed_every, feed_clock.clone()),
+                crate::torznab::router(
+                    Arc::clone(&catalogue),
+                    settings.feed_every,
+                    feed_clock.clone(),
+                ),
             )
             .await?,
             qbittorrent: serve(
@@ -72,6 +80,18 @@ impl Stubs {
                 "jellyfin",
                 (host, settings.jellyfin_port).into(),
                 JellyfinStub::default().router(),
+            )
+            .await?,
+            radarr: serve(
+                "radarr",
+                (host, settings.radarr_port).into(),
+                crate::arr::radarr(Arc::clone(&catalogue)),
+            )
+            .await?,
+            sonarr: serve(
+                "sonarr",
+                (host, settings.sonarr_port).into(),
+                crate::arr::sonarr(catalogue),
             )
             .await?,
             feed_clock,
@@ -102,6 +122,16 @@ impl Stubs {
     /// A Jellyfin sink's `url`.
     pub fn jellyfin_url(&self) -> String {
         format!("http://{}", self.jellyfin)
+    }
+
+    /// What `takeover.radarr.url` points at.
+    pub fn radarr_url(&self) -> String {
+        format!("http://{}", self.radarr)
+    }
+
+    /// What `takeover.sonarr.url` points at.
+    pub fn sonarr_url(&self) -> String {
+        format!("http://{}", self.sonarr)
     }
 }
 

@@ -1,6 +1,6 @@
 # Playground
 
-Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent and Jellyfin stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
+Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Radarr and Sonarr stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
@@ -19,13 +19,16 @@ Sign in as `test@playground.invalid` with password `playground`, or send the Tok
 | 7980 | `TMDB_PORT` | TMDB Stub | `tmdb.url: http://127.0.0.1:7980/3`, any `tmdb.api_key` |
 | 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
 | 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
+| 7983 | `RADARR_PORT` | Radarr Stub | `takeover.radarr.url: http://127.0.0.1:7983`, any `api_key` |
+| 7984 | `SONARR_PORT` | Sonarr Stub | `takeover.sonarr.url: http://127.0.0.1:7984`, any `api_key` |
 | 7985 | `JELLYFIN_PORT` | Jellyfin Stub | Jellyfin sink `url: http://127.0.0.1:7985`, any `api_key` |
 
 The variables move only the ports published on the host; inside, the containers keep theirs, so the settings stay as they are. A second playground beside the first needs its own ports and project name:
 
 ```sh
 COMPOSE_PROJECT_NAME=bowerbird-playground-2 BOWERBIRD_PORT=17979 TMDB_PORT=17980 \
-  TORZNAB_PORT=17981 QBITTORRENT_PORT=17982 JELLYFIN_PORT=17985 docker compose up --build
+  TORZNAB_PORT=17981 QBITTORRENT_PORT=17982 RADARR_PORT=17983 SONARR_PORT=17984 \
+  JELLYFIN_PORT=17985 docker compose up --build
 ```
 
 A native run (below) also uses these ports; move the playground's ports with the variables above.
@@ -46,13 +49,21 @@ The Library is the `library` volume; `docker compose cp` puts files in it and a 
 
 `config/jellyfin_sinks/jellyfin.yaml` points a Jellyfin sink at the Stub. A placed film makes one call naming its folder within `batch_seconds`, and so does a season pack. `curl localhost:7985/debug/calls` lists what the Stub was told; `sink_list` shows whether the sink is failing.
 
+## Taking over from Radarr and Sonarr
+
+The Radarr Stub holds The Matrix and Fight Club as on disk, Toy Story and Up as missing, and Forrest Gump unmonitored, under the quality profiles `Any`, `HD-1080p` and `Ultra-HD`. The Sonarr Stub monitors all of Breaking Bad, only the first season of Game of Thrones, the episodes of Severance not aired yet, and none of Stranger Things.
+
+1. Copy The Matrix into the Library as in step 1 above (`The Matrix (1999)`) and wait for the scan.
+2. `takeover` with `plan: true` and `profiles: {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}`, `default_profile: "any"`: The Matrix gets a Profile, the missing films and the shows get Wants, Forrest Gump and Stranger Things are skipped. Fight Club is on disk only in Radarr's eyes, so it gets a Want too.
+3. Without `plan`, it does so; the Wants are searched at the usual pace. A second run reports everything `unchanged`.
+
 ## Without Docker
 
 From the repository root, in two shells:
 
 ```sh
 cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20
-TMDB_API_KEY=any JELLYFIN_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
+TMDB_API_KEY=any JELLYFIN_API_KEY=any RADARR_API_KEY=any SONARR_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
   cargo run -p bowerbird -- --settings playground/settings.yaml \
   --set config.dir=$PWD/playground/config serve
 ```

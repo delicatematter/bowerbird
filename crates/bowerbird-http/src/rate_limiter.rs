@@ -47,6 +47,8 @@ impl RateLimit {
 pub enum RateLimitKey {
     Indexer(IndexerId),
     Tmdb,
+    /// A Takeover source, by its display name: `Radarr`, `Sonarr`.
+    Takeover(&'static str),
 }
 
 impl RateLimitKey {
@@ -66,7 +68,15 @@ impl RateLimitKey {
                     .increment(1);
             }
             Self::Tmdb => metrics::counter!("bowerbird_tmdb_rate_limit_waits_total").increment(1),
+            Self::Takeover(source) => {
+                metrics::counter!("bowerbird_takeover_rate_limit_waits_total", "source" => *source)
+                    .increment(1);
+            }
         }
+    }
+
+    pub fn takeover(source: &'static str) -> Self {
+        Self::Takeover(source)
     }
 }
 
@@ -75,6 +85,7 @@ impl fmt::Display for RateLimitKey {
         match self {
             Self::Indexer(id) => write!(f, "Indexer {id}"),
             Self::Tmdb => f.write_str("TMDB"),
+            Self::Takeover(source) => f.write_str(source),
         }
     }
 }

@@ -179,7 +179,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
 | Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, in no Tier of the Profile once Verify reads its resolution). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
-| Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings`, `JellyfinCall` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent, Jellyfin) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
+| Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings`, `JellyfinCall` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Radarr, Sonarr) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
 
 ## Crossing the plugin points
@@ -249,6 +249,18 @@ What the Parser reads from a Release name.
 | Release group | | `group` | Who made a Release, usually the `-GROUP` suffix. |
 | Edition | | `edition` | A cut of a film, as written: `Director's Cut`, `IMAX`. |
 | Language | `Language` | `language` | An audio language; `original` is the film's own, whatever it is. |
+
+## Takeover
+
+Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate `bowerbird-takeover`, settings section `takeover`.
+
+| Term | Rust | snake_case | Meaning |
+|---|---|---|---|
+| Takeover | `takeover`, `TakeoverItem`, `TakeoverCounts`, `Event::TakeoverApplied` | `takeover`, `items`, `counts`, `takeover_applied` | Read what a Takeover source monitors and plan, or apply, the same in Bowerbird: a Title in the Library (by TMDB, TVDB or IMDb id, never by name) gets the mapped Profile and Follow; one with a monitored Part missing gets a Want, or its Want changes. Plan and apply in one operation, `plan: true` changing nothing. One `takeover_applied` per run, with counts. Never writes to the source. |
+| Takeover source | `TakeoverSource`, `TakeoverSourceSettings` | `source`, `radarr`, `sonarr`, `takeover.radarr`, `takeover.sonarr` | Radarr (films) or Sonarr (shows), read over its v3 API with a URL and an API key Secret, through the HTTP client under its own Rate limit. |
+| Monitored | `Monitored`, `ShowMonitoring` | `monitored`, `quality_profile` | A film or show as its Takeover source holds it: its ids, whether it is monitored, its quality profile, and for a show which seasons and episodes are monitored and whether new ones are (`follow`). Monitoring maps to a Scope: a fully monitored season is a chosen season, the rest chosen by episode, every season whole is `"all"`; following is `future`. |
+| Profile map | `ProfileMap` | `profiles`, `default_profile` | A Takeover's mapping from a source's quality profile names to Profiles, with a default. A monitored item whose quality profile maps to nothing, without a default, fails the run, named. |
+| Takeover action | `TakeoverAction` | `action` | What applying does to one item: `title_set`, `want_add`, `want_change`, `unchanged`, or skipped as `unmonitored`, `removed` (a person removed the Title) or `no_ids`. |
 
 ## Operations and surfaces
 
@@ -331,8 +343,8 @@ What the Parser reads from a Release name.
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
 | Caches | `Caches` | | Every Memory cache and File cache in the process, by name; what `cache_stats`, `cache_clear` and the sweep act on. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
-| HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host interval, a Rate limit per Indexer and for TMDB, an optional cached GET. Not a Download client. |
-| Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit` | How often Bowerbird may call one Indexer, or TMDB: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
+| HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host interval, a Rate limit per Indexer, for TMDB and per Takeover source, an optional cached GET. Not a Download client. |
+| Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit`, `takeover.rate_limit` | How often Bowerbird may call one Indexer, TMDB, or a Takeover source: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
 | Live Want | `Want::live` | `live`, `want_live` | A Want marked to run for real while shadow mode is on: its Jobs grab and place. Set or cleared with `want_live` (`want_changed`). Meaningless with shadow mode off. |

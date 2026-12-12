@@ -34,6 +34,10 @@ const WRITES: &[(&str, &str)] = &[
     ("backup_create", "event backup_created"),
     ("backup_remove", "event backup_removed"),
     (
+        "takeover",
+        "event takeover_applied, once per run, naming the Titles and Wants it changed",
+    ),
+    (
         "place_file",
         "none: a local disk check, outside the Library",
     ),
