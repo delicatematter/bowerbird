@@ -39,10 +39,7 @@ async fn world() -> World {
         url: replay::serve().await,
         ..SkyhookSettings::default()
     };
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-    );
+    let store = bowerbird_store::testing::store(&dir);
     World {
         skyhook: Skyhook::new(settings, http, &caches).unwrap(),
         store,
