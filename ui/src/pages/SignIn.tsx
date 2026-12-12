@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import logo from "../../../assets/brand/logo.svg";
 import { call, type OperationError } from "../api";
 import { setup, signIn, startOidc, type SessionState } from "../auth";
 import { ErrorBox, toOperationError } from "../common";
@@ -11,7 +10,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
     <main className="sign-in">
       <div className="sign-in-card">
         <p className="brand">
-          <img src={logo} alt="" />
+          <i className="port" aria-hidden="true" />
           Bowerbird
         </p>
         <h1>{title}</h1>

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
+import type { Frame } from "./frames";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import { Link, useLocation } from "./router";
 import type {
@@ -311,7 +312,7 @@ export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; 
   );
 }
 
-/** The metadata source's poster; initials on a tint from the name when there is none or it fails. */
+/** The metadata source's poster; the name drawn on graphite when there is none or it fails. */
 export function Poster({ name, url, small }: { name: string; url?: string | null; small?: boolean }) {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [url]);
@@ -321,25 +322,37 @@ export function Poster({ name, url, small }: { name: string; url?: string | null
       <img className={className} src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
     );
   }
-  let hash = 0;
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  const hue = 200 + (Math.abs(hash) % 50);
-  // The article rule `title_list` sorts by, so The Godfather shows G and sits under G.
-  const initials = name
-    .replace(/^(the|a|an)\s+/i, "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase())
-    .join("");
   return (
-    <div
-      className={className}
-      style={{ background: `linear-gradient(160deg, hsl(${hue} 55% 30%), hsl(${hue} 60% 12%))` }}
-      aria-hidden="true"
-    >
-      <span>{initials}</span>
+    <div className={`${className} drawn`} aria-hidden="true">
+      <span>{name}</span>
     </div>
+  );
+}
+
+/** Past MAX_FRAMES: `held` and `fetching` are shares of the whole. */
+export function Bar({ held, fetching }: { held: number; fetching: number }) {
+  return (
+    <div className="bar" aria-hidden="true">
+      <div className="bar-fill" style={{ width: `${held * 100}%` }} />
+      {fetching > 0 && <div className="bar-fill fetching" style={{ width: `${Math.min(fetching, 1 - held) * 100}%` }} />}
+    </div>
+  );
+}
+
+/** One cell per frame; `done` is how far the fetching frames are filled, when known. */
+export function Frames({ frames, labels, done }: { frames: Frame[]; labels?: string[]; done?: number }) {
+  return (
+    <span className="frames" aria-hidden="true">
+      {frames.map((frame, at) => (
+        <i
+          key={at}
+          className={`frame-${frame}`}
+          style={frame === "fetching" && done !== undefined ? ({ "--done": `${done * 100}%` } as CSSProperties) : undefined}
+        >
+          {labels?.[at]}
+        </i>
+      ))}
+    </span>
   );
 }
 

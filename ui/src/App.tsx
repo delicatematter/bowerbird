@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import logo from "../../assets/brand/logo.svg";
 import { SESSION_KEY, SIGNED_OUT } from "./api";
 import { session, signOut, type SessionState } from "./auth";
 import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
@@ -75,7 +74,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
     <>
       <header className="site-header">
         <Link to="/" className="brand">
-          <img src={logo} alt="" />
+          <i className="port" aria-hidden="true" />
           Bowerbird
         </Link>
         <nav>

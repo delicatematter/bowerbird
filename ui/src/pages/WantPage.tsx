@@ -102,14 +102,15 @@ export function WantPage({ wantId }: { wantId: string }) {
   return (
     <article>
       <header className="title-head">
-        <Poster name={title.name} url={title.poster} />
+        <div className="gate">
+          <Poster name={title.name} url={title.poster} />
+        </div>
         <div>
           <h1>{title.name}</h1>
-          <p className="card-meta">
-            {title.year ?? "Year unknown"} · <KindTag kind={title.kind} />
+          <p className="meta">
+            <KindTag kind={title.kind} />
+            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
           </p>
-          {title.tags.length > 0 && <Tags tags={title.tags} />}
-          <Facts want={want} files={got.media_files.length} />
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
             {want.matched && parts.some((part) => part.state === "missing") && (
@@ -117,7 +118,9 @@ export function WantPage({ wantId }: { wantId: string }) {
             )}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
+          {title.tags.length > 0 && <Tags tags={title.tags} />}
         </div>
+        <Facts want={want} files={got.media_files.length} />
       </header>
 
       {warnings.length > 0 && (

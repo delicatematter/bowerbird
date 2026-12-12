@@ -3,6 +3,8 @@ import { call } from "../api";
 import {
   DownloadBar,
   Empty,
+  Bar,
+  Frames,
   ErrorBox,
   KindTag,
   Loading,
@@ -58,6 +60,7 @@ import {
   timeLabel,
 } from "../words";
 import { ProfileSetting } from "../profile-select";
+import { type Frame, framesOf } from "../frames";
 import { AttemptPick, picksChanged } from "./OnDisk";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
@@ -128,30 +131,27 @@ export function TitlePage({ titleId }: { titleId: string }) {
   return (
     <article>
       <header className="title-head">
-        <Poster name={title.name} url={title.poster} />
+        <div className="gate">
+          <Poster name={title.name} url={title.poster} />
+        </div>
         <div>
           <h1>{title.name}</h1>
-          <p className="card-meta">
-            {title.year ?? "Year unknown"} · <KindTag kind={title.kind} />
+          <p className="meta">
+            <KindTag kind={title.kind} />
+            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
             {title.ids.tmdb_id != null && (
-              <>
-                {" · "}
-                <a
-                  href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  TMDB
-                </a>
-              </>
+              <a
+                href={`https://www.themoviedb.org/${show ? "tv" : "movie"}/${title.ids.tmdb_id}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                TMDB
+              </a>
             )}
             {title.ids.imdb_id && (
-              <>
-                {" · "}
-                <a href={`https://www.imdb.com/title/${title.ids.imdb_id}/`} target="_blank" rel="noreferrer">
-                  IMDb
-                </a>
-              </>
+              <a href={`https://www.imdb.com/title/${title.ids.imdb_id}/`} target="_blank" rel="noreferrer">
+                IMDb
+              </a>
             )}
           </p>
           {want ? (
@@ -165,8 +165,21 @@ export function TitlePage({ titleId }: { titleId: string }) {
           ) : (
             <Unmatched title={title} />
           )}
+          <Remove title={title} />
           <TagEditor title={title} />
         </div>
+        <dl className="facts">
+          <Placement title={title} />
+          <dt>Profile</dt>
+          <dd>
+            <ProfileSetting
+              current={title.never_upgrade ? null : (title.profile_id ?? "")}
+              onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
+              onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
+            />
+            {show && <Follow title={title} />}
+          </dd>
+        </dl>
       </header>
 
       {!want && <Identify title={title} />}
@@ -231,20 +244,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
       <WouldTakePanel chosen={wouldTake} parts={parts} show={show} />
 
       <Unchecked files={files} />
-
-      <Placement title={title} />
-
-      <section className="panel">
-        <h2>Profile</h2>
-        <ProfileSetting
-          current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
-          onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
-        />
-        {show && <Follow title={title} />}
-      </section>
-
-      <Remove title={title} />
     </article>
   );
 }
@@ -378,27 +377,33 @@ function Placement({ title }: { title: Title }) {
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );
+  if (loaded.status === "loading") return null;
+  if (loaded.status === "failed") {
+    return (
+      <>
+        <dt>Root</dt>
+        <dd>
+          <ErrorBox error={loaded.error} />
+        </dd>
+      </>
+    );
+  }
+  const { choice } = loaded.value;
   return (
-    <section className="panel">
-      {loaded.status === "loading" && <Loading />}
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && (
-        <dl className="fields">
-          <dt>Root</dt>
-          <dd>{loaded.value.choice.root_id}</dd>
-          <dt>Path</dt>
-          <dd>
-            <code>{loaded.value.choice.path}</code>
-          </dd>
-          {loaded.value.choice.reason !== "already_there" && (
-            <>
-              <dt>Not there yet</dt>
-              <dd>{ROOT_REASON_WORDS[loaded.value.choice.reason]}</dd>
-            </>
-          )}
-        </dl>
+    <>
+      <dt>Root</dt>
+      <dd>{choice.root_id}</dd>
+      <dt>Path</dt>
+      <dd>
+        <code>{choice.path}</code>
+      </dd>
+      {choice.reason !== "already_there" && (
+        <>
+          <dt>Not there yet</dt>
+          <dd>{ROOT_REASON_WORDS[choice.reason]}</dd>
+        </>
       )}
-    </section>
+    </>
   );
 }
 
@@ -439,7 +444,7 @@ function Remove({ title }: { title: Title }) {
       (done) => (planOnly ? setPlan(done) : navigate("/")),
     );
   return (
-    <section className="panel remove">
+    <div className="remove">
       {plan ? (
         <p className="confirm" role="alert">
           Remove {title.name}
@@ -467,12 +472,12 @@ function Remove({ title }: { title: Title }) {
           </button>
         </p>
       ) : (
-        <button type="button" disabled={busy} onClick={() => run(true)}>
+        <button type="button" className="danger" disabled={busy} onClick={() => run(true)}>
           Remove…
         </button>
       )}
       {error && <ErrorBox error={error} />}
-    </section>
+    </div>
   );
 }
 
@@ -614,37 +619,49 @@ function Season(props: {
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
-  const specials = season === 0;
-  const head = (
-    <>
-      <h2>{seasonLabel(season)}</h2>
-      <span className="count">
-        {countsWords(
-          {
-            parts: group.parts.length,
-            available: count("available"),
-            needs_help: count("needs_help"),
-            missing: count("missing"),
-            unreleased: count("unreleased"),
-          },
-          "episode",
-        )}
+  const held = count("available");
+  // Specials, and a season nobody wants and nobody holds, stay closed: no strip of dark frames.
+  const open = season !== 0 && group.parts.some((part) => part.state !== "skipped");
+  const frames = framesOf(group.parts.map((part) => FRAME_OF[part.state]));
+  return (
+    <details className="season" open={open}>
+      <summary>
+        <h2>{seasonLabel(season)}</h2>
+        <span className="count">
+          {countsWords(
+            {
+              parts: group.parts.length,
+              available: held,
+              needs_help: count("needs_help"),
+              missing: count("missing"),
+              unreleased: count("unreleased"),
+            },
+            "episode",
+          )}
+        </span>
         {want && group.parts.some((part) => part.state === "skipped") && (
           <button
             type="button"
             className="season-want"
             onClick={(e) => {
-              e.preventDefault(); // inside Specials' <summary>, a click would also fold it
+              e.preventDefault(); // inside <summary>, a click would also fold it
               want();
             }}
           >
             Want
           </button>
         )}
-      </span>
-    </>
-  );
-  const table = (
+        {frames ? (
+          <span className="strip">
+            <Frames
+              frames={frames}
+              labels={group.parts.map((part) => (part.number == null ? "" : `E${String(part.number).padStart(2, "0")}`))}
+            />
+          </span>
+        ) : (
+          <Bar held={held / group.parts.length} fetching={count("downloading") / group.parts.length} />
+        )}
+      </summary>
       <table className="episodes">
         <tbody>
           {group.parts.map((part) => {
@@ -680,22 +697,20 @@ function Season(props: {
           })}
         </tbody>
       </table>
-  );
-  if (specials) {
-    return (
-      <details className="panel season-fold">
-        <summary className="panel-head">{head}</summary>
-        {table}
-      </details>
-    );
-  }
-  return (
-    <section className="panel">
-      <div className="panel-head">{head}</div>
-      {table}
-    </section>
+    </details>
   );
 }
+
+const FRAME_OF: Record<PartState, Frame> = {
+  available: "held",
+  downloading: "fetching",
+  processing: "fetching",
+  searching: "wanted",
+  missing: "wanted",
+  needs_help: "wanted",
+  unreleased: "upcoming",
+  skipped: "off",
+};
 
 /** Each Part whose file went, to its `file_gone` Warning. */
 function goneParts(warnings: Warning[]): Map<string, string> {

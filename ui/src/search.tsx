@@ -417,7 +417,7 @@ function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added
           <span className="result-words">
             <span>
               <span className="card-name">{title.name}</span>{" "}
-              <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+              <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
             </span>
             {!known && title.original_name && title.original_name !== title.name && (
               <span className="muted">Originally “{title.original_name}”</span>
@@ -507,7 +507,7 @@ export function AddDialog(props: {
   // The dialog holds the keys from the start, so Enter adds without a click.
   useEffect(() => form.current?.focus(), []);
 
-  // In the body: the sticky header would otherwise be the fixed backdrop's containing block.
+  // In the body: inside the header's stacking context the backdrop could not cover the page.
   return createPortal(
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
@@ -537,8 +537,9 @@ export function AddDialog(props: {
           <Poster name={pick.name} url={pick.poster} small />
           <div>
             <h2>{pick.name}</h2>
-            <p className="card-meta">
-              {pick.year ?? "Year unknown"} · <KindTag kind={kind} />
+            <p className="meta">
+              <KindTag kind={kind} />
+              {pick.year != null ? <span className="figure">{pick.year}</span> : "Year unknown"}
             </p>
           </div>
         </div>

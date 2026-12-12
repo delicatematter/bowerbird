@@ -13,7 +13,7 @@ export function Candidates({ found, onPick }: { found: Found[]; onPick: (title: 
             <span className="result-words">
               <span>
                 <span className="card-name">{title.name}</span>{" "}
-                <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+                <span className="muted">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
               </span>
               {title.original_name && <span className="muted">Originally “{title.original_name}”</span>}
               {title.overview && <span className="overview">{title.overview}</span>}

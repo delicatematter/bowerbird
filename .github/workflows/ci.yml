@@ -58,6 +58,10 @@ jobs:
         working-directory: ui
         run: node scripts/copy-check.mjs
 
+      - name: UI tests
+        working-directory: ui
+        run: node --test scripts/
+
       - name: prune old Rust caches
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:

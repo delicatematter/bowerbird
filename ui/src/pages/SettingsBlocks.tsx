@@ -204,7 +204,8 @@ function Fold(props: {
       <div className="panel-head">
         <h2>
           <button type="button" className="link fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span aria-hidden="true">{open ? "▾" : "▸"}</span> {props.title}
+            <span className="caret" aria-hidden="true" />
+            {props.title}
           </button>
         </h2>
         {props.side}
@@ -319,8 +320,13 @@ export function Roots() {
       <h2 className="section-title">Places on disk</h2>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" &&
-        Object.entries(loaded.value.roots).map(([id, root]) => <RootPanel key={id} id={id} root={root} scanning={!!running[id]} />)}
+      {loaded.status === "ready" && (
+        <div className="roots">
+          {Object.entries(loaded.value.roots).map(([id, root]) => (
+            <RootPanel key={id} id={id} root={root} scanning={!!running[id]} />
+          ))}
+        </div>
+      )}
     </>
   );
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import mascot from "../../../assets/brand/mascot.svg";
 import { MAX_PAGE, call } from "../api";
 import {
+  Bar,
   Empty,
+  Frames,
   ErrorBox,
   KindTag,
   Loading,
@@ -21,7 +22,8 @@ import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } 
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, countOf, countsWords, downloadsLabel, helpLabel } from "../words";
+import { PART_STATE_LABEL, WANT_STATE_LABEL, countOf, downloadsLabel, helpLabel, tone } from "../words";
+import { countedFrames } from "../frames";
 
 const PAGE = 60;
 
@@ -268,7 +270,6 @@ export function Library() {
           </Empty>
         ) : (
           <Empty title="Library empty">
-            <img className="empty-mascot" src={mascot} alt="" />
             <Link to="/settings/disk" className="button">
               Scan disk
             </Link>
@@ -367,59 +368,72 @@ function DownloadingCard({ summary }: { summary: TitleSummary }) {
 
 function Card({ summary }: { summary: TitleSummary }) {
   const { title, parts_available: available, downloads } = summary;
+  const film = title.kind === "film";
   // A show's held episodes count against every episode out, wanted or not.
-  const base = title.kind === "film" ? summary.parts_out : summary.parts_out_all;
+  const base = film ? summary.parts_out : summary.parts_out_all;
   const ratio = base === 0 ? 0 : available / base;
-  // The share of the base the running Downloads have fetched, as the client last reported.
-  const fetching =
-    base === 0
-      ? 0
-      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / base;
+  // Parts the running Downloads carry, and how many of them they have fetched, as the client last reported.
+  const running = downloads.filter((d) => d.state !== "queued");
+  const fetchingParts = running.reduce((sum, d) => sum + d.part_ids.length, 0);
+  const fetched = running.reduce((sum, d) => sum + d.progress * d.part_ids.length, 0);
+  const frames = countedFrames(base, available, fetchingParts, summary.want_state != null ? "wanted" : "empty");
+  const state = cardState(summary);
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
-        <Poster name={title.name} url={title.poster} />
+        <div className="gate">
+          <Poster name={title.name} url={title.poster} />
+        </div>
         <div className="card-body">
           <span className="card-name">{title.name}</span>
           <span className="card-meta">
-            {title.year ?? "Year unknown"} · <KindTag kind={title.kind} />
+            <KindTag kind={title.kind} />
+            {title.year != null ? <span className="figure">{title.year}</span> : "Year unknown"}
           </span>
-          <Completeness summary={summary} />
-          <div className="bar" aria-hidden="true">
-            <div className={ratio >= 1 ? "bar-fill done" : "bar-fill"} style={{ width: `${ratio * 100}%` }} />
-            {fetching > 0 && (
-              <div className="bar-fill fetching" style={{ width: `${Math.min(fetching, 1 - ratio) * 100}%` }} />
+          <span className="card-state">
+            <span className={`pill pill-${state.tone}`}>{state.word}</span>
+            {!film && base > 0 && (
+              <span>
+                <span className="figure">{available}</span> of {countOf(base, "episode")}
+              </span>
             )}
-          </div>
+          </span>
+          {!film && summary.parts_needs_help > 0 && (
+            <span className="card-note trouble">{helpLabel(summary.parts_needs_help)}</span>
+          )}
+          {!film && summary.parts_unreleased > 0 && (
+            <span className="card-note">{summary.parts_unreleased} not out yet</span>
+          )}
+          {base > 0 &&
+            (frames ? (
+              <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
+            ) : (
+              <Bar held={ratio} fetching={fetched / base} />
+            ))}
         </div>
       </Link>
     </li>
   );
 }
 
-function Completeness({ summary }: { summary: TitleSummary }) {
+/** The card's one state: trouble first, then a Download, then the Want's state or what is held. */
+function cardState(summary: TitleSummary): { word: string; tone: string } {
   const { title, parts_out: out, parts_available: available, parts_unreleased: unreleased } = summary;
   const downloading = downloadsLabel(summary.downloads);
   if (out === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
-    return <span className="card-state">{summary.want_state != null ? "Not matched" : "Not wanted"}</span>;
+    return summary.want_state != null ? { word: "Not matched", tone: "wait" } : { word: "Not wanted", tone: "off" };
   }
-  const help = summary.parts_needs_help;
-  if (title.kind === "film") {
-    if (help > 0) return <span className="card-state trouble">{PART_STATE_LABEL.needs_help}</span>;
-    const state = downloading ?? (out === 0 ? "Not out yet" : available >= out ? "In library" : "Missing");
-    return <span className="card-state">{state}</span>;
+  if (summary.parts_needs_help > 0 && title.kind === "film") {
+    return { word: PART_STATE_LABEL.needs_help, tone: tone("needs_help") };
   }
-  return (
-    <>
-      <span className="card-state">
-        {countsWords({ parts: summary.parts_out_all, available }, "aired episode")}
-        {downloading && ` · ${downloading}`}
-      </span>
-      {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}
-      {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
-    </>
-  );
+  if (downloading) return { word: downloading, tone: "busy" };
+  if (title.kind !== "film" && summary.want_state) {
+    return { word: WANT_STATE_LABEL[summary.want_state], tone: tone(summary.want_state) };
+  }
+  if (out === 0) return { word: PART_STATE_LABEL.unreleased, tone: tone("unreleased") };
+  if (available >= out) return { word: PART_STATE_LABEL.available, tone: tone("available") };
+  return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
 
 /** A film missing from the grid, or without a poster, may be waiting on a person. */

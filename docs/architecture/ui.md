@@ -1,7 +1,7 @@
 # UI
 
 ### No router, component or state library
-**Chose:** React alone: a few lines over `history.pushState` for routes, a `useLoad` hook per page, plain CSS with the brand colours as variables in `style.css`.
+**Chose:** React alone: a few lines over `history.pushState` for routes, a `useLoad` hook per page, plain CSS with its tokens as variables at the top of `style.css`.
 **Over:** react-router, a data-fetching library, a component kit.
 **Because:** the pages are a handful of routes that each read one or two operations; the libraries would outweigh the code they replace and pin us to their upgrade cadence.
 **Revisit if:** pages start sharing cached data or need nested layouts and loaders.
@@ -38,10 +38,16 @@
 ### Posters load from TMDB's image host
 **Chose:** store the poster's full URL on the Title, on the host `tmdb.image_url` names (default `image.tmdb.org`); the browser fetches it from there.
 **Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
+**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
 Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
+
+### Fonts ship in the binary
+**Chose:** Inter Tight, Inter and JetBrains Mono from the fontsource packages, the latin subset of each variable font only, in the binary. All three are under the SIL Open Font License 1.1, which allows bundling with any software.
+**Over:** a font CDN; the system font stack.
+**Because:** the look (#514) is set in these faces, and the UI fetches nothing from another host but posters. Latin only keeps the binary small; other scripts fall back to the system font per glyph.
+**Revisit if:** titles in other scripts look wrong beside the latin ones; add that subset's file.
 
 ### Words on pages
 
