@@ -9,11 +9,15 @@ import type {
   PartState,
   ProfileSummary,
   Quality,
+  RootChoice,
   Scope,
   PartNumber,
   Stage,
   Unmatchable,
   Want,
+  WantProgress,
+  WarningAnswer,
+  WarningKind,
 } from "./types";
 
 export const KIND_LABEL: Record<Kind, string> = {
@@ -190,8 +194,37 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
 /** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */
 export function profileWords(profile: ProfileSummary): string {
   const tiers = profile.tiers.map((tier) => tier.name).join(", then ");
-  return profile.cutoff ? `${tiers}; stops upgrading once ${profile.cutoff}` : tiers;
+  return profile.cutoff ? `${tiers}; stops upgrading once good enough` : tiers;
 }
+
+/** "media (/srv/media): the Placement script chose it". */
+export function placementWords(choice: RootChoice): string {
+  return `${choice.root_id} (${choice.path}): ${choice.reason}`;
+}
+
+/** "3 of 8 episodes in the library · 1 on its way · 4 not out yet". */
+export function progressWords(progress: WantProgress, kind: Kind): string {
+  const { parts, available, in_progress, missing, needs_help, unreleased } = progress;
+  if (parts === 0) return "Nothing known yet";
+  const film = !isShow(kind);
+  const words = [
+    film ? (available > 0 ? "In the library" : undefined) : `${available} of ${parts} episodes in the library`,
+    in_progress > 0 ? (film ? "On its way" : `${in_progress} on the way`) : undefined,
+    missing > 0 ? (film ? "Missing" : `${missing} missing`) : undefined,
+    unreleased > 0 ? (film ? "Not out yet" : `${unreleased} not out yet`) : undefined,
+    needs_help > 0 ? (film ? "Needs help" : helpLabel(needs_help)) : undefined,
+  ];
+  return words.filter(Boolean).join(" · ");
+}
+
+export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
+  still_wanted: "Still wanted?",
+};
+
+export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
+  keep: "Keep looking",
+  cancel: "Stop looking",
+};
 
 export const JOB_STATE_LABEL: Record<JobState, string> = {
   running: "Working",

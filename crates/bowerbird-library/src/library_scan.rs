@@ -1160,6 +1160,8 @@ mod tests {
             parts,
             poster: None,
             aliases: Vec::new(),
+            original_name: None,
+            overview: None,
             status: None,
             facts: Default::default(),
         };

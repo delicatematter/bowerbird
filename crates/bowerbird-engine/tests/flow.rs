@@ -109,6 +109,8 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
         }],
         poster: None,
         aliases: Vec::new(),
+        original_name: None,
+        overview: None,
         facts: Default::default(),
     };
     Arc::new(FakeMetadataSource {
@@ -805,6 +807,8 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
             parts: (1..=episodes).map(episode).collect(),
             poster: None,
             aliases: Vec::new(),
+            original_name: None,
+            overview: None,
             facts: Default::default(),
         }],
     })

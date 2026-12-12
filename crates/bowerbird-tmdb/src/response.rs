@@ -21,6 +21,8 @@ pub struct SearchResult {
     pub release_date: Option<String>,
     #[serde(default)]
     pub poster_path: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +35,8 @@ pub struct ShowResult {
     pub first_air_date: Option<String>,
     #[serde(default)]
     pub poster_path: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
 }
 
 /// `GET /find/{id}?external_source=imdb_id` (or `tvdb_id`).
@@ -60,6 +64,8 @@ pub struct Show {
     pub seasons: Vec<SeasonSummary>,
     #[serde(default)]
     pub poster_path: Option<String>,
+    #[serde(default)]
+    pub overview: Option<String>,
     #[serde(default)]
     pub external_ids: Option<ShowExternalIds>,
     /// `Returning Series`, `In Production`, `Planned`, `Pilot`, `Ended` or `Canceled`.
@@ -179,6 +185,8 @@ pub struct Movie {
     #[serde(default)]
     pub poster_path: Option<String>,
     #[serde(default)]
+    pub overview: Option<String>,
+    #[serde(default)]
     pub release_dates: Option<Countries>,
     #[serde(default)]
     pub external_ids: Option<MovieExternalIds>,
@@ -226,20 +234,25 @@ impl SearchResult {
     /// [`Movie::into_metadata`] has them all.
     pub fn into_metadata(self) -> TitleMetadata {
         let release_date = non_empty(self.release_date);
+        let original_name = original(&self.title, self.original_title.as_deref());
         let aliases = aliases(&self.title, self.original_title);
-        film(
-            self.title,
-            aliases,
-            ExternalIds {
-                tmdb_id: Some(self.id),
-                ..ExternalIds::default()
-            },
-            ReleaseDates {
-                cinema: release_date.as_deref().and_then(date),
-                ..ReleaseDates::default()
-            },
-            poster(self.poster_path),
-        )
+        TitleMetadata {
+            original_name,
+            overview: non_empty(self.overview),
+            ..film(
+                self.title,
+                aliases,
+                ExternalIds {
+                    tmdb_id: Some(self.id),
+                    ..ExternalIds::default()
+                },
+                ReleaseDates {
+                    cinema: release_date.as_deref().and_then(date),
+                    ..ReleaseDates::default()
+                },
+                poster(self.poster_path),
+            )
+        }
     }
 }
 
@@ -269,6 +282,7 @@ impl Movie {
             .and_then(|ids| non_empty(ids.imdb_id))
             .or_else(|| non_empty(self.imdb_id));
         let others = self.alternative_titles.unwrap_or_default().names();
+        let original_name = original(&self.title, self.original_title.as_deref());
         let aliases = aliases(&self.title, self.original_title.into_iter().chain(others));
         let countries = self
             .production_countries
@@ -277,6 +291,8 @@ impl Movie {
             .collect();
         TitleMetadata {
             facts: self.about.into_facts(self.production_companies, countries),
+            original_name,
+            overview: non_empty(self.overview),
             ..film(
                 self.title,
                 aliases,
@@ -297,6 +313,8 @@ impl ShowResult {
     pub fn into_metadata(self, kind: Kind) -> TitleMetadata {
         TitleMetadata {
             kind,
+            original_name: original(&self.name, self.original_name.as_deref()),
+            overview: non_empty(self.overview),
             aliases: aliases(&self.name, self.original_name),
             name: self.name,
             year: year(non_empty(self.first_air_date).as_deref()),
@@ -336,6 +354,8 @@ impl Show {
         let others = self.alternative_titles.unwrap_or_default().names();
         TitleMetadata {
             kind,
+            original_name: original(&self.name, self.original_name.as_deref()),
+            overview: non_empty(self.overview),
             aliases: aliases(&self.name, self.original_name.into_iter().chain(others)),
             name: self.name,
             year: year(non_empty(self.first_air_date).as_deref()),
@@ -363,6 +383,8 @@ fn film(
         kind: Kind::Film,
         name,
         aliases,
+        original_name: None,
+        overview: None,
         year: year(release_dates.cinema.as_deref()),
         ids,
         parts: vec![PartMetadata {
@@ -373,6 +395,12 @@ fn film(
         status: None,
         facts: Default::default(),
     }
+}
+
+/// The original-language name, unless the title match would take it for `name`.
+fn original(name: &str, original: Option<&str>) -> Option<String> {
+    let original = original?.trim();
+    (!original.is_empty() && comparable(original) != comparable(name)).then(|| original.to_owned())
 }
 
 /// The names besides `name` a release could carry: Latin script only, as release names
@@ -494,6 +522,16 @@ mod tests {
         assert_eq!(
             show.into_metadata(Kind::Anime, Vec::new()).aliases,
             ["Shingeki no Kyojin"]
+        );
+    }
+
+    #[test]
+    fn an_original_differing_only_in_case_or_punctuation_is_not_kept() {
+        assert_eq!(original("Spider-Man", Some("Spider Man")), None);
+        assert_eq!(original("WALL·E", Some("Wall-E")), None);
+        assert_eq!(
+            original("Spirited Away", Some("千と千尋の神隠し")).as_deref(),
+            Some("千と千尋の神隠し")
         );
     }
 

@@ -17,6 +17,8 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Bo Burnham: Inside", 823754, "tt14544192", "2021-05-30"),
     ("Dune", 438631, "tt1160419", "2021-10-22"),
     ("Dune: Part Two", 693134, "tt15239678", "2024-03-01"),
+    // Named like the one above: a search has to tell them apart.
+    ("Dune", 841, "tt0087182", "1984-12-14"),
     (
         "Everything Everywhere All at Once",
         545611,
@@ -453,7 +455,8 @@ impl Catalogue {
     }
 
     /// The Title an Indexer query names in free text: the longest title the query
-    /// contains, so `Dune Part Two 2024` is not taken for `Dune`.
+    /// contains, so `Dune Part Two 2024` is not taken for `Dune`; of same-named films, the
+    /// one whose year it names.
     pub fn named_in(&self, text: &str) -> Option<Entry<'_>> {
         let text = format!(" {} ", normalize(text));
         let contains = |name: &str| text.contains(&format!(" {} ", normalize(name)));
@@ -461,16 +464,20 @@ impl Catalogue {
             .films
             .iter()
             .filter(|film| contains(film.title))
-            .map(|film| (film.title.len(), Entry::Film(film)));
+            .map(|film| {
+                let year = contains(&film.year().to_string());
+                ((film.title.len(), year), Entry::Film(film))
+            });
         let shows = self.shows.iter().flat_map(|show| {
             let names = std::iter::once(&show.name).chain(show.aliases);
             names
                 .filter(|name| contains(name))
-                .map(move |name| (name.len(), Entry::Show(show)))
+                .map(move |name| ((name.len(), false), Entry::Show(show)))
         });
         films
             .chain(shows)
-            .max_by_key(|(length, _)| *length)
+            // The first of equals: the catalogue lists the better-known film first.
+            .min_by_key(|(rank, _)| std::cmp::Reverse(*rank))
             .map(|(_, entry)| entry)
     }
 }
@@ -560,7 +567,7 @@ mod tests {
             let found = catalogue.search_films(query, year);
             found.iter().map(|film| film.title).collect()
         };
-        assert_eq!(titles("dune", None), ["Dune", "Dune: Part Two"]);
+        assert_eq!(titles("dune", None), ["Dune", "Dune: Part Two", "Dune"]);
         assert_eq!(titles("Dune", Some(2021)), ["Dune"]);
         assert_eq!(titles("amelie", None), ["Amélie"]);
         assert_eq!(titles("wall-e", None), ["WALL·E"]);
@@ -576,6 +583,12 @@ mod tests {
             None => "",
         };
         assert_eq!(named("Dune 2021"), "Dune");
+        assert!(
+            matches!(catalogue.named_in("Dune 1984"), Some(Entry::Film(film)) if film.year() == 1984)
+        );
+        assert!(
+            matches!(catalogue.named_in("Dune 2021"), Some(Entry::Film(film)) if film.year() == 2021)
+        );
         assert_eq!(named("Dune Part Two 2024"), "Dune: Part Two");
         assert_eq!(named("Severance S03E02"), "Severance");
         assert_eq!(named("Nothing Here"), "");

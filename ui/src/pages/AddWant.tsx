@@ -1,17 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { ErrorBox, Loading, Poster, toOperationError, useChoices, useLoad } from "../common";
+import { ErrorBox, Loading, Poster, Tags, toOperationError, useChoices, useLoad } from "../common";
+import { Candidates } from "../pick";
 import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "../scope";
 import type {
+  Found,
   Kind,
   Scope,
   TitleLookupOutput,
-  TitleMetadata,
   TitleSearchOutput,
   Want,
+  WantMatchOutput,
 } from "../types";
-import { KIND_LABEL, isShow, profileWords } from "../words";
+import { KIND_LABEL, isShow, placementWords, profileWords } from "../words";
 
 const KINDS: Kind[] = ["film", "series", "daily_show", "anime"];
 
@@ -22,7 +24,7 @@ export function AddWant() {
   const [kind, setKind] = useState<Kind>("film");
   const [name, setName] = useState("");
   const [year, setYear] = useState("");
-  const [results, setResults] = useState<TitleMetadata[]>();
+  const [results, setResults] = useState<Found[]>();
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<OperationError>();
   const [pick, setPick] = useState<Pick>();
@@ -45,7 +47,7 @@ export function AddWant() {
   return (
     <section>
       <div className="page-head">
-        <h1>Add a Want</h1>
+        <h1>Add a film or show</h1>
       </div>
       <form className="toolbar" onSubmit={search}>
         <div className="segmented" role="group" aria-label="Kind">
@@ -96,31 +98,18 @@ export function AddWant() {
         <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>
       )}
       {results && results.length > 0 && !pick && (
-        <ul className="results">
-          {results.map((found) => (
-            <li key={found.ids.tmdb_id ?? found.name}>
-              <button
-                type="button"
-                className="result"
-                onClick={() =>
-                  setPick({
-                    kind: found.kind,
-                    name: found.name,
-                    year: found.year ?? undefined,
-                    tmdb_id: found.ids.tmdb_id ?? undefined,
-                    poster: found.poster,
-                  })
-                }
-              >
-                <Poster name={found.name} url={found.poster} small />
-                <span>
-                  <span className="card-name">{found.name}</span>
-                  <span className="card-meta"> {found.year ?? "Year unknown"}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Candidates
+          found={results}
+          onPick={(found) =>
+            setPick({
+              kind: found.kind,
+              name: found.name,
+              year: found.year ?? undefined,
+              tmdb_id: found.ids.tmdb_id ?? undefined,
+              poster: found.poster,
+            })
+          }
+        />
       )}
       {pick && <WantForm key={`${pick.kind}:${pick.tmdb_id ?? pick.name}`} pick={pick} onBack={() => setPick(undefined)} />}
     </section>
@@ -130,13 +119,13 @@ export function AddWant() {
 function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   const show = isShow(pick.kind);
   const choices = useChoices();
-  const lookup = useLoad<Episode[]>(async () => {
-    if (!show || pick.tmdb_id == null) return [];
-    const found = await call<TitleLookupOutput>("title_lookup", { kind: pick.kind, tmdb_id: pick.tmdb_id });
-    return found.title.parts.flatMap((part) =>
-      part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],
-    );
-  }, [pick.kind, pick.tmdb_id]);
+  const lookup = useLoad<TitleLookupOutput | undefined>(
+    async () =>
+      pick.tmdb_id == null
+        ? undefined
+        : call<TitleLookupOutput>("title_lookup", { kind: pick.kind, tmdb_id: pick.tmdb_id }),
+    [pick.kind, pick.tmdb_id],
+  );
 
   const [profile, setProfile] = useState<string>();
   const [scope, setScope] = useState<Scope>({ selection: "all", future: true });
@@ -151,7 +140,10 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
     setProfile((current) => current ?? profiles.find((p) => p.id === "1080p")?.id ?? profiles[0]?.id);
   }, [choices.status]);
 
-  const episodes = lookup.status === "ready" ? lookup.value : [];
+  const looked = lookup.status === "ready" ? lookup.value : undefined;
+  const episodes: Episode[] = (looked?.title.parts ?? []).flatMap((part) =>
+    part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],
+  );
   const wanted = episodes.filter((episode) => inScope(scope, episode)).length;
 
   const save = async () => {
@@ -167,18 +159,20 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
         scope: show ? scope : undefined,
         profile_id: profile,
       });
-      if (pick.tmdb_id != null) {
+      if (pick.tmdb_id != null && !added.matched) {
         // Matching now fills in the episodes. The Want is saved either way: a failure is a notice.
-        const failed = await call("want_match", { want_id: added.id, tmdb_id: pick.tmdb_id }).then(
-          () => undefined,
-          toOperationError,
+        const matched = await call<WantMatchOutput>("want_match", { want_id: added.id, tmdb_id: pick.tmdb_id }).catch(
+          (e: unknown) => {
+            setUnmatched({ want: added, error: toOperationError(e) });
+            return undefined;
+          },
         );
-        if (failed) {
-          setUnmatched({ want: added, error: failed });
-          return;
-        }
+        if (!matched) return;
+        const { parts, available } = matched.want.progress;
+        // Everything was already on disk, so the Want is gone.
+        if (parts > 0 && available === parts) return navigate(`/titles/${matched.want.title.id}`);
       }
-      navigate(`/titles/${added.title.id}`);
+      navigate(`/wants/${added.id}`);
     } catch (e) {
       setError(toOperationError(e));
       setSaving(false);
@@ -193,7 +187,7 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
           <b>not matched yet</b>, and Bowerbird tries again on its own.
         </p>
         <div className="actions">
-          <Link to={`/titles/${unmatched.want.title.id}`}>Open {pick.name}</Link>
+          <Link to={`/wants/${unmatched.want.id}`}>Open what is wanted of {pick.name}</Link>
         </div>
       </div>
     );
@@ -217,6 +211,30 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
         </button>
       </div>
 
+      {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
+      {looked?.known && (
+        <p className="notice">
+          {looked.known.want_id ? (
+            <>
+              Already wanted: adding again changes <Link to={`/wants/${looked.known.want_id}`}>what is wanted</Link>.
+            </>
+          ) : (
+            <>
+              Already <Link to={`/titles/${looked.known.title_id}`}>in the library</Link>: adding asks for what is
+              missing.
+            </>
+          )}
+        </p>
+      )}
+      {looked && (
+        <>
+          <h3>Tags</h3>
+          <Tags tags={looked.tags} />
+          <h3>Where it goes</h3>
+          <p>{looked.placement ? placementWords(looked.placement) : "No library is set up yet."}</p>
+        </>
+      )}
+
       {choices.status === "loading" && <Loading />}
       {choices.status === "failed" && <ErrorBox error={choices.error} />}
       {choices.status === "ready" && (
@@ -239,8 +257,7 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
             <>
               <h3>Episodes</h3>
               {lookup.status === "loading" && <Loading />}
-              {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
-              {lookup.status === "ready" && (
+              {lookup.status !== "loading" && (
                 <>
                   <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
                   {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={episodes.length - wanted} />}

@@ -476,6 +476,8 @@ mod tests {
             parts: Vec::new(),
             poster: None,
             aliases: Vec::new(),
+            original_name: None,
+            overview: None,
             facts: Default::default(),
         }
     }

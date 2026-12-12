@@ -46,6 +46,12 @@ pub struct TitleMetadata {
     /// See [`Title::aliases`](crate::Title::aliases).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
+    /// The name in its original language and script, when it differs from `name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_name: Option<String>,
+    /// The source's synopsis, to tell same-named Titles apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overview: Option<String>,
     /// A show's; `None` for a film or when the source does not say.
     #[serde(default)]
     pub status: Option<ShowStatus>,

@@ -40,3 +40,15 @@
 **Over:** `json-schema-to-typescript` or another npm generator in the Vite build; hand-written types.
 **Because:** CI's `cargo test` already catches a forgotten regeneration, the UI build needs no binary, and no npm dependency joins the lockfile. The generator handles only what schemars emits, and owning it keeps the output readable: one name per `$defs` entry, which is the Rust type's.
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
+
+### The add form previews Tags and Root through `title_lookup`
+**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Placement script on an unsaved Title, whose fresh id is never stored.
+**Over:** adding first and showing them on the Want page; a separate preview operation.
+**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The script reads only Kind, name, year and Tags, so an unsaved Title answers the same as a stored one without files.
+**Revisit if:** the Placement script reads something only a stored Title has.
+
+### Removing states its consequence from a plan
+**Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.
+**Over:** the UI reading `engine.delete_removed_files` through `settings_effective`.
+**Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
+**Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.

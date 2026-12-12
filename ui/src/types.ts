@@ -230,6 +230,14 @@ export type FilesystemPreset = "btrfs" | "xfs" | "zfs" | "plain";
  */
 export type Fixture = "prowlarr_search" | "jackett_search";
 
+/** A metadata source's Title, and whether Bowerbird already has it. */
+export type Found = {
+  /** Set when it is in the Library or wanted; want_add would change that Title. */
+  known: Known | null;
+  /** Parts are not filled in: a film has only its cinema date, a show none. */
+  title: TitleMetadata;
+};
+
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
   tagged: string;
@@ -315,6 +323,12 @@ export type KindItems = {
   folder: string;
   items: Item[];
   kind: string;
+};
+
+export type Known = {
+  title_id: string;
+  /** Its Want, while anything of it is still missing. */
+  want_id: string | null;
 };
 
 /** An audio language a release names. */
@@ -919,6 +933,10 @@ export type TitleMetadata = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /** The name in its original language and script, when it differs from `name`. */
+  original_name?: string | null;
+  /** The source's synopsis, to tell same-named Titles apart. */
+  overview?: string | null;
   /** A film has exactly one; a show one per episode. */
   parts: PartMetadata[];
   /** An image URL. */
@@ -1329,6 +1347,11 @@ export type TitleListOutput = {
 };
 
 export type TitleLookupOutput = {
+  known: Known | null;
+  /** Where the Placement script would put it. Absent without a Library. */
+  placement: RootChoice | null;
+  /** What the Classifier makes of it. */
+  tags: Tag[];
   title: TitleMetadata;
 };
 
@@ -1339,17 +1362,21 @@ export type TitleRefreshOutput = {
 };
 
 export type TitleRemoveOutput = {
-  /** Files deleted from disk; 0 unless `engine.delete_removed_files` is on. */
-  files_deleted: number;
+  /** False for a plan. */
+  applied: boolean;
+  /**
+   * Whether removing deletes those files: only with `engine.delete_removed_files` on.
+   * Otherwise they stay on disk.
+   */
+  deletes_files: boolean;
+  /** Its files on disk. */
+  files: number;
   title: Title;
 };
 
 export type TitleSearchOutput = {
-  /**
-   * Best match first. Parts are not filled in: a film has only its cinema date, a
-   * show none; want_match fetches the rest.
-   */
-  titles: TitleMetadata[];
+  /** Best match first. */
+  titles: Found[];
 };
 
 export type TitleSetOutput = {
@@ -1737,6 +1764,8 @@ export type TitleRefreshInput = {
 };
 
 export type TitleRemoveInput = {
+  /** Say what removing would do, change nothing. */
+  plan?: boolean;
   title_id: string;
 };
 

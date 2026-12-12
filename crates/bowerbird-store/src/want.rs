@@ -837,6 +837,26 @@ pub fn of_title(connection: &Connection, title_id: &TitleId) -> Result<Option<Wa
     }
 }
 
+/// The Title in the Library with this TMDB id, and its Want if it has one. Show Kinds count
+/// as one, as in [`is_same`]; a removed Title is absent.
+pub fn by_tmdb_id(
+    connection: &Connection,
+    kind: Kind,
+    tmdb_id: u64,
+) -> Result<Option<(TitleId, Option<WantId>)>, StoreError> {
+    let id: Option<TitleId> = connection
+        .query_row(
+            "SELECT id FROM title WHERE tmdb_id = ?1 AND removed_at IS NULL
+             AND (kind = ?2 OR (?3 AND kind != 'film')) ORDER BY id LIMIT 1",
+            (sql_id(Some(tmdb_id))?, kind.as_str(), kind.is_show()),
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = id else { return Ok(None) };
+    let want = held_by(connection, &id, None)?;
+    Ok(Some((id, want)))
+}
+
 pub fn title(connection: &Connection, id: &TitleId) -> Result<Title, StoreError> {
     connection
         .query_row(
@@ -1648,6 +1668,8 @@ mod tests {
         TitleMetadata {
             kind: Kind::Series,
             status: None,
+            original_name: None,
+            overview: None,
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds {
@@ -1670,6 +1692,8 @@ mod tests {
         TitleMetadata {
             kind: Kind::Film,
             status: None,
+            original_name: None,
+            overview: None,
             name: "Dune".into(),
             aliases: Vec::new(),
             year: Some(2021),

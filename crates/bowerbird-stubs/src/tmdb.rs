@@ -295,7 +295,7 @@ fn film_result(film: &Film) -> Value {
         "title": film.title,
         "original_title": film.title,
         "release_date": film.cinema.to_string(),
-        "overview": format!("{} is a film in the Bowerbird stub catalogue.", film.title),
+        "overview": format!("{} ({}) is a film in the Bowerbird stub catalogue.", film.title, film.year()),
         "poster_path": null,
         "adult": false,
     })

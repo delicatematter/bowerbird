@@ -1,20 +1,23 @@
-import { useState } from "react";
 import { MAX_PAGE, call } from "../api";
-import { WantActions } from "../actions";
-import { Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
-import { Link, navigate } from "../router";
+import { Empty, ErrorBox, KindTag, Loading, StatePill, useChanged, useChoices, useLoad } from "../common";
+import { Link } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
-import { WANT_STATE_LABEL, type WantState, dateLabel, downloadsLabel, profileWords, scopeLabel, wantState } from "../words";
+import {
+  WANT_STATE_LABEL,
+  dateLabel,
+  downloadsLabel,
+  profileWords,
+  progressWords,
+  scopeLabel,
+  wantState,
+} from "../words";
 
-const STATES: WantState[] = ["pending", "active", "waiting", "stuck"];
-
-/** `state` comes from the query string, so the header's count can link to the stuck ones. */
-export function Wants({ state: asked }: { state: string | null }) {
-  const state = STATES.find((known) => known === asked) ?? "";
-  const [version, setVersion] = useState(0);
+/** The queue: what is pending or on its way. A fulfilled Want is gone, so this is never the library. */
+export function Wants() {
+  const changed = useChanged();
   const loaded = useLoad(
     async () => {
-      const [{ wants: all }, { jobs }] = await Promise.all([
+      const [{ wants }, { jobs }] = await Promise.all([
         call<WantListOutput>("want_list", {}),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);
@@ -24,10 +27,9 @@ export function Wants({ state: asked }: { state: string | null }) {
           downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
         }
       }
-      const wants = state ? all.filter((want) => wantState(want) === state) : all;
       return { wants, downloads, running: jobs.length > 0 };
     },
-    [state, version],
+    [changed],
     (value) => value.running,
   );
   // An id alone ("1080p") says little; its Tiers say what it is.
@@ -41,55 +43,45 @@ export function Wants({ state: asked }: { state: string | null }) {
     <section>
       <div className="page-head">
         <h1>Wants</h1>
-        {loaded.status === "ready" && <span className="count">{loaded.value.wants.length}</span>}
-      </div>
-      <div className="toolbar">
-        <select value={state} onChange={(event) => navigate(event.target.value ? `/wants?state=${event.target.value}` : "/wants")}>
-          <option value="">Every state</option>
-          {STATES.map((s) => (
-            <option key={s} value={s}>
-              {WANT_STATE_LABEL[s]}
-            </option>
-          ))}
-        </select>
+        {loaded.status === "ready" && <span className="count">{loaded.value.wants.length} pending or on the way</span>}
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.wants.length === 0 ? (
-          state ? (
-            <Empty title={`No Wants are ${WANT_STATE_LABEL[state].toLowerCase()}`} />
-          ) : (
-            <Empty title="Nothing is wanted yet">
-              <p>
-                A Want asks Bowerbird to get a film or a show and keep it.{" "}
-                <Link to="/add">Add a Want</Link>.
-              </p>
-            </Empty>
-          )
+          <Empty title="Nothing is wanted right now">
+            <p>
+              Everything asked for is in the <Link to="/">library</Link>. <Link to="/add">Add a film or show</Link>.
+            </p>
+          </Empty>
         ) : (
           <table className="list">
             <thead>
               <tr>
                 <th>Name</th>
-                <th>State</th>
+                <th>Where it stands</th>
                 <th>What</th>
                 <th>Profile</th>
                 <th>Added</th>
-                <th />
               </tr>
             </thead>
             <tbody>
               {loaded.value.wants.map((want) => (
                 <tr key={want.id}>
                   <td>
-                    <Link to={`/titles/${want.title.id}`}>{want.title.name}</Link>
+                    <Link to={`/wants/${want.id}`}>{want.title.name}</Link>
                     {want.title.year != null && <span className="muted"> ({want.title.year})</span>}{" "}
                     <KindTag kind={want.title.kind} />
+                    <span className="cell-note">
+                      <Link to={`/titles/${want.title.id}`}>Library page</Link>
+                    </span>
                   </td>
                   <td>
                     <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
-                    <span className="cell-note">{downloadsLabel(loaded.value.downloads.get(want.id) ?? [])}</span>
+                    <span className="cell-note">
+                      {downloadsLabel(loaded.value.downloads.get(want.id) ?? []) ??
+                        (want.matched ? progressWords(want.progress, want.title.kind) : undefined)}
+                    </span>
                   </td>
                   <td>{scopeLabel(want.scope, want.title.kind)}</td>
                   <td>
@@ -99,9 +91,6 @@ export function Wants({ state: asked }: { state: string | null }) {
                     )}
                   </td>
                   <td className="muted">{dateLabel(want.added_at)}</td>
-                  <td className="row-actions">
-                    <WantActions want={want} onChanged={() => setVersion((v) => v + 1)} />
-                  </td>
                 </tr>
               ))}
             </tbody>

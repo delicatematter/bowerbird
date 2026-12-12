@@ -396,13 +396,21 @@ impl Operation for JobGet {
 #[serde(deny_unknown_fields)]
 pub struct TitleRemoveInput {
     pub title_id: TitleId,
+    /// Say what removing would do, change nothing.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleRemoveOutput {
     pub title: Title,
-    /// Files deleted from disk; 0 unless `engine.delete_removed_files` is on.
-    pub files_deleted: u32,
+    /// Its files on disk.
+    pub files: u32,
+    /// Whether removing deletes those files: only with `engine.delete_removed_files` on.
+    /// Otherwise they stay on disk.
+    pub deletes_files: bool,
+    /// False for a plan.
+    pub applied: bool,
 }
 
 pub struct TitleRemove {
@@ -411,10 +419,10 @@ pub struct TitleRemove {
 
 impl Operation for TitleRemove {
     const NAME: &'static str = "title_remove";
-    const DESCRIPTION: &'static str = "Take a Title out of the Library: it is hidden from \
-        lists, its Want is cancelled, and a scan no longer takes its files in. Its files are \
-        deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
-        want_add brings it back.";
+    const DESCRIPTION: &'static str = "Take a film or show out of the Library: it is hidden \
+        from lists, its Want is cancelled, and a scan no longer takes its files in. Its files \
+        are deleted only when engine.delete_removed_files is on; otherwise they stay on disk. \
+        Call with plan: true first to tell the person which. want_add brings it back.";
     type Input = TitleRemoveInput;
     type Output = TitleRemoveOutput;
 
@@ -423,10 +431,17 @@ impl Operation for TitleRemove {
         _: CallContext,
         input: TitleRemoveInput,
     ) -> Result<TitleRemoveOutput, OperationError> {
-        let (title, files_deleted) = self.engine.remove_title(input.title_id).await?;
+        let commit = if input.plan {
+            want::Commit::Plan
+        } else {
+            want::Commit::Apply
+        };
+        let removal = self.engine.remove_title(input.title_id, commit).await?;
         Ok(TitleRemoveOutput {
-            title,
-            files_deleted,
+            title: removal.title,
+            files: removal.files,
+            deletes_files: removal.deletes_files,
+            applied: commit == want::Commit::Apply,
         })
     }
 }

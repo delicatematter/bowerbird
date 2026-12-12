@@ -1,0 +1,35 @@
+// Search results to pick from, shared by adding and by matching a Want whose name was ambiguous.
+import { KindTag, Poster } from "./common";
+import { Link } from "./router";
+import type { Found, TitleMetadata } from "./types";
+
+export function Candidates({ found, onPick }: { found: Found[]; onPick: (title: TitleMetadata) => void }) {
+  return (
+    <ul className="results">
+      {found.map(({ title, known }) => (
+        <li key={`${title.kind}:${title.ids.tmdb_id ?? title.name}`} className="candidate">
+          <button type="button" className="result" onClick={() => onPick(title)}>
+            <Poster name={title.name} url={title.poster} small />
+            <span className="result-words">
+              <span>
+                <span className="card-name">{title.name}</span>{" "}
+                <span className="card-meta">({title.year ?? "year unknown"})</span> <KindTag kind={title.kind} />
+              </span>
+              {title.original_name && <span className="muted">Originally “{title.original_name}”</span>}
+              {title.overview && <span className="overview">{title.overview}</span>}
+            </span>
+          </button>
+          {known && (
+            <span className="known">
+              {known.want_id ? (
+                <Link to={`/wants/${known.want_id}`}>Already wanted</Link>
+              ) : (
+                <Link to={`/titles/${known.title_id}`}>Already in the library</Link>
+              )}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

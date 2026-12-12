@@ -187,6 +187,25 @@ export function KindTag({ kind }: { kind: Kind }) {
   return <span className="kind">{KIND_LABEL[kind]}</span>;
 }
 
+/** A Title's Tags; `onRemove` adds a button to each. */
+export function Tags({ tags, onRemove }: { tags: string[]; onRemove?: (tag: string) => void }) {
+  if (tags.length === 0) return <p className="muted">No tags.</p>;
+  return (
+    <ul className="tags">
+      {tags.map((tag) => (
+        <li key={tag} className="tag">
+          {tag}
+          {onRemove && (
+            <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>
+              ×
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The metadata source's poster; initials on a tint from the name when there is none or it fails. */
 export function Poster({ name, url, small }: { name: string; url?: string | null; small?: boolean }) {
   const [broken, setBroken] = useState(false);

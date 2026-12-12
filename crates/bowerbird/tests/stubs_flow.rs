@@ -235,6 +235,39 @@ placement_script: |
             .map(|file| file["path"].as_str().unwrap().to_owned())
             .collect()
     }
+
+    /// A `tools/call` over MCP's HTTP transport: the tool's structured output.
+    async fn mcp(&self, tool: &str, arguments: Value) -> Value {
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                             "params": {"name": tool, "arguments": arguments}});
+        let response = self
+            .http
+            .post(format!("{}/mcp", self.url))
+            .header("accept", "application/json, text/event-stream")
+            .json(&request)
+            .send()
+            .await
+            .unwrap();
+        let body: Value = response.json().await.unwrap();
+        let result = &body["result"];
+        assert_ne!(result["isError"], true, "{tool}: {body}");
+        assert!(result["structuredContent"].is_object(), "{tool}: {body}");
+        result["structuredContent"].clone()
+    }
+
+    async fn mcp_tools(&self) -> Vec<Value> {
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+        let response = self
+            .http
+            .post(format!("{}/mcp", self.url))
+            .header("accept", "application/json, text/event-stream")
+            .json(&request)
+            .send()
+            .await
+            .unwrap();
+        let body: Value = response.json().await.unwrap();
+        body["result"]["tools"].as_array().unwrap().clone()
+    }
 }
 
 #[tokio::test]
@@ -906,4 +939,85 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
         "{feeds:#}"
     );
     assert!(feed["polled_at"].is_string(), "{feeds:#}");
+}
+
+/// What an agent does with MCP alone: find the right "Dune" among same-named films, see
+/// where it would land, add it with a Profile, change the Profile, and remove it.
+#[tokio::test]
+async fn an_agent_picks_adds_and_removes_a_film_over_mcp() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let tools = bowerbird.mcp_tools().await;
+    let described = |name: &str| {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        tool["description"].as_str().unwrap().to_owned()
+    };
+    // Each step names the next, so an agent finds the loop from the tool list.
+    assert!(described("title_search").contains("title_lookup"));
+    assert!(described("title_search").contains("want_add"));
+    assert!(described("title_remove").contains("plan"));
+
+    let search = json!({"kind": "film", "name": "Dune"});
+    let found = bowerbird.mcp("title_search", search.clone()).await;
+    let dunes: Vec<&Value> = found["titles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["title"]["name"] == "Dune")
+        .collect();
+    let years: Vec<&Value> = dunes.iter().map(|found| &found["title"]["year"]).collect();
+    assert_eq!(years, [2021, 1984], "{found:#}");
+    assert!(
+        dunes
+            .iter()
+            .all(|found| found["title"]["overview"].is_string())
+    );
+    let older = dunes[1];
+    assert_eq!(older["known"], Value::Null);
+    let tmdb_id = older["title"]["ids"]["tmdb_id"].clone();
+
+    let looked = bowerbird
+        .mcp("title_lookup", json!({"kind": "film", "tmdb_id": tmdb_id}))
+        .await;
+    assert_eq!(looked["placement"]["root_id"], "films", "{looked:#}");
+    let tags = looked["tags"].as_array().unwrap();
+    assert!(tags.contains(&json!("film")) && tags.contains(&json!("1980s")));
+
+    let add = json!({"kind": "film", "name": "Dune", "year": 1984,
+                     "ids": {"tmdb_id": tmdb_id}, "profile_id": "1080p"});
+    let want = bowerbird.mcp("want_add", add).await;
+    let title_id = want["title"]["id"].clone();
+    let again = bowerbird.mcp("title_search", search.clone()).await;
+    let known = again["titles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|found| found["title"]["ids"]["tmdb_id"] == tmdb_id)
+        .map(|found| found["known"].clone())
+        .unwrap();
+    assert_eq!(known["title_id"], title_id, "{again:#}");
+
+    let set = json!({"title_id": title_id, "profile_id": "4k-preferred"});
+    let changed = bowerbird.mcp("title_set", set).await;
+    assert_eq!(changed["profile_id"], "4k-preferred");
+
+    let plan = bowerbird
+        .mcp("title_remove", json!({"title_id": title_id, "plan": true}))
+        .await;
+    assert_eq!(plan["deletes_files"], false, "files stay by default");
+    assert_eq!(plan["title"]["removed"], false, "a plan changes nothing");
+    assert_eq!(plan["applied"], false);
+    let removed = bowerbird
+        .mcp("title_remove", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(removed["title"]["removed"], true);
+    let gone = bowerbird.mcp("title_search", search).await;
+    assert!(
+        gone["titles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|found| found["known"].is_null()),
+        "removed is absent: {gone:#}"
+    );
 }

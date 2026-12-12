@@ -84,7 +84,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let profiles = bowerbird_rules::fake::want_add_profiles();
     bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
+    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus, &no_placement()).unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
                      "profile_id": "1080p"});
@@ -148,7 +148,14 @@ async fn without_a_key_it_says_what_to_set() {
         &[],
     );
     let mut registry = Registry::default();
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &EventBus::default()).unwrap();
+    bowerbird_tmdb::register(
+        &mut registry,
+        &tmdb,
+        &store,
+        &EventBus::default(),
+        &no_placement(),
+    )
+    .unwrap();
     let found = call(
         &registry,
         "title_search",
@@ -156,4 +163,11 @@ async fn without_a_key_it_says_what_to_set() {
     )
     .await;
     assert_eq!(found, Err(ErrorKind::Unavailable));
+}
+
+/// Without a Library, title_lookup places nothing.
+fn no_placement() -> bowerbird_library::PlacementScript {
+    let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
+    let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
+    bowerbird_library::PlacementScript::new(&scripts, libraries)
 }

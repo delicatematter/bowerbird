@@ -936,3 +936,86 @@ h3 {
 .panel-head .pill {
   margin-left: 0.5rem;
 }
+
+.candidate {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.candidate .result {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-words {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.overview {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.known {
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.tags {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.tag button.link {
+  padding: 0 0.1rem;
+  line-height: 1;
+}
+
+.tag-editor .toolbar {
+  margin: 0;
+}
+
+.warnings {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+}
+
+.warning {
+  border-left: 3px solid var(--trouble);
+}
+
+.evaluated {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+}
+
+.evaluated li.on {
+  font-weight: 600;
+}
+
+.tiers td:first-child {
+  width: 2rem;
+}

@@ -107,7 +107,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let profiles = bowerbird_rules::fake::want_add_profiles();
     bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus).unwrap();
+    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus, &no_placement()).unwrap();
 
     let add = json!({"kind": "series", "name": "severance",
                      "profile_id": "1080p"});
@@ -188,4 +188,11 @@ async fn want_parts(registry: &Registry, want: &Value) -> Value {
         parts.extend(season["parts"].as_array().unwrap().iter().cloned());
     }
     Value::Array(parts)
+}
+
+/// Without a Library, title_lookup places nothing.
+fn no_placement() -> bowerbird_library::PlacementScript {
+    let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
+    let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
+    bowerbird_library::PlacementScript::new(&scripts, libraries)
 }

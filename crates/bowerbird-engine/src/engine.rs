@@ -39,6 +39,13 @@ pub struct Engine {
     pub(crate) inner: Arc<Inner>,
 }
 
+/// What [`Engine::remove_title`] did, or for a plan would do.
+pub struct TitleRemoval {
+    pub title: Title,
+    pub files: u32,
+    pub deletes_files: bool,
+}
+
 pub(crate) struct Inner {
     settings: EngineSettings,
     downloads: DownloadSettings,
@@ -1898,26 +1905,36 @@ impl Engine {
     }
 
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
-    /// when `delete_removed_files` permits; their rows stay, marked gone, as history.
-    /// Returns the Title and how many files were deleted.
-    pub async fn remove_title(&self, title_id: TitleId) -> Result<(Title, u32), OperationError> {
+    /// when `delete_removed_files` permits; their rows stay, marked gone, as history. A
+    /// plan changes nothing and says what removing would do.
+    pub async fn remove_title(
+        &self,
+        title_id: TitleId,
+        commit: want::Commit,
+    ) -> Result<TitleRemoval, OperationError> {
+        let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
         let (title, files, logged) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (_, mut logged) = want::remove_title(&transaction, &title_id)?;
+                // Read before want::remove_title so plan and apply count the same files;
+                // that holds only while cancelling a Want leaves media_file rows alone.
                 let mut files: Vec<MediaFile> = Vec::new();
-                if delete {
-                    for file in media_file::live_of_title(&transaction, &title_id)? {
-                        if !files
-                            .iter()
-                            .any(|f| f.root_id == file.root_id && f.path == file.path)
-                        {
-                            files.push(file);
-                        }
+                for file in media_file::live_of_title(&transaction, &title_id)? {
+                    if !files
+                        .iter()
+                        .any(|f| f.root_id == file.root_id && f.path == file.path)
+                    {
+                        files.push(file);
                     }
+                }
+                if plan {
+                    return Ok((want::title(&transaction, &title_id)?, files, Vec::new()));
+                }
+                let (_, mut logged) = want::remove_title(&transaction, &title_id)?;
+                if delete {
                     for file in &files {
                         media_file::mark_gone(
                             &transaction,
@@ -1943,11 +1960,17 @@ impl Engine {
         for event in logged {
             self.inner.bus.publish(event);
         }
-        let deleted = u32::try_from(files.len()).unwrap_or(u32::MAX);
-        for file in files {
-            self.remove(file).await;
+        let removal = TitleRemoval {
+            title,
+            files: u32::try_from(files.len()).unwrap_or(u32::MAX),
+            deletes_files: delete,
+        };
+        if !plan && delete {
+            for file in files {
+                self.remove(file).await;
+            }
         }
-        Ok((title, deleted))
+        Ok(removal)
     }
 
     /// The row already says replaced or gone; a file left behind is logged, not retried.

@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { WantActions } from "../actions";
 import {
   DownloadBar,
   Empty,
@@ -10,11 +9,13 @@ import {
   PartPill,
   Poster,
   StatePill,
+  Tags,
   announceChange,
   toOperationError,
+  useChanged,
   useLoad,
 } from "../common";
-import { ScopePicker, ScopePreview, type Episode } from "../scope";
+import { Link, navigate } from "../router";
 import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -22,18 +23,14 @@ import type {
   Part,
   PartGroup,
   PartState,
-  RefusalClearOutput,
-  RefusalListOutput,
-  Scope,
+  PlacementExplainOutput,
+  Title,
   TitleGetOutput,
-  Want,
-  WantRescopeOutput,
-  WantSearchOutput,
+  TitleRemoveOutput,
 } from "../types";
 import {
   UNMATCHABLE_LABEL,
   WANT_STATE_LABEL,
-  wantState,
   dateLabel,
   episodeCode,
   episodesLabel,
@@ -42,19 +39,19 @@ import {
   isShow,
   partNumbers,
   percent,
-  scopeLabel,
+  placementWords,
+  progressWords,
   seasonLabel,
-  timeLabel,
+  wantState,
 } from "../words";
+import { ProfileChooser } from "./WantPage";
 
+/** A film or show in the library: its files, Tags, Profile and where it lives. */
 export function TitlePage({ titleId }: { titleId: string }) {
-  // Bumped after a Want changes, to read the Title again.
-  const [version, setVersion] = useState(0);
-  // What the last search or clear did; the Part's new state alone is easy to miss.
-  const [notice, setNotice] = useState<string>();
+  const changed = useChanged();
   const loaded = useLoad(
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
-    [titleId, version],
+    [titleId, changed],
     (value) =>
       value.downloads.length > 0 ||
       value.seasons.some((group) => group.parts.some((part) => RUNNING.includes(part.state))),
@@ -62,7 +59,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { title, seasons, media_files: files, want, downloads } = loaded.value;
-  const wants = want ? [want] : [];
   const show = isShow(title.kind);
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
@@ -76,11 +72,14 @@ export function TitlePage({ titleId }: { titleId: string }) {
   // A Download for several episodes gets one bar above the seasons; its episodes point to it.
   const shared = downloads.filter((download) => download.part_ids.length > 1);
   const parts = seasons.flatMap((group) => group.parts);
-  const changed = (said?: string) => {
-    if (said !== undefined) setNotice(said);
-    setVersion((v) => v + 1);
-    announceChange();
-  };
+
+  if (title.removed) {
+    return (
+      <Empty title={`${title.name} is not in the library`}>
+        It was removed. <Link to="/add">Add it</Link> again to bring it back.
+      </Empty>
+    );
+  }
 
   return (
     <article>
@@ -111,23 +110,25 @@ export function TitlePage({ titleId }: { titleId: string }) {
               </>
             )}
           </p>
-          {title.tags.length > 0 && <p className="muted">{title.tags.join(" · ")}</p>}
-          <Wants wants={wants} seasons={seasons} onChanged={changed} />
-          {notice && <p className="notice">{notice}</p>}
+          {want ? (
+            <p className="want-line">
+              <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
+              <span>
+                {want.matched && `${progressWords(want.progress, title.kind)} · `}
+                <Link to={`/wants/${want.id}`}>What is wanted</Link>
+              </span>
+            </p>
+          ) : (
+            <p className="muted">Nothing is missing or on its way.</p>
+          )}
+          <TagEditor title={title} />
         </div>
       </header>
-
-      <NeedsHelp
-        titleId={titleId}
-        parts={parts.filter((part) => part.state === "needs_help")}
-        want={want ?? undefined}
-        onChanged={changed}
-      />
 
       {show ? (
         seasons.length === 0 ? (
           <Empty title="No episodes known yet">
-            The show's episodes appear once its Want is matched to the metadata source.
+            The show's episodes appear once it is matched to the metadata source.
           </Empty>
         ) : (
           <>
@@ -157,238 +158,138 @@ export function TitlePage({ titleId }: { titleId: string }) {
       ) : (
         <Film parts={parts} files={files} downloads={downloads} />
       )}
+
+      <Placement title={title} />
+
+      <section className="panel">
+        <h2>Quality</h2>
+        {title.profile_id == null && (
+          <p className="muted">
+            No Profile: it came from disk, so Bowerbird never upgrades it. Choosing one may start upgrades.
+          </p>
+        )}
+        <ProfileChooser
+          current={title.profile_id}
+          note="Changing it may start upgrades: a release in a better Tier replaces the file once it is in place."
+          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id }).then(announceChange)}
+        />
+        {show && <Follow title={title} />}
+      </section>
+
+      <Remove title={title} />
     </article>
   );
 }
 
-function Wants(props: { wants: Want[]; seasons: PartGroup[]; onChanged: (notice?: string) => void }) {
-  const { wants, seasons, onChanged } = props;
-  const [editing, setEditing] = useState<string>();
-  if (wants.length === 0) {
-    return <p className="muted">Nothing is missing or being fetched for it.</p>;
-  }
-  const episodes: Episode[] = seasons.flatMap((group) =>
-    group.parts.flatMap((part) =>
-      part.season != null && part.number != null ? [{ season: part.season, number: part.number }] : [],
-    ),
-  );
-  return (
-    <ul className="wants-inline">
-      {wants.map((want) => (
-        <li key={want.id}>
-          <div className="want-line">
-            <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
-            <span>
-              {scopeLabel(want.scope, want.title.kind)} · Profile <b>{want.profile_id}</b> · added{" "}
-              {dateLabel(want.added_at)}
-            </span>
-            {isShow(want.title.kind) && episodes.length > 0 && editing !== want.id && (
-              <button type="button" onClick={() => setEditing(want.id)}>
-                Change episodes
-              </button>
-            )}
-            {want.matched &&
-              seasons.some((group) => group.parts.some((p) => p.state === "missing")) && (
-                <SearchNow want={want} onChanged={onChanged} />
-              )}
-            <WantActions want={want} onChanged={() => onChanged()} />
-          </div>
-          {editing === want.id && (
-            <ScopeEditor
-              want={want}
-              episodes={episodes}
-              onDone={(changed) => {
-                setEditing(undefined);
-                if (changed) onChanged();
-              }}
-            />
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The Scope picker on an existing Want, previewed by `want_rescope`'s plan before saving. */
-function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: (changed: boolean) => void }) {
-  const { want, episodes, onDone } = props;
-  const [scope, setScope] = useState<Scope>(want.scope);
-  const [plan, setPlan] = useState<WantRescopeOutput>();
+function TagEditor({ title }: { title: Title }) {
+  const [typed, setTyped] = useState("");
   const [error, setError] = useState<OperationError>();
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    setPlan(undefined);
-    const timer = setTimeout(() => {
-      call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope, plan: true }).then(
-        (planned) => {
-          if (!current) return;
-          setPlan(planned);
-          setError(undefined);
-        },
-        (e: unknown) => current && setError(toOperationError(e)),
-      );
-    }, 150);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [want.id, scope]);
-
-  const save = () => {
-    setSaving(true);
-    call<WantRescopeOutput>("want_rescope", { want_id: want.id, scope })
-      .then(() => onDone(true))
-      .catch((e: unknown) => {
-        setError(toOperationError(e));
-        setSaving(false);
-      });
+  const set = (operation: "tag_add" | "tag_remove", tag: string) => {
+    setError(undefined);
+    call<Title>(operation, { title_id: title.id, tag })
+      .then(() => {
+        setTyped("");
+        announceChange();
+      })
+      .catch((e: unknown) => setError(toOperationError(e)));
   };
-
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    if (typed.trim()) set("tag_add", typed.trim());
+  };
   return (
-    <div className="panel scope-editor">
-      <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />
-      {plan && <ScopePreview wanted={plan.unskipped.length} skipped={plan.skipped.length} existing />}
+    <div className="tag-editor">
+      <Tags tags={title.tags} onRemove={(tag) => set("tag_remove", tag)} />
+      <form className="toolbar" onSubmit={add}>
+        <input placeholder="Add a tag" value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <button type="submit" disabled={!typed.trim()}>
+          Add
+        </button>
+      </form>
       {error && <ErrorBox error={error} />}
-      <div className="actions">
-        <button type="button" className="primary" disabled={saving || !plan} onClick={save}>
-          Save
-        </button>
-        <button type="button" onClick={() => onDone(false)}>
-          Close
-        </button>
-      </div>
     </div>
   );
 }
 
-/** Starts a search for every missing film or episode of the Want. */
-function SearchNow({ want, onChanged }: { want: Want; onChanged: (notice: string) => void }) {
-  const [busy, setBusy] = useState(false);
+/** Which Root its files are in or would go to, and why. */
+function Placement({ title }: { title: Title }) {
+  const loaded = useLoad(
+    () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
+    [title.id, title.tags.join(",")],
+  );
+  return (
+    <section className="panel">
+      <h2>Where it is on disk</h2>
+      {loaded.status === "loading" && <Loading />}
+      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
+      {loaded.status === "ready" && <p>{placementWords(loaded.value.choice)}</p>}
+    </section>
+  );
+}
+
+function Follow({ title }: { title: Title }) {
   const [error, setError] = useState<OperationError>();
-  const search = () => {
-    setBusy(true);
+  const toggle = (follow: boolean) => {
     setError(undefined);
-    call<WantSearchOutput>("want_search", { want_id: want.id })
-      .then(({ jobs }) => onChanged(searchedWords(jobs.length)))
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
+    call<Title>("title_set", { title_id: title.id, follow })
+      .then(announceChange)
+      .catch((e: unknown) => setError(toOperationError(e)));
   };
   return (
     <>
-      <button type="button" disabled={busy} onClick={search}>
-        Search now
-      </button>
+      <label className="check">
+        <input type="checkbox" checked={title.follow} onChange={(event) => toggle(event.target.checked)} />
+        <span>Get new episodes when they are announced</span>
+      </label>
       {error && <ErrorBox error={error} />}
     </>
   );
 }
 
-function searchedWords(jobs: number): string {
-  return jobs === 0
-    ? "Nothing to search: it is already being worked on."
-    : `Searching now${jobs > 1 ? ` (${jobs} searches)` : ""}. Activity follows it.`;
-}
-
-/**
- * Why each Part that needs help does: the Releases given up on, newest first. Clearing
- * forgets them, so Decide may pick them again, and searches at once.
- */
-function NeedsHelp(props: {
-  titleId: string;
-  parts: Part[];
-  want?: Want;
-  onChanged: (notice: string) => void;
-}) {
-  const { titleId, parts, want, onChanged } = props;
-  const [confirming, setConfirming] = useState(false);
+/** Says what removing does to the files, from `title_remove`'s plan, before it happens. */
+function Remove({ title }: { title: Title }) {
+  const [plan, setPlan] = useState<TitleRemoveOutput>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
-  const ids = parts.map((part) => part.id).join(",");
-  const loaded = useLoad(
-    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [] })),
-    [titleId, ids],
-  );
-  if (parts.length === 0) return null;
-  const refusals = loaded.status === "ready" ? loaded.value.refusals : [];
-  const film = parts.length === 1 && parts[0]?.season == null;
-
-  const clear = async () => {
+  const run = (planOnly: boolean) => {
     setBusy(true);
     setError(undefined);
-    let cleared = 0;
-    const forgot = () => `Forgot ${cleared} ${cleared === 1 ? "release" : "releases"}.`;
-    try {
-      for (const part of parts) {
-        cleared += (await call<RefusalClearOutput>("refusal_clear", { part_id: part.id })).cleared;
-      }
-      if (want) {
-        const { jobs } = await call<WantSearchOutput>("want_search", { want_id: want.id });
-        onChanged(`${forgot()} ${searchedWords(jobs.length)}`);
-      } else {
-        onChanged(forgot());
-      }
-      setConfirming(false);
-    } catch (e: unknown) {
-      const failed = toOperationError(e);
-      setError(failed);
-      // Some Parts are already cleared: reread, and say so in the notice, since this panel
-      // and its error go away once no Part needs help.
-      if (cleared > 0) onChanged(`${forgot()} Then it failed: ${failed.message}`);
-    } finally {
-      setBusy(false);
-    }
+    call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly })
+      .then((done) => {
+        if (planOnly) return setPlan(done);
+        announceChange();
+        navigate("/");
+      })
+      .catch((e: unknown) => setError(toOperationError(e)))
+      .finally(() => setBusy(false));
   };
-
+  const files = (n: number) => (n === 1 ? "Its file" : `Its ${n} files`);
   return (
-    <section className="panel needs-help">
-      <h2>{film ? "Why it needs help" : `${parts.length} ${parts.length === 1 ? "episode needs" : "episodes need"} help`}</h2>
-      <p className="muted">Bowerbird gave up on each release below and stopped searching.</p>
-      {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {parts.map((part) => {
-        const mine = refusals.filter((refusal) => refusal.part_id === part.id);
-        return (
-          <div key={part.id}>
-            {!film && (
-              <h3>
-                {episodeCode(part.season, part.number)} {part.name}
-              </h3>
-            )}
-            {loaded.status === "ready" && mine.length === 0 ? (
-              <p className="muted">No release was given up on; a later step failed. Activity has the details.</p>
-            ) : (
-              <ul className="refusals">
-                {mine.map((refusal) => (
-                  <li key={refusal.id}>
-                    <code>{refusal.release_name}</code>
-                    <span>{refusal.reason}</span>
-                    <span className="muted">{timeLabel(refusal.refused_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        );
-      })}
-      {error && <ErrorBox error={error} />}
-      <div className="actions">
-        {confirming ? (
-          <span className="confirm" role="alert">
-            Forget these releases and search again? Any of them may be chosen again.{" "}
-            <button type="button" className="primary" disabled={busy} onClick={() => void clear()}>
-              Clear and search again
-            </button>{" "}
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
-              Keep them
-            </button>
-          </span>
-        ) : (
-          <button type="button" className="primary" onClick={() => setConfirming(true)}>
-            Clear and search again…
+    <section className="panel remove">
+      <h2>Remove from the library</h2>
+      {plan ? (
+        <p className="confirm" role="alert">
+          Remove {title.name}
+          {title.year != null && ` (${title.year})`}? It is hidden, nothing more is fetched for it, and a scan leaves
+          it alone.{" "}
+          {plan.files === 0
+            ? "It has no files on disk."
+            : plan.deletes_files
+              ? `${files(plan.files)} will be deleted from disk.`
+              : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk; Bowerbird deletes nothing.`}{" "}
+          <button type="button" className="danger" disabled={busy} onClick={() => run(false)}>
+            {plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
+          </button>{" "}
+          <button type="button" disabled={busy} onClick={() => setPlan(undefined)}>
+            Keep it
           </button>
-        )}
-      </div>
+        </p>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => run(true)}>
+          Remove…
+        </button>
+      )}
+      {error && <ErrorBox error={error} />}
     </section>
   );
 }

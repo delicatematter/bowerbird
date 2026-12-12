@@ -141,8 +141,8 @@ export function Library() {
           <Empty title="The library is empty">
             <img className="empty-mascot" src={mascot} alt="" />
             <p>
-              Scan a Library to adopt the films already on disk (<code>bowerbird library-scan</code>),
-              or add a Want.
+              Scan the library to adopt the films already on disk (<code>bowerbird library-scan</code>),
+              or <Link to="/add">add a film or show</Link>.
             </p>
           </Empty>
         )

@@ -4,6 +4,7 @@ import { DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { Link } from "../router";
 import type {
   EventListOutput,
+  FeedListOutput,
   JobGetOutput,
   JobListOutput,
   JobSummary,
@@ -45,6 +46,7 @@ export function Activity() {
       <div className="page-head">
         <h1>Activity</h1>
       </div>
+      <Feeds />
       <h2 className="section-title">Jobs</h2>
       {jobs.length === 0 ? (
         <Empty title="No Jobs yet">A Job starts when a wanted film or episode is out and missing.</Empty>
@@ -281,4 +283,42 @@ function describe(event: LoggedEvent) {
       return <code>{(unknown as { name: string }).name}</code>;
     }
   }
+}
+
+/** Each Indexer's Feed: whether it is followed, its last poll, and a gap being caught up. */
+function Feeds() {
+  const loaded = useLoad(() => call<FeedListOutput>("feed_list"), []);
+  if (loaded.status !== "ready" || loaded.value.feeds.length === 0) return null;
+  return (
+    <>
+      <h2 className="section-title">Feeds</h2>
+      <table className="list feeds">
+        <tbody>
+          {loaded.value.feeds.map((feed) => (
+            <tr key={feed.indexer_id}>
+              <td>
+                <b>{feed.indexer_id}</b>
+              </td>
+              <td>
+                {feed.error ? (
+                  <span className="pill pill-trouble">Feed failing</span>
+                ) : feed.has_feed ? (
+                  <span className="pill pill-done">Following its feed</span>
+                ) : (
+                  <span className="pill pill-wait">Searched daily</span>
+                )}
+                {feed.gap_open && <span className="cell-note">Missed releases; looking through everything missing</span>}
+                {feed.error && <span className="cell-note">{feed.error}</span>}
+              </td>
+              <td className="muted">
+                {feed.polled_at
+                  ? `Last read ${timeLabel(feed.polled_at)}: ${feed.seen} new, ${feed.matched} wanted`
+                  : "Not read yet"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
 }

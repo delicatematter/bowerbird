@@ -1,11 +1,14 @@
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
-    RegistryError, Title, Want,
+    RegistryError, Tag, Title, Want,
 };
-use bowerbird_store::{Store, want};
+use bowerbird_library::{PlacementScript, RootChoice};
+use bowerbird_store::{Store, StoreError, want};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -16,10 +19,18 @@ pub fn register(
     tmdb: &Tmdb,
     store: &Store,
     bus: &EventBus,
+    placement: &PlacementScript,
 ) -> Result<(), RegistryError> {
     registry
-        .register(TitleSearch { tmdb: tmdb.clone() })?
-        .register(TitleLookup { tmdb: tmdb.clone() })?
+        .register(TitleSearch {
+            tmdb: tmdb.clone(),
+            store: store.clone(),
+        })?
+        .register(TitleLookup {
+            tmdb: tmdb.clone(),
+            store: store.clone(),
+            placement: placement.clone(),
+        })?
         .register(WantMatch {
             tmdb: tmdb.clone(),
             store: store.clone(),
@@ -45,18 +56,37 @@ pub struct TitleSearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleSearchOutput {
-    /// Best match first. Parts are not filled in: a film has only its cinema date, a
-    /// show none; want_match fetches the rest.
-    pub titles: Vec<TitleMetadata>,
+    /// Best match first.
+    pub titles: Vec<Found>,
+}
+
+/// A metadata source's Title, and whether Bowerbird already has it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Found {
+    /// Parts are not filled in: a film has only its cinema date, a show none.
+    pub title: TitleMetadata,
+    /// Set when it is in the Library or wanted; want_add would change that Title.
+    pub known: Option<Known>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Known {
+    pub title_id: TitleId,
+    /// Its Want, while anything of it is still missing.
+    pub want_id: Option<WantId>,
 }
 
 pub struct TitleSearch {
     tmdb: Tmdb,
+    store: Store,
 }
 
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
-    const DESCRIPTION: &'static str = "Search the metadata source for Titles by name and year, e.g. to pick a tmdb_id for want_match.";
+    const DESCRIPTION: &'static str = "Search the metadata source for films or shows by name, \
+        and year if known. Same-named results differ in year, original_name and overview. \
+        Pass the chosen one's ids.tmdb_id to title_lookup (its Tags and where it would be \
+        placed) and to want_add. `known` means it is already in the Library or wanted.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -71,9 +101,29 @@ impl Operation for TitleSearch {
             name: input.name,
             year: input.year,
         };
-        let titles = self.tmdb.search(&query).await?;
+        let found = self.tmdb.search(&query).await?;
+        let titles = self
+            .store
+            .call(move |connection| {
+                found
+                    .into_iter()
+                    .map(|title| {
+                        let known = known(connection, &title)?;
+                        Ok(Found { title, known })
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .await?;
         Ok(TitleSearchOutput { titles })
     }
+}
+
+fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>, StoreError> {
+    let Some(tmdb_id) = title.ids.tmdb_id else {
+        return Ok(None);
+    };
+    let known = want::by_tmdb_id(connection, title.kind, tmdb_id)?;
+    Ok(known.map(|(title_id, want_id)| Known { title_id, want_id }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -87,16 +137,24 @@ pub struct TitleLookupInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleLookupOutput {
     pub title: TitleMetadata,
+    /// What the Classifier makes of it.
+    pub tags: Vec<Tag>,
+    /// Where the Placement script would put it. Absent without a Library.
+    pub placement: Option<RootChoice>,
+    pub known: Option<Known>,
 }
 
 pub struct TitleLookup {
     tmdb: Tmdb,
+    store: Store,
+    placement: PlacementScript,
 }
 
 impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
-    const DESCRIPTION: &'static str = "Fetch one Title from the metadata source with its Parts \
-        and their release dates, storing nothing.";
+    const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
+        storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
+        and the Root the Placement script would put it in. The preview before want_add.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -111,7 +169,38 @@ impl Operation for TitleLookup {
             ..ExternalIds::default()
         };
         let title = self.tmdb.lookup(input.kind, &ids).await?;
-        Ok(TitleLookupOutput { title })
+        let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
+            .into_iter()
+            .collect();
+        // Never stored: the script reads only Kind, name, year and Tags.
+        let unsaved = Title {
+            id: TitleId::generate(),
+            kind: title.kind,
+            name: title.name.clone(),
+            year: title.year,
+            ids: title.ids.clone(),
+            poster: None,
+            aliases: Vec::new(),
+            profile_id: None,
+            follow: false,
+            removed: false,
+            tags: tags.clone(),
+        };
+        let script = self.placement.clone();
+        let placement = tokio::task::spawn_blocking(move || script.choose(&unsaved, None))
+            .await
+            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        let metadata = title.clone();
+        let known = self
+            .store
+            .call(move |connection| known(connection, &metadata))
+            .await?;
+        Ok(TitleLookupOutput {
+            title,
+            tags,
+            placement,
+            known,
+        })
     }
 }
 

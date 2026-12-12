@@ -6,14 +6,17 @@ import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
 import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
+import { Profiles } from "./pages/Profiles";
 import { TitlePage } from "./pages/TitlePage";
+import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
+import { Warnings } from "./pages/Warnings";
 import { Link, useLocation } from "./router";
-import type { WantListOutput } from "./types";
-import { WANT_STATE_LABEL, wantState } from "./words";
+import type { WarningListOutput } from "./types";
 
 export function App() {
-  const { path, query } = useLocation();
+  const { path } = useLocation();
+  const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
   return (
     <>
       <header className="site-header">
@@ -25,37 +28,40 @@ export function App() {
           <Link to="/" className={path === "/" || path.startsWith("/titles/") ? "on" : undefined}>
             Library
           </Link>
-          <Link to="/wants" className={path === "/wants" ? "on" : undefined}>
+          <Link to="/wants" className={on("/wants")}>
             Wants
           </Link>
-          <HelpBadge path={path} />
-          <Link to="/activity" className={path === "/activity" ? "on" : undefined}>
+          <Link to="/profiles" className={on("/profiles")}>
+            Profiles
+          </Link>
+          <Link to="/activity" className={on("/activity")}>
             Activity
           </Link>
           <Link to="/config" className={path === "/config" ? "on" : undefined}>
             Config
           </Link>
+          <WarningBadge path={path} />
         </nav>
         <Link to="/add" className="add-want">
-          Add a Want
+          Add
         </Link>
       </header>
       <main>
-        <Page path={path} query={query} />
+        <Page path={path} />
       </main>
     </>
   );
 }
 
-/** How many Wants are stuck, linking to them; nothing when none is. */
-function HelpBadge({ path }: { path: string }) {
+/** How many Warnings wait for an answer, linking to them; nothing when none does. */
+function WarningBadge({ path }: { path: string }) {
   const changed = useChanged();
   const [count, setCount] = useState(0);
   // Not useLoad: it would blank the badge while each page change rereads it.
   useEffect(() => {
     let current = true;
-    call<WantListOutput>("want_list", {}).then(
-      ({ wants }) => current && setCount(wants.filter((want) => wantState(want) === "stuck").length),
+    call<WarningListOutput>("warning_list", {}).then(
+      ({ warnings }) => current && setCount(warnings.length),
       () => undefined,
     );
     return () => {
@@ -64,20 +70,24 @@ function HelpBadge({ path }: { path: string }) {
   }, [path, changed]);
   if (count === 0) return null;
   return (
-    <Link to="/wants?state=stuck" className="help-badge">
-      {count} {WANT_STATE_LABEL.stuck.toLowerCase()}
+    <Link to="/warnings" className={path === "/warnings" ? "help-badge on" : "help-badge"}>
+      {count} {count === 1 ? "warning" : "warnings"}
     </Link>
   );
 }
 
-function Page({ path, query }: { path: string; query: URLSearchParams }) {
+function Page({ path }: { path: string }) {
   if (path === "/") return <Library />;
-  if (path === "/wants") return <Wants state={query.get("state")} />;
+  if (path === "/wants") return <Wants />;
   if (path === "/add") return <AddWant />;
   if (path === "/activity") return <Activity />;
   if (path === "/config") return <Config />;
+  if (path === "/profiles") return <Profiles />;
+  if (path === "/warnings") return <Warnings />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
+  const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);
+  if (want?.[1]) return <WantPage key={want[1]} wantId={want[1]} />;
   return (
     <Empty title="No page here">
       <Link to="/">Back to the library</Link>
