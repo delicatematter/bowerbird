@@ -19,7 +19,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     backups: &Backups,
-    shadow: bool,
+    view: WantView,
     default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
     backup_operations::register(registry, backups)?;
@@ -32,11 +32,11 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
-            shadow,
+            view,
         })?
         .register(WantGet {
             store: store.clone(),
-            shadow,
+            view,
         })?
         .register(WantLive {
             store: store.clone(),
@@ -140,6 +140,15 @@ impl Operation for WantAdd {
     }
 }
 
+/// What `want_list` and `want_get` need from settings outside this crate.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WantView {
+    /// `engine.shadow`.
+    pub shadow: bool,
+    /// `indexers.comb_min_interval_hours`, in seconds.
+    pub comb_min_interval_seconds: i64,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantListInput {
@@ -159,7 +168,7 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
-    shadow: bool,
+    view: WantView,
 }
 
 impl Operation for WantList {
@@ -178,12 +187,25 @@ impl Operation for WantList {
         _: CallContext,
         input: WantListInput,
     ) -> Result<WantListOutput, OperationError> {
+        let view = self.view;
         let (wants, total) = self
             .store
-            .call(move |connection| want::list(connection, input.offset.get(), input.limit.get()))
+            .call(move |connection| {
+                let (mut wants, total) =
+                    want::list(connection, input.offset.get(), input.limit.get())?;
+                for want in &mut wants {
+                    want::with_search_times(
+                        connection,
+                        want,
+                        view.shadow,
+                        view.comb_min_interval_seconds,
+                    )?;
+                }
+                Ok((wants, total))
+            })
             .await?;
         Ok(WantListOutput {
-            shadow: self.shadow,
+            shadow: view.shadow,
             page: Page::new(wants, total, input.offset),
         })
     }
@@ -228,7 +250,7 @@ pub fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
 
 pub struct WantGet {
     store: Store,
-    shadow: bool,
+    view: WantView,
 }
 
 impl Operation for WantGet {
@@ -246,11 +268,18 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let shadow = self.shadow;
+        let view = self.view;
+        let shadow = view.shadow;
         let output = self
             .store
             .call(move |connection| {
-                let want = want::get(connection, &input.want_id)?;
+                let mut want = want::get(connection, &input.want_id)?;
+                want::with_search_times(
+                    connection,
+                    &mut want,
+                    shadow,
+                    view.comb_min_interval_seconds,
+                )?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantGetOutput {
                     shadow,

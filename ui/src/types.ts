@@ -301,10 +301,15 @@ export type Job = {
   /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
   release_id: ReleaseId | null;
   release_name: string | null;
+  /**
+   * Searches it stands for. A search that fails with nothing chosen for the same Parts
+   * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
+   */
+  searches: number;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
   stage: Stage;
-  /** RFC 3339, UTC. */
+  /** RFC 3339, UTC. A folded Job's first search, and its last. */
   started_at: string;
   state: JobState;
   title_id: TitleId;
@@ -339,10 +344,15 @@ export type JobSummary = {
   /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
   release_id: ReleaseId | null;
   release_name: string | null;
+  /**
+   * Searches it stands for. A search that fails with nothing chosen for the same Parts
+   * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
+   */
+  searches: number;
   shadow: boolean;
   /** The Stage it is in, or ended in. */
   stage: Stage;
-  /** RFC 3339, UTC. */
+  /** RFC 3339, UTC. A folded Job's first search, and its last. */
   started_at: string;
   state: JobState;
   title: Title;
@@ -1452,6 +1462,13 @@ export type Verdict = "accept" | "reject";
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * The earliest the comb searches again for a missing Part: its last search plus
+   * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+   * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+   * Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+   */
+  comb_due_at: string | null;
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -1467,6 +1484,11 @@ export type Want = {
   profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
+  /**
+   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+   * `want_get` fill this and `comb_due_at`.
+   */
+  searched_at: string | null;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2099,6 +2121,13 @@ export type UserSetOutput = {
 export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * The earliest the comb searches again for a missing Part: its last search plus
+   * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+   * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+   * Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+   */
+  comb_due_at: string | null;
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2114,6 +2143,11 @@ export type WantAddOutput = {
   profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
+  /**
+   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+   * `want_get` fill this and `comb_due_at`.
+   */
+  searched_at: string | null;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2122,6 +2156,13 @@ export type WantAddOutput = {
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * The earliest the comb searches again for a missing Part: its last search plus
+   * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+   * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+   * Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+   */
+  comb_due_at: string | null;
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2137,6 +2178,11 @@ export type WantCancelOutput = {
   profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
+  /**
+   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+   * `want_get` fill this and `comb_due_at`.
+   */
+  searched_at: string | null;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2166,6 +2212,13 @@ export type WantListOutput = {
 export type WantLiveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * The earliest the comb searches again for a missing Part: its last search plus
+   * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+   * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+   * Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+   */
+  comb_due_at: string | null;
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2181,6 +2234,11 @@ export type WantLiveOutput = {
   profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
+  /**
+   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+   * `want_get` fill this and `comb_due_at`.
+   */
+  searched_at: string | null;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2211,6 +2269,13 @@ export type WantSearchOutput = {
 export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * The earliest the comb searches again for a missing Part: its last search plus
+   * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+   * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+   * Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+   */
+  comb_due_at: string | null;
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2226,6 +2291,11 @@ export type WantSetOutput = {
   profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
+  /**
+   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+   * `want_get` fill this and `comb_due_at`.
+   */
+  searched_at: string | null;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];

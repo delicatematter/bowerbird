@@ -79,7 +79,10 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         &bus,
         &profiles,
         &backups,
-        true,
+        bowerbird_store::WantView {
+            shadow: true,
+            ..Default::default()
+        },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();

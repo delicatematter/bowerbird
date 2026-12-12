@@ -88,7 +88,10 @@ pub struct Job {
     pub client_download_id: Option<ClientDownloadId>,
     /// The Download's latest progress while the Job is running and the client has it.
     pub download: Option<DownloadProgress>,
-    /// RFC 3339, UTC.
+    /// Searches it stands for. A search that fails with nothing chosen for the same Parts
+    /// as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
+    pub searches: u32,
+    /// RFC 3339, UTC. A folded Job's first search, and its last.
     pub started_at: String,
     pub updated_at: String,
 }
@@ -269,6 +272,8 @@ pub(crate) struct Applied {
     pub retired: Vec<Cleared>,
     /// The new files, when they replaced others.
     pub upgraded: Vec<NewMediaFile>,
+    /// The earlier Job this one folded in, now gone.
+    pub folded: Option<JobId>,
 }
 
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
@@ -383,6 +388,14 @@ pub(crate) fn apply(
         .map(serde_json::to_string)
         .transpose()?;
     let ended = transition.state != JobState::Running;
+    let searched = matches!(job.stage, Stage::Search | Stage::Decide)
+        && transition.state != JobState::Cancelled;
+    let fruitless = transition.state == JobState::Failed
+        && job.release_id.is_none()
+        && transition.release.is_none()
+        && transition.refused.is_none()
+        && transition.parts.is_none()
+        && transition.media_files.is_empty();
     let seeding = ended
         && !transition.media_files.is_empty()
         && (transition.client_download_id.is_some() || job.client_download_id.is_some());
@@ -507,6 +520,14 @@ pub(crate) fn apply(
         );
         record_step(&transaction, &job.id, &step)?;
     }
+    if searched {
+        want::set_searched(&transaction, &job.part_ids)?;
+    }
+    let folded = if fruitless {
+        fold(&transaction, job)?
+    } else {
+        None
+    };
     let mut events = Vec::new();
     for event in &transition.events {
         events.push(event_log::append(&transaction, event)?);
@@ -521,7 +542,53 @@ pub(crate) fn apply(
         events,
         retired,
         upgraded,
+        folded,
     })
+}
+
+/// Folds the Job, just ended failed with nothing chosen, into the previous Job for any of
+/// its Parts when that one ended the same way for the same Parts: this Job takes over its
+/// count and first start, and the earlier one goes with its step results. The latest
+/// search's step results are the ones kept. Returns the Job that went.
+fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError> {
+    let mut parts: Vec<&str> = job.part_ids.iter().map(PartId::as_str).collect();
+    parts.sort_unstable();
+    let previous: Option<(JobId, bool)> = connection
+        .query_row(
+            "SELECT id, state = ?2 AND release IS NULL AND client_download_id IS NULL
+                 AND shadow = ?3 AND want_id IS ?4
+                 AND (SELECT group_concat(part_id) FROM (SELECT part_id FROM job_part
+                     WHERE job_id = job.id ORDER BY part_id)) = ?5
+                 AND NOT EXISTS (SELECT 1 FROM refusal WHERE refusal.job_id = job.id)
+             FROM job
+             -- Ids sort by creation: they start with milliseconds in an ASCII-ordered base62.
+             WHERE id < ?1 AND id IN (SELECT job_id FROM job_part
+                 WHERE part_id IN (SELECT value FROM json_each(?6)))
+             ORDER BY id DESC LIMIT 1",
+            (
+                &job.id,
+                JobState::Failed.as_str(),
+                job.shadow,
+                job.want_id.as_ref().map(WantId::as_str),
+                parts.join(","),
+                serde_json::to_string(&parts)?,
+            ),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((previous, true)) = previous else {
+        return Ok(None);
+    };
+    connection.execute(
+        "UPDATE job SET searches = searches + (SELECT searches FROM job WHERE id = ?2),
+             started_at = (SELECT started_at FROM job WHERE id = ?2)
+         WHERE id = ?1",
+        (&job.id, &previous),
+    )?;
+    connection.execute("DELETE FROM step_result WHERE job_id = ?1", [&previous])?;
+    connection.execute("DELETE FROM job_part WHERE job_id = ?1", [&previous])?;
+    connection.execute("DELETE FROM job WHERE id = ?1", [&previous])?;
+    Ok(Some(previous))
 }
 
 fn record_step(
@@ -640,7 +707,7 @@ pub(crate) fn download_shared(
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
-        offered
+        offered, searches
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -891,6 +958,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
             release_name: release.as_ref().map(|release| release.name.clone()),
             client_download_id: client_download_id.map(ClientDownloadId::new),
             download: None,
+            searches: row.get(12)?,
             started_at: row.get(7)?,
             updated_at: row.get(8)?,
         },

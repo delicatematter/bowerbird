@@ -95,7 +95,10 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bus,
         &profiles,
         &backups,
-        true,
+        bowerbird_store::WantView {
+            shadow: true,
+            ..Default::default()
+        },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();

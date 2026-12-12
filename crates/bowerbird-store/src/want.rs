@@ -327,6 +327,45 @@ pub fn set_would_take(connection: &Connection, would_take: &WouldTake) -> Result
     Ok(())
 }
 
+/// A Job searched for these Parts, or judged what a Feed offered for them, just now.
+pub fn set_searched(connection: &Connection, ids: &[PartId]) -> Result<(), StoreError> {
+    let ids: Vec<&str> = ids.iter().map(PartId::as_str).collect();
+    connection.execute(
+        "UPDATE part SET searched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(&ids)?],
+    )?;
+    Ok(())
+}
+
+/// Fills `searched_at` and `comb_due_at` from the Parts in its Scope. Shadowed, a Part with a shadowed choice
+/// counts as in the Library, as the worker treats it.
+pub fn with_search_times(
+    connection: &Connection,
+    want: &mut Want,
+    shadow: bool,
+    comb_min_interval_seconds: i64,
+) -> Result<(), StoreError> {
+    let (searched_at, comb_due_at) = connection.query_row(
+        "SELECT max(searched_at),
+             min(CASE WHEN state = ?2 AND NOT (?3 AND would_take IS NOT NULL) THEN
+                 coalesce(strftime('%Y-%m-%dT%H:%M:%SZ', unixepoch(searched_at) + ?4,
+                     'unixepoch'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END)
+         FROM part WHERE title_id = ?1 AND state != ?5",
+        (
+            &want.title.id,
+            PartState::Missing.as_str(),
+            shadow && !want.live,
+            comb_min_interval_seconds,
+            PartState::Skipped.as_str(),
+        ),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    want.searched_at = searched_at;
+    want.comb_due_at = comb_due_at;
+    Ok(())
+}
+
 /// A file is in the Library for it now, so no shadowed choice stands in for one.
 pub fn forget_would_take(connection: &Connection, id: &PartId) -> Result<(), StoreError> {
     connection.execute(
@@ -2094,6 +2133,8 @@ impl WantRow {
             live: self.live,
             would_take,
             added_at: self.added_at,
+            searched_at: None,
+            comb_due_at: None,
         })
     }
 }

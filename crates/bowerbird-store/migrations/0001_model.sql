@@ -40,7 +40,9 @@ CREATE TABLE part (
     -- `downloading`.
     download TEXT,
     -- WouldTake (JSON): the Release a shadowed Job chose for it, until a file is recorded.
-    would_take TEXT
+    would_take TEXT,
+    -- When a Job last searched for it, or judged what a Feed offered for it.
+    searched_at TEXT
 ) STRICT;
 
 CREATE INDEX part_title_id ON part (title_id);

@@ -9,7 +9,7 @@ use jiff::civil::Date;
 use crate::catalogue::{
     Catalogue, Episode, Facts, Film, Monitoring, RadarrFilm, Season, Show, SonarrShow, add_days,
 };
-use crate::magnet::Misbehaviour;
+use crate::magnet::{Misbehaviour, Pack};
 
 /// The sizes and seed of a generated catalogue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +36,46 @@ impl Default for GeneratedCatalogue {
         }
     }
 }
+
+/// A way a Release goes wrong, as the hand-written catalogue has one film of each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    Misbehaving(Misbehaviour),
+    /// Every Release behind a password nobody has.
+    Encrypted,
+}
+
+impl Trouble {
+    const ALL: [Self; 6] = [
+        Self::Misbehaving(Misbehaviour::Stall),
+        Self::Misbehaving(Misbehaviour::NoSeeds),
+        Self::Misbehaving(Misbehaviour::Error),
+        Self::Misbehaving(Misbehaviour::Sample),
+        Self::Misbehaving(Misbehaviour::Reject),
+        Self::Encrypted,
+    ];
+
+    /// The word a driver picks it by: the Release group's, lowercased, or `encrypted`.
+    pub fn word(self) -> String {
+        match self {
+            Self::Misbehaving(misbehaviour) => misbehaviour.group().to_lowercase(),
+            Self::Encrypted => "encrypted".to_owned(),
+        }
+    }
+}
+
+/// A wanted film that goes wrong: out, not on disk, monitored in Radarr with no file, so a
+/// Takeover makes it a Want under `HD-1080p`, where its bad Release ranks first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Troubled {
+    pub trouble: Trouble,
+    pub tmdb_id: u64,
+    pub title: &'static str,
+    pub year: i16,
+}
+
+/// Radarr's `HD-1080p`: a 4K Profile would take a clean 2160p Release over the bad 1080p one.
+const TROUBLED_PROFILE: u64 = 4;
 
 /// SplitMix64: tiny, and the same numbers on every platform and release, which a crate's
 /// generator does not promise.
@@ -347,7 +387,7 @@ fn date_in(rng: &mut Rng, year: i16) -> Date {
 impl GeneratedCatalogue {
     /// The catalogue as of `today`: what has aired and what is still to come depend on it.
     pub(crate) fn build(&self, today: Date) -> Catalogue {
-        let films = self.films(today);
+        let (films, troubled) = self.films(today);
         let shows = self.shows(today);
         let mut rng = Rng::new(self.seed, 4);
         // Radarr knows most films, a few on disk only in its eyes, and leaves some
@@ -361,6 +401,19 @@ impl GeneratedCatalogue {
                     monitored: rng.chance(85),
                     profile: *rng.pick(PROFILES),
                 });
+            }
+        }
+        // After every draw, so the rest of the catalogue does not shift.
+        for troubled in &troubled {
+            let wanted = RadarrFilm {
+                tmdb_id: troubled.tmdb_id,
+                has_file: false,
+                monitored: true,
+                profile: TROUBLED_PROFILE,
+            };
+            match radarr.iter_mut().find(|r| r.tmdb_id == troubled.tmdb_id) {
+                Some(known) => *known = wanted,
+                None => radarr.push(wanted),
             }
         }
         let mut sonarr = Vec::new();
@@ -388,7 +441,12 @@ impl GeneratedCatalogue {
         }
     }
 
-    fn films(&self, today: Date) -> Vec<Film> {
+    /// One wanted film of each Trouble, whatever the seed, for a driver to pick by its word.
+    pub fn troubled(&self, today: Date) -> Vec<Troubled> {
+        self.films(today).1
+    }
+
+    fn films(&self, today: Date) -> (Vec<Film>, Vec<Troubled>) {
         let mut rng = Rng::new(self.seed, 1);
         let mut taken: HashSet<(String, i16)> = HashSet::new();
         let mut films: Vec<Film> = Vec::with_capacity(self.films as usize);
@@ -434,11 +492,13 @@ impl GeneratedCatalogue {
                 title: leak(name),
                 cinema,
                 misbehaving,
+                pack: Pack::Loose,
                 facts,
                 on_disk: released && kept,
             });
         }
-        films
+        let troubled = trouble(&mut films, today);
+        (films, troubled)
     }
 
     fn shows(&self, today: Date) -> Vec<Show> {
@@ -530,6 +590,37 @@ impl GeneratedCatalogue {
     }
 }
 
+/// Turns the newest films that are out and have a name of their own into one of each
+/// Trouble, off disk: a film sharing its name with a remake could be matched to the other.
+/// Drawn from no stream, so the rest of the catalogue stays as the seed made it.
+fn trouble(films: &mut [Film], today: Date) -> Vec<Troubled> {
+    let mut troubles = Trouble::ALL.into_iter();
+    let mut troubled = Vec::new();
+    for index in (0..films.len()).rev() {
+        let film = &films[index];
+        let alone = films.iter().filter(|f| f.title == film.title).count() == 1;
+        if film.digital() > today || !alone {
+            continue;
+        }
+        let Some(trouble) = troubles.next() else {
+            break;
+        };
+        let film = &mut films[index];
+        film.on_disk = false;
+        (film.misbehaving, film.pack) = match trouble {
+            Trouble::Misbehaving(misbehaviour) => (Some(misbehaviour), Pack::Loose),
+            Trouble::Encrypted => (None, Pack::EncryptedRar),
+        };
+        troubled.push(Troubled {
+            trouble,
+            tmdb_id: film.tmdb_id,
+            title: film.title,
+            year: film.year(),
+        });
+    }
+    troubled
+}
+
 fn episode_name(rng: &mut Rng, number: u32) -> String {
     match rng.below(6) {
         0 => format!("Episode {number}"),
@@ -602,6 +693,34 @@ mod tests {
         );
         let ids: HashSet<u64> = catalogue.films.iter().map(|f| f.tmdb_id).collect();
         assert_eq!(ids.len(), 500);
+    }
+
+    #[test]
+    fn every_seed_wants_a_film_of_each_trouble() {
+        for seed in 1..=20 {
+            let size = GeneratedCatalogue {
+                seed,
+                ..GeneratedCatalogue::default()
+            };
+            let catalogue = size.build(today());
+            let troubled = size.troubled(today());
+            let troubles: Vec<Trouble> = troubled.iter().map(|t| t.trouble).collect();
+            assert_eq!(troubles, Trouble::ALL, "seed {seed}");
+            for t in &troubled {
+                let film = catalogue
+                    .films
+                    .iter()
+                    .find(|f| f.tmdb_id == t.tmdb_id)
+                    .unwrap();
+                assert!(!film.on_disk && film.digital() <= today(), "{t:?}");
+                let radarr = catalogue
+                    .radarr
+                    .iter()
+                    .find(|r| r.tmdb_id == t.tmdb_id)
+                    .unwrap();
+                assert!(radarr.monitored && !radarr.has_file, "{t:?}");
+            }
+        }
     }
 
     #[test]

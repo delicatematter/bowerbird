@@ -1,5 +1,16 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, Empty, ErrorBox, KindTag, Loading, Pager, StatePill, useChoices, useLoad } from "../common";
+import {
+  Ago,
+  Empty,
+  ErrorBox,
+  KindTag,
+  Loading,
+  Pager,
+  SearchTimes,
+  StatePill,
+  useChoices,
+  useLoad,
+} from "../common";
 import { liveDownload, useNow } from "../live";
 import { Link, useLocation } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
@@ -97,6 +108,9 @@ export function Wants() {
                       ) : want.matched ? (
                         progressWords(want.progress, want.title.kind)
                       ) : undefined}
+                    </span>
+                    <span className="cell-note">
+                      <SearchTimes want={want} />
                     </span>
                   </td>
                   {shows && <td>{scopeLabel(want.scope, want.title.kind)}</td>}

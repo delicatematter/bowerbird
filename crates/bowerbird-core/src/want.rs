@@ -30,6 +30,16 @@ pub struct Want {
     pub would_take: Vec<WouldTake>,
     /// RFC 3339, UTC.
     pub added_at: String,
+    /// When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
+    /// `want_get` fill this and `comb_due_at`.
+    #[serde(default)]
+    pub searched_at: Option<String>,
+    /// The earliest the comb searches again for a missing Part: its last search plus
+    /// `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
+    /// missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
+    /// Gap, so the worker may search sooner, and a Feed may find a Release sooner.
+    #[serde(default)]
+    pub comb_due_at: Option<String>,
 }
 
 impl Serialize for Want {
@@ -45,6 +55,10 @@ impl Serialize for Want {
             live: bool,
             would_take: &'a [WouldTake],
             added_at: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            searched_at: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            comb_due_at: Option<&'a str>,
         }
         #[derive(Serialize)]
         struct ShownScope<'a> {
@@ -68,6 +82,8 @@ impl Serialize for Want {
             live: self.live,
             would_take: &self.would_take,
             added_at: &self.added_at,
+            searched_at: self.searched_at.as_deref(),
+            comb_due_at: self.comb_due_at.as_deref(),
         }
         .serialize(serializer)
     }

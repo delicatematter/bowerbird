@@ -8,6 +8,7 @@ import {
   KindTag,
   Loading,
   Poster,
+  SearchTimes,
   StatePill,
   announceChange,
   toOperationError,
@@ -106,6 +107,11 @@ export function WantPage({ wantId }: { wantId: string }) {
             <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />{" "}
             {want.matched && progressWords(want.progress, title.kind)}
           </p>
+          {want.matched && (
+            <p className="muted">
+              <SearchTimes want={want} />
+            </p>
+          )}
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
             {want.matched && parts.some((part) => part.state === "missing") && (

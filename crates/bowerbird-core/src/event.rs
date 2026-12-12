@@ -354,6 +354,8 @@ mod tests {
                 live: false,
                 would_take: Vec::new(),
                 added_at: "2026-12-11T00:00:00Z".into(),
+                searched_at: None,
+                comb_due_at: None,
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());

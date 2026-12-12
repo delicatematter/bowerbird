@@ -54,6 +54,12 @@
 **Because:** a Part's choice is replaced by a better one and cleared when a file is placed or its Want ends, so a day's run would lose what it chose first; the step results hold no Tier. Retention still prunes an ended Job past its cutoff, so a run longer than that loses its earliest choices. Each Job counts once in `bytes`: a live run would have downloaded the first choice and then the upgrade.
 **Revisit if:** the job table grows large enough that a run's totals need an index on `updated_at`.
 
+### A search that finds nothing again folds into the last Job
+**Chose:** a Job that ends `failed` without ever choosing a Release, for exactly the Parts the previous Job for them held, which ended the same way, replaces it: the count of `searches` carries over, and the earlier Job and its step results go. When the Search ran, each Part's `searched_at` is stamped.
+**Over:** a failed Job per search, bounded by Retention; a search record on the Part and no Job until something is chosen.
+**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and the schedule already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still schedules from Job history, which also knows a Job is running or that its search was shadowed; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
+**Revisit if:** people need each fruitless search's results, e.g. to see when an Indexer started failing.
+
 ### Matching is not a Job Step
 **Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
 **Over:** a match Step at the start of every Job.

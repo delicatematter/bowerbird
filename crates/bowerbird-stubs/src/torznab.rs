@@ -540,16 +540,9 @@ pub fn search(
     }
 }
 
-/// Films whose every Release comes packed, so Unpack has work: Alien in a stored RAR set,
-/// Arrival behind a password.
-const PACKED: &[(&str, Pack)] = &[("Alien", Pack::Rar), ("Arrival", Pack::EncryptedRar)];
-
 fn film_releases(film: &Film) -> Vec<StubRelease> {
     let base = format!("{}.{}", dotted(film.title), film.year());
-    let pack = PACKED
-        .iter()
-        .find(|(title, _)| *title == film.title)
-        .map_or(Pack::Loose, |&(_, pack)| pack);
+    let pack = film.pack;
     let misbehaving = film.misbehaving.into_iter().flat_map(|misbehaviour| {
         MISBEHAVING_QUALITIES
             .iter()

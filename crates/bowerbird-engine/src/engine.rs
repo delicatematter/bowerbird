@@ -1168,6 +1168,9 @@ impl Engine {
         for event in applied.events {
             self.inner.bus.publish(event);
         }
+        if let Some(job_id) = applied.folded {
+            self.inner.bus.nudge(Nudge::Job { job_id });
+        }
         self.inner.bus.nudge(Nudge::Job { job_id });
         // Only after the commit: see library.md, "A scan decides what is gone under the
         // store's lock".

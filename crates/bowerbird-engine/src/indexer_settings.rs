@@ -70,7 +70,8 @@ impl IndexerSettings {
         minutes(self.comb_catch_up_hours * 60.0)
     }
 
-    pub(crate) fn comb_min_interval(&self) -> i64 {
+    /// Seconds.
+    pub fn comb_min_interval(&self) -> i64 {
         minutes(self.comb_min_interval_hours * 60.0)
     }
 

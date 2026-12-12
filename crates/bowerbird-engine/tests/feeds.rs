@@ -14,8 +14,8 @@ use bowerbird_core::fake::{
 use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, RootId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, SearchQuery};
 use bowerbird_core::{
-    DownloadLink, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile, Release,
-    Root, Scope, Storage,
+    DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile,
+    Release, Root, Scope, Storage,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins,
@@ -35,13 +35,16 @@ const HOUR: i64 = 3600;
 const PAGE: usize = 10;
 
 /// A Torznab Indexer as the engine sees it: a Feed of `feed` newest first, in pages of
-/// `PAGE`, and searches that find nothing. Counts both.
+/// `PAGE`, and searches that find `found` whatever the query, or fail while `down`.
+/// Counts both.
 #[derive(Default)]
 struct FakeFeed {
     has_feed: bool,
     feed: Mutex<Vec<Release>>,
     pages: Mutex<Vec<u32>>,
     searches: Mutex<Vec<SearchQuery>>,
+    found: Mutex<Vec<Release>>,
+    down: Mutex<bool>,
 }
 
 impl FakeFeed {
@@ -75,7 +78,15 @@ impl IndexerProtocol for FakeFeed {
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         self.searches.lock().unwrap().push(query.clone());
-        futures::future::ready(Ok(Vec::new())).boxed()
+        let answer = if *self.down.lock().unwrap() {
+            Err(OperationError::new(
+                ErrorKind::Unavailable,
+                "tracker is down",
+            ))
+        } else {
+            Ok(self.found.lock().unwrap().clone())
+        };
+        futures::future::ready(answer).boxed()
     }
 
     fn has_feed(&self) -> bool {
@@ -296,6 +307,12 @@ async fn run(engine: &Engine, store: &Store, now: i64) {
             c.execute(
                 "UPDATE job SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
                  WHERE id > coalesce(?2, '') AND state != 'running'",
+                (now, &before),
+            )?;
+            c.execute(
+                "UPDATE part SET searched_at = strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
+                 WHERE id IN (SELECT part_id FROM job_part JOIN job ON job.id = job_id
+                     WHERE job.id > coalesce(?2, '') AND job.state != 'running')",
                 (now, before),
             )?;
             Ok(())
@@ -513,4 +530,74 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
     let searched = h.indexer.searches.lock().unwrap().clone();
     let times: Vec<&str> = searched[5..].iter().map(|q| q.name.as_str()).collect();
     assert_eq!(times, names, "oldest searched first");
+}
+
+/// A Part nothing finds, one whose every Release is rejected, and both through a week of
+/// the Indexer down, over thirty days of the comb: one Job each that counts its searches,
+/// and the last search's time moves (#314).
+#[tokio::test]
+async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
+    let h = harness(FakeFeed::new(true));
+    *h.indexer.found.lock().unwrap() = vec![release("Alien.1979.CAM-X")];
+    let dune = h.wanted("Dune", 2021).await;
+    let alien = h.wanted("Alien", 1979).await;
+    let start = now();
+    h.engine.follow(start).await;
+    h.run(start).await;
+    let mut last = None;
+    for day in 1..=30 {
+        *h.indexer.down.lock().unwrap() = (10..17).contains(&day);
+        let at = start + day * 24 * HOUR + MINUTE;
+        for offset in (0..HOUR).step_by(15 * 60) {
+            h.run(at + offset).await;
+        }
+        let searched = h.searched_at(&dune).await;
+        assert_ne!(searched, last, "day {day}: the last search moved");
+        last = searched;
+    }
+    assert_eq!(h.indexer.searches(), 62, "each searched once a day");
+    let jobs: Vec<(String, u32)> = h
+        .store
+        .call(|c| {
+            let mut statement = c.prepare("SELECT state, searches FROM job ORDER BY id")?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        jobs,
+        [("failed".to_owned(), 31), ("failed".to_owned(), 31)],
+        "one Job per Part"
+    );
+    let steps: i64 = h
+        .store
+        .call(|c| Ok(c.query_row("SELECT count(*) FROM step_result", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    assert!(steps <= 6, "only the last search's step results: {steps}");
+    let (searched, due) = h.search_times(&alien).await;
+    // The comb takes Dune, then Alien a spacing (15 minutes) later.
+    let last = start + 30 * 24 * HOUR + MINUTE + 15 * MINUTE;
+    assert_eq!(searched, Some(bowerbird_core::date::timestamp(last)));
+    assert_eq!(due, Some(bowerbird_core::date::timestamp(last + 24 * HOUR)));
+}
+
+impl Harness {
+    async fn searched_at(&self, want_id: &WantId) -> Option<String> {
+        self.search_times(want_id).await.0
+    }
+
+    /// The Want's `searched_at` and `comb_due_at`, as `want_get` gives them.
+    async fn search_times(&self, want_id: &WantId) -> (Option<String>, Option<String>) {
+        let id = want_id.clone();
+        self.store
+            .call(move |c| {
+                let mut want = want::get(c, &id)?;
+                want::with_search_times(c, &mut want, false, 24 * HOUR)?;
+                Ok((want.searched_at, want.comb_due_at))
+            })
+            .await
+            .unwrap()
+    }
 }

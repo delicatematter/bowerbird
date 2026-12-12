@@ -20,6 +20,9 @@ CREATE TABLE job (
     -- Set when the Job ends with files placed from a Download left in the client; cleared
     -- once Bowerbird removes it or the client no longer has it.
     seeding_since TEXT,
+    -- Searches this Job stands for: one that ends as the last did, failed with nothing
+    -- chosen for the same Parts, folds into it (`job::fold`).
+    searches INTEGER NOT NULL DEFAULT 1,
     started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;

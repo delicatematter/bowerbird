@@ -16,6 +16,8 @@ const { values: opts, positionals } = parseArgs({
     clock: { type: "string" },
     dir: { type: "string" },
     hours: { type: "string", default: "180" },
+    // Which Trouble the live Want's film has, as the Stubs log it at start.
+    trouble: { type: "string", default: "stall" },
   },
 });
 const [command] = positionals;
@@ -104,21 +106,23 @@ async function setup() {
   await live();
 }
 
-// One Want live: a film not on disk whose best Release stalls, so the live path recovers
-// from a stall too.
+// One Want live: the generated film of `--trouble` (default: its best Release stalls), so
+// the live path gives up on it and places the next. The Stubs log each such film at start.
 async function live() {
   const log = (step, detail) => console.log(JSON.stringify({ step, sim_hours: +simHours().toFixed(1), ...detail }));
+  const named = readFileSync(`${dir}/stubs.log`, "utf8")
+    .split("\n")
+    .map((line) => line.replace(/\x1b\[[0-9;]*m/g, ""))
+    .find((line) => line.includes("wanted film that goes wrong") && line.includes(`trouble="${opts.trouble}"`));
+  const tmdb = Number(named?.match(/tmdb_id=(\d+)/)?.[1]);
   const wants = (await call("want_list", { limit: 500 })).items;
-  for (const want of wants) {
-    const tmdb = want.title.ids.tmdb_id;
-    if (want.title.kind !== "film" || !tmdb) continue;
-    const rss = await (await fetch(`http://127.0.0.1:${STUBS.torznab}/api?t=movie&tmdbid=${tmdb}&apikey=x`)).text();
-    if (!rss.includes("-STALL")) continue;
-    await call("want_live", { want_id: want.id, live: true });
-    log("want_live", { want_id: want.id, title: want.title.name, tmdb });
+  const want = wants.find((w) => w.title.kind === "film" && w.title.ids.tmdb_id === tmdb);
+  if (!want) {
+    log("want_live", { error: `no Want for the film of trouble ${opts.trouble}`, tmdb });
     return;
   }
-  log("want_live", { error: "no Want for a film that stalls" });
+  await call("want_live", { want_id: want.id, live: true });
+  log("want_live", { want_id: want.id, title: want.title.name, tmdb });
 }
 
 // Log lines since the last read, by level and by message.

@@ -9,6 +9,7 @@ import type {
   PartState,
   ProfileListOutput,
   ProfileSummary,
+  Want,
 } from "./types";
 import {
   type WantState,
@@ -18,6 +19,7 @@ import {
   agoLabel,
   durationLabel,
   percent,
+  searchTimesLabel,
   sizeLabel,
   timeLabel,
   tone,
@@ -185,6 +187,12 @@ export function useAction() {
       .finally(() => setPending(false));
   };
   return { pending, error, run };
+}
+
+/** When a Want was last searched for and when it is next, ticking. */
+export function SearchTimes({ want }: { want: Want }) {
+  const now = useNow();
+  return <>{searchTimesLabel(want, now)}</>;
 }
 
 /** "12 s ago", ticking; the full time on hover. */

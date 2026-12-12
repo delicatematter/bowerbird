@@ -19,7 +19,7 @@ mod tmdb;
 mod torznab;
 pub mod wait;
 
-pub use generated_catalogue::GeneratedCatalogue;
+pub use generated_catalogue::{GeneratedCatalogue, Trouble, Troubled};
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
 pub use library_tree::{LibraryTree, write_library_tree};
 pub use qbittorrent::QbittorrentStubSettings;

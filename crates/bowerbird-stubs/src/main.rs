@@ -128,6 +128,15 @@ async fn main() -> anyhow::Result<()> {
             films.display(),
             shows.display()
         );
+        for troubled in generated.troubled(bowerbird_stubs::today()) {
+            println!(
+                "wanted, {}: {} ({}), tmdb {}",
+                troubled.trouble.word(),
+                troubled.title,
+                troubled.year,
+                troubled.tmdb_id
+            );
+        }
         return Ok(());
     }
     let seconds = |value: f64, flag: &str| {
@@ -158,7 +167,18 @@ async fn main() -> anyhow::Result<()> {
         feed_every: seconds(args.feed_seconds, "feed-seconds")?,
     };
     let stubs = match &generated {
-        Some(generated) => Stubs::start_generated(settings, generated).await?,
+        Some(generated) => {
+            for troubled in generated.troubled(bowerbird_stubs::today()) {
+                tracing::info!(
+                    trouble = troubled.trouble.word(),
+                    title = troubled.title,
+                    year = troubled.year,
+                    tmdb_id = troubled.tmdb_id,
+                    "wanted film that goes wrong"
+                );
+            }
+            Stubs::start_generated(settings, generated).await?
+        }
         None => Stubs::start(settings).await?,
     };
     tracing::info!(

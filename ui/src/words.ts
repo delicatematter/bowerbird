@@ -187,6 +187,15 @@ export function agoLabel(rfc3339: string, now: number): string {
   return timeLabel(rfc3339);
 }
 
+/** "searched 3 h ago · next search from 13 Dec 2026, 09:00"; nothing before a match. */
+export function searchTimesLabel(want: Want, now: number): string | undefined {
+  if (!want.matched) return undefined;
+  const last = want.searched_at ? `searched ${agoLabel(want.searched_at, now)}` : "not searched yet";
+  if (!want.comb_due_at) return last;
+  const due = new Date(want.comb_due_at).getTime() <= now;
+  return `${last} · ${due ? "next search due now" : `next search from ${timeLabel(want.comb_due_at)}`}`;
+}
+
 /** Where the Parts sit in a show; none for a film. */
 export function partNumbers(parts: Part[]): PartNumber[] {
   return parts.flatMap((part) =>

@@ -4,7 +4,7 @@
 use jiff::civil::Date;
 use jiff::{Span, ToSpan as _};
 
-use crate::magnet::Misbehaviour;
+use crate::magnet::{Misbehaviour, Pack};
 
 /// Title, TMDB id, IMDb id, cinema date.
 const FILMS: &[(&str, u64, &str, &str)] = &[
@@ -192,6 +192,10 @@ const MISBEHAVING: &[(&str, Misbehaviour)] = &[
     ("Whiplash", Misbehaviour::Reject),
 ];
 
+/// Films whose every Release comes packed, so Unpack has work: Alien in a stored RAR set,
+/// Arrival behind a password.
+const PACKED: &[(&str, Pack)] = &[("Alien", Pack::Rar), ("Arrival", Pack::EncryptedRar)];
+
 /// Episode names by show and season; the rest are "Episode N".
 const EPISODE_NAMES: &[(&str, u32, &[&str])] = &[(
     "Breaking Bad",
@@ -313,6 +317,8 @@ pub struct Film {
     pub title: &'static str,
     pub cinema: Date,
     pub misbehaving: Option<Misbehaviour>,
+    /// How every one of its Releases arrives.
+    pub pack: Pack,
     pub facts: Facts,
     /// In the library tree a generated catalogue writes.
     pub on_disk: bool,
@@ -453,6 +459,10 @@ impl Catalogue {
                     .iter()
                     .find(|(name, _)| *name == title)
                     .map(|(_, misbehaviour)| *misbehaviour),
+                pack: PACKED
+                    .iter()
+                    .find(|(name, _)| *name == title)
+                    .map_or(Pack::Loose, |&(_, pack)| pack),
                 facts: facts(title),
                 on_disk: false,
             })

@@ -109,9 +109,25 @@ What levelled off, and why:
 - **Feed** read every 15 minutes; down for an hour it set `bowerbird_feed_poll_failing`, raised no Warning, failed 13 Jobs ("unavailable") and caught up on its next poll. Its Cursor survived both restarts. 12 episodes that aired on day 4 became missing the next day and were searched at once.
 - **Roots** untouched: the films and shows Roots, read-only, were identical before and after; `library/new` held only the live Want's film, placed after the mid-download restart.
 
-What does not level off: failed Jobs for Parts nothing finds, one a day each (#314); `release_seen`, one row per Feed Release for `indexers.seen_days` (834 rows, 37 KB here; a real tracker's 100 a poll would be about 55 MB at 90 days).
+What does not level off: `release_seen`, one row per Feed Release for `indexers.seen_days` (834 rows, 37 KB here; a real tracker's 100 a poll would be about 55 MB at 90 days).
 
-Not exercised: a stalled download (no wanted film stalls at seed 1, #315); `still_wanted`, which asks only once a Want and its Part have both waited `wants.ask_after_days` (180). TMDB took no calls all week: its cache expires in real time, so show refreshes on the Playground clock hit it.
+### Again, with failed Jobs folded (#314) and a live Want that stalls (#315)
+
+The same run without restarts, after a search that ends as the last did, failed with nothing chosen for the same Parts, folds into that Job. The generated catalogue now holds one wanted film of each Trouble (seed 1: the stalling one is *Velvet Harbor: Jonas*), and `soak.mjs` made that film's Want live.
+
+| Hour | Jobs shadowed / failed | `step_result` rows | Memory |
+|---|---|---|---|
+| 24 | 412 / 7 | 4,319 | 75 MB |
+| 48 | 498 / 9 | 5,052 | 76 MB |
+| 96 | 649 / 13 | many | 77 MB |
+| many | 660 / 14 | 6,850 | 78 MB |
+| 180 | 660 / 14 | 6,850 | 78 MB |
+
+Failed Jobs level off at 14, against 70 and rising before: one per Part group nothing finds, the busiest counting 7 searches. They still grow while new Parts become missing (four season-sized groups on day 3), not with time. Shadowed Jobs level off for the reason above.
+
+The live Want's Job chose the `-STALL` Release, gave up after `downloads.give_up_after_minutes` (no data for 60 minutes), refused it, searched again and placed the PLUME Blu-ray in `library/new` within the first simulated hours.
+
+Not exercised: `still_wanted`, which asks only once a Want and its Part have both waited `wants.ask_after_days` (180). TMDB took no calls all week: its cache expires in real time, so show refreshes on the Playground clock hit it.
 
 ### Running the soak
 
@@ -130,7 +146,7 @@ STUB_API_KEY=any REHEARSAL_PASSWORD=rehearsal REHEARSAL_TOKEN=bbt_rehearsal-toke
   nice target/release/bowerbird --settings playground/rehearsal/soak.settings.yaml \
   --set paths.data_dir=$D/data --set qbittorrent.save_path=$D/downloads \
   serve --playground-clock $CLOCK >> $D/log 2>&1 & echo $! > $D/pid
-node playground/rehearsal/soak.mjs setup --dir $D --clock $CLOCK
+node playground/rehearsal/soak.mjs setup --dir $D --clock $CLOCK  # --trouble picks the live film, default stall
 node playground/rehearsal/soak.mjs sample --dir $D --clock $CLOCK --hours 180
 ```
 

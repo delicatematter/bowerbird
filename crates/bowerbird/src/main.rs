@@ -121,13 +121,17 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let shadow = engine_settings.shadow;
+    let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
     bowerbird_store::register(
         &mut registry,
         &store,
         &bus,
         &profiles,
         &backups,
-        shadow,
+        bowerbird_store::WantView {
+            shadow,
+            comb_min_interval_seconds: indexer_settings.comb_min_interval(),
+        },
         &wants.default_profile,
     )?;
     bowerbird_takeover::register(
@@ -156,7 +160,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
-    let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
     // Caught here rather than at the first Workspace, Download or poll.
     let mut invalid = engine_settings.validate();
     invalid.extend(download_settings.validate());
