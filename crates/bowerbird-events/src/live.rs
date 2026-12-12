@@ -22,7 +22,7 @@ use tokio::time::{Instant, sleep_until};
 
 pub const LIVE_PATH: &str = "/api/v1/live";
 
-/// Each stream is a task and a socket; a browser tab holds one.
+/// Each stream is a task and a socket; a browser holds one for all its tabs.
 const MAX_STREAMS: usize = 64;
 /// Further behind than this, the browser re-reads its pages: cheaper than replaying a scan.
 const MAX_BEHIND: u32 = 200;
@@ -460,6 +460,33 @@ mod tests {
         assert!(matches!(sent, Ok(false)));
         assert_eq!(cursor.as_ref(), Some(&logged[1].id));
         assert!(receiver.try_recv().is_ok(), "a reload was sent");
+    }
+
+    /// A browser that went away must not hold a slot until the next Event or poll: the
+    /// limit would fill with dead streams and refuse live tabs.
+    #[tokio::test]
+    async fn a_dropped_client_frees_its_slot_at_once_and_a_full_server_answers_503() {
+        let fixture = fixture();
+        let mut streams = Vec::new();
+        for _ in 0..MAX_STREAMS {
+            streams.push(fixture.open(None).await);
+        }
+        let request = Request::get(LIVE_PATH).body(Body::empty()).unwrap();
+        let refused = fixture.live.router().oneshot(request).await.unwrap();
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Past its first message, the task waits on the bus, not on a send that would fail.
+        let mut idle = streams.pop().unwrap();
+        assert_eq!(idle.next().await.unwrap().name, "reload");
+        drop(idle);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while fixture.live.slots.available_permits() == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the slot is back well before the 10 s poll");
+        fixture.open(None).await;
     }
 
     #[tokio::test]

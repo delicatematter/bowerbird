@@ -19,15 +19,21 @@
 **Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.
 
 ### Pages follow the Live stream, and re-read what an Event names
-**Chose:** one server-sent events stream per tab; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar; the bar carries on at the Download's speed between Nudges. Values are kept per load key, so a page come back to draws at once.
+**Chose:** one server-sent events stream; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar; the bar carries on at the Download's speed between Nudges. Values are kept per load key, so a page come back to draws at once.
 **Over:** a websocket; patching page data in the browser from Event payloads; polling.
 **Because:** the stream only flows one way, and SSE is a plain authenticated GET the browser reconnects and the auth layer already covers. Re-reading the operation keeps the server's logic (counts, states, sort order) in one place; mirroring it in the browser would drift. Activity is the exception: an Event is its own line, so it is prepended as it arrives.
 **Revisit if:** re-reads per Event show up in load, e.g. a busy Library grid re-reading 60 Titles per Event.
 
 ### A Live stream down is quiet, then polls
-**Chose:** reconnect with backoff from the last Event seen; while down, every page re-reads every 20 s; the header says so only after 15 s down. A hidden tab closes its stream after a minute and resumes when shown.
-**Over:** a connection indicator always on; keeping hidden tabs connected.
-**Because:** a restart or a blip should go unseen. Browsers allow six HTTP/1.1 connections per host, so a few idle tabs holding streams would starve the open one.
+**Chose:** reconnect with backoff from the last Event seen; while down, every page re-reads every 20 s; the header says so only after 15 s down.
+**Over:** a connection indicator always on.
+**Because:** a restart or a blip should go unseen.
+
+### One Live stream per browser, in a SharedWorker
+**Chose:** a SharedWorker (`live-worker.ts`) holds the only stream and passes its messages to every tab of the origin; a browser without SharedWorker (Chrome on Android) opens one per tab. The stream stays open while any tab is signed in, hidden ones included.
+**Over:** a stream per tab, closed a minute after the tab is hidden; one leader tab sharing over a BroadcastChannel.
+**Because:** browsers allow six HTTP/1.1 connections per host, shared by all tabs, and a stream holds one for good. Six tabs' streams leave calls queued until a hidden tab lets go. One stream leaves five for calls whatever the tab count. The SharedWorker lives as long as any tab and dies with the last, so nobody hands over and nothing leaks; a leader tab needs an election, a handover when it closes, and is throttled when hidden. The SharedWorker's URL carries a content hash, so after an upgrade tabs still on the old bundle keep the old SharedWorker and its stream until they reload: two of six connections, harmless.
+**Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
 
 ### Posters load from TMDB's image host
 **Chose:** store the poster's full URL on the Title; the browser fetches it from `image.tmdb.org`.

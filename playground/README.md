@@ -57,6 +57,10 @@ The Radarr Stub holds The Matrix and Fight Club as on disk, Toy Story and Up as 
 2. `takeover` with `plan: true` and `profiles: {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}`, `default_profile: "any"`: The Matrix gets a Profile, the missing films and the shows get Wants, Forrest Gump and Stranger Things are skipped. Fight Club is on disk only in Radarr's eyes, so it gets a Want too.
 3. Without `plan`, it does so; the Wants are searched at the usual pace. A second run reports everything `unchanged`.
 
+## Pages never wait on Loading
+
+`node ui/scripts/stall.mjs --url http://localhost:7979 --tabs 8` moves headless Chrome (a scratch profile) through every page twenty times in each of eight tabs. It fails when any call takes over a second or the browser holds other than one Live stream. `--hide-others --pause-ms 49000` puts all tabs but the first in the background and waits before moving, the case that stalled in #262. It needs Chrome and a running playground, so CI does not run it.
+
 ## Without Docker
 
 From the repository root, in two shells:

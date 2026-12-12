@@ -1,0 +1,105 @@
+// The one connection to the Live stream (`/api/v1/live`) for every tab of this browser. It
+// runs in a SharedWorker (live-worker.ts); where there is none, in the tab itself.
+import type { DownloadProgress, LoggedEvent } from "./types";
+
+const LIVE = "/api/v1/live";
+
+/** Mirrors `Nudge` in crates/bowerbird-core/src/event_bus.rs. */
+export type Nudge =
+  | { name: "download"; download: DownloadProgress }
+  | { name: "job"; job_id: string }
+  | { name: "feed"; indexer_id: string }
+  | { name: "title"; title_id: string }
+  | { name: "scan"; root_id: string; running: boolean }
+  | { name: "sink"; kind: string; id: string };
+
+/** `reload`: re-read everything; the stream cannot say what changed. */
+export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge"; nudge: Nudge } | { kind: "reload" };
+
+/** Hub to tab: a message from the stream, or since when the stream is down (null: up). */
+export type HubMessage = { kind: "live"; change: LiveMessage } | { kind: "down"; since: number | null };
+
+/** Tab to hub. */
+export type TabMessage = "start" | "stop";
+
+/** While the stream is down, pages re-read this often instead. */
+const FALLBACK_POLL_MS = 20_000;
+const MAX_BACKOFF_MS = 30_000;
+
+export class Hub {
+  private readonly tabs = new Set<(message: HubMessage) => void>();
+  private source: EventSource | undefined;
+  // The last Event seen, so a reconnect resumes after it.
+  private cursor: string | undefined;
+  private backoff = 1000;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private poll: ReturnType<typeof setInterval> | undefined;
+  private downSince: number | null = null;
+
+  /** The stream is open while any tab has joined; the returned function leaves. */
+  join(tab: (message: HubMessage) => void): () => void {
+    this.tabs.add(tab);
+    tab({ kind: "down", since: this.downSince });
+    // A tab joining is worth trying now rather than waiting out the backoff.
+    if (!this.source) this.connect();
+    return () => {
+      if (!this.tabs.delete(tab) || this.tabs.size > 0) return;
+      this.close();
+      this.setDown(null);
+    };
+  }
+
+  private send(message: HubMessage) {
+    for (const tab of this.tabs) tab(message);
+  }
+
+  private setDown(since: number | null) {
+    if ((since === null) === (this.downSince === null)) return;
+    this.downSince = since;
+    clearInterval(this.poll);
+    this.poll = since === null ? undefined : setInterval(() => this.send({ kind: "live", change: { kind: "reload" } }), FALLBACK_POLL_MS);
+    this.send({ kind: "down", since });
+  }
+
+  private close() {
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    this.source?.close();
+    this.source = undefined;
+  }
+
+  private connect() {
+    // Never two at once: the old one would hold a connection out of the browser's six.
+    this.close();
+    const opened = new EventSource(this.cursor ? `${LIVE}?after=${encodeURIComponent(this.cursor)}` : LIVE);
+    this.source = opened;
+    opened.onopen = () => {
+      this.backoff = 1000;
+      this.setDown(null);
+    };
+    opened.addEventListener("event", (message) => {
+      this.cursor = message.lastEventId || this.cursor;
+      this.send({ kind: "live", change: { kind: "event", event: JSON.parse(message.data) as LoggedEvent } });
+    });
+    opened.addEventListener("nudge", (message) => {
+      this.send({ kind: "live", change: { kind: "nudge", nudge: JSON.parse(message.data) as Nudge } });
+    });
+    opened.addEventListener("reload", (message) => {
+      this.cursor = message.lastEventId || undefined;
+      this.send({ kind: "live", change: { kind: "reload" } });
+    });
+    // Ours, not the browser's retry: it gives up for good on an HTTP error (a 503 when the
+    // server's streams are full, a 401), and resuming needs the cursor in the URL.
+    opened.onerror = () => {
+      opened.close();
+      if (this.source !== opened) return;
+      this.source = undefined;
+      this.setDown(this.downSince ?? Date.now());
+      this.retry = setTimeout(() => {
+        this.retry = undefined;
+        this.connect();
+      }, this.backoff);
+      this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
+    };
+  }
+}

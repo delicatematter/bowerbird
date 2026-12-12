@@ -1,21 +1,11 @@
-// The Live stream (`/api/v1/live`): Events as they are logged, Nudges, and `reload`. Pages
-// listen through `useLoad`; nothing here knows a page.
+// The Live stream as a tab sees it: Events as they are logged, Nudges, and `reload`. Pages
+// listen through `useLoad`; nothing here knows a page. The connection itself is shared by
+// every tab (live-hub.ts).
 import { useEffect, useState } from "react";
+import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import type { DownloadProgress, LoggedEvent } from "./types";
 
-const LIVE = "/api/v1/live";
-
-/** Mirrors `Nudge` in crates/bowerbird-core/src/event_bus.rs. */
-export type Nudge =
-  | { name: "download"; download: DownloadProgress }
-  | { name: "job"; job_id: string }
-  | { name: "feed"; indexer_id: string }
-  | { name: "title"; title_id: string }
-  | { name: "scan"; root_id: string; running: boolean }
-  | { name: "sink"; kind: string; id: string };
-
-/** `reload`: re-read everything; the stream cannot say what changed. */
-export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge"; nudge: Nudge } | { kind: "reload" };
+export type { LiveMessage, Nudge } from "./live-hub";
 
 const listeners = new Set<(change: LiveMessage) => void>();
 // Newest progress per Download, newer than any page's copy while the stream is up.
@@ -39,89 +29,71 @@ export function liveDownload(download: DownloadProgress): DownloadProgress & { a
   return downloads.get(download.client_download_id) ?? download;
 }
 
-/** While the stream is down, pages re-read this often instead. */
-const FALLBACK_POLL_MS = 20_000;
-/** A hidden tab lets go of its connection after this: browsers allow few per server. */
-const HIDDEN_CLOSE_MS = 60_000;
-const MAX_BACKOFF_MS = 30_000;
-
-let source: EventSource | undefined;
-let running = false;
-// The last Event seen, so a reconnect resumes after it.
-let cursor: string | undefined;
-let backoff = 1000;
-let retry: ReturnType<typeof setTimeout> | undefined;
-let poll: ReturnType<typeof setInterval> | undefined;
-let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
-let downSince: number | undefined;
+let downSince: number | null = null;
 const statusListeners = new Set<() => void>();
 
-function setDown(down: boolean) {
-  if (down === (downSince !== undefined)) return;
-  downSince = down ? Date.now() : undefined;
-  clearInterval(poll);
-  poll = down ? setInterval(() => emit({ kind: "reload" }), FALLBACK_POLL_MS) : undefined;
+function receive(message: HubMessage) {
+  if (message.kind === "live") {
+    emit(message.change);
+    return;
+  }
+  downSince = message.since;
+  notifyStatus();
+}
+
+function notifyStatus() {
   for (const listener of statusListeners) listener();
 }
 
-function connect() {
-  clearTimeout(retry);
-  source?.close();
-  const opened = new EventSource(cursor ? `${LIVE}?after=${encodeURIComponent(cursor)}` : LIVE);
-  source = opened;
-  opened.onopen = () => {
-    backoff = 1000;
-    setDown(false);
-  };
-  opened.addEventListener("event", (message) => {
-    cursor = message.lastEventId || cursor;
-    emit({ kind: "event", event: JSON.parse(message.data) as LoggedEvent });
-  });
-  opened.addEventListener("nudge", (message) => {
-    emit({ kind: "nudge", nudge: JSON.parse(message.data) as Nudge });
-  });
-  opened.addEventListener("reload", (message) => {
-    cursor = message.lastEventId || undefined;
-    emit({ kind: "reload" });
-  });
-  // Ours, not the browser's retry: it gives up for good on an HTTP error, and resuming
-  // needs the cursor in the URL.
-  opened.onerror = () => {
-    opened.close();
-    if (source !== opened) return;
-    source = undefined;
-    setDown(true);
-    retry = setTimeout(connect, backoff);
-    backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
-  };
-}
-
-function onVisibility() {
-  clearTimeout(hiddenTimer);
-  if (document.visibilityState === "hidden") {
-    hiddenTimer = setTimeout(() => {
-      clearTimeout(retry);
-      source?.close();
-      source = undefined;
-    }, HIDDEN_CLOSE_MS);
-  } else if (running && !source) {
-    connect();
+/** Where this tab's messages to the hub go: the SharedWorker's port, or an in-tab hub. */
+function hubPort(): (message: TabMessage) => void {
+  if (typeof SharedWorker !== "undefined") {
+    const worker = new SharedWorker(new URL("./live-worker.ts", import.meta.url), {
+      type: "module",
+      name: "bowerbird-live",
+    });
+    worker.port.onmessage = ({ data }: MessageEvent<HubMessage>) => receive(data);
+    return (message) => worker.port.postMessage(message);
   }
+  // Chrome on Android has no SharedWorker; one tab there is in front at a time anyway.
+  const hub = new Hub();
+  let leave: (() => void) | undefined;
+  return (message) => {
+    if (message === "start") leave ??= hub.join(receive);
+    else {
+      leave?.();
+      leave = undefined;
+    }
+  };
 }
 
-/** Opens the stream for a signed-in Shell; the returned function closes it. */
+let port: ((message: TabMessage) => void) | undefined;
+
+// A tab going away or into the back/forward cache lets go at once, not when the SharedWorker
+// notices; one coming back from that cache re-reads what it missed. It takes a fresh port:
+// a browser may have killed the SharedWorker meanwhile, and the old port would be silent.
+function onPageHide() {
+  port?.("stop");
+}
+function onPageShow(event: PageTransitionEvent) {
+  if (!event.persisted || !port) return;
+  port = hubPort();
+  port("start");
+  emit({ kind: "reload" });
+}
+
+/** Joins the stream for a signed-in Shell; the returned function leaves it. */
 export function startLive(): () => void {
-  running = true;
-  connect();
-  document.addEventListener("visibilitychange", onVisibility);
+  port ??= hubPort();
+  port("start");
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   return () => {
-    running = false;
-    document.removeEventListener("visibilitychange", onVisibility);
-    clearTimeout(retry);
-    clearTimeout(hiddenTimer);
-    source?.close();
-    source = undefined;
-    setDown(false);
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("pageshow", onPageShow);
+    port?.("stop");
+    downSince = null;
+    notifyStatus();
   };
 }
 
@@ -140,7 +112,7 @@ export function useLiveDown(): boolean {
       clearInterval(timer);
     };
   }, []);
-  return downSince !== undefined && Date.now() - downSince > QUIET_MS;
+  return downSince !== null && Date.now() - downSince > QUIET_MS;
 }
 
 /** The ids an Event names, so a page re-reads only what it shows. */
