@@ -3,7 +3,7 @@ import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import type { ConfigListOutput, Item, KindItems, RootListOutput, RootStatus, SettingsEffectiveOutput } from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
 
-/** Read-only: Config changes go through the API (INVARIANTS.md 19). */
+/** Read-only: Config changes go through the API (#159 9.6). */
 export function Config() {
   const loaded = useLoad(
     "config",

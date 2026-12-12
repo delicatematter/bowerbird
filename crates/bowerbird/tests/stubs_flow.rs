@@ -1041,7 +1041,7 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
     );
 }
 
-/// INVARIANTS.md 14: a film deleted by hand is a Warning a person answers, never a
+/// #159 8.4: a film deleted by hand is a Warning a person answers, never a
 /// download; removed, it is not taken in again when it reappears.
 #[tokio::test]
 async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
@@ -1307,7 +1307,7 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
     assert!(bowerbird.dir.join("films").join(path).is_file());
 }
 
-/// Invariant 19: an agent adds an Indexer, changes a Profile's Tiers and the Placement script
+/// #159 9.6: an agent adds an Indexer, changes a Profile's Tiers and the Placement script
 /// through operations alone; the files follow and the running process uses them at once.
 #[tokio::test]
 async fn an_agent_changes_config_through_operations_alone() {

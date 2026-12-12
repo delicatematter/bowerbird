@@ -89,7 +89,7 @@ impl ConfigKind for Library {
     const FOLDER: &'static str = "library";
     type Id = LibraryId;
 
-    /// Invariant 1: one Library. Another id would load and then be ignored.
+    /// invariant 1: one Library. Another id would load and then be ignored.
     fn refuse_id(id: &ConfigItemId) -> Option<String> {
         let want = Self::ID;
         (id.as_str() != want).then(|| {
@@ -139,7 +139,7 @@ impl ConfigKind for Library {
         }
         let naming = &self.naming;
         // An episode file without its number would overwrite the season's other episodes.
-        // A folder Bowerbird creates is `Title (Year)`, always with the year (INVARIANTS.md 13).
+        // A folder Bowerbird creates is `Title (Year)`, always with the year (#159 8.11).
         if !naming.folder.contains("{year}") {
             errors.push(ValidationError::new("naming.folder", "must contain {year}"));
         }

@@ -3,7 +3,7 @@
 ### Every signed-in caller may call every operation
 **Chose:** no roles or scopes; a User caller and the Local caller can do anything, including adding users and resetting another's password.
 **Over:** per-operation permissions.
-**Because:** invariant 17, and a homelab is small: one operator and their agents.
+**Because:** #159 9.3, and a homelab is small: one operator and their agents.
 **Revisit if:** a less trusted person or agent needs access.
 
 ### Nothing over HTTP without a sign-in; the Local caller stays
@@ -27,7 +27,7 @@
 ### Users are emails; the display name comes later
 **Chose:** a user is an email, trimmed, lowercased and checked loosely (one `@`, no spaces). The display name is chosen at the first sign-in, when the UI asks for it, and changed with `user_set`.
 **Over:** usernames; the OIDC `sub` claim as identity.
-**Because:** invariant 17. One key for both methods lets the same person sign in either way.
+**Because:** #159 9.2. One key for both methods lets the same person sign in either way.
 **Revisit if:** a provider gives users no stable verified email.
 
 ### OIDC adds its users, by verified email

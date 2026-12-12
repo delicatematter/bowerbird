@@ -888,7 +888,7 @@ fn leave_out_settled(
 }
 
 /// A Part left without a live file is no longer wanted until a person answers: `skipped`,
-/// not `missing`, so nothing is fetched by itself (INVARIANTS.md 14). One `file_gone`
+/// not `missing`, so nothing is fetched by itself (#159 8.4). One `file_gone`
 /// Warning per Title; a removed Title's files raise none.
 fn warn_gone(
     connection: &Connection,
@@ -1882,8 +1882,8 @@ mod tests {
             .unwrap()
     }
 
-    /// A file deleted by hand is a question for a person, never a download (INVARIANTS.md
-    /// 14): its Part is not `missing` again, and the file coming back closes the Warning.
+    /// A file deleted by hand is a question for a person, never a download (#159
+    /// 8.4): its Part is not `missing` again, and the file coming back closes the Warning.
     #[tokio::test]
     async fn a_deleted_file_raises_a_warning_and_is_not_wanted_again() {
         let dir = tempfile::tempdir().unwrap();

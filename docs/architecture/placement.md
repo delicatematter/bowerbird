@@ -9,13 +9,13 @@
 ### No match is quiet; a failure warns and still places
 **Chose:** the script naming nothing sends a Title to the default Root silently; an error, a limit, a non-string or an unknown Root also sends it there, with a warning in the log and Event `placement_defaulted`.
 **Over:** warning on no match too, or failing the placement.
-**Because:** falling through to the default is the switch's `else` (INVARIANTS.md 3), not a fault. A bad script must never cost a download, but someone has to hear about it. A Title with no year has `year` as unit, so `year < 2000` throws and defaults it; guard with `year != ()`.
+**Because:** falling through to the default is the switch's `else` (#159 5.7), not a fault. A bad script must never cost a download, but someone has to hear about it. A Title with no year has `year` as unit, so `year < 2000` throws and defaults it; guard with `year != ()`.
 **Revisit if:** people want to know about every default placement.
 
 ### A Title stays in the Root it is in
 **Chose:** a Title with a live file in a Root gets its next files there, whatever the script says now.
 **Over:** running the script for every file.
-**Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (INVARIANTS.md 13).
+**Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (#159 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.
 
 ### Probe each Root; Config wins

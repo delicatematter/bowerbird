@@ -682,7 +682,7 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
     }
 }
 
-/// INVARIANTS.md 7: by default removing a Title hides it and deletes nothing.
+/// #159 1.7, 8.5: by default removing a Title hides it and deletes nothing.
 #[tokio::test]
 async fn removing_a_title_keeps_its_files_unless_settings_permit() {
     let lib = lib(|_| Vec::new(), false);

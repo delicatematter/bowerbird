@@ -671,7 +671,7 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
 
 /// The Part's other live rows, which `by` replaces; the caller asks the Guard about each
 /// file, then marks the row with [`replace`]. A piece joined by a guess may be another
-/// film (INVARIANTS.md 13): its row goes here instead, so the file stays on disk, no
+/// film (#159 8.9): its row goes here instead, so the file stays on disk, no
 /// longer this Part's, and the next scan lists it.
 pub fn retiring(
     connection: &Connection,

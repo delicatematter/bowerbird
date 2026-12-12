@@ -2375,7 +2375,7 @@ mod tests {
         rows.collect::<Result<_, _>>().unwrap()
     }
 
-    /// Invariant 7: media is in the Library, wanted, or absent, and exactly one.
+    /// #159 1.8: a film is always exactly one of in the Library, wanted, or neither.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Where {
         Library,

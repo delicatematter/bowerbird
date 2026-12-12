@@ -1436,7 +1436,7 @@ impl Engine {
     }
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
-    /// rather than ask again every poll (INVARIANTS.md 15). Store errors are logged.
+    /// rather than ask again every poll (#159 7.4). Store errors are logged.
     async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
         const RETRY_SECONDS: i64 = 600;
         let id = indexer_id.clone();

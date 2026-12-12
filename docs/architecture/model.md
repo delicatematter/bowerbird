@@ -3,7 +3,7 @@
 ### Entity ids: prefix plus time-sorted text
 **Chose:** every stored row gets `<entity>_<17 base-62 characters>` (`want_h9F30sfGp2yTnMpq0`) from one generator, `bowerbird_core::id`: 8 characters of milliseconds, then 9 random ones that count up within a millisecond. The alphabet is in ASCII order, so SQLite TEXT, Rust `Ord` and creation order agree. Things defined in config keep their names.
 **Over:** SQLite rowids; UUIDs; ULID's 26-character Crockford form.
-**Because:** invariant 10. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps one process's ids unique and ordered without a lock on the database; across processes (CLI and `serve`) only the 53 random bits keep them apart. The event log orders by its own `seq`, not by id, because a Sink's cursor must never skip an Event another process wrote with an earlier id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as the last success for needs_help suffer.
+**Because:** invariant 2. A prefix makes a pasted id self-describing and lets each newtype refuse another entity's id; sorting by time keeps `ORDER BY id` meaning "oldest first". Counting up inside a process keeps one process's ids unique and ordered without a lock on the database; across processes (CLI and `serve`) only the 53 random bits keep them apart. The event log orders by its own `seq`, not by id, because a Sink's cursor must never skip an Event another process wrote with an earlier id. Jobs, Refusals and Media files still order by id, so a wall clock stepping back across a restart sorts newer rows before older ones; rare, and only display order and which Job counts as the last success for needs_help suffer.
 **Revisit if:** two processes' ids must sort strictly by creation.
 
 ### A Release id is a hash of Indexer and name
@@ -39,7 +39,7 @@
 ### A Want exists only while something is missing
 **Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 **Over:** a Want kept forever with derived states (`fulfilled`, `waiting`, `paused`) and the Profile on the Want.
-**Because:** the project's invariants: the list of Wants is the list of what is missing, and a show waiting for nothing has no Want. Pause went too: cancel and ask again does the same with less to explain. A cancel unfollows the show, or the next refresh would raise a new Want for what was just cancelled.
+**Because:** #159 1.6: the list of Wants is the list of what is missing, and a show waiting for nothing has no Want. Pause went too: cancel and ask again does the same with less to explain. A cancel unfollows the show, or the next refresh would raise a new Want for what was just cancelled.
 **Revisit if:** people need to look up past Wants beyond the event log.
 
 ### "Still wanted?" is a Warning, not a state

@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(plan.errors[0].field, "path");
     }
 
-    /// Invariant 1, #309: one Library, under the id Bowerbird reads.
+    /// invariant 1, #309: one Library, under the id Bowerbird reads.
     #[test]
     fn a_library_under_another_id_is_refused_at_plan_and_load() {
         let dir = TempDir::new().unwrap();

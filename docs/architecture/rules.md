@@ -3,7 +3,7 @@
 ### A Profile is Tiers and a Cutoff, nothing else
 **Chose:** a Profile lists Tiers best first, each a Rhai expression over `quality`, and an optional Cutoff. Better means a higher Tier; two Releases in one Tier never replace each other. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Tier a higher Revision (PROPER, REPACK) and then the tie-breaks in engine.md pick.
 **Over:** the rule chain with score tables, quality bounds, a quality ladder and size rules (#168) in every Profile.
-**Because:** invariants 4 and 5: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one.
+**Because:** #159 2.2 to 2.6: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one.
 **Revisit if:** people need a per-Profile choice that is not about quality, such as a kept language.
 
 ### Revision ranks directly; Rules only accept or reject

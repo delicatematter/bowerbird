@@ -20,8 +20,8 @@
 
 ### A Title a scan adopted is matched like a Want, by the worker
 **Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
-**Over:** a Want per adopted Title (a Want is a pending request, INVARIANTS.md 6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
-**Because:** a person's films should get Tags, ids and posters without asking (INVARIANTS.md 2, 13), but hundreds at once must not hammer the source (15). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
+**Over:** a Want per adopted Title (a Want is a pending request, #159 1.6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
+**Because:** a person's films should get Tags, ids and posters without asking (#159 8.6), but hundreds at once must not hammer the source (#159 7.4). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### Adopted Titles have their own budget, counted in requests

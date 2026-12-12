@@ -3,7 +3,7 @@
 ### Radarr and Sonarr are paced as services on the person's own network
 **Chose:** `takeover.rate_limit` defaults to 30 calls a second after a burst of 30, and a Takeover source skips `http.per_host_interval_ms`. Episode lists go four at a time.
 **Over:** 120 a minute and the half-second per-host interval Indexers and TMDB get.
-**Because:** Sonarr answers one show's episodes per call, so a library of 150 shows took a minute at the old pace, past what an agent waits for. INVARIANTS.md 15's polite client is about Indexers: Radarr and Sonarr are the person's own, each call a local database read. At these defaults the rehearsal's plan reads 130 shows in 3.6 s ([rehearsal.md](../rehearsal.md)).
+**Because:** Sonarr answers one show's episodes per call, so a library of 150 shows took a minute at the old pace, past what an agent waits for. invariant 4's rate limit is about Indexers: Radarr and Sonarr are the person's own, each call a local database read. At these defaults the rehearsal's plan reads 130 shows in 3.6 s ([rehearsal.md](../rehearsal.md)).
 **Revisit if:** a Sonarr on a small machine slows down or answers 429 under a Takeover.
 
 ### A plan's reads are kept for the apply after it

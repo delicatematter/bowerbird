@@ -21,7 +21,7 @@
 ### Among equals: seeders, the Indexer, the smaller file, the Release id
 **Chose:** after Parts held, Tier and Revision, `bowerbird_rules::Rank` takes more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then fewer bytes per Part, then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
 **Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
-**Because:** a healthy torrent finishes, and near-identical quality is not worth the bytes (invariant 5). Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order and the size still matter. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
+**Because:** a healthy torrent finishes, and near-identical quality is not worth the bytes (#159 2.5). Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order and the size still matter. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
 **Revisit if:** people want a size sweet spot per Tier rather than the smaller file.
 
 ### An Indexer's order is a `priority` number, not its file name
@@ -39,7 +39,7 @@
 ### One Want goes live, not one Title
 **Chose:** `want.live` marks a Want; while it is set a Job started for its Title is not shadowed. Once the Want is fulfilled and gone, the Title's upgrades are shadowed again.
 **Over:** a mark on the Title that outlives the Want; promoting a shadowed decision into a grab.
-**Because:** one film proves the whole path; a Want is the pending request (invariant 6), so the mark ends with it and nothing keeps grabbing unnoticed. A fresh Job keeps "fixed when a Job starts" true.
+**Because:** one film proves the whole path; a Want is the pending request (#159 1.6), so the mark ends with it and nothing keeps grabbing unnoticed. A fresh Job keeps "fixed when a Job starts" true.
 **Revisit if:** proving upgrades for real one Title at a time is wanted.
 
 ### A shadowed choice stands for the file
@@ -69,7 +69,7 @@
 ### Follow Feeds; search on add, without a Feed, and in the comb
 **Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part is also searched `indexers.search_interval_hours` after its last search. Release dates no longer schedule anything. The job table still says when each Part was last searched.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
-**Because:** invariant 8: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
+**Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
 
 ### A Feed match is a Job that judges what the Feed offered
@@ -117,7 +117,7 @@
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file in no Tier, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (INVARIANTS.md 13).
+**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file in no Tier, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### Cancel at a Step boundary, and remove what only the Job used

@@ -1156,7 +1156,7 @@ mod tests {
         }
     }
 
-    /// Invariant 5: only a better Tier replaces a placed file. Seeders, the Indexer, the
+    /// #159 2.6: only a better Tier replaces a placed file. Seeders, the Indexer, the
     /// size and a REPACK only choose among Releases.
     #[test]
     fn a_release_that_wins_only_below_the_tier_is_no_upgrade() {
