@@ -42,7 +42,7 @@ export type BackupName = string;
 export type BestMissed = {
   /**
    * When it met no Level, why, read after its Quality, with the numbers for the Title in
-   * hand: `32.9 GB/h, over this Profile's 2160p max of 30 GB/h (60 GB for 2 h)`.
+   * hand: `32.9 GB/h, max 28.0 GB/h`.
    */
   lacked: string | null;
   /** Size per Part. */
@@ -112,14 +112,20 @@ export type ClientDownloadId = string;
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
-/** One Release a collecting Job has kept. */
+/** One Release a collecting Job has kept: one row per name, however many Indexers offer it. */
 export type CollectedRelease = {
+  /** Its size against the running time of the Parts it holds. */
+  bytes_per_hour: number | null;
+  /** Every Indexer that offered it. */
+  indexers: IndexerId[];
   /** The Level it meets, 1 best. */
   level: number;
   name: string;
   on_target: boolean;
   /** RFC 3339, UTC: its publish time, else when it was first seen. */
   published_at: string;
+  /** Size per Part. Absent when collected before this was kept. */
+  quality: Quality | null;
 };
 
 /** A Job collecting for some of a Want's Parts: what it has seen and when it chooses. */
@@ -128,13 +134,16 @@ export type Collecting = {
   best: string;
   /** RFC 3339, UTC. */
   choose_at: string;
-  /** Every Release kept so far, the first published first. */
+  /** Every Release kept so far, best first as the Job ranks them. */
   collected: CollectedRelease[];
   job_id: JobId;
   /** The Level it meets, 1 best. */
   level: number;
   on_target: boolean;
-  /** Releases kept so far, each better than what is held. */
+  /**
+   * Releases kept so far, each better than what is held; one name offered by several
+   * Indexers counts once.
+   */
   releases: number;
 };
 
@@ -458,6 +467,8 @@ export type Known = {
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
   want_id: WantId | null;
+  /** Its Want's `state`. */
+  want_state: WantState | null;
 };
 
 /** An audio language a release names. */
@@ -1762,6 +1773,8 @@ export type TitleSummary = {
   title: Title;
   /** 1 while a Want for it is open, else 0. */
   want_count: number;
+  /** Its open Want's `state`. */
+  want_state: WantState | null;
 };
 
 export type TitleTag = {
@@ -1887,6 +1900,8 @@ export type Want = {
    * `want_get` fill this and `comb_due_at`.
    */
   searched_at: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -1895,18 +1910,29 @@ export type Want = {
 /** A Want's id, `want_` and 17 letters or digits. */
 export type WantId = string;
 
-/** Where a Want stands: its Parts in scope, by what each waits on. */
+/** Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word. */
 export type WantProgress = {
   available: number;
-  /** Searching, downloading or processing. */
-  in_progress: number;
+  /** Searching, its Job collecting Releases to choose among at its `choose_at`. */
+  choosing: number;
+  downloading: number;
   /** Out, and nothing running for it. */
   missing: number;
   needs_help: number;
   /** Parts in scope. */
   parts: number;
+  processing: number;
+  /** Downloading, its Download waiting in the client's queue. */
+  queued: number;
+  searching: number;
   unreleased: number;
 };
+
+/**
+ * Where a Want stands, in one word: the first of these that holds for it or for any
+ * Part it covers.
+ */
+export type WantState = "needs_help" | "downloading" | "processing" | "searching" | "missing" | "available" | "needs_pick" | "not_matched" | "queued" | "choosing" | "unreleased";
 
 /**
  * Something a person should look at and decide on. Not a state of a Want: it stays open
@@ -2497,6 +2523,8 @@ export type TitleListOutput = {
 
 export type TitleLookupOutput = {
   known: Known | null;
+  /** The Profile of the Want the caller added last: offer it first. */
+  last_profile_id: ProfileId | null;
   /** Where the Placement script would put it. Absent without a Library. */
   placement: RootChoice | null;
   /**
@@ -2676,6 +2704,8 @@ export type WantAddOutput = {
    * `want_get` fill this and `comb_due_at`.
    */
   searched_at: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2721,6 +2751,8 @@ export type WantCancelOutput = {
    * `want_get` fill this and `comb_due_at`.
    */
   searched_at: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2787,6 +2819,8 @@ export type WantLiveOutput = {
    * `want_get` fill this and `comb_due_at`.
    */
   searched_at: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];
@@ -2854,6 +2888,8 @@ export type WantSetOutput = {
    * `want_get` fill this and `comb_due_at`.
    */
   searched_at: string | null;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
   title: Title;
   /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
   would_take: WouldTake[];

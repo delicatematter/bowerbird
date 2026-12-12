@@ -341,33 +341,29 @@ impl CompiledProfile {
         }
     }
 
-    /// Read after the Quality: `32.9 GB/h, over this Profile's 2160p max of 30 GB/h (60 GB
-    /// for 2 h)`.
+    /// Read after the Quality, short as a page shows it: `32.9 GB/h, max 30.0 GB/h`. The
+    /// Level is the one for its resolution, which the Quality already says.
     pub fn unmet_words(&self, unmet: Unmet, measured: Measured) -> String {
-        let hours = measured.running.hours();
-        let running = measured.running.words();
         let size = measured
             .bytes_per_hour()
             .map(|bytes| format!("{}, ", words::per_hour(bytes)))
             .unwrap_or_default();
-        let resolution = |level: usize| self.levels.get(level).map(|l| l.resolution);
+        let assumed = if measured.running.assumed {
+            ", running time assumed"
+        } else {
+            ""
+        };
         match unmet {
             Unmet::PreRelease(source) => format!("a {source}: always refused"),
             Unmet::Except => "refused by this Profile's except".to_owned(),
             Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
             Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
-            Unmet::Over { level, max } => format!(
-                "{size}over this Profile's {} max of {} ({} for {running})",
-                resolution(level).map(|r| r.as_str()).unwrap_or_default(),
-                words::per_hour(bytes(max)),
-                words::size(bytes(max * hours))
-            ),
-            Unmet::Under { level, min } => format!(
-                "{size}under this Profile's {} min of {} ({} for {running})",
-                resolution(level).map(|r| r.as_str()).unwrap_or_default(),
-                words::per_hour(bytes(min)),
-                words::size(bytes(min * hours))
-            ),
+            Unmet::Over { max, .. } => {
+                format!("{size}max {}{assumed}", words::per_hour(bytes(max)))
+            }
+            Unmet::Under { min, .. } => {
+                format!("{size}min {}{assumed}", words::per_hour(bytes(min)))
+            }
             Unmet::Unsized { level } => format!(
                 "of unknown size, and {} has a size range",
                 self.level_name(level)
@@ -769,7 +765,7 @@ mod tests {
         let unmet = profile.fit(&uhd(), measured).unwrap_err();
         assert_eq!(
             profile.unmet_words(unmet, measured),
-            "33.0 GB/h, over this Profile's 2160p max of 30.0 GB/h (60.0 GB for 2 h)"
+            "33.0 GB/h, max 30.0 GB/h"
         );
         let assumed = Measured {
             bytes: Some(GB),
@@ -778,8 +774,7 @@ mod tests {
         let unmet = profile.fit(&hd(), assumed).unwrap_err();
         assert_eq!(
             profile.unmet_words(unmet, assumed),
-            "1.3 GB/h, under this Profile's 1080p min of 2.5 GB/h \
-             (1.9 GB for 45 min, running time assumed)"
+            "1.3 GB/h, min 2.5 GB/h, running time assumed"
         );
         let unmet = profile
             .fit(

@@ -1074,12 +1074,13 @@ async fn a_want_that_took_nothing_says_why() {
     assert_eq!(best["quality"]["resolution"], "2160p", "{missed:#}");
     assert_eq!(best["quality"]["modifier"], "remux", "{missed:#}");
     assert_eq!(
-        best["lacked"], "32.9 GB/h, over this Profile's 2160p max of 28.0 GB/h (56.0 GB for 2 h)",
+        best["lacked"], "32.9 GB/h, max 28.0 GB/h",
         "the numbers for this title: {missed:#}"
     );
 
     let listed = bowerbird.call("want_list", json!({})).await;
     assert_eq!(listed["items"][0]["missed"][0], missed, "{listed:#}");
+    assert_eq!(listed["items"][0]["state"], "missing", "{listed:#}");
     let job = bowerbird
         .call("job_get", json!({"job_id": missed["job_id"]}))
         .await;
@@ -1091,11 +1092,7 @@ async fn a_want_that_took_nothing_says_why() {
         .unwrap();
     let reason = choose["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with(&format!("{releases} Releases, none ")),
-        "{reason}"
-    );
-    assert!(
-        reason.contains("the best was Blu-ray 2160p remux"),
+        reason.ends_with(" · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h"),
         "{reason}"
     );
     assert!(!reason.contains("blu_ray"), "no enum names: {reason}");
@@ -1791,6 +1788,24 @@ async fn a_film_out_today_is_collected_then_chosen_and_its_remux_taken_later() {
         seen["best"].as_str().unwrap().ends_with(proper) && seen["level"] == json!(2),
         "{seen:#}"
     );
+    // #368: one row per name, its Indexers beside it, the best first, with what a page shows.
+    let collected = seen["collected"].as_array().unwrap();
+    assert_eq!(collected[0]["name"], seen["best"], "{seen:#}");
+    let mut names: Vec<&str> = collected
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), collected.len(), "{seen:#}");
+    for row in collected {
+        assert!(!row["indexers"].as_array().unwrap().is_empty(), "{seen:#}");
+        assert!(row["quality"]["resolution"].is_string(), "{seen:#}");
+    }
+    let got = bowerbird
+        .call("want_get", json!({"want_id": want["id"]}))
+        .await;
+    assert_eq!(got["want"]["state"], "choosing", "{got:#}");
 
     let placed = bowerbird.placed(&want["id"]).await;
     let title_id = &placed["want"]["title"]["id"];
@@ -2393,10 +2408,7 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
             first.cloned().ok_or_else(|| format!("{refused:#}"))
         })
         .await;
-    assert_eq!(
-        refused["reason"], "an encrypted archive, and Bowerbird has no password for it",
-        "{refused:#}"
-    );
+    assert_eq!(refused["reason"], "encrypted archive", "{refused:#}");
 
     // #321: the give-ups are said once, with a count, the names beside.
     let needs_help = bowerbird
@@ -2414,11 +2426,7 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
     assert!(names.len() > 1, "{needs_help:#}");
     assert_eq!(
         needs_help["reason"],
-        format!(
-            "{} Releases given up on in a row: an encrypted archive, and Bowerbird has no \
-             password for it. Clear them to search again.",
-            names.len()
-        ),
+        format!("{} failed: encrypted archive", names.len()),
         "{needs_help:#}"
     );
     let job = bowerbird
@@ -2462,12 +2470,13 @@ async fn a_part_that_stops_with_releases_left_says_so_and_tries_them_when_asked(
     };
     let stopped = needs_help(3).await;
     assert_eq!(
-        stopped["reason"],
-        "Stopped after 3 Releases given up on in a row: an encrypted archive, and Bowerbird \
-         has no password for it. 1 more acceptable Release was on offer and not tried: \
-         Clear and search again to try it.",
+        stopped["reason"], "3 failed: encrypted archive · 1 not tried",
         "{stopped:#}"
     );
+    let got = bowerbird
+        .call("want_get", json!({"want_id": want["id"]}))
+        .await;
+    assert_eq!(got["want"]["state"], "needs_help", "{got:#}");
     let left = "Arrival.2016.720p.WEB-DL.DDP5.1.x264-NESTLE";
     let refused = bowerbird
         .call("refusal_list", json!({"want_id": want["id"]}))
@@ -2490,7 +2499,7 @@ async fn a_part_that_stops_with_releases_left_says_so_and_tries_them_when_asked(
         again["reason"]
             .as_str()
             .unwrap()
-            .ends_with("Clear them to search again."),
+            .ends_with("failed: encrypted archive"),
         "none left: {again:#}"
     );
 }

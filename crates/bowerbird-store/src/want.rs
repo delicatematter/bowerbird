@@ -6,15 +6,16 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
-use bowerbird_core::id::{JobId, PartId, ProfileId, RootId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleMetadata,
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Resolution,
-    Scope, Selection, Tag, Title, Want, WantProgress, WarningKind, WouldTake,
+    FileNumbering, Kind, LoggedEvent, Part, PartActivity, PartChange, PartNumber, PartState,
+    Quality, Resolution, Scope, Selection, Tag, Title, Want, WantProgress, WantState, WarningKind,
+    WouldTake,
 };
 use rusqlite::ToSql;
 use rusqlite::types::Type;
@@ -54,6 +55,35 @@ pub fn add(
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
+}
+
+/// `caller` (as Events name it) just added a Want with this Profile.
+pub fn set_last_profile(
+    connection: &Connection,
+    caller: &str,
+    profile_id: &ProfileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO last_profile (caller, profile_id) VALUES (?1, ?2)
+         ON CONFLICT (caller) DO UPDATE SET profile_id = excluded.profile_id",
+        (caller, profile_id.as_str()),
+    )?;
+    Ok(())
+}
+
+/// The Profile of the Want `caller` added last.
+pub fn last_profile(
+    connection: &Connection,
+    caller: &str,
+) -> Result<Option<ProfileId>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT profile_id FROM last_profile WHERE caller = ?1",
+            [caller],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(ProfileId::new))
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
@@ -423,83 +453,136 @@ pub fn with_missed(connection: &Connection, wants: &mut [Want]) -> Result<(), St
 
 /// Fills `collecting` from the engine's collecting Jobs for each Want's Title.
 pub fn with_collecting(connection: &Connection, wants: &mut [Want]) -> Result<(), StoreError> {
-    let engine: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table'
-             AND name = 'collected_release')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !engine {
+    if !has_table(connection, "collected_release")? {
         return Ok(());
     }
-    // The best is the first by Level, on target, then distance: as the 100 kept are chosen.
-    let mut statement = connection.prepare(
-        "SELECT job.id, job.choose_at,
-             (SELECT count(DISTINCT release_id) FROM collected_release
-              WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = job.id)),
-             best.release, best.level, best.on_target
-         FROM job
-         JOIN collected_release AS best ON best.rowid = (
-             SELECT rowid FROM collected_release
-             WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = job.id)
-             ORDER BY level, on_target DESC, distance IS NULL, distance LIMIT 1)
-         WHERE job.title_id = ?1 AND job.state = 'running' AND job.choose_at IS NOT NULL
-         ORDER BY job.id DESC",
+    let mut jobs = connection.prepare(
+        "SELECT id, choose_at FROM job
+         WHERE title_id = ?1 AND state = 'running' AND choose_at IS NOT NULL
+         ORDER BY id DESC",
     )?;
+    // One row per name: two Indexers offering the same file are one Release to a person.
+    // Ranked as `rank` does up to seeders, which are not kept: Level, on target, distance,
+    // the larger, then a PROPER or REPACK.
     let mut kept = connection.prepare(
-        "SELECT release, min(published_at), min(level), max(on_target) FROM collected_release
+        "SELECT json_extract(release, '$.name') AS name, group_concat(DISTINCT indexer_id),
+             min(published_at), min(level), max(on_target), max(quality), max(bytes_per_hour)
+         FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
-         GROUP BY release_id ORDER BY min(published_at), release_id",
+         GROUP BY name
+         ORDER BY min(level), max(on_target) DESC, min(distance) IS NULL, min(distance),
+             max(bytes_per_hour) DESC,
+             name LIKE '%.PROPER.%' OR name LIKE '%.REPACK.%' DESC,
+             min(published_at), name",
     )?;
     for want in wants {
-        let rows = statement.query_map([&want.title.id], |row| {
-            let release: String = row.get(3)?;
-            let level: i64 = row.get(4)?;
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                release,
-                level,
-                row.get(5)?,
-            ))
-        })?;
+        let found = jobs
+            .query_map([&want.title.id], |row| {
+                Ok((row.get::<_, JobId>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
         want.collecting.clear();
-        for row in rows {
-            let (job_id, choose_at, releases, release, level, on_target): (JobId, _, _, _, _, _) =
-                row?;
-            let best = release_name(&release);
+        for (job_id, choose_at) in found {
             let collected = kept
                 .query_map([&job_id], |row| {
-                    let level: i64 = row.get(2)?;
+                    let indexers: Option<String> = row.get(1)?;
+                    let quality: Option<String> = row.get(5)?;
+                    let bytes_per_hour: Option<i64> = row.get(6)?;
                     Ok(CollectedRelease {
-                        name: release_name(&row.get::<_, String>(0)?),
-                        published_at: row.get(1)?,
-                        level: u32::try_from(level + 1).unwrap_or(u32::MAX),
-                        on_target: row.get(3)?,
+                        name: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        indexers: indexers
+                            .iter()
+                            .flat_map(|ids| ids.split(','))
+                            .map(IndexerId::new)
+                            .collect(),
+                        published_at: row.get(2)?,
+                        level: level_number(row.get(3)?),
+                        on_target: row.get(4)?,
+                        quality: quality.and_then(|q| serde_json::from_str(&q).ok()),
+                        bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
+            let Some(best) = collected.first() else {
+                continue;
+            };
             want.collecting.push(Collecting {
-                collected,
                 job_id,
                 choose_at,
-                releases,
-                best,
-                level: u32::try_from(level + 1).unwrap_or(u32::MAX),
-                on_target,
+                releases: u32::try_from(collected.len()).unwrap_or(u32::MAX),
+                best: best.name.clone(),
+                level: best.level,
+                on_target: best.on_target,
+                collected,
             });
         }
     }
     Ok(())
 }
 
-/// A collected Release's name from its stored JSON; empty when unreadable.
-fn release_name(release: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(release)
-        .ok()
-        .and_then(|release| release["name"].as_str().map(str::to_owned))
-        .unwrap_or_default()
+/// Stored 0 best; shown 1 best.
+fn level_number(stored: i64) -> u32 {
+    u32::try_from(stored + 1).unwrap_or(u32::MAX)
+}
+
+/// Whether the engine's tables are there; a store run without the engine (some tests) has
+/// none.
+fn has_table(connection: &Connection, name: &str) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
+        [name],
+        |row| row.get(0),
+    )?)
+}
+
+/// Each Part of the Title with whether its Job is collecting and its Download queued.
+fn activity(connection: &Connection, title_id: &TitleId) -> Result<Vec<PartActivity>, StoreError> {
+    let choosing = if has_table(connection, "job_part")? {
+        "EXISTS (SELECT 1 FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job_part.part_id = part.id AND job.state = 'running'
+             AND job.choose_at IS NOT NULL AND job.stage IN ('search', 'decide'))"
+    } else {
+        "0"
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT state, {choosing},
+             coalesce(json_extract(download, '$.state') = 'queued', 0)
+         FROM part WHERE title_id = ?1"
+    ))?;
+    let rows = statement.query_map([title_id], |row| {
+        Ok(PartActivity {
+            state: parsed(row, 0)?,
+            choosing: row.get(1)?,
+            queued: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The state of the Want open for each Title, by Title; none for a Title without one.
+pub fn want_states(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashMap<TitleId, WantState>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT title.needs_pick, want.matched_at IS NOT NULL FROM want
+         JOIN title ON title.id = want.title_id WHERE want.title_id = ?1",
+    )?;
+    let mut states = HashMap::new();
+    for title_id in title_ids {
+        let Some((needs_pick, matched)) = statement
+            .query_row([title_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+        else {
+            continue;
+        };
+        let progress = WantProgress::of(activity(connection, title_id)?);
+        states.insert(
+            title_id.clone(),
+            WantState::of(needs_pick, matched, &progress),
+        );
+    }
+    Ok(states)
 }
 
 /// A file is in the Library for it now, so no shadowed choice stands in for one.
@@ -1532,7 +1615,7 @@ pub fn get(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
     row.into_want(connection)
 }
 
-/// Oldest first, `limit` from `offset`, with how many there are in all.
+/// In `WantState` order: those needing a person first, then on their way, searching, missing, not out yet; `limit` from `offset`, with how many there are in all.
 pub fn list(
     connection: &Connection,
     name: Option<&str>,
@@ -1540,10 +1623,29 @@ pub fn list(
     limit: u32,
 ) -> Result<(Vec<Want>, u32), StoreError> {
     let name = name.map(like_pattern);
+    // Mirrors `WantState::of` group for group; Queued folds into downloading and Choosing
+    // into searching, coarse enough for SQL.
+    let has = |states: &str| {
+        format!(
+            "EXISTS (SELECT 1 FROM part WHERE part.title_id = want.title_id AND part.state IN ({states}))"
+        )
+    };
     let mut statement = connection.prepare(&format!(
         "{} WHERE (?1 IS NULL OR title.name LIKE ?1 ESCAPE '\\')
-         ORDER BY want.id LIMIT ?2 OFFSET ?3",
-        select()
+         ORDER BY CASE
+             WHEN title.needs_pick THEN 0
+             WHEN want.matched_at IS NULL THEN 1
+             WHEN {} THEN 2
+             WHEN {} THEN 3
+             WHEN {} THEN 4
+             WHEN {} THEN 5
+             ELSE 6 END, want.id
+         LIMIT ?2 OFFSET ?3",
+        select(),
+        has("'needs_help'"),
+        has("'downloading', 'processing'"),
+        has("'searching'"),
+        has("'missing'"),
     ))?;
     let rows = statement.query_map((name.as_deref(), limit, offset), WantRow::read)?;
     let mut wants = Vec::new();
@@ -1708,6 +1810,8 @@ pub struct TitleSummary {
     pub parts_needs_help: u32,
     /// 1 while a Want for it is open, else 0.
     pub want_count: u32,
+    /// Its open Want's `state`.
+    pub want_state: Option<WantState>,
     /// In the Library: at least one of its files is on disk. A Title wanted with nothing
     /// held yet is only a Want.
     pub held: bool,
@@ -1828,6 +1932,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             parts_unreleased: row.get(18)?,
             parts_needs_help: row.get(19)?,
             want_count: row.get(20)?,
+            want_state: None,
             held: row.get(21)?,
             downloads: Vec::new(),
         })
@@ -1838,8 +1943,10 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         .map(|summary| summary.title.id.clone())
         .collect();
     let mut downloads = downloads(connection, &ids)?;
+    let mut states = want_states(connection, &ids)?;
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
+        summary.want_state = states.remove(&summary.title.id);
     }
     Ok(TitleListPage { titles, total })
 }
@@ -2481,7 +2588,7 @@ impl WantRow {
     }
 
     fn into_want(self, connection: &Connection) -> Result<Want, StoreError> {
-        let parts = parts(connection, &self.title.id)?;
+        let progress = WantProgress::of(activity(connection, &self.title.id)?);
         let Some(profile_id) = self.title.profile_id.clone() else {
             return Err(StoreError::Conflict(format!(
                 "want {}: its Title has no Profile",
@@ -2491,11 +2598,12 @@ impl WantRow {
         let would_take = would_take_of(connection, &self.title.id)?;
         Ok(Want {
             id: self.id,
+            state: WantState::of(self.title.needs_pick, self.matched, &progress),
             title: self.title,
             scope: self.scope,
             profile_id,
             matched: self.matched,
-            progress: WantProgress::of(parts.iter().map(|part| part.state)),
+            progress,
             live: self.live,
             would_take,
             added_at: self.added_at,
@@ -2813,6 +2921,76 @@ mod tests {
             let picked = title(connection, &scanned)?;
             assert_eq!(picked.kind, Kind::Anime);
             assert_eq!(picked.ids.tmdb_id, Some(209_867));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// #368: a show with Parts in mixed states reads as the first that holds, a collecting
+    /// Job and a queued Download included, in `want_get` and `title_list` alike.
+    #[tokio::test]
+    async fn a_show_reads_as_the_first_state_its_parts_are_in() {
+        with_store("states", |connection| {
+            connection.execute_batch(include_str!(
+                "../../bowerbird-engine/migrations/0001_job.sql"
+            ))?;
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()))?;
+            assert_eq!(want.state, WantState::NotMatched);
+            // S01E01, S01E02 and S02E01 out, S03E01 not.
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            assert_eq!(want.state, WantState::Missing);
+            let p = parts(connection, &want.title.id)?;
+            let read = |c: &Connection| get(c, &want.id).unwrap();
+
+            set_part_state(connection, &p[0].id, PartState::Searching)?;
+            assert_eq!(read(connection).state, WantState::Searching);
+            connection.execute(
+                "INSERT INTO job (id, title_id, stage, state, shadow, started_at, updated_at,
+                     choose_at)
+                 VALUES ('job_1', ?1, 'decide', 'running', 0, '', '', '2026-12-12T17:33:00Z')",
+                [&want.title.id],
+            )?;
+            connection.execute(
+                "INSERT INTO job_part (job_id, part_id) VALUES ('job_1', ?1)",
+                [&p[0].id],
+            )?;
+            assert_eq!(read(connection).state, WantState::Choosing);
+
+            set_part_state(connection, &p[1].id, PartState::Downloading)?;
+            let download = |state: &str| {
+                connection.execute(
+                    "UPDATE part SET download = json_object('client_download_id', 'abc',
+                         'part_ids', json_array(id), 'state', ?2, 'progress', 0.5)
+                     WHERE id = ?1",
+                    (&p[1].id, state),
+                )
+            };
+            download("queued")?;
+            assert_eq!(read(connection).state, WantState::Queued);
+            download("downloading")?;
+            assert_eq!(read(connection).state, WantState::Downloading);
+
+            set_part_state(connection, &p[2].id, PartState::NeedsHelp)?;
+            let want = read(connection);
+            assert_eq!(want.state, WantState::NeedsHelp);
+            assert_eq!(
+                want.progress,
+                WantProgress {
+                    parts: 4,
+                    choosing: 1,
+                    downloading: 1,
+                    needs_help: 1,
+                    unreleased: 1,
+                    ..WantProgress::default()
+                }
+            );
+            let filter = TitleFilter {
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            let listed = titles(connection, &filter)?;
+            assert_eq!(listed.titles[0].want_state, Some(WantState::NeedsHelp));
             Ok(())
         })
         .await;

@@ -76,24 +76,17 @@ pub(crate) fn needs_help(
     if in_a_row.len() < max {
         return None;
     }
+    // A phrase with its numbers, as the UI shows it: "3 failed: encrypted · 1 not tried".
     let latest = &in_a_row[0].reason;
-    let why = if in_a_row.iter().all(|refused| refused.reason == *latest) {
-        format!(": {latest}")
+    let failed = in_a_row.len();
+    let mut reason = if in_a_row.iter().all(|refused| refused.reason == *latest) {
+        format!("{failed} failed: {latest}")
     } else {
-        format!("; the last: {latest}")
+        format!("{failed} failed, last: {latest}")
     };
-    let given_up = crate::decide::releases_words(in_a_row.len());
-    let reason = match untried {
-        0 => format!("{given_up} given up on in a row{why}. Clear them to search again."),
-        1 => format!(
-            "Stopped after {given_up} given up on in a row{why}. 1 more acceptable Release \
-             was on offer and not tried: Clear and search again to try it."
-        ),
-        n => format!(
-            "Stopped after {given_up} given up on in a row{why}. {n} more acceptable \
-             Releases were on offer and not tried: Clear and search again to try them."
-        ),
-    };
+    if untried > 0 {
+        reason.push_str(&format!(" · {untried} not tried"));
+    }
     Some(NeedsHelp {
         reason,
         release_names: in_a_row
@@ -283,10 +276,7 @@ mod tests {
         assert_eq!(needs_help(&two, None, 3, 0), None);
         let three = [refused(6), refused(5), refused(4)];
         let help = needs_help(&three, None, 3, 0).unwrap();
-        assert_eq!(
-            help.reason,
-            "3 Releases given up on in a row: stalled. Clear them to search again."
-        );
+        assert_eq!(help.reason, "3 failed: stalled");
         assert_eq!(
             help.release_names,
             [
@@ -298,12 +288,11 @@ mod tests {
         let mixed = [refused_for(6, "encrypted"), refused(5), refused(4)];
         assert_eq!(
             needs_help(&mixed, None, 3, 0).unwrap().reason,
-            "3 Releases given up on in a row; the last: encrypted. Clear them to search again."
+            "3 failed, last: encrypted"
         );
         assert_eq!(
             needs_help(&three, None, 3, 1).unwrap().reason,
-            "Stopped after 3 Releases given up on in a row: stalled. 1 more acceptable Release \
-             was on offer and not tried: Clear and search again to try it."
+            "3 failed: stalled · 1 not tried"
         );
         // A success between them starts the count again.
         assert_eq!(needs_help(&three, Some(&job_id(4)), 3, 0), None);

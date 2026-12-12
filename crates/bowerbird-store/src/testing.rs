@@ -22,6 +22,7 @@ const OTHERS: &[Migrations] = &[
             include_str!("../../bowerbird-engine/migrations/0002_match_attempt_by_title.sql"),
             include_str!("../../bowerbird-engine/migrations/0003_placing.sql"),
             include_str!("../../bowerbird-engine/migrations/0004_placing_without_job_fk.sql"),
+            include_str!("../../bowerbird-engine/migrations/0005_collected_quality.sql"),
         ],
     },
 ];

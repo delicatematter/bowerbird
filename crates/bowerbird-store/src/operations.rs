@@ -120,7 +120,11 @@ impl Operation for WantAdd {
     type Input = WantAddInput;
     type Output = Want;
 
-    async fn call(&self, _: CallContext, input: WantAddInput) -> Result<Want, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: WantAddInput,
+    ) -> Result<Want, OperationError> {
         if input.name.trim().is_empty() {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -140,9 +144,17 @@ impl Operation for WantAdd {
             profile_id,
         };
         let bus = self.bus.clone();
+        let caller = context.caller.to_string();
         Ok(self
             .store
-            .call(move |connection| want::add(connection, &bus, new))
+            .call(move |connection| {
+                let want = want::add(connection, &bus, new)?;
+                // The Want is already added and published; failing here would report it as not.
+                if let Err(error) = want::set_last_profile(connection, &caller, &want.profile_id) {
+                    tracing::warn!(%error, "could not remember the last-used Profile");
+                }
+                Ok(want)
+            })
             .await?)
     }
 }
@@ -183,7 +195,7 @@ pub struct WantList {
 
 impl Operation for WantList {
     const NAME: &'static str = "want_list";
-    const DESCRIPTION: &'static str = "List the open Wants, oldest first, or only those \
+    const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing, not out yet), or only those \
         whose name contains `name`: what is still missing or on its way. A fulfilled or \
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. While `shadow` is on, a Want that is not `live` is \

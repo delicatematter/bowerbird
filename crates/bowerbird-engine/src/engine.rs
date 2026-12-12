@@ -1501,6 +1501,8 @@ impl Engine {
                                 level: fit.level,
                                 on_target: fit.on_target,
                                 distance: fit.distance,
+                                bytes_per_hour: fit.bytes_per_hour,
+                                quality: judged.quality,
                             })
                         })
                         .collect(),
@@ -1516,7 +1518,7 @@ impl Engine {
                     "collect",
                     StepOutcome::Ok,
                     format!(
-                        "collecting: {} better so far, the best {level_name}; choosing at {at}",
+                        "choosing at {at}: {} seen, best {level_name}",
                         decide::releases_words(distinct)
                     ),
                 );

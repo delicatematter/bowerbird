@@ -430,7 +430,7 @@ async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
     run.play().await;
     let missed = run.missed().await;
     assert!(
-        missed.starts_with("The only Release is a full season, and one episode is missing"),
+        missed.starts_with("Only season packs, 1 episode missing"),
         "{missed}"
     );
 

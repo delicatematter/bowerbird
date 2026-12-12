@@ -4,11 +4,11 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId};
+use bowerbird_core::id::{IndexerId, JobId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
     AbsoluteNumbers, BestMissed, Kind, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
-    Release, Title,
+    Release, Title, words,
 };
 use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, RuleChain, Running, Unmet,
@@ -252,9 +252,10 @@ pub(crate) fn missed(
     }
 }
 
-/// `missed` in a sentence, for the step's reason; the UI's `missedWords` says the same.
+/// `missed` as a phrase with its numbers, for the step's reason; the UI's `missedWords`
+/// writes the same from the fields: `No release fits 4k-bluray · closest Blu-ray 2160p
+/// remux 32.9 GB/h, max 28.0 GB/h`.
 pub(crate) fn missed_words(missed: &Missed) -> String {
-    let releases = releases_words(missed.releases);
     let profile = &missed.profile_id;
     let holding: Vec<&MissCause> = (missed.causes.iter())
         .filter(|cause| cause.ruled_out != RuledOut::Parts)
@@ -262,45 +263,32 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
     let mut words = match missed.causes.as_slice() {
         _ if missed.releases == 0 => "Nothing on offer".to_owned(),
         _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
-            if holding[0].releases == 1 {
-                "The only Release is a full season, and one episode is missing"
-            } else {
-                "The only Releases are full seasons, and one episode is missing"
-            }
-            .to_owned()
+            "Only season packs, 1 episode missing".to_owned()
         }
-        [only] if only.ruled_out == RuledOut::NoLevel => {
-            format!("{releases}, none meeting a level of {profile}")
-        }
-        [only] => format!(
-            "{releases}, {}{}",
-            if missed.releases == 1 { "" } else { "all " },
-            cause_words(only.ruled_out, only.rule.as_deref(), profile)
-        ),
+        [only] if only.ruled_out == RuledOut::NoLevel => format!("No release fits {profile}"),
         causes => {
             let groups: Vec<String> = causes
                 .iter()
                 .map(|cause| {
-                    let why = cause_words(cause.ruled_out, cause.rule.as_deref(), profile);
+                    let why = cause_words(cause.ruled_out, cause.rule.as_deref());
                     format!("{} {why}", cause.releases)
                 })
                 .collect();
-            format!("{releases}, none taken: {}", groups.join(", "))
+            groups.join(", ")
         }
     };
     if let Some(best) = &missed.best {
-        words.push_str(&format!("; the best was {}", best.quality));
+        words.push_str(&format!(
+            " · closest {}",
+            words::quality_lead(&best.quality)
+        ));
         if let Some(lacked) = &best.lacked {
-            words.push_str(&format!(", {lacked}"));
+            words.push_str(&format!(" {lacked}"));
         }
     }
     if !missed.unsearched.is_empty() {
         let ids: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
-        let listed = match ids.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => ids.concat(),
-        };
-        words.push_str(&format!("; could not search {listed}"));
+        words.push_str(&format!(" · not searched: {}", ids.join(", ")));
     }
     words
 }
@@ -310,23 +298,23 @@ pub(crate) fn releases_words(n: usize) -> String {
     format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
 }
 
-/// A group's reason; the UI's `RULED_OUT_WORDS` and `RULE_WORDS` say the same.
-fn cause_words(ruled_out: RuledOut, rule: Option<&str>, profile: &ProfileId) -> String {
+/// Why a group of Releases was ruled out, after its count: `3 fit no level`. The UI's
+/// `RULED_OUT_WORDS` and `RULE_WORDS` say the same.
+fn cause_words(ruled_out: RuledOut, rule: Option<&str>) -> &'static str {
     match ruled_out {
-        RuledOut::Parts => "for other episodes".to_owned(),
-        RuledOut::Refused => "given up on before".to_owned(),
-        RuledOut::NoLevel => format!("meeting no level of {profile}"),
-        RuledOut::NotUpgrade => "no better than the file already there".to_owned(),
-        RuledOut::RuleFailed => "could not be judged".to_owned(),
-        RuledOut::OneMissing => "for a season with one episode missing".to_owned(),
+        RuledOut::Parts => "for other episodes",
+        RuledOut::Refused => "given up on before",
+        RuledOut::NoLevel => "fit no level",
+        RuledOut::NotUpgrade => "no better than the file held",
+        RuledOut::RuleFailed => "not judged",
+        RuledOut::OneMissing => "season packs, 1 episode missing",
         RuledOut::Rules => match rule {
             Some("title_match") => "another title",
             Some("min_seeders") => "too few seeders",
             Some("reject_dub_only") => "dubbed only",
             Some("reject_hardcoded_subs") => "hardcoded subtitles",
             _ => "turned down by a Rule",
-        }
-        .to_owned(),
+        },
     }
 }
 
@@ -1304,9 +1292,7 @@ mod tests {
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
         let words = missed_words(&miss);
         assert!(
-            words.ends_with(
-                "66.0 GB, 33.0 GB/h, over this Profile's 2160p max of 28.0 GB/h (56.0 GB for 2 h)"
-            ),
+            words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28.0 GB/h"),
             "{words}"
         );
         let (judged, _) = run_film(

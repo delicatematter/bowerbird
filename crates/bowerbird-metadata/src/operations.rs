@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches};
-use bowerbird_core::id::{PartId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
-    Registry, RegistryError, Tag, Title, Want,
+    Registry, RegistryError, Tag, Title, Want, WantState,
 };
 use bowerbird_library::{PlacementScript, RootChoice};
 use bowerbird_store::{Store, StoreError, want};
@@ -101,6 +101,23 @@ pub struct Known {
     pub want_id: Option<WantId>,
     /// In the Library: a file of it is on disk.
     pub held: bool,
+    /// Its Want's `state`.
+    pub want_state: Option<WantState>,
+}
+
+/// Fills `want_state` for the Titles with a Want.
+pub(crate) fn with_states(connection: &Connection, found: &mut [Found]) -> Result<(), StoreError> {
+    let ids: Vec<TitleId> = found
+        .iter()
+        .filter_map(|found| found.known.as_ref())
+        .filter(|known| known.want_id.is_some())
+        .map(|known| known.title_id.clone())
+        .collect();
+    let mut states = want::want_states(connection, &ids)?;
+    for known in found.iter_mut().filter_map(|found| found.known.as_mut()) {
+        known.want_state = states.remove(&known.title_id);
+    }
+    Ok(())
 }
 
 /// Local answers are a short list under the search field.
@@ -141,7 +158,9 @@ impl Operation for TitleSearch {
                         year: input.year,
                         limit: LOCAL_LIMIT,
                     };
-                    Ok(local(titles, &searched, &query))
+                    let mut found = local(titles, &searched, &query);
+                    with_states(connection, &mut found)?;
+                    Ok(found)
                 })
                 .await?;
             return Ok(TitleSearchOutput { titles });
@@ -162,13 +181,15 @@ impl Operation for TitleSearch {
         let titles = self
             .store
             .call(move |connection| {
-                found
+                let mut found = found
                     .into_iter()
                     .map(|title| {
                         let known = known(connection, &title)?;
                         Ok(Found { title, known })
                     })
-                    .collect::<Result<Vec<_>, StoreError>>()
+                    .collect::<Result<Vec<_>, StoreError>>()?;
+                with_states(connection, &mut found)?;
+                Ok(found)
             })
             .await?;
         remember(&self.searched, &titles);
@@ -182,6 +203,7 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
         title_id: known.title.id,
         want_id: known.want_id,
         held: known.held,
+        want_state: None,
     }))
 }
 
@@ -211,6 +233,8 @@ pub struct TitleLookupOutput {
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
     /// for a talk or news show. Only offered; pass it to want_add to take it.
     pub suggested_kind: Option<Kind>,
+    /// The Profile of the Want the caller added last: offer it first.
+    pub last_profile_id: Option<ProfileId>,
 }
 
 pub struct TitleLookup {
@@ -231,7 +255,7 @@ impl Operation for TitleLookup {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: TitleLookupInput,
     ) -> Result<TitleLookupOutput, OperationError> {
         let ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id).ok_or_else(|| {
@@ -263,9 +287,18 @@ impl Operation for TitleLookup {
             .await
             .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let metadata = title.clone();
-        let known = self
+        let caller = context.caller.to_string();
+        let (known, last_profile_id) = self
             .store
-            .call(move |connection| known(connection, &metadata))
+            .call(move |connection| {
+                let mut found = [Found {
+                    known: known(connection, &metadata)?,
+                    title: metadata,
+                }];
+                with_states(connection, &mut found)?;
+                let [Found { known, .. }] = found;
+                Ok((known, want::last_profile(connection, &caller)?))
+            })
             .await?;
         let suggested_kind = title
             .facts
@@ -278,6 +311,7 @@ impl Operation for TitleLookup {
             placement,
             known,
             suggested_kind,
+            last_profile_id,
         })
     }
 }

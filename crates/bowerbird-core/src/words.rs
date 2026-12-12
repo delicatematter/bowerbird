@@ -3,9 +3,8 @@
 
 use crate::parsed_release::{Audio, Codec, Hdr, Modifier, Quality, Source};
 
-/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB`; `quality unknown, 12.0 GB` without
-/// a source, resolution or modifier.
-pub fn quality(quality: &Quality) -> String {
+/// `Blu-ray 2160p remux`, or `quality unknown` without a source, resolution or modifier.
+pub fn quality_lead(quality: &Quality) -> String {
     let lead: Vec<&str> = [
         quality.source.map(source),
         quality.resolution.map(|r| r.as_str()),
@@ -14,13 +13,18 @@ pub fn quality(quality: &Quality) -> String {
     .into_iter()
     .flatten()
     .collect();
-    let lead = if lead.is_empty() {
+    if lead.is_empty() {
         "quality unknown".to_owned()
     } else {
         lead.join(" ")
-    };
+    }
+}
+
+/// `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB`; `quality unknown, 12.0 GB` without
+/// a source, resolution or modifier.
+pub fn quality(quality: &Quality) -> String {
     let words: Vec<String> = [
-        Some(lead),
+        Some(quality_lead(quality)),
         quality.codec.map(|c| codec(c).to_owned()),
         quality.hdr.map(|h| hdr(h).to_owned()),
         quality.audio.map(|a| audio(a).to_owned()),

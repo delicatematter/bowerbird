@@ -114,8 +114,8 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** one field must find both without a choice first; the source's calls are cached and rate-limited server-side, so two per pause cost little.
 **Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
 
-### The search panel's expander previews Tags and Root through `title_lookup`
-**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Placement script on an unsaved Title, whose fresh id is never stored.
+### The add dialog previews the Root through `title_lookup`
+**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Placement script on an unsaved Title, whose fresh id is never stored. The dialog shows the Root only when the Library has more than one.
 **Over:** adding first and showing them on the Want page; a separate preview operation.
 **Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The script reads only Kind, name, year and Tags, so an unsaved Title answers the same as a stored one without files.
 **Revisit if:** the Placement script reads something only a stored Title has.
@@ -125,3 +125,15 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** the UI reading `engine.delete_removed_files` through `settings_effective`.
 **Because:** the operation that acts says what it will do, so an agent gets the same answer and the UI does not mirror what a setting means.
 **Revisit if:** removing gains choices per call (delete or keep), when the plan becomes a question.
+
+### A Want's one state word comes from the server
+**Chose:** `WantState` on every Want, `TitleSummary` and `Known`, the first of a fixed list that holds (vocabulary.md, Want states); a show adds its counts by state. Wants sorts by it on the server.
+**Over:** each page deriving a word from `progress`, as before.
+**Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
+**Revisit if:** a state needs a word per Part the list cannot give.
+
+### Adding opens a dialog preselecting the Profile last used
+**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Root when there are several; Enter adds, Escape cancels. The Profile is the one the same caller's last `want_add` named (`title_lookup`'s `last_profile_id`), else the Library's default.
+**Over:** adding in one click with the default Profile and an expander for the rest.
+**Because:** one click with the default added Wants under the wrong Profile; the last-used Profile is what a person adding several in a row means. Kept per caller on the server, so it follows the person across browsers and an agent's Token keeps its own.
+**Revisit if:** people want a Profile per Kind remembered.

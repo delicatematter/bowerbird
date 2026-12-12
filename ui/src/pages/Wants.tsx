@@ -1,31 +1,10 @@
 import { MAX_PAGE, call } from "../api";
-import {
-  Ago,
-  Empty,
-  ErrorBox,
-  KindTag,
-  Loading,
-  Pager,
-  SearchTimes,
-  StatePill,
-  useChoices,
-  useLoad,
-} from "../common";
-import { liveDownload, useNow } from "../live";
+import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Next, Pager, WantPill, useLoad } from "../common";
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
-import {
-  WANT_STATE_LABEL,
-  downloadsLabel,
-  isShow,
-  missedWords,
-  profileWords,
-  progressWords,
-  scopeLabel,
-  wantState,
-} from "../words";
+import type { DownloadProgress, JobListOutput, RefusalListOutput, Want, WantListOutput } from "../types";
+import { failedWords, isShow, missedWords } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -75,14 +54,6 @@ export function Wants() {
       return id !== undefined && ![...downloads.values()].flat().some((d) => d.client_download_id === id);
     },
   );
-  // An id alone ("1080p") says little; its description says what it is.
-  const choices = useChoices();
-  const profileWordsById = new Map<string, string>();
-  if (choices.status === "ready") {
-    for (const profile of choices.value.profiles) profileWordsById.set(profile.id, profileWords(profile));
-  }
-  // A film's Want is always the film: the column only says something for shows.
-  const shows = loaded.status === "ready" && loaded.value.wants.some((want) => isShow(want.title.kind));
 
   return (
     <section>
@@ -90,7 +61,7 @@ export function Wants() {
         <h1>Wants</h1>
         {loaded.status === "ready" && (
           <span className="count">
-            {loaded.value.total} {name ? "matching" : "pending or on the way"}
+            {loaded.value.total} {name ? "matching" : "open"}
           </span>
         )}
       </div>
@@ -112,59 +83,27 @@ export function Wants() {
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.total === 0 && name ? (
-          <Empty title="Nothing matches">
-            <p>No Want by that name is pending or on the way.</p>
-          </Empty>
+          <Empty title="Nothing matches" />
         ) : loaded.value.total === 0 ? (
-          <Empty title="Nothing is wanted right now">
-            <p>
-              <SearchLink>Search for a film or show</SearchLink> to want it.
-            </p>
+          <Empty title="Nothing wanted">
+            <SearchLink>Search</SearchLink>
           </Empty>
         ) : (
-          <table className="list">
+          <table className="list wants">
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Where it stands</th>
-                {shows && <th>Episodes</th>}
+                <th>State</th>
+                <th>Progress</th>
+                <th>Next</th>
+                <th>Reason</th>
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
             </thead>
             <tbody>
               {loaded.value.wants.map((want) => (
-                <tr key={want.id}>
-                  <td>
-                    <Link to={`/wants/${want.id}`}>{want.title.name}</Link>
-                    {want.title.year != null && <span className="muted"> ({want.title.year})</span>}{" "}
-                    <KindTag kind={want.title.kind} />
-                  </td>
-                  <td>
-                    <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
-                    <span className="cell-note">
-                      {loaded.value.downloads.has(want.id) ? (
-                        <Downloading downloads={loaded.value.downloads.get(want.id) ?? []} />
-                      ) : want.matched ? (
-                        progressWords(want.progress, want.title.kind)
-                      ) : undefined}
-                    </span>
-                    {want.missed[0] && <span className="cell-note">{missedWords(want.missed[0])}</span>}
-                    <span className="cell-note">
-                      <SearchTimes want={want} />
-                    </span>
-                  </td>
-                  {shows && <td>{scopeLabel(want.scope, want.title.kind)}</td>}
-                  <td>
-                    {want.profile_id}
-                    {profileWordsById.get(want.profile_id) && (
-                      <span className="cell-note">{profileWordsById.get(want.profile_id)}</span>
-                    )}
-                  </td>
-                  <td className="muted added">
-                    <Ago at={want.added_at} />
-                  </td>
-                </tr>
+                <WantRow key={want.id} want={want} downloads={loaded.value.downloads.get(want.id) ?? []} />
               ))}
             </tbody>
           </table>
@@ -174,8 +113,54 @@ export function Wants() {
   );
 }
 
-function Downloading({ downloads }: { downloads: DownloadProgress[] }) {
-  useNow();
-  return <>{downloadsLabel(downloads.map(liveDownload))}</>;
+function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[] }) {
+  const { title, progress } = want;
+  // The pill already says Queued; a show's many season Downloads would crowd the row, so one bar.
+  const moving = downloads.filter((download) => download.state !== "queued").slice(0, 1);
+  return (
+    <tr>
+      <td className="name">
+        <Link to={`/wants/${want.id}`}>{title.name}</Link>
+        {title.year != null && <span className="muted"> ({title.year})</span>} <KindTag kind={title.kind} />
+      </td>
+      <td className="state" data-label="State">
+        <WantPill state={want.state} />
+      </td>
+      <td className="progress" data-label="Progress">
+        {moving.map((download) => (
+          <DownloadBar key={download.client_download_id} download={download} compact />
+        ))}
+        {isShow(title.kind) && want.matched && progress.parts > 0 && (
+          <span className="cell-note">
+            {progress.available} of {progress.parts} in library
+          </span>
+        )}
+      </td>
+      <td className="next" data-label="Next">
+        <Next want={want} />
+      </td>
+      <td className="reason" data-label="Reason">
+        {want.state === "missing" && want.missed[0] && missedWords(want.missed[0])}
+        {want.state === "needs_help" && <FailedReason want={want} />}
+      </td>
+      <td className="profile" data-label="Profile">
+        {want.profile_id}
+      </td>
+      <td className="muted added" data-label="Added">
+        <Ago at={want.added_at} />
+      </td>
+    </tr>
+  );
 }
 
+/** "3 failed: encrypted archive · 1 not tried", from the Want's Refusals. */
+function FailedReason({ want }: { want: Want }) {
+  const loaded = useLoad(
+    `refusal_list:want:${want.id}`,
+    () => call<RefusalListOutput>("refusal_list", { want_id: want.id }),
+    (change) => change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name),
+  );
+  if (loaded.status !== "ready") return null;
+  const untried = loaded.value.untried.reduce((sum, one) => sum + one.release_names.length, 0);
+  return <>{failedWords(loaded.value.refusals, untried)}</>;
+}

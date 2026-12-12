@@ -7,6 +7,7 @@ import type {
   DownloadState,
   JobState,
   Kind,
+  LevelSummary,
   MediaFile,
   MetadataSourceName,
   Missed,
@@ -24,6 +25,7 @@ import type {
   Unmatchable,
   Want,
   WantProgress,
+  WantState,
   WarningAnswer,
   WarningKind,
 } from "./types";
@@ -51,37 +53,52 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 /** "1 needs help", "3 need help": Parts in `needs_help`. */
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 
-/** How a Want reads at a glance, from its Parts. A fulfilled Want is gone, so none is complete. */
-export type WantState = "pending" | "needs_pick" | "active" | "waiting" | "stuck";
-
-export function wantState(want: Want): WantState {
-  if (want.title.needs_pick) return "needs_pick";
-  if (!want.matched) return "pending";
-  if (want.progress.needs_help > 0) return "stuck";
-  if (want.progress.missing + want.progress.in_progress > 0) return "active";
-  return "waiting";
-}
-
+/** A Want's one word; the server's `state` decides which, in this order. */
 export const WANT_STATE_LABEL: Record<WantState, string> = {
-  pending: "Not matched yet",
   needs_pick: "Needs a pick",
-  active: "Getting",
-  waiting: "Waiting for release",
-  stuck: "Stuck",
+  not_matched: "Not matched",
+  needs_help: "Needs help",
+  downloading: "Downloading",
+  queued: "Queued",
+  processing: "Processing",
+  choosing: "Choosing",
+  searching: "Searching",
+  missing: "Missing",
+  unreleased: "Not out yet",
+  available: "In library",
 };
+
+/** A show's Parts by state, the same words in lower case: "23 in library · 2 downloading". */
+const COUNTED: [keyof WantProgress, string][] = [
+  ["available", "in library"],
+  ["needs_help", "needs help"],
+  ["downloading", "downloading"],
+  ["queued", "queued"],
+  ["processing", "processing"],
+  ["choosing", "choosing"],
+  ["searching", "searching"],
+  ["missing", "missing"],
+  ["unreleased", "not out yet"],
+];
+
+export function countsWords(progress: WantProgress): string {
+  return COUNTED.filter(([field]) => progress[field] > 0)
+    .map(([field, word]) => `${progress[field]} ${word}`)
+    .join(" · ");
+}
 
 export function tone(state: PartState | WantState): string {
   switch (state) {
     case "available":
       return "done";
     case "searching":
+    case "choosing":
     case "downloading":
+    case "queued":
     case "processing":
-    case "active":
       return "busy";
     case "needs_help":
     case "needs_pick":
-    case "stuck":
       return "trouble";
     case "skipped":
       return "off";
@@ -234,13 +251,23 @@ export function agoLabel(rfc3339: string, now: number): string {
   return timeLabel(rfc3339);
 }
 
-/** "searched 3 h ago · next search from 13 Dec 2026, 09:00"; nothing before a match. */
-export function searchTimesLabel(want: Want, now: number): string | undefined {
-  if (!want.matched) return undefined;
-  const last = want.searched_at ? `searched ${agoLabel(want.searched_at, now)}` : "not searched yet";
-  if (!want.comb_due_at) return last;
-  const due = new Date(want.comb_due_at).getTime() <= now;
-  return `${last} · ${due ? "next search due now" : `next search from ${timeLabel(want.comb_due_at)}`}`;
+/** "17:33" today, else "13 Dec 16:31": a time soon, in a table cell. */
+export function shortTimeLabel(rfc3339: string, now: number): string {
+  const date = new Date(rfc3339);
+  if (Number.isNaN(date.getTime())) return rfc3339;
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return date.toDateString() === new Date(now).toDateString()
+    ? clock
+    : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
+}
+
+/** What happens next and when: "chooses 17:33 · 5 seen", "next search 13 Dec 16:31". */
+export function nextWords(want: Want, now: number): string | undefined {
+  const choosing = want.collecting[0];
+  if (choosing) return `chooses ${shortTimeLabel(choosing.choose_at, now)} · ${choosing.releases} seen`;
+  if (!want.matched || !want.comb_due_at) return undefined;
+  if (new Date(want.comb_due_at).getTime() <= now) return "next search now";
+  return `next search ${shortTimeLabel(want.comb_due_at, now)}`;
 }
 
 /** Where the Parts sit in a show; none for a film. */
@@ -340,21 +367,30 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   container: "Unreadable format",
 };
 
-/**
- * A Profile in a sentence: the first of its `description`, which says what it takes and when it
- * stops replacing; without one, its levels' resolutions, best first.
- */
-export function profileWords(profile: ProfileSummary): string {
-  const first = profile.description?.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? profile.description;
-  if (first) return first;
-  return profile.levels.map((level) => level.resolution).join(", then ");
+/** "12.5", "28": a GB-per-hour figure without a needless ".0". */
+const gb = (n: number) => String(Number(n.toFixed(1)));
+
+/** "2160p 11 to 28 GB/h, target 16", or "largest on offer" for a Level that takes the largest. */
+export function levelWords(level: LevelSummary): string {
+  const resolution = level.resolution === "any" ? "" : `${level.resolution} `;
+  const { largest, min_gb, max_gb, target_gb } = level.two_hours;
+  if (largest) return `${resolution}largest on offer`;
+  // Two hours' worth, halved: the numbers with any default filled in.
+  const range = gbRange(min_gb == null ? null : min_gb / 2, max_gb == null ? null : max_gb / 2, " GB/h");
+  const target = target_gb == null ? "" : `, target ${gb(target_gb / 2)}`;
+  return `${resolution}${range}${target}`;
 }
 
-/** "10 – 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
+/** A Profile's Levels, best first, on one line. */
+export function profileWords(profile: ProfileSummary): string {
+  return profile.levels.map(levelWords).join(" · ");
+}
+
+/** "10 to 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
 export function gbRange(min: number | null, max: number | null, unit: string): string {
-  if (min != null && max != null) return `${min} – ${max}${unit}`;
-  if (min != null) return `from ${min}${unit}`;
-  if (max != null) return `up to ${max}${unit}`;
+  if (min != null && max != null && min > 0) return `${gb(min)} to ${gb(max)}${unit}`;
+  if (min != null && min > 0) return `from ${gb(min)}${unit}`;
+  if (max != null) return `up to ${gb(max)}${unit}`;
   return "any size";
 }
 
@@ -386,22 +422,6 @@ export function inLibraryWords(available: number, out: number): string {
 /** "4 more not out yet" after those out, or "4 not out yet" when none is. */
 export const notOutWords = (unreleased: number, out: number) =>
   `${unreleased} ${out > 0 ? "more " : ""}not out yet`;
-
-/** "3 of 4 episodes in the library · 1 on its way · 4 more not out yet". */
-export function progressWords(progress: WantProgress, kind: Kind): string {
-  const { parts, available, in_progress, missing, needs_help, unreleased } = progress;
-  if (parts === 0) return "Nothing known yet";
-  const film = !isShow(kind);
-  const out = parts - unreleased;
-  const words = [
-    film || out === 0 ? (available > 0 ? "In the library" : undefined) : inLibraryWords(available, out),
-    in_progress > 0 ? (film ? "On its way" : `${in_progress} on the way`) : undefined,
-    missing > 0 ? (film ? "Missing" : `${missing} missing`) : undefined,
-    unreleased > 0 ? (film ? "Not out yet" : notOutWords(unreleased, out)) : undefined,
-    needs_help > 0 ? (film ? "Needs help" : helpLabel(needs_help)) : undefined,
-  ];
-  return words.filter(Boolean).join(" · ");
-}
 
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
@@ -453,14 +473,19 @@ export function jobTone(state: JobState): string {
   }
 }
 
+/** A running Job's word: its Stage in the Want's words. Placing and announcing are processing to a person. */
 export const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",
   decide: "Choosing",
   fetch: "Downloading",
   process: "Processing",
-  place: "Placing",
-  announce: "Announcing",
+  place: "Processing",
+  announce: "Processing",
 };
+
+/** A Job in one word: its Stage while running, else how it ended. */
+export const jobWord = (state: JobState, stage: Stage) =>
+  state === "running" ? STAGE_LABEL[stage] : JOB_STATE_LABEL[state];
 
 export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
   queued: "Queued",
@@ -580,32 +605,55 @@ export function causeWords(cause: { ruled_out: RuledOut; rule: string | null }, 
   return RULED_OUT_WORDS[cause.ruled_out];
 }
 
+/** "Blu-ray 2160p remux": a Quality's source, resolution and modifier. */
+export function qualityLead(quality: Quality): string {
+  const lead = [
+    quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
+    quality.resolution,
+    quality.modifier,
+  ].filter(Boolean);
+  return lead.length ? lead.join(" ") : "quality unknown";
+}
+
+/** A group of Releases ruled out, after its count; the engine's `cause_words` says the same. */
+const MISS_WORDS: Record<RuledOut, string> = {
+  parts: "for other episodes",
+  refused: "given up on before",
+  rules: "turned down by a Rule",
+  no_level: "fit no level",
+  not_upgrade: "no better than the file held",
+  rule_failed: "not judged",
+  one_missing: "season packs, 1 episode missing",
+};
+
 /**
- * What the last look found, when it took nothing: "5 Releases, none meeting a level of 4k-bluray;
- * the best was Blu-ray 2160p remux, HEVC, 65.8 GB, 32.9 GB/h, over this Profile's 2160p max…".
+ * Why the last look took nothing, as the engine's `missed_words` writes it: "No release fits
+ * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h".
  */
 export function missedWords(missed: Missed): string {
   const { releases, causes, best, profile_id } = missed;
   const holding = causes.filter((cause) => cause.ruled_out !== "parts");
   let words: string;
   if (releases === 0) words = "Nothing on offer";
-  else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing")
-    words =
-      holding[0].releases === 1
-        ? "The only Release is a full season, and one episode is missing"
-        : "The only Releases are full seasons, and one episode is missing";
-  else if (causes.length === 1 && causes[0]) {
-    const only = causes[0];
-    words =
-      only.ruled_out === "no_level"
-        ? `${releasesWords(releases)}, none meeting a level of ${profile_id}`
-        : `${releasesWords(releases)}, ${releases === 1 ? "" : "all "}${causeWords(only, profile_id)}`;
-  } else {
-    const groups = causes.map((cause) => `${cause.releases} ${causeWords(cause, profile_id)}`);
-    words = `${releasesWords(releases)}, none taken: ${groups.join(", ")}`;
-  }
-  if (best) words += `; the best was ${qualityLabel(best.quality)}`;
-  if (best?.lacked) words += `, ${best.lacked}`;
-  if (missed.unsearched.length > 0) words += `; could not search ${listWords(missed.unsearched)}`;
+  else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") words = "Only season packs, 1 episode missing";
+  else if (causes.length === 1 && causes[0]?.ruled_out === "no_level") words = `No release fits ${profile_id}`;
+  else
+    words = causes
+      .map((cause) => {
+        const why = cause.ruled_out === "rules" && cause.rule ? RULE_WORDS[cause.rule] : undefined;
+        return `${cause.releases} ${why ?? MISS_WORDS[cause.ruled_out]}`;
+      })
+      .join(", ");
+  if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;
+  if (missed.unsearched.length > 0) words += ` · not searched: ${missed.unsearched.join(", ")}`;
   return words;
+}
+
+/** Why a Part needs help, as the engine says it: "3 failed: encrypted archive · 1 not tried". */
+export function failedWords(refusals: { reason: string }[], untried: number): string {
+  const [latest] = refusals;
+  if (!latest) return "";
+  const same = refusals.every((refusal) => refusal.reason === latest.reason);
+  const words = `${refusals.length} failed${same ? ":" : ", last:"} ${latest.reason}`;
+  return untried > 0 ? `${words} · ${untried} not tried` : words;
 }

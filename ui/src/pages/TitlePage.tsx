@@ -9,6 +9,7 @@ import {
   PartPill,
   Poster,
   StatePill,
+  WantPill,
   Tags,
   useAction,
   useLoad,
@@ -45,15 +46,14 @@ import {
   isShow,
   partNumbers,
   percent,
-  progressWords,
+  countsWords,
   qualityLabel,
   seasonLabel,
   sizeLabel,
   timeLabel,
-  wantState,
 } from "../words";
+import { ProfileSetting } from "../profile-select";
 import { AttemptPick, picksChanged } from "./OnDisk";
-import { ProfileChooser } from "./WantPage";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
  * moving, or a Download for its Parts that the page does not show yet. */
@@ -139,9 +139,9 @@ export function TitlePage({ titleId }: { titleId: string }) {
           </p>
           {want ? (
             <p className="want-line">
-              <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
+              <WantPill state={want.state} />
               <span>
-                {want.matched && `${progressWords(want.progress, title.kind)} · `}
+                {show && want.matched && `${countsWords(want.progress)} · `}
                 <Link to={`/wants/${want.id}`}>Want</Link>
               </span>
             </p>
@@ -194,16 +194,8 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       <section className="panel">
         <h2>Profile</h2>
-        {title.profile_id == null && !title.never_upgrade && (
-          <p className="muted">
-            No Profile: it was found on disk, so it is not upgraded until it has one. Choose one here, or give the
-            Library a Profile for what it finds on disk (<code>adopted_profile</code> in Config) and the next scan
-            gives it that one.
-          </p>
-        )}
-        <ProfileChooser
+        <ProfileSetting
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          note="Changing it may start upgrades: a release at a higher level, or on target where the file is not, replaces the file once it is in place."
           onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
           onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
         />

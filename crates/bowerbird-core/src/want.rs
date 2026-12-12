@@ -3,10 +3,11 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{JobId, PartId, ProfileId, WantId};
+use crate::id::{IndexerId, JobId, PartId, ProfileId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
+use crate::text_enum;
 use crate::title::Title;
 
 // Serialized by hand only to leave `scope.future` and `scope.specials` out for a film,
@@ -22,6 +23,9 @@ pub struct Want {
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
     pub progress: WantProgress,
+    /// One word for where it stands, the same in every answer and on every page.
+    #[serde(default)]
+    pub state: WantState,
     /// While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
     /// shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
     #[serde(default)]
@@ -57,27 +61,37 @@ pub struct Collecting {
     pub job_id: JobId,
     /// RFC 3339, UTC.
     pub choose_at: String,
-    /// Releases kept so far, each better than what is held.
+    /// Releases kept so far, each better than what is held; one name offered by several
+    /// Indexers counts once.
     pub releases: u32,
     /// The best of them now.
     pub best: String,
     /// The Level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
-    /// Every Release kept so far, the first published first.
+    /// Every Release kept so far, best first as the Job ranks them.
     #[serde(default)]
     pub collected: Vec<CollectedRelease>,
 }
 
-/// One Release a collecting Job has kept.
+/// One Release a collecting Job has kept: one row per name, however many Indexers offer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CollectedRelease {
     pub name: String,
+    /// Every Indexer that offered it.
+    #[serde(default)]
+    pub indexers: Vec<IndexerId>,
     /// RFC 3339, UTC: its publish time, else when it was first seen.
     pub published_at: String,
     /// The Level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
+    /// Size per Part. Absent when collected before this was kept.
+    #[serde(default)]
+    pub quality: Option<Quality>,
+    /// Its size against the running time of the Parts it holds.
+    #[serde(default)]
+    pub bytes_per_hour: Option<u64>,
 }
 
 impl Serialize for Want {
@@ -90,6 +104,7 @@ impl Serialize for Want {
             profile_id: &'a ProfileId,
             matched: bool,
             progress: &'a WantProgress,
+            state: WantState,
             live: bool,
             would_take: &'a [WouldTake],
             added_at: &'a str,
@@ -119,6 +134,7 @@ impl Serialize for Want {
             profile_id: &self.profile_id,
             matched: self.matched,
             progress: &self.progress,
+            state: self.state,
             live: self.live,
             would_take: &self.would_take,
             added_at: &self.added_at,
@@ -325,32 +341,58 @@ pub struct PartChange {
     pub to: PartState,
 }
 
-/// Where a Want stands: its Parts in scope, by what each waits on.
+/// Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
 pub struct WantProgress {
     /// Parts in scope.
     pub parts: u32,
     pub available: u32,
     /// Out, and nothing running for it.
     pub missing: u32,
-    /// Searching, downloading or processing.
-    pub in_progress: u32,
+    pub searching: u32,
+    /// Searching, its Job collecting Releases to choose among at its `choose_at`.
+    pub choosing: u32,
+    pub downloading: u32,
+    /// Downloading, its Download waiting in the client's queue.
+    pub queued: u32,
+    pub processing: u32,
     pub unreleased: u32,
     pub needs_help: u32,
 }
 
+/// A Part's state and what its running Job adds to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartActivity {
+    pub state: PartState,
+    pub choosing: bool,
+    pub queued: bool,
+}
+
+impl From<PartState> for PartActivity {
+    fn from(state: PartState) -> Self {
+        Self {
+            state,
+            choosing: false,
+            queued: false,
+        }
+    }
+}
+
 impl WantProgress {
     /// `skipped` Parts are outside the Scope and not counted.
-    pub fn of(parts: impl IntoIterator<Item = PartState>) -> Self {
+    pub fn of(parts: impl IntoIterator<Item = PartActivity>) -> Self {
         let mut progress = Self::default();
         for part in parts {
-            let count = match part {
+            let count = match part.state {
                 PartState::Skipped => continue,
                 PartState::Available => &mut progress.available,
                 PartState::Missing => &mut progress.missing,
-                PartState::Searching | PartState::Downloading | PartState::Processing => {
-                    &mut progress.in_progress
-                }
+                PartState::Searching if part.choosing => &mut progress.choosing,
+                PartState::Searching => &mut progress.searching,
+                PartState::Downloading if part.queued => &mut progress.queued,
+                PartState::Downloading => &mut progress.downloading,
+                PartState::Processing => &mut progress.processing,
                 PartState::Unreleased => &mut progress.unreleased,
                 PartState::NeedsHelp => &mut progress.needs_help,
             };
@@ -366,34 +408,146 @@ impl WantProgress {
     }
 }
 
+text_enum! {
+    /// Where a Want stands, in one word: the first of these that holds for it or for any
+    /// Part it covers.
+    pub enum WantState ("want state") {
+        /// Its name fits several Titles and nobody has picked one.
+        NeedsPick = "needs_pick",
+        /// No metadata source has matched it yet.
+        NotMatched = "not_matched",
+        NeedsHelp = "needs_help",
+        Downloading = "downloading",
+        /// Downloading, but every Download waits in the client's queue.
+        Queued = "queued",
+        Processing = "processing",
+        /// A Job collects Releases to choose among at its `choose_at`.
+        Choosing = "choosing",
+        Searching = "searching",
+        Missing = "missing",
+        /// Nothing it covers is out yet, or no Part is known.
+        Unreleased = "unreleased",
+        Available = "available",
+    }
+}
+
+/// Read before this field existed; the next read of the Want says it right.
+impl Default for WantState {
+    fn default() -> Self {
+        Self::NotMatched
+    }
+}
+
+impl WantState {
+    pub fn of(needs_pick: bool, matched: bool, progress: &WantProgress) -> Self {
+        let p = progress;
+        let first = [
+            (needs_pick, Self::NeedsPick),
+            (!matched, Self::NotMatched),
+            (p.needs_help > 0, Self::NeedsHelp),
+            (p.downloading > 0, Self::Downloading),
+            (p.queued > 0, Self::Queued),
+            (p.processing > 0, Self::Processing),
+            (p.choosing > 0, Self::Choosing),
+            (p.searching > 0, Self::Searching),
+            (p.missing > 0, Self::Missing),
+            (p.unreleased > 0 || p.parts == 0, Self::Unreleased),
+        ];
+        first
+            .into_iter()
+            .find_map(|(holds, state)| holds.then_some(state))
+            .unwrap_or(Self::Available)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::id::TitleId;
     use crate::plugin::ReleaseDates;
-    use PartState::{Available, Downloading, Missing, NeedsHelp, Skipped, Unreleased};
+    use PartState::{
+        Available, Downloading, Missing, NeedsHelp, Processing, Searching, Skipped, Unreleased,
+    };
 
     #[test]
     fn progress_counts_parts_in_scope() {
-        let progress = WantProgress::of([Available, Skipped, Missing, Downloading, Unreleased]);
+        let progress = of(&[Available, Skipped, Missing, Downloading, Unreleased]);
         assert_eq!(
             progress,
             WantProgress {
                 parts: 4,
                 available: 1,
                 missing: 1,
-                in_progress: 1,
+                downloading: 1,
                 unreleased: 1,
-                needs_help: 0,
+                ..WantProgress::default()
             }
         );
         assert!(!progress.fulfilled());
-        assert!(WantProgress::of([Available, Skipped]).fulfilled());
-        assert!(
-            WantProgress::of([Skipped]).fulfilled(),
-            "waiting for nothing"
+        assert!(of(&[Available, Skipped]).fulfilled());
+        assert!(of(&[Skipped]).fulfilled(), "waiting for nothing");
+        assert!(!of(&[NeedsHelp]).fulfilled());
+    }
+
+    fn of(states: &[PartState]) -> WantProgress {
+        WantProgress::of(states.iter().map(|&state| state.into()))
+    }
+
+    const CHOOSING: PartActivity = PartActivity {
+        state: Searching,
+        choosing: true,
+        queued: false,
+    };
+    const QUEUED: PartActivity = PartActivity {
+        state: Downloading,
+        choosing: false,
+        queued: true,
+    };
+
+    #[test]
+    fn a_want_reads_as_the_first_state_that_holds() {
+        let state = |parts: &[PartActivity]| {
+            WantState::of(false, true, &WantProgress::of(parts.iter().copied()))
+        };
+        let part = |state: PartState| PartActivity::from(state);
+        let every = [
+            part(Available),
+            part(Unreleased),
+            part(Missing),
+            part(Searching),
+            CHOOSING,
+            part(Processing),
+            QUEUED,
+            part(Downloading),
+            part(NeedsHelp),
+        ];
+        let expected = [
+            WantState::Available,
+            WantState::Unreleased,
+            WantState::Missing,
+            WantState::Searching,
+            WantState::Choosing,
+            WantState::Processing,
+            WantState::Queued,
+            WantState::Downloading,
+            WantState::NeedsHelp,
+        ];
+        // A show with Parts in every state up to one reads as that one.
+        for (at, want) in expected.iter().enumerate() {
+            assert_eq!(state(&every[..=at]), *want, "{:?}", &every[..=at]);
+        }
+        assert_eq!(state(&[part(Skipped)]), WantState::Unreleased, "no Part");
+        assert_eq!(state(&[]), WantState::Unreleased, "no Part known");
+        let progress = WantProgress::of(every);
+        assert_eq!(
+            WantState::of(false, false, &progress),
+            WantState::NotMatched
         );
-        assert!(!WantProgress::of([NeedsHelp]).fulfilled());
+        assert_eq!(WantState::of(true, false, &progress), WantState::NeedsPick);
+        assert_eq!(
+            (progress.choosing, progress.searching, progress.queued),
+            (1, 1, 1)
+        );
     }
 
     #[test]

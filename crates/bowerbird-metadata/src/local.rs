@@ -246,6 +246,7 @@ fn found_of(known: KnownTitle) -> Found {
             title_id: title.id,
             want_id,
             held,
+            want_state: None,
         }),
         title: TitleMetadata {
             kind: title.kind,

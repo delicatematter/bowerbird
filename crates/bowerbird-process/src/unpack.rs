@@ -346,7 +346,7 @@ fn open_zip(path: &Path) -> Result<Set, String> {
 
 /// The same words for every encrypted archive, without its name or the Release's, so a
 /// Job's give-ups for it group as one reason.
-const ENCRYPTED: &str = "an encrypted archive, and Bowerbird has no password for it";
+const ENCRYPTED: &str = "encrypted archive";
 
 /// Words a person can act on; the crate's own say what is wrong but not what follows.
 fn rar_reason(error: &rar_reader::Error) -> String {

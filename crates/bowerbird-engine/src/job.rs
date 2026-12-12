@@ -10,8 +10,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
-    ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Release, WouldTake,
-    text_enum,
+    ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
+    WouldTake, text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
@@ -33,6 +33,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0002_match_attempt_by_title.sql"),
         include_str!("../migrations/0003_placing.sql"),
         include_str!("../migrations/0004_placing_without_job_fk.sql"),
+        include_str!("../migrations/0005_collected_quality.sql"),
     ],
 };
 
@@ -270,6 +271,9 @@ pub(crate) struct Collected {
     pub on_target: bool,
     /// From the Level's target, bytes per hour.
     pub distance: Option<u64>,
+    pub bytes_per_hour: Option<u64>,
+    /// Size per Part.
+    pub quality: Quality,
 }
 
 /// Start or go on collecting: keep these and choose at `choose_at`, Unix seconds.
@@ -1063,8 +1067,9 @@ pub(crate) fn collect(
     )?;
     let mut insert = connection.prepare(
         "INSERT INTO collected_release (part_id, release_id, release, indexer_id, published_at,
-             level, on_target, distance)
-         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6, ?7, ?8)
+             level, on_target, distance, bytes_per_hour, quality)
+         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6, ?7, ?8,
+             ?9, ?10)
          ON CONFLICT DO NOTHING",
     )?;
     for part_id in parts {
@@ -1081,6 +1086,10 @@ pub(crate) fn collect(
                 collected
                     .distance
                     .map(|distance| i64::try_from(distance).unwrap_or(i64::MAX)),
+                collected
+                    .bytes_per_hour
+                    .map(|bytes| i64::try_from(bytes).unwrap_or(i64::MAX)),
+                serde_json::to_string(&collected.quality)?,
             ])?;
         }
         connection.execute(
@@ -1101,7 +1110,8 @@ pub(crate) fn collected(
 ) -> Result<Vec<Collected>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
     let mut statement = connection.prepare(
-        "SELECT release, unixepoch(min(published_at)), min(level), max(on_target), min(distance)
+        "SELECT release, unixepoch(min(published_at)), min(level), max(on_target), min(distance),
+             max(bytes_per_hour), max(quality)
          FROM collected_release WHERE part_id IN (SELECT value FROM json_each(?1))
          GROUP BY release_id
          ORDER BY min(level), max(on_target) DESC, min(distance) IS NULL, min(distance), release_id",
@@ -1109,12 +1119,19 @@ pub(crate) fn collected(
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
         let release: String = row.get(0)?;
         let distance: Option<i64> = row.get(4)?;
+        let bytes_per_hour: Option<i64> = row.get(5)?;
+        let quality: Option<String> = row.get(6)?;
         Ok(Collected {
             release: serde_json::from_str(&release).map_err(|e| invalid(0, e))?,
             published_at: row.get(1)?,
             level: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(usize::MAX),
             on_target: row.get(3)?,
             distance: distance.and_then(|distance| u64::try_from(distance).ok()),
+            bytes_per_hour: bytes_per_hour.and_then(|bytes| u64::try_from(bytes).ok()),
+            quality: quality
+                .map(|quality| serde_json::from_str(&quality).map_err(|e| invalid(6, e)))
+                .transpose()?
+                .unwrap_or_default(),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

@@ -1,19 +1,32 @@
 // The header's search bar. It never lists the Library: it answers from what Bowerbird
 // already knows at every key (`title_search` with `local`), then from the metadata source
 // once typing pauses, in one list with each title once. A result Bowerbird holds or wants
-// is marked so and opens it; any other is wanted in one step. Every step is an operation an
-// agent calls the same way.
+// shows its state and opens it; any other opens the add dialog. Every step is an operation
+// an agent calls the same way.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { call, type OperationError } from "./api";
 import { MetadataLine } from "./attribution";
-import { ErrorBox, KindTag, Loading, Poster, Tags, announceChange, toOperationError, useChoices, useLoad } from "./common";
-import { Link, navigate, useLocation } from "./router";
+import {
+  ErrorBox,
+  KindTag,
+  Loading,
+  Poster,
+  WantPill,
+  announceChange,
+  toOperationError,
+  useChoices,
+  useLoad,
+} from "./common";
+import { ProfileSelect } from "./profile-select";
+import { navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "./scope";
 import type {
   ExternalIds,
   Found,
   Known,
   Kind,
+  RootListOutput,
   Scope,
   TitleLookupOutput,
   TitleMetadata,
@@ -21,7 +34,7 @@ import type {
   Want,
   WantMatchOutput,
 } from "./types";
-import { KIND_LABEL, isShow, placementWords, profileWords } from "./words";
+import { KIND_LABEL, isShow } from "./words";
 
 const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
@@ -68,10 +81,10 @@ const idsOf = (pick: Pick) => {
 const keyOf = (pick: Pick) =>
   `${isShow(pick.kind) ? "show" : "film"}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
 
-type Added = { status: "adding" } | { status: "added"; want: Want; note?: string } | { status: "failed"; error: OperationError };
+type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
 
-/** The Want is saved even when matching fails: that is a note, and Bowerbird retries. */
-async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{ want: Want; note?: string }> {
+/** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
+async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
     name: pick.name,
@@ -85,11 +98,8 @@ async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{
   try {
     const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, ...ids });
     return { want: matched.want };
-  } catch (e) {
-    return {
-      want,
-      note: `matching it failed (${toOperationError(e).message}); it waits as not matched yet and Bowerbird tries again`,
-    };
+  } catch {
+    return { want };
   }
 }
 
@@ -143,15 +153,11 @@ function merge(local: Found[], found: Found[]): Row[] {
   return rows;
 }
 
-/** Where a result Bowerbird has opens: the Library's page while held, else its Want. */
-function knownPath(known: Known): string {
+/** Where a result Bowerbird holds or wants opens: the Library's page while held, else its Want. */
+function knownPath(known: Known): string | undefined {
+  if (!known.held && !known.want_id) return undefined;
   if (!known.held && known.want_id) return `/wants/${known.want_id}`;
   return `/titles/${known.title_id}`;
-}
-
-function knownWords(known: Known): string {
-  if (known.held) return known.want_id ? "In the library, more wanted" : "In the library";
-  return known.want_id ? "Already wanted" : "Not on disk";
 }
 
 export function SearchBar() {
@@ -159,7 +165,7 @@ export function SearchBar() {
   const [open, setOpen] = useState(false);
   const [activeKey, setActiveKey] = useState<string>();
   const [added, setAdded] = useState<Record<string, Added>>({});
-  const [expanded, setExpanded] = useState<string>();
+  const [adding, setAdding] = useState<Pick>();
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const { path } = useLocation();
@@ -175,7 +181,7 @@ export function SearchBar() {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (target?.closest("input, textarea, select, [contenteditable], [role=dialog]")) return;
       event.preventDefault();
       focus();
     };
@@ -204,25 +210,37 @@ export function SearchBar() {
     setText("");
     navigate(to);
   };
-  const add = (pick: Pick, profileId?: string, scope?: Scope) => {
+  // Back to the field the dialog was opened from, its list open again.
+  const closeDialog = () => {
+    setAdding(undefined);
+    setOpen(true);
+    input.current?.focus();
+  };
+  const add = (pick: Pick, profileId: string, scope?: Scope) => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return;
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
     addWant(pick, profileId, scope).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
-        setExpanded(undefined);
+        closeDialog();
         announceChange();
       },
-      (e: unknown) => setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } })),
+      (e: unknown) => {
+        setAdded((now) => ({ ...now, [key]: { status: "failed", error: toOperationError(e) } }));
+        closeDialog();
+      },
     );
   };
-  const choose = ({ result: { title, known } }: Row) => {
-    const pick = pickOf(title);
+  const open_ = (pick: Pick) => {
     const done = added[keyOf(pick)];
     if (done?.status === "added") go(`/wants/${done.want.id}`);
-    else if (known) go(knownPath(known));
-    else add(pick);
+    else if (done?.status !== "adding") setAdding(pick);
+  };
+  const choose = ({ result: { title, known } }: Row) => {
+    const path = known && knownPath(known);
+    if (path) go(path);
+    else open_(pickOf(title));
   };
 
   const fresh = found.status === "ready" && found.name === name && found.year === year ? found.value : [];
@@ -231,6 +249,7 @@ export function SearchBar() {
   const current = index < 0 ? 0 : index;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (adding) return;
     if (event.key === "Escape") {
       event.preventDefault();
       leave();
@@ -247,7 +266,7 @@ export function SearchBar() {
     }
   };
 
-  const shown = open && name !== "";
+  const shown = open && name !== "" && !adding;
   const activeRow = shown ? rows[current]?.key : undefined;
   const optionId = (key: string) => `search-${key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   const answered = found.status === "ready" && found.name === name && found.year === year;
@@ -286,24 +305,24 @@ export function SearchBar() {
                   row={row}
                   active={at === current}
                   added={added[key]}
-                  expanded={expanded === key}
-                  onExpand={() => setExpanded(expanded === key ? undefined : key)}
                   onChoose={() => choose(row)}
-                  onAdd={add}
                 />
               );
             })}
           </ul>
-          {name.length < 2 && rows.length === 0 && local.settled && (
-            <p className="muted">Type a little more of the name.</p>
-          )}
           {asking && <p className="muted search-asking">Searching…</p>}
-          {found.status === "failed" && (
-            <FoundFailed error={found.error} name={name} year={year} added={added} onAdd={add} />
-          )}
-          {nothing && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
+          {found.status === "failed" && <FoundFailed error={found.error} name={name} year={year} onPick={open_} />}
+          {nothing && <p className="muted">Nothing found</p>}
           <MetadataLine />
         </div>
+      )}
+      {adding && (
+        <AddDialog
+          pick={adding}
+          adding={added[keyOf(adding)]?.status === "adding"}
+          onAdd={add}
+          onClose={closeDialog}
+        />
       )}
     </div>
   );
@@ -376,29 +395,14 @@ function useFound(name: string, year?: number): FoundState {
   return state;
 }
 
-function ResultRow(props: {
-  id: string;
-  row: Row;
-  active: boolean;
-  added?: Added;
-  expanded: boolean;
-  onExpand: () => void;
-  onChoose: () => void;
-  onAdd: (pick: Pick, profileId?: string, scope?: Scope) => void;
-}) {
-  const { row, active, added, expanded } = props;
+function ResultRow(props: { id: string; row: Row; active: boolean; added?: Added; onChoose: () => void }) {
+  const { row, active, added } = props;
   const { title, known } = row.result;
-  const pick = pickOf(title);
   let state: ReactNode;
-  if (added?.status === "added") {
-    state = <span className="known">Wanted</span>;
-  } else if (known) {
-    state = <span className="known">{knownWords(known)}</span>;
-  } else if (added?.status === "adding") {
-    state = <span className="muted">Adding…</span>;
-  } else {
-    state = <span className="search-add">+ Want</span>;
-  }
+  if (added?.status === "added") state = <WantPill state={added.want.state} />;
+  else if (known?.want_state) state = <WantPill state={known.want_state} />;
+  else if (known?.held) state = <WantPill state="available" />;
+  else state = <span className="search-add">Add</span>;
   return (
     <li
       id={props.id}
@@ -422,82 +426,35 @@ function ResultRow(props: {
           </span>
           {state}
         </button>
-        {!known && added?.status !== "added" && (
-          <button
-            type="button"
-            className="search-more"
-            aria-expanded={expanded}
-            aria-label={`Choose the Profile${isShow(title.kind) ? " and episodes" : ""} for ${title.name}`}
-            onClick={props.onExpand}
-          >
-            {expanded ? "▴" : "▾"}
-          </button>
-        )}
       </div>
-      {added?.status === "added" && (
-        <p className="notice">
-          Wanted {title.name}
-          {added.note && `, but ${added.note}`}.{" "}
-          <Link to={`/wants/${added.want.id}`}>Open what is wanted</Link>
-        </p>
-      )}
       {added?.status === "failed" && <ErrorBox error={added.error} />}
-      {expanded && !known && added?.status !== "added" && (
-        <WantOptions pick={pick} adding={added?.status === "adding"} onAdd={props.onAdd} />
-      )}
     </li>
   );
 }
 
-/** `title_lookup`'s suggestion, said and offered; never applied by itself. */
-function Suggested({ kind, title, onTake }: { kind: Kind; title: TitleMetadata; onTake: (kind: Kind) => void }) {
-  const what = title.facts.show_type === "news" ? "a news show" : "a talk show";
-  const label = KIND_LABEL[kind].toLowerCase();
-  return (
-    <p className="notice">
-      The metadata source calls this {what}: its episodes are known by the day they air, so it may be better wanted as a {label}.{" "}
-      <button type="button" className="link" onClick={() => onTake(kind)}>
-        Want it as a {label}
-      </button>
-    </p>
-  );
-}
-
-/** The metadata source failed: say so, and offer to want it by name, matched later. */
-function FoundFailed(props: {
-  error: OperationError;
-  name: string;
-  year?: number;
-  added: Record<string, Added>;
-  onAdd: (pick: Pick) => void;
-}) {
-  const { error, name, year, added } = props;
+/** The metadata source failed: its error, and adding by name, matched later. */
+function FoundFailed(props: { error: OperationError; name: string; year?: number; onPick: (pick: Pick) => void }) {
+  const { error, name, year } = props;
   return (
     <div className="search-failed">
-      <p>The metadata source could not be searched: {error.message}</p>
-      {error.hint && <p className="muted">{error.hint}</p>}
-      <p className="muted">You can still want it by name: it waits as not matched yet until the source finds it.</p>
+      <ErrorBox error={error} />
       <div className="actions">
-        {(["film", "show"] as Kind[]).map((kind) => {
-          const pick: Pick = { kind, name, year };
-          const done = added[keyOf(pick)];
-          return done?.status === "added" ? (
-            <Link key={kind} to={`/wants/${done.want.id}`}>
-              Wanted “{name}” as a {KIND_LABEL[kind].toLowerCase()}
-            </Link>
-          ) : (
-            <button key={kind} type="button" disabled={done?.status === "adding"} onClick={() => props.onAdd(pick)}>
-              Want “{name}”{year ? ` (${year})` : ""} as a {KIND_LABEL[kind].toLowerCase()}
-            </button>
-          );
-        })}
+        {(["film", "show"] as Kind[]).map((kind) => (
+          <button key={kind} type="button" onClick={() => props.onPick({ kind, name, year })}>
+            Add “{name}”{year ? ` (${year})` : ""} as {KIND_LABEL[kind].toLowerCase()}
+          </button>
+        ))}
       </div>
     </div>
   );
 }
 
-/** Before wanting: the Profile, for a show its kind and episodes, and where it would go. */
-function WantOptions(props: { pick: Pick; adding: boolean; onAdd: (pick: Pick, profileId?: string, scope?: Scope) => void }) {
+/**
+ * Adding a Want: the Profile this person used last (else the Library's default), for a show its
+ * Kind and episodes, and the Root when there is more than one. Enter adds, Escape cancels.
+ */
+function AddDialog(props: { pick: Pick; onAdd: (pick: Pick, profileId: string, scope?: Scope) => void; onClose: () => void; adding: boolean }) {
+  const { onAdd, onClose, adding } = props;
   const [kind, setKind] = useState(props.pick.kind);
   const pick = { ...props.pick, kind };
   const show = isShow(kind);
@@ -510,6 +467,11 @@ function WantOptions(props: { pick: Pick; adding: boolean; onAdd: (pick: Pick, p
     },
     false,
   );
+  const roots = useLoad(
+    "root_list",
+    () => call<RootListOutput>("root_list"),
+    (change) => change.kind === "event" && change.event.name === "config_applied",
+  );
   const [profile, setProfile] = useState<string>();
   const [scope, setScope] = useState<Scope>({ selection: "all", future: true });
   const looked = lookup.status === "ready" ? lookup.value : undefined;
@@ -517,61 +479,97 @@ function WantOptions(props: { pick: Pick; adding: boolean; onAdd: (pick: Pick, p
     part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],
   );
   const wanted = episodes.filter((episode) => inScope(scope, episode)).length;
+  // Not the default while the lookup that names the last-used Profile is still out, nor one
+  // since removed from config: the select could not show it.
+  const last = looked?.last_profile_id;
   const chosen =
-    profile ?? (choices.status === "ready" ? choices.value.defaultProfileId : undefined);
+    profile ??
+    (lookup.status === "loading" || choices.status !== "ready"
+      ? undefined
+      : last && choices.value.profiles.some((p) => p.id === last)
+        ? last
+        : choices.value.defaultProfileId);
+  const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
+  const ready = !!chosen && lookup.status !== "loading" && !adding;
+  const form = useRef<HTMLFormElement>(null);
+  // The dialog holds the keys from the start, so Enter adds without a click.
+  useEffect(() => form.current?.focus(), []);
 
-  return (
-    <div className="search-options">
-      {show && (
-        <div className="segmented" role="group" aria-label="Kind of show">
-          {SHOW_KINDS.map((k) => (
-            <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
-              {KIND_LABEL[k]}
-            </button>
-          ))}
+  // In the body: the sticky header would otherwise be the fixed backdrop's containing block.
+  return createPortal(
+    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        ref={form}
+        tabIndex={-1}
+        className="dialog add-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Add ${pick.name}`}
+        onKeyDown={(e) => {
+          const target = e.target as HTMLElement;
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          } else if (e.key === "Enter" && !target.closest("button, select, textarea")) {
+            e.preventDefault();
+            e.currentTarget.requestSubmit();
+          }
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined);
+        }}
+      >
+        <div className="dialog-head">
+          <Poster name={pick.name} url={pick.poster} small />
+          <div>
+            <h2>{pick.name}</h2>
+            <p className="card-meta">
+              {pick.year ?? "Year unknown"} · <KindTag kind={kind} />
+            </p>
+          </div>
         </div>
-      )}
-      {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
-      {looked && (
-        <p className="muted">
-          {looked.placement ? placementWords(looked.placement) : "No library is set up yet."}
-        </p>
-      )}
-      {looked && looked.tags.length > 0 && <Tags tags={looked.tags} />}
-      {looked?.suggested_kind && <Suggested kind={looked.suggested_kind} title={looked.title} onTake={setKind} />}
-      {choices.status === "loading" && <Loading />}
-      {choices.status === "failed" && <ErrorBox error={choices.error} />}
-      {choices.status === "ready" && (
-        <div className="choices" role="radiogroup" aria-label="Profile">
-          {choices.value.profiles.map((p) => (
-            <label key={p.id} className={p.id === chosen ? "choice on" : "choice"}>
-              <input type="radio" checked={p.id === chosen} onChange={() => setProfile(p.id)} />
-              <span className="choice-name">
-                {p.id}
-                {p.origin === "config" && <span className="muted"> · yours</span>}
-              </span>
-              <span className="choice-words">{profileWords(p)}</span>
-            </label>
-          ))}
+        {show && (
+          <div className="segmented" role="group" aria-label="Kind">
+            {SHOW_KINDS.map((k) => (
+              <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
+                {KIND_LABEL[k]}
+                {looked?.suggested_kind === k && k !== kind && " (suggested)"}
+              </button>
+            ))}
+          </div>
+        )}
+        <dl className="facts">
+          <dt>
+            <label htmlFor="add-profile">Profile</label>
+          </dt>
+          <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
+          {manyRoots && looked?.placement && (
+            <>
+              <dt>Root</dt>
+              <dd>{looked.placement.root_id}</dd>
+            </>
+          )}
+        </dl>
+        {lookup.status === "failed" && <ErrorBox error={lookup.error} />}
+        {show && (
+          <>
+            {lookup.status === "loading" && <Loading />}
+            {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
+            {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={episodes.length - wanted} />}
+          </>
+        )}
+        <div className="actions">
+          <button type="submit" className="primary" disabled={!ready}>
+            Add
+          </button>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
         </div>
-      )}
-      {show && (
-        <>
-          {lookup.status === "loading" && <Loading />}
-          {lookup.status !== "loading" && <ScopePicker episodes={episodes} scope={scope} onChange={setScope} />}
-          {episodes.length > 0 && <ScopePreview wanted={wanted} skipped={episodes.length - wanted} />}
-        </>
-      )}
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={props.adding || !chosen}
-          onClick={() => props.onAdd(pick, chosen, show ? scope : undefined)}
-        >
-          {props.adding ? "Adding…" : show ? "Want this show" : "Want this film"}
-        </button>
-      </div>
-    </div>
+      </form>
+    </div>,
+    document.body,
   );
 }

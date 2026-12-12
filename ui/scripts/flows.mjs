@@ -6,7 +6,8 @@
 // a file of it is placed, every Settings subpage, the Library narrowed by Tag and back with
 // a Title leaving it live, and the search bar (#346): what Bowerbird knows at once, the
 // metadata source's answer held back until those rows show, then merged with each title once;
-// one click making a Want and a second click not another.
+// the add dialog (#368) preselecting the Profile last used, adding, and a second dialog
+// preselecting the one just used; and Kestrel Point's Choosing table, best first.
 // `--shots <dir>` saves screenshots. Needs the playground's Library folder (`--library`) to
 // put files on disk. Usage: playground/README.md.
 import { spawn } from "node:child_process";
@@ -264,9 +265,9 @@ async function main() {
     await one.until("Arrival's Want page", `location.pathname === '/wants/${arrival.id}' && document.querySelector('h1')?.textContent === 'Arrival'`);
     const alone = await one.until(
       "the Want page drawn",
-      `!document.querySelector('.loading') && document.querySelector('.choices') && [...document.querySelectorAll('h2')].map((h) => h.textContent)`,
+      `!document.querySelector('.loading') && document.querySelector('.facts select') && [...document.querySelectorAll('.facts dt')].map((d) => d.textContent)`,
     );
-    check(alone.includes("Profile"), `a Want's page stands alone while nothing is held: ${alone.join(", ")}`);
+    check(alone.includes("State") && alone.includes("Profile"), `a Want's page stands alone while nothing is held: ${alone.join(", ")}`);
     check(!(await one.evaluate(`!!document.querySelector('main a[href^="/titles/"]')`)), "nothing held, so no link to the Library");
     await one.shot("want-nothing-held.png");
     await one.evaluate(`document.querySelector('.site-header nav a[href="/"]').click()`);
@@ -358,7 +359,7 @@ async function main() {
     const metadata = await one.holdMetadataSearches();
     const rowsOf = `[...document.querySelectorAll('.search-panel .search-row')].map((r) => ({
       from: r.dataset.from, name: r.querySelector('.card-name')?.textContent, year: r.querySelector('.card-meta')?.textContent,
-      text: r.textContent }))`;
+      add: !!r.querySelector('.search-add'), text: r.textContent }))`;
     // Key to rows, timed in the page: from the input event to the first Dune row drawn.
     await one.evaluate(`window.searchTiming = new Promise((resolve) => {
       const input = document.querySelector('[role=combobox]');
@@ -383,7 +384,7 @@ async function main() {
     check(metadata.held.length >= 2, `the metadata source's film and show searches are held (${metadata.held.length})`);
     const before = await one.evaluate(rowsOf);
     check(
-      before.every((r) => r.from === "local") && before.some((r) => r.name === "Dune" && !r.text.includes("+ Want")),
+      before.every((r) => r.from === "local") && before.some((r) => r.name === "Dune" && !r.add),
       `only local rows while the metadata source is held, Dune marked as Bowerbird's: ${before.map((r) => `${r.name} ${r.year} ${r.from}`)}`,
     );
     check(!!local, "local rows before the metadata answer");
@@ -400,18 +401,67 @@ async function main() {
     check(line.includes("not endorsed or certified by TMDB"), "the search panel's results carry TMDB's notice");
     await one.shot("search-merged.png");
 
+    // #368: a result neither held nor wanted opens the add dialog, its Profile the one this
+    // person used last: 1080p, for Arrival and Dune (2021) above. Another is picked and added.
     const wanted = async () =>
-      (await one.call("want_list", { limit: 500 })).items.filter((w) => w.title.name === "Dune" && w.title.year === 1984).length;
-    const wantedBefore = await wanted();
+      (await one.call("want_list", { limit: 500 })).items.filter((w) => w.title.name === "Dune" && w.title.year === 1984);
+    const wantedBefore = (await wanted()).length;
     const row = `[...document.querySelectorAll('.search-panel .search-row')].find((r) => r.textContent.includes('(1984)'))`;
-    const offered = await one.evaluate(`${row}?.textContent.includes('+ Want')`);
-    check(offered, "Dune (1984) is offered to want");
+    check(await one.evaluate(`!!${row}?.querySelector('.search-add')`), "Dune (1984) is offered to add");
     await one.evaluate(`${row}.querySelector('.search-main').click()`);
-    await one.until("the panel to say it is wanted", `${row}?.querySelector('.notice')?.textContent.includes('Wanted')`);
-    check((await wanted()) === wantedBefore + 1, "one click made a Want");
+    const dialogProfile = "document.querySelector('.add-dialog #add-profile')?.value";
+    const firstProfile = await one.until("the add dialog with a Profile", dialogProfile);
+    check(firstProfile === "1080p", `the dialog preselects the Profile last used: ${firstProfile}`);
+    check((await wanted()).length === wantedBefore, "opening the dialog adds nothing");
+    await one.shot("add-dialog.png");
+    await one.evaluate(`(() => {
+      const select = document.querySelector('.add-dialog #add-profile');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '4k-in-minutes');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.add-dialog').focus();
+    })()`);
+    await one.until("the pick shown", `${dialogProfile} === '4k-in-minutes'`);
+    await one.key("Enter", "Enter", "\r");
+    await one.until(
+      "the dialog to close, the row to show its state and the cursor back in the field",
+      `!document.querySelector('.add-dialog') && !!${row}?.querySelector('.pill') && document.activeElement?.getAttribute('role') === 'combobox'`,
+    );
+    const added = await wanted();
+    check(added.length === wantedBefore + 1 && added.at(-1).profile_id === "4k-in-minutes", "Enter added it with the Profile picked");
+    await one.shot("search-added.png");
+
+    // A second add, by keys alone: arrows to Gladiator, Enter opens, Escape cancels.
+    await one.evaluate("document.querySelector('[role=combobox]').select()");
+    await one.send("Input.insertText", { text: "gladiator" });
+    const gladiator = `[...document.querySelectorAll('.search-panel .search-row')].find((r) => r.querySelector('.card-name')?.textContent === 'Gladiator' && r.querySelector('.search-add'))`;
+    const target = await one.until("Gladiator offered to add", `${gladiator}?.id`);
+    for (let i = 0; i < 10 && (await one.evaluate("document.activeElement.getAttribute('aria-activedescendant')")) !== target; i++) {
+      await one.key("ArrowDown", "ArrowDown");
+    }
+    await one.key("Enter", "Enter", "\r");
+    const secondProfile = await one.until("the second dialog with a Profile", dialogProfile);
+    check(secondProfile === "4k-in-minutes", `a second add preselects the Profile just used: ${secondProfile}`);
+    await one.key("Escape", "Escape");
+    await one.until("the dialog to close, the cursor in the field", "!document.querySelector('.add-dialog') && document.activeElement?.getAttribute('role') === 'combobox'");
+    check(true, "Escape cancels the dialog and returns to the field");
+
+    await one.evaluate("document.querySelector('[role=combobox]').select()");
+    await one.send("Input.insertText", { text: "dune" });
+    await one.until("Dune (1984) shown wanted", `!!${row}?.querySelector('.pill')`);
     await one.evaluate(`${row}.querySelector('.search-main').click()`);
-    await one.until("the second click to open the Want", "location.pathname.startsWith('/wants/want_')");
-    check((await wanted()) === wantedBefore + 1, "a second click opened the Want and made no other");
+    await one.until("a wanted result to open its Want", "location.pathname.startsWith('/wants/want_')");
+    check((await wanted()).length === wantedBefore + 1, "a wanted result opened its Want and made no other");
+
+    // Kestrel Point is out today, so it collects: its Releases ranked, the best marked, a Level as its range.
+    const kestrel = await one.call("want_add", { kind: "film", name: "Kestrel Point", profile_id: "4k-in-minutes" });
+    await one.load(`/wants/${kestrel.id}`);
+    const releases = await one.until(
+      "Kestrel Point's Choosing table",
+      `((rows) => rows.length > 0 && rows)([...document.querySelectorAll('.releases tbody tr')].map((tr) => ({ best: !!tr.querySelector('.best'), level: tr.querySelector('[data-label=Level]').textContent })))`,
+    );
+    check(releases[0].best && releases.filter((r) => r.best).length === 1, "the first row is the one best");
+    check(releases.every((r) => !r.level.startsWith("level")), `each Level reads as its range: ${releases.map((r) => r.level)}`);
+    await one.shot("want-choosing.png");
 
     // Keys, on a phone-wide window.
     await one.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: true });

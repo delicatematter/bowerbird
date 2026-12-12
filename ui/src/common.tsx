@@ -7,19 +7,21 @@ import type {
   Kind,
   Part,
   PartState,
+  ProfileId,
   ProfileListOutput,
   ProfileSummary,
   Want,
+  WantState,
 } from "./types";
 import {
-  type WantState,
   DOWNLOAD_STATE_LABEL,
   KIND_LABEL,
   PART_STATE_LABEL,
+  WANT_STATE_LABEL,
   agoLabel,
   durationLabel,
+  nextWords,
   percent,
-  searchTimesLabel,
   sizeLabel,
   timeLabel,
   tone,
@@ -189,10 +191,10 @@ export function useAction() {
   return { pending, error, run };
 }
 
-/** When a Want was last searched for and when it is next, ticking. */
-export function SearchTimes({ want }: { want: Want }) {
+/** What the Want does next and when, ticking. */
+export function Next({ want }: { want: Want }) {
   const now = useNow();
-  return <>{searchTimesLabel(want, now)}</>;
+  return <>{nextWords(want, now)}</>;
 }
 
 /** "12 s ago", ticking; the full time on hover. */
@@ -265,7 +267,7 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
 }
 
 /** The Profiles a Want can name. */
-export function useChoices(): Loaded<{ profiles: ProfileSummary[]; defaultProfileId: string }> {
+export function useChoices(): Loaded<{ profiles: ProfileSummary[]; defaultProfileId: ProfileId }> {
   return useLoad(
     "profile_list",
     async () => {
@@ -300,6 +302,10 @@ export function Loading() {
 
 export function StatePill({ state, label }: { state: PartState | WantState; label: string }) {
   return <span className={`pill pill-${tone(state)}`}>{label}</span>;
+}
+
+export function WantPill({ state }: { state: WantState }) {
+  return <StatePill state={state} label={WANT_STATE_LABEL[state]} />;
 }
 
 export function KindTag({ kind }: { kind: Kind }) {

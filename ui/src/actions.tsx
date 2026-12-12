@@ -26,17 +26,16 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
     <span className="want-actions">
       {confirming ? (
         <span className="confirm" role="alert">
-          Stop getting this for good? Files already in the library stay.{" "}
           <button type="button" className="danger" disabled={busy} onClick={() => run("want_cancel")}>
-            {busy ? "Cancelling…" : "Cancel the Want"}
+            Cancel want, keep files
           </button>{" "}
           <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
-            Keep it
+            Keep want
           </button>
         </span>
       ) : (
         <button type="button" disabled={busy} onClick={() => setConfirming(true)}>
-          Cancel…
+          Cancel want…
         </button>
       )}
       {error && <ErrorBox error={error} />}

@@ -1576,6 +1576,7 @@ tr.arrived {
 
 .profile .levels + .toolbar {
   margin-top: 0.75rem;
+}
 
 .field-error {
   color: var(--trouble);
@@ -1595,4 +1596,139 @@ tr.arrived {
 
 .onboarding .sign-in-form {
   max-width: 32rem;
+}
+
+/* A small grid of facts: a Want's state, Profile and times; the add dialog's choices. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.3rem 1rem;
+  margin: 0.6rem 0;
+  align-items: baseline;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.facts dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.facts .fact-group {
+  display: contents;
+}
+
+.profile-select {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  max-width: 100%;
+}
+
+.profile-select select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.releases .best {
+  margin-left: 0.5rem;
+}
+
+.releases code.release,
+.failed code.release {
+  word-break: break-all;
+}
+
+.wants .progress .download {
+  min-width: 12rem;
+}
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: start center;
+  padding: 10vh 1rem 1rem;
+  overflow-y: auto;
+  background: rgb(0 0 0 / 55%);
+}
+
+.dialog {
+  display: grid;
+  gap: 0.6rem;
+  width: min(36rem, 100%);
+  padding: 1rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.dialog-head {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.dialog-head h2,
+.dialog-head p {
+  margin: 0;
+}
+
+/* A table on a phone: each row a card, each cell a labelled line. */
+@media (max-width: 40rem) {
+  .wants thead,
+  .releases thead,
+  .failed thead {
+    display: none;
+  }
+
+  .wants tr,
+  .releases tr,
+  .failed tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.5rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .wants td,
+  .releases td,
+  .failed td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    min-width: 0;
+    gap: 0.5rem;
+    padding: 0.1rem 0;
+    border: none;
+  }
+
+  .wants td:empty,
+  .releases td:empty,
+  .failed td:empty {
+    display: none;
+  }
+
+  .wants td[data-label]::before,
+  .releases td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 5.5rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .wants .progress .download {
+    min-width: 0;
+    flex: 1;
+  }
 }
