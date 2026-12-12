@@ -421,6 +421,7 @@ mod tests {
             number: None,
             name: None,
             release_dates: ReleaseDates::default(),
+            absolute: None,
         };
         let matches = matcher.match_files(&title, &[part], &status.files);
         assert_eq!(matches.len(), 1, "{matches:?}");

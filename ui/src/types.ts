@@ -899,6 +899,11 @@ export type ParsedRelease = {
 };
 
 export type Part = {
+  /**
+   * The episode's number across seasons as the metadata source gives it (Skyhook);
+   * absent where the source gives none, and the count stands in.
+   */
+  absolute: number | null;
   id: PartId;
   /** An episode's name from the metadata source. */
   name: string | null;
@@ -931,10 +936,7 @@ export type PartGroup = {
 export type PartId = string;
 
 export type PartMetadata = {
-  /**
-   * The episode's number counted across seasons, when the source gives one (Skyhook).
-   * Not stored yet: Absolute numbers are still counted from season and number.
-   */
+  /** The episode's number counted across seasons, when the source gives one (Skyhook). */
   absolute?: number | null;
   name: string | null;
   number: number | null;

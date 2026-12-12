@@ -727,7 +727,7 @@ pub(crate) fn held(
 }
 
 fn absolute_numbers(parts: &[Part]) -> AbsoluteNumbers {
-    AbsoluteNumbers::new(parts.iter().map(|p| (p.season, p.number)))
+    AbsoluteNumbers::from_parts(parts)
 }
 
 /// `part`'s Absolute number among `parts`.
@@ -954,6 +954,7 @@ mod tests {
             number,
             name: None,
             release_dates: ReleaseDates::default(),
+            absolute: None,
         }
     }
 

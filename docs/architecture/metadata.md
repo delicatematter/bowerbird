@@ -110,23 +110,35 @@ Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `meta
 | Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | absent |
 | Original language | yes | ISO 639-2 mapped to 639-1 | yes |
 | Show type | TMDB `type` | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told | n/a |
-| Episodes | TMDB's numbering | TheTVDB's aired order; carries absolute numbers, not stored yet | n/a |
+| Episodes | TMDB's numbering | TheTVDB's aired order, with its absolute numbers | n/a |
 | Film dates | earliest per release type, any country | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
 | Collection | not read | n/a | not read |
 
 Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Using them is an interim choice (#363) until the approach to metadata is settled; Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows.
 
 ### Skyhook and Radarr's metadata service as interim sources
-**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Their 429s and 5xx pause the source (`RateLimitKey::Metadata`); TMDB keeps its own handling. The Stubs serve both on the TMDB Stub's port.
+**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. The Stubs serve both on the TMDB Stub's port.
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
 **Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided. Making Skyhook and Radarr the defaults would take: a default change in `MetadataSettings`, the credit line made the only one, and a test pass over TheTVDB genre Tags.
+
+### One rate-limit key per Metadata source; a 5xx pauses each
+**Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labelled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).
+**Over:** TMDB on its own key, where a 5xx came back as a plain error and the next call went at once.
+**Because:** a source that fails with a 5xx is rarely back in the next second, and asking again only adds load; one rule means a new source picks no path and a dashboard asks one query.
+**Revisit if:** TMDB 5xx turn out to be one-offs that a minute's pause makes worse than a retry.
 
 ### Switching sources keeps one Title
 **Chose:** a Title is found by any shared id (TVDB, TMDB or IMDb, per Kind group), then by Kind, comparable name and year. A refresh from the new source adds the ids it brings and re-reads episodes by season and number: a held Part keeps its file where the number still exists; a held Part the new source does not list stays, with a `parts_unlisted` Warning naming its episodes; answering `keep` marks those Parts so later refreshes stop asking.
 **Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
 **Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in Attack on Titan), so numbers are the only stable key.
 **Revisit if:** a source renumbers a show whole (e.g. absolute-only anime), where numbers stop being comparable.
+
+### A source's Absolute numbers replace the count, whole
+**Chose:** a Part stores the Absolute number its source gives. `AbsoluteNumbers` uses the stored numbers when any Part of the Title has one, and counts across seasons only when none has. A refresh clears the number on every Part the source does not number, listed or not.
+**Over:** counting always; filling the gaps in a source's numbers with the count.
+**Because:** the count is wrong wherever specials or split seasons shift it, and release names follow TheTVDB's numbers. A count beside source numbers would hand two Parts the same number.
+**Revisit if:** a source gives numbers for only some regular episodes, leaving the rest unfindable by number.
 
 ### Source answers recorded once, by hand
 **Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. The Stubs embed them for titles their catalogue lacks.

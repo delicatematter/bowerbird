@@ -152,7 +152,6 @@ pub struct PartMetadata {
     #[serde(default)]
     pub running_minutes: Option<u32>,
     /// The episode's number counted across seasons, when the source gives one (Skyhook).
-    /// Not stored yet: Absolute numbers are still counted from season and number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub absolute: Option<u32>,
 }

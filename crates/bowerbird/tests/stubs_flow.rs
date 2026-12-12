@@ -2214,6 +2214,43 @@ async fn an_anime_episode_is_searched_by_its_absolute_number() {
     );
 }
 
+/// #371: Skyhook's own Absolute numbers are stored on the Parts and name the Release.
+#[tokio::test]
+async fn an_anime_from_skyhook_keeps_the_sources_absolute_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_on_keyless_sources(dir.path()).await;
+    let add = json!({"kind": "anime", "name": "Attack on Titan",
+                     "scope": {"selection": {"parts": [{"season": 2, "number": 3}]}, "future": false},
+                     "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+
+    let title = bowerbird
+        .call(
+            "title_get",
+            json!({"title_id": placed["want"]["title"]["id"]}),
+        )
+        .await;
+    let season = title["seasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["season"] == 2)
+        .unwrap();
+    let third = season["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["number"] == 3)
+        .unwrap();
+    assert_eq!(third["absolute"], 28, "{season:#}");
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let release = jobs["items"][0]["release_name"].as_str().unwrap();
+    assert!(release.contains(" - 28 "), "{jobs:#}");
+}
+
 #[tokio::test]
 async fn a_running_download_reports_progress_and_each_step_an_event() {
     let dir = tempfile::tempdir().unwrap();

@@ -403,6 +403,7 @@ mod tests {
             number: Some(number),
             name: None,
             release_dates: Default::default(),
+            absolute: None,
         };
         let parts = [
             episode(1, 0, 1, Missing),

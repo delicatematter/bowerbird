@@ -493,6 +493,7 @@ mod tests {
     use axum::response::IntoResponse as _;
     use axum::routing::get;
     use bowerbird_cache::{CacheSettings, Caches};
+    use bowerbird_core::plugin::MetadataSourceName;
 
     use super::*;
 
@@ -533,7 +534,12 @@ mod tests {
             async move {
                 let request = client.request(Method::GET, &url);
                 client
-                    .get_cached(&cache, &url, &RateLimitKey::tmdb(), request)
+                    .get_cached(
+                        &cache,
+                        &url,
+                        &RateLimitKey::Metadata(MetadataSourceName::Tmdb),
+                        request,
+                    )
                     .await
                     .unwrap()
             }

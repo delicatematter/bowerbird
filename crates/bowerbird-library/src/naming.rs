@@ -197,6 +197,7 @@ mod tests {
             number,
             name: None,
             release_dates: ReleaseDates::default(),
+            absolute: None,
         }
     }
 

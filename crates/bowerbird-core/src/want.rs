@@ -576,6 +576,7 @@ mod tests {
                 digital: Some("2025-01-01".into()),
                 ..ReleaseDates::default()
             },
+            absolute: None,
         }
     }
 

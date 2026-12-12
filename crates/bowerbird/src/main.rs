@@ -250,10 +250,6 @@ fn metadata_source(
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         Arc::new(Watched::new(name, source, store.clone(), bus.clone()))
     };
-    let key = |name| match name {
-        MetadataSourceName::Tmdb => RateLimitKey::tmdb(),
-        other => RateLimitKey::Metadata(other),
-    };
     let films = match chosen.films {
         FilmSource::Tmdb => Arc::clone(&tmdb),
         FilmSource::RadarrMetadata => watched(
@@ -276,7 +272,10 @@ fn metadata_source(
             )?),
         ),
     };
-    let keys = vec![key(chosen.films.name()), key(chosen.shows.name())];
+    let keys = vec![
+        RateLimitKey::Metadata(chosen.films.name()),
+        RateLimitKey::Metadata(chosen.shows.name()),
+    ];
     Ok((Arc::new(Sources { films, shows }), keys))
 }
 

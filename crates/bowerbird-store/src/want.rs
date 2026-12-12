@@ -990,7 +990,7 @@ fn merge_parts(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let existing = parts(connection, title_id)?;
-    let absolutes = AbsoluteNumbers::new(metadata.parts.iter().map(|p| (p.season, p.number)));
+    let absolutes = AbsoluteNumbers::from_metadata(&metadata.parts);
     let mut taken = HashSet::new();
     let mut refreshed = Refreshed::default();
     for part in &metadata.parts {
@@ -1040,7 +1040,7 @@ fn merge_parts(
         )?;
         refreshed.redated.push(known.id.clone());
     }
-    set_part_names(connection, title_id, &metadata.parts)?;
+    set_part_details(connection, title_id, &metadata.parts)?;
     // Numbered only: a seasonless Part a scan adopted waits for a match, not a person.
     let numbered = existing
         .iter()
@@ -1162,12 +1162,14 @@ pub fn add_part(
         number: metadata.number,
         name: metadata.name.clone(),
         release_dates: metadata.release_dates.clone(),
+        absolute: metadata.absolute,
     };
     let state = scope.resolve(&part, announced, false, today);
     let dates = &part.release_dates;
     connection.execute(
-        "INSERT INTO part (id, title_id, state, season, number, cinema, digital, physical, air, name)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO part (id, title_id, state, season, number, cinema, digital, physical, air, name,
+             absolute)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         (
             &part.id,
             title_id,
@@ -1179,6 +1181,7 @@ pub fn add_part(
             &dates.physical,
             &dates.air,
             &part.name,
+            part.absolute,
         ),
     )?;
     Ok(part.id)
@@ -2003,7 +2006,8 @@ fn wanted(
 ) -> Result<Vec<WantedPart>, StoreError> {
     let mut statement = connection.prepare(&format!(
         "SELECT title.profile_id, part.id, part.title_id, part.state, part.season,
-             part.number, part.cinema, part.digital, part.physical, part.air, part.name
+             part.number, part.cinema, part.digital, part.physical, part.air, part.name,
+             part.absolute
          FROM title JOIN part ON part.title_id = title.id
          WHERE title.profile_id IS NOT NULL AND part.state = ?1 AND {condition}
          ORDER BY title.id, part.season, part.number, part.id"
@@ -2022,6 +2026,7 @@ fn wanted(
                 physical: row.get(8)?,
                 air: row.get(9)?,
             },
+            absolute: row.get(11)?,
         };
         Ok(WantedPart {
             profile_id: ProfileId::new(row.get::<_, String>(0)?),
@@ -2279,13 +2284,13 @@ pub fn show_part(
         // seasonless Part holding the number.
         FileNumbering::Absolute(absolute) => {
             let matched: bool = connection.query_row(
-                "SELECT tmdb_id IS NOT NULL FROM title WHERE id = ?1",
+                "SELECT metadata_at IS NOT NULL FROM title WHERE id = ?1",
                 [title],
                 |row| row.get(0),
             )?;
             let all = parts(connection, title_id)?;
             let found = if matched {
-                AbsoluteNumbers::new(all.iter().map(|p| (p.season, p.number)))
+                AbsoluteNumbers::from_parts(&all)
                     .part_number(*absolute)
                     .and_then(|at| {
                         all.iter()
@@ -2414,24 +2419,34 @@ pub fn download_of(
     Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-/// Gives each Part the metadata's name and running time, matched by season and number. A
-/// running time the source stops giving is kept.
-fn set_part_names(
+/// Gives each Part the metadata's name, running time and Absolute number, matched by season
+/// and number. A running time the source stops giving is kept; an Absolute number is not,
+/// since another source's numbers would collide with the count that replaces them. That
+/// holds for a Part the source no longer lists too: one stale number would put the whole
+/// Title in source mode.
+fn set_part_details(
     connection: &Connection,
     title_id: &TitleId,
     parts: &[PartMetadata],
 ) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE part SET absolute = NULL WHERE title_id = ?1 AND absolute IS NOT NULL",
+        [title_id],
+    )?;
     for part in parts {
         connection.execute(
-            "UPDATE part SET name = ?4, running_minutes = coalesce(?5, running_minutes)
+            "UPDATE part SET name = ?4, running_minutes = coalesce(?5, running_minutes),
+                 absolute = ?6
              WHERE title_id = ?1 AND season IS ?2 AND number IS ?3
-                 AND (name IS NOT ?4 OR running_minutes IS NOT coalesce(?5, running_minutes))",
+                 AND (name IS NOT ?4 OR running_minutes IS NOT coalesce(?5, running_minutes)
+                     OR absolute IS NOT ?6)",
             (
                 &title_id,
                 part.season,
                 part.number,
                 &part.name,
                 part.running_minutes,
+                part.absolute,
             ),
         )?;
     }
@@ -2470,7 +2485,8 @@ pub fn mark_out(connection: &mut Connection, today: &str) -> Result<Vec<PartId>,
 }
 
 const PART_SELECT: &str =
-    "SELECT id, title_id, state, season, number, cinema, digital, physical, air, name FROM part";
+    "SELECT id, title_id, state, season, number, cinema, digital, physical, air, name, absolute
+     FROM part";
 
 fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     Ok(Part {
@@ -2486,6 +2502,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
             physical: row.get(7)?,
             air: row.get(8)?,
         },
+        absolute: row.get(10)?,
     })
 }
 
@@ -3113,6 +3130,40 @@ mod tests {
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Skipped
             );
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_source_without_absolute_numbers_clears_them_on_every_part() {
+        with_store("absolute-cleared", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(chosen(&[1, 2], &[], false)))?;
+            let mut metadata = show_metadata();
+            for (absolute, part) in (1..).zip(&mut metadata.parts) {
+                part.absolute = Some(absolute * 10);
+            }
+            let want = match_title(connection, &bus, &want.id, &metadata, TODAY)?;
+            let title_id = want.title.id.clone();
+            let held = parts(connection, &title_id)?
+                .into_iter()
+                .find(|part| (part.season, part.number) == (Some(2), Some(1)))
+                .unwrap();
+            assert_eq!(held.absolute, Some(30));
+            place(connection, &held.id)?;
+
+            // The new source numbers no Part and no longer lists S02E01.
+            let mut switched = show_metadata();
+            switched.parts.retain(|part| part.season != Some(2));
+            refresh_title(connection, &bus, &title_id, &switched, TODAY)?;
+            let parts = parts(connection, &title_id)?;
+            assert!(
+                parts.iter().all(|part| part.absolute.is_none()),
+                "{parts:?}"
+            );
+            let numbers = AbsoluteNumbers::from_parts(&parts);
+            assert_eq!(numbers.of(Some(2), Some(1)), Some(3), "counted");
             Ok(())
         })
         .await;

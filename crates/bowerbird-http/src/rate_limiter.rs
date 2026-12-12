@@ -47,8 +47,6 @@ impl RateLimit {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RateLimitKey {
     Indexer(IndexerId),
-    Tmdb,
-    /// Skyhook or Radarr's metadata service. TMDB keeps its own key.
     Metadata(MetadataSourceName),
     /// A Takeover source, by its display name: `Radarr`, `Sonarr`.
     Takeover(&'static str),
@@ -59,10 +57,6 @@ impl RateLimitKey {
         Self::Indexer(id.clone())
     }
 
-    pub fn tmdb() -> Self {
-        Self::Tmdb
-    }
-
     /// A call that could not go at once: it queued, or was refused while paused.
     fn count_wait(&self) {
         match self {
@@ -70,7 +64,6 @@ impl RateLimitKey {
                 metrics::counter!("bowerbird_indexer_rate_limit_waits_total", "indexer" => id.to_string())
                     .increment(1);
             }
-            Self::Tmdb => metrics::counter!("bowerbird_tmdb_rate_limit_waits_total").increment(1),
             Self::Metadata(source) => {
                 metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => source.as_str())
                     .increment(1);
@@ -88,8 +81,8 @@ impl RateLimitKey {
         Self::Takeover(source)
     }
 
-    /// Services that publish no limit of their own: a 5xx pauses them as a 429 would,
-    /// so a struggling one is not asked again at once.
+    /// A 5xx pauses a Metadata source as a 429 would, so a struggling one is not asked
+    /// again at once.
     pub(crate) fn backs_off_on_server_error(&self) -> bool {
         matches!(self, Self::Metadata(_))
     }
@@ -106,7 +99,6 @@ impl fmt::Display for RateLimitKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Indexer(id) => write!(f, "Indexer {id}"),
-            Self::Tmdb => f.write_str("TMDB"),
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Takeover(source) => f.write_str(source),
         }

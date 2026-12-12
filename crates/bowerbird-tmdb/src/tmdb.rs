@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use bowerbird_cache::{CacheError, Caches, FileCache};
-use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use bowerbird_settings::Secret;
@@ -16,6 +16,8 @@ use crate::response::{
     FindResponse, Movie, SearchResponse, SearchResult, Season, Show, ShowResult,
 };
 use crate::tmdb_settings::TmdbSettings;
+
+const KEY: RateLimitKey = RateLimitKey::Metadata(MetadataSourceName::Tmdb);
 
 /// TMDB answers at most this many `append_to_response` items in one request.
 const APPEND_LIMIT: usize = 20;
@@ -37,7 +39,7 @@ impl Tmdb {
         caches: &Caches,
     ) -> Result<Self, CacheError> {
         let ttl = Duration::from_secs(settings.cache_hours.saturating_mul(3600));
-        http.set_rate_limit(&RateLimitKey::tmdb(), Some(settings.rate_limit));
+        http.set_rate_limit(&KEY, Some(settings.rate_limit));
         Ok(Self {
             http,
             cache: caches.file_cache("tmdb", ttl)?,
@@ -202,7 +204,7 @@ impl Tmdb {
         };
         let body = self
             .http
-            .get_cached(&self.cache, &cache_key, &RateLimitKey::tmdb(), request)
+            .get_cached(&self.cache, &cache_key, &KEY, request)
             .await
             .map_err(tmdb_error)?;
         serde_json::from_slice(&body).map_err(unreadable)

@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{PartId, TitleId};
-use crate::plugin::ReleaseDates;
+use crate::plugin::{PartMetadata, ReleaseDates};
 use crate::text_enum;
 use crate::want::PartNumber;
 
@@ -33,35 +33,77 @@ pub struct Part {
     pub name: Option<String>,
     #[serde(default)]
     pub release_dates: ReleaseDates,
+    /// The episode's number across seasons as the metadata source gives it (Skyhook);
+    /// absent where the source gives none, and the count stands in.
+    #[serde(default)]
+    pub absolute: Option<u32>,
 }
 
-/// A show's Absolute numbers, from its Parts' `(season, number)`. Specials, and a Part
-/// lacking a season or number, have none.
+/// A show's Absolute numbers. The source's own when any Part carries one; else counted
+/// from `(season, number)`, where specials, and a Part lacking a season or number, have
+/// none. Never a mix: a count beside source numbers would collide with them.
+/// Sorted by Absolute number, not by Part number, for `part_number`'s binary search.
 #[derive(Debug, Clone, Default)]
-pub struct AbsoluteNumbers(Vec<PartNumber>);
+pub struct AbsoluteNumbers(Vec<(u32, PartNumber)>);
 
 impl AbsoluteNumbers {
-    pub fn new(parts: impl IntoIterator<Item = (Option<u32>, Option<u32>)>) -> Self {
-        let mut numbers: Vec<_> = parts.into_iter().filter_map(counted).collect();
+    pub fn from_parts(parts: &[Part]) -> Self {
+        Self::new(parts.iter().map(|p| (p.season, p.number, p.absolute)))
+    }
+
+    pub fn from_metadata(parts: &[PartMetadata]) -> Self {
+        Self::new(parts.iter().map(|p| (p.season, p.number, p.absolute)))
+    }
+
+    fn new(parts: impl Iterator<Item = (Option<u32>, Option<u32>, Option<u32>)> + Clone) -> Self {
+        let mut numbers: Vec<(u32, PartNumber)> = if parts.clone().any(|(.., a)| a.is_some()) {
+            parts
+                .filter_map(|(season, number, absolute)| {
+                    let at = PartNumber {
+                        season: season?,
+                        number: number?,
+                    };
+                    Some((absolute?, at))
+                })
+                .collect()
+        } else {
+            let mut counted: Vec<PartNumber> = parts
+                .filter_map(|(season, number, _)| counted(season, number))
+                .collect();
+            counted.sort_unstable();
+            counted.dedup();
+            (1..).zip(counted).collect()
+        };
         numbers.sort_unstable();
-        numbers.dedup();
+        numbers.dedup_by(|(absolute, at), (kept, first)| {
+            let duplicate = absolute == kept;
+            if duplicate {
+                tracing::debug!(absolute = *absolute, ?first, dropped = ?at, "two Parts share an Absolute number");
+            }
+            duplicate
+        });
         Self(numbers)
     }
 
     pub fn of(&self, season: Option<u32>, number: Option<u32>) -> Option<u32> {
-        let at = counted((season, number))?;
-        let before = self.0.partition_point(|p| *p < at);
-        u32::try_from(before + 1).ok()
+        let at = PartNumber {
+            season: season?,
+            number: number?,
+        };
+        self.0
+            .iter()
+            .find(|(_, p)| *p == at)
+            .map(|(absolute, _)| *absolute)
     }
 
-    /// The Part number holding `absolute`; none for 0.
+    /// The Part number holding `absolute`.
     pub fn part_number(&self, absolute: u32) -> Option<PartNumber> {
-        let index = usize::try_from(absolute.checked_sub(1)?).ok()?;
-        self.0.get(index).copied()
+        let index = self.0.binary_search_by_key(&absolute, |(a, _)| *a).ok()?;
+        self.0.get(index).map(|(_, at)| *at)
     }
 }
 
-fn counted((season, number): (Option<u32>, Option<u32>)) -> Option<PartNumber> {
+fn counted(season: Option<u32>, number: Option<u32>) -> Option<PartNumber> {
     let (season, number) = season.filter(|&s| s > 0).zip(number)?;
     Some(PartNumber { season, number })
 }
@@ -72,12 +114,12 @@ mod tests {
 
     #[test]
     fn absolute_numbers_count_across_seasons_without_specials() {
-        let numbers = AbsoluteNumbers::new([
-            (Some(2), Some(1)),
-            (Some(0), Some(1)),
-            (Some(1), Some(2)),
-            (Some(1), Some(1)),
-            (None, Some(7)),
+        let numbers = AbsoluteNumbers::from_parts(&[
+            part(Some(2), Some(1), None),
+            part(Some(0), Some(1), None),
+            part(Some(1), Some(2), None),
+            part(Some(1), Some(1), None),
+            part(None, Some(7), None),
         ]);
         assert_eq!(numbers.of(Some(1), Some(1)), Some(1));
         assert_eq!(numbers.of(Some(2), Some(1)), Some(3));
@@ -92,5 +134,41 @@ mod tests {
         );
         assert_eq!(numbers.part_number(0), None);
         assert_eq!(numbers.part_number(4), None);
+    }
+
+    #[test]
+    fn a_source_number_wins_over_the_count() {
+        // The source counts a special in season 1, so season 2 starts at 4, not 3.
+        let numbers = AbsoluteNumbers::from_parts(&[
+            part(Some(1), Some(1), Some(1)),
+            part(Some(1), Some(2), Some(2)),
+            part(Some(0), Some(1), Some(3)),
+            part(Some(2), Some(1), Some(4)),
+            part(Some(2), Some(2), None),
+        ]);
+        assert_eq!(numbers.of(Some(2), Some(1)), Some(4), "not the counted 3");
+        assert_eq!(numbers.of(Some(0), Some(1)), Some(3));
+        assert_eq!(numbers.of(Some(2), Some(2)), None, "never counted beside");
+        assert_eq!(
+            numbers.part_number(4),
+            Some(PartNumber {
+                season: 2,
+                number: 1
+            })
+        );
+        assert_eq!(numbers.part_number(5), None);
+    }
+
+    fn part(season: Option<u32>, number: Option<u32>, absolute: Option<u32>) -> Part {
+        Part {
+            id: PartId::generate(),
+            title_id: TitleId::generate(),
+            state: PartState::Missing,
+            season,
+            number,
+            name: None,
+            release_dates: ReleaseDates::default(),
+            absolute,
+        }
     }
 }

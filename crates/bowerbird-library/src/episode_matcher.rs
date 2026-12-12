@@ -112,6 +112,7 @@ mod tests {
             number: Some(number),
             name: None,
             release_dates: ReleaseDates::default(),
+            absolute: None,
         }
     }
 

@@ -26,9 +26,8 @@
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Indexer script out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, or paused by, a rate limit? |
-| `bowerbird_tmdb_rate_limit_waits_total` | | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_takeover_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |
-| `bowerbird_metadata_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, Skyhook or Radarr's metadata service? |
+| `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata` | Are we queuing on, or paused by, a Metadata source? |
 | `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |
 | `bowerbird_library_scan_age_seconds`, `bowerbird_library_scan_duration_seconds` | `root` | When did each Root last scan, and how long did it take? A scan that changed nothing logs no Event but counts here. |
 | `bowerbird_sink_behind_seconds` | `sink` | How old is the oldest Event a Sink has not sent? |
