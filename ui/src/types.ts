@@ -390,6 +390,9 @@ export type ImportCounts = {
 /** An Indexer's id: its Config item's name. */
 export type IndexerId = string;
 
+/** An Indexer script's id: its Config item's name, or a built-in script's. */
+export type IndexerScriptId = string;
+
 /** One file as it is on disk. */
 export type Item = {
   /** Non-empty when the running process ignores this file. */
@@ -586,8 +589,18 @@ export type ListedIndexer = {
   protocol: Protocol;
   /** Only with a `per_day`. */
   quota?: QuotaToday | null;
-  /** Its own, or `http.indexer_rate_limit`. */
+  /** Its own, its script's, or `http.indexer_rate_limit`. */
   rate_limit: RateLimit;
+};
+
+/** What a new Indexer using the script starts from. */
+export type ListedScript = {
+  /** The Access names it gives with the first Sign-in. */
+  access: string[];
+  id: IndexerScriptId;
+  name: string | null;
+  sign_in: SignIn[];
+  url: string | null;
 };
 
 /** The field that dropped a Listing and its value, secrets as markers. */
@@ -1526,6 +1539,12 @@ export type ShowStatus = "continuing" | "ended";
  */
 export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
 
+/**
+ * How a script's site knows who is asking, besides a key its requests carry as a
+ * marker.
+ */
+export type SignIn = "cookie" | "form";
+
 /** A Sink `serve` runs, and how its sending goes. */
 export type SinkStatus = {
   /** The last Event it is done with. */
@@ -2174,6 +2193,8 @@ export type ImportRunOutput = {
 
 export type IndexerListOutput = {
   indexers: ListedIndexer[];
+  /** Every Indexer script, built in or from Config, by id. */
+  scripts: ListedScript[];
 };
 
 export type IndexerResponseOutput = {

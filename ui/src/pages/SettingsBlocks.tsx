@@ -108,8 +108,13 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 /** A built-in item a Config item of the same id would replace, such as a built-in Profile. */
 export type Seed = { id: string; item: unknown; label: string };
 
-/** Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item. */
-export function ConfigKind(props: { kind: string; seeds?: Seed[]; extra?: (id: string) => ReactNode }) {
+/** Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item, `state` beside one that loads. */
+export function ConfigKind(props: {
+  kind: string;
+  seeds?: Seed[];
+  extra?: (id: string) => ReactNode;
+  state?: (id: string) => ReactNode;
+}) {
   const { kind } = props;
   const list = useLoad(`config_list:${kind}`, () => call<ConfigListOutput>("config_list", { kind }), configApplied);
   const schema = useLoad("config_schema", () => call<ConfigSchemaOutput>("config_schema", {}), false);
@@ -158,6 +163,7 @@ export function ConfigKind(props: { kind: string; seeds?: Seed[]; extra?: (id: s
           seed={seeds.get(id)}
           open={ids.length === 1}
           extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
+          state={onDisk.get(id)?.errors.length === 0 ? props.state?.(id) : undefined}
         />
       ))}
       <div className="toolbar add-item">
@@ -210,6 +216,7 @@ function ItemPanel(props: {
   file?: Item;
   seed?: Seed;
   extra?: ReactNode;
+  state?: ReactNode;
 }) {
   const { kind, id, fields, file, seed } = props;
   const draft = useDraft();
@@ -246,6 +253,7 @@ function ItemPanel(props: {
           ) : (
             "new"
           )}
+          {props.state}
           {file && file.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
           {removed && <span className="pill pill-trouble">removed</span>}{" "}
           {removed ? (

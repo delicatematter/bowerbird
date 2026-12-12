@@ -22,6 +22,8 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 
 const KEY: &str = "s3cret+key/=";
+/// By name, as Bowerbird sends it.
+const COOKIE: &str = "pass=0123456789abcdef; uid=4096";
 
 /// A script for a public JSON site, configured in every [`Run`].
 const PUBLIC_JSON: &str = include_str!("public-json.script.yaml");
@@ -39,6 +41,7 @@ async fn site() -> (String, Asked) {
         .route("/keyed", get(keyed))
         .route("/hop/{to}", get(hop))
         .route("/file", get(file))
+        .route("/signed", get(signed))
         .with_state(Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -113,6 +116,17 @@ async fn file(state: State<Asked>, headers: HeaderMap) -> &'static str {
     "d8:announce0:e"
 }
 
+/// Records the Cookie header where the others record `x-api-key`.
+async fn signed(State(asked): State<Asked>, headers: HeaderMap) -> &'static str {
+    let cookie = headers
+        .get("cookie")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let entry = ("signed".to_owned(), BTreeMap::new(), cookie);
+    asked.lock().unwrap().push(entry);
+    "[]"
+}
+
 async fn keyed(
     state: State<Asked>,
     headers: HeaderMap,
@@ -161,7 +175,15 @@ impl Run {
     async fn new(scripts: &[(&str, &str)]) -> Self {
         let (url, asked) = site().await;
         let dir = TempDir::new().unwrap();
-        std::fs::write(dir.path().join("key"), KEY).unwrap();
+        for (file, value) in [
+            ("key", KEY),
+            ("username", "ada"),
+            ("password", "correct horse"),
+            ("cookie", COOKIE),
+        ] {
+            std::fs::write(dir.path().join(file), value).unwrap();
+        }
+        let file = |name: &str| json!({ "file": dir.path().join(name) });
         let mut host = ScriptHost::new(ScriptLimits::default());
         bowerbird_indexers::register_host_functions(host.engine_mut());
         let configured: BTreeMap<IndexerScriptId, IndexerScript> = [("public-json", PUBLIC_JSON)]
@@ -176,10 +198,17 @@ impl Run {
             .collect();
         let scripts = IndexerScripts::new(watch::channel(Arc::new(configured)).1);
         let mut indexers = BTreeMap::new();
-        for (id, script) in [
-            ("public", "public-json"),
-            ("keyed", "keyed"),
-            ("other", "other"),
+        let keyed = json!({ "api_key": file("key") });
+        let form = json!({ "username": file("username"), "password": file("password") });
+        let both = json!({
+            "username": file("username"), "password": file("password"), "cookie": file("cookie"),
+        });
+        for (id, script, access) in [
+            ("public", "public-json", &keyed),
+            ("keyed", "keyed", &keyed),
+            ("other", "other", &keyed),
+            ("challenged", "other", &form),
+            ("signed", "other", &both),
         ] {
             let indexer: Indexer = serde_json::from_value(json!({
                 "protocol": "script",
@@ -187,7 +216,7 @@ impl Run {
                 "url": url,
                 "max_pages": 2,
                 "rate_limit": {"per_minute": 6000, "burst": 100},
-                "access": {"api_key": {"file": dir.path().join("key")}},
+                "access": access,
             }))
             .unwrap();
             indexers.insert(IndexerId::new(id), indexer);
@@ -416,6 +445,42 @@ async fn a_script_never_sees_a_secret_value() {
     assert!(
         access.fill(&page.releases[0].link).is_ok(),
         "fillable on fetch"
+    );
+}
+
+/// A form sign-in whose site always answers with a CAPTCHA, and a pasted cookie after it.
+const CHALLENGED: &str = r#"
+sign_in: [form, cookie]
+feed: newest_first
+source: |
+  fn login(sign_in) {
+      if sign_in.response == () { return #{ url: url(sign_in.url, "signed") }; }
+      throw challenge("a CAPTCHA");
+  }
+  fn feed_request(feed) { #{ url: url(feed.url, "signed") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+#[tokio::test]
+async fn a_form_sign_in_answered_with_a_challenge_falls_to_the_pasted_cookie() {
+    let run = Run::new(&[("other", CHALLENGED)]).await;
+    let signed = run.indexer("signed");
+    signed.feed_page(None).await.unwrap();
+    signed.feed_page(None).await.unwrap();
+    let cookies: Vec<Option<String>> = (run.asked.lock().unwrap().iter())
+        .map(|(_, _, cookie)| cookie.clone())
+        .collect();
+    assert_eq!(
+        cookies,
+        [None, Some(COOKIE.to_owned()), Some(COOKIE.to_owned())],
+        "one sign-in, held: then the cookie each time"
+    );
+
+    let refused = run.indexer("challenged").feed_page(None).await.unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Forbidden, "{refused:?}");
+    assert!(
+        refused.message.contains("the site asks for a CAPTCHA"),
+        "{refused:?}"
     );
 }
 

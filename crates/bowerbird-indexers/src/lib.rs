@@ -26,7 +26,8 @@ pub use listing::{
 };
 pub use operations::{
     IndexerList, IndexerListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,
-    IndexerTest, IndexerTestInput, IndexerTestOutput, ListedIndexer, QuotaToday, register,
+    IndexerTest, IndexerTestInput, IndexerTestOutput, ListedIndexer, ListedScript, QuotaToday,
+    register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use script_protocol::ScriptIndexer;
@@ -38,7 +39,8 @@ use bowerbird_core::ValidationError;
 use bowerbird_torznab::{Indexer, Protocol};
 
 /// For `Config::kind_validated`: a script Indexer names a script that exists and gives
-/// every Access it uses. A script added in the same plan is not seen yet: apply it first.
+/// the Access of the script and of one of its Sign-ins. A script added in the same plan
+/// is not seen yet: apply it first.
 pub fn validate_indexer(
     scripts: IndexerScripts,
 ) -> impl Fn(&Indexer) -> Vec<ValidationError> + Send + Sync + 'static {
@@ -53,14 +55,13 @@ pub fn validate_indexer(
             )];
         };
         script
-            .needs_access()
-            .filter(|name| !indexer.access.contains_key(*name))
+            .missing_access(|name| indexer.access.contains_key(name))
+            .into_iter()
             .map(|name| {
                 ValidationError::new(
                     format!("access.{name}"),
                     format!(
-                        "the script {script_id} needs it, e.g. {{env: SITE_{}}}",
-                        name.to_uppercase()
+                        "the script {script_id} needs it, e.g. {{file: /secrets/{script_id}.{name}}}"
                     ),
                 )
             })

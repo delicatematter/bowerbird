@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerScriptId;
 use bowerbird_core::{ConfigKind, Kind, KindReceiver, ValidationError};
+use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,16 +23,24 @@ bowerbird_core::text_enum! {
 bowerbird_core::text_enum! {
     /// How a script's site knows who is asking, besides a key its requests carry as a
     /// marker.
-    #[derive(Default)]
     pub enum SignIn ("sign-in") {
-        #[default]
-        None = "none",
         /// A cookie pasted from a browser into the Indexer's `access.cookie`, sent as the
         /// Cookie header on every Site request.
         Cookie = "cookie",
-        /// The script's `login` describes a form sign-in; Bowerbird sends it and keeps the
-        /// Site session.
+        /// User name and password (`access.username`, `access.password`) on the site's
+        /// form, which the script's `login` describes; Bowerbird sends it and keeps the Site
+        /// session.
         Form = "form",
+    }
+}
+
+impl SignIn {
+    /// The Access names an Indexer gives to sign in this way.
+    pub const fn access(self) -> &'static [&'static str] {
+        match self {
+            Self::Cookie => &[COOKIE],
+            Self::Form => &["username", "password"],
+        }
     }
 }
 
@@ -41,11 +50,21 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerScript {
+    /// The site's name as pages show it, e.g. `Tracker One`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The site's address, offered as a new Indexer's `url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The Rate limit of an Indexer using it that sets none of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limit: Option<RateLimit>,
     /// The only hosts its requests and links may reach, besides the host of the Indexer's
     /// `url`. Exact names: `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// The Access names it passes to `access(name)`; an Indexer using it gives each.
+    /// The Access names it passes to `access(name)` besides its Sign-in's; an Indexer
+    /// using it gives each.
     #[serde(default)]
     pub access: Vec<String>,
     /// The Kinds it can search. Empty: no search.
@@ -53,25 +72,51 @@ pub struct IndexerScript {
     pub search: Vec<Kind>,
     #[serde(default)]
     pub feed: FeedOrder,
+    /// The Sign-ins it takes, in order. An Indexer uses the first whose Access it gives;
+    /// a form sign-in the site answers with a Challenge falls to the next. Empty: none.
     #[serde(default)]
-    pub sign_in: SignIn,
+    pub sign_in: Vec<SignIn>,
     /// The site's categories to Kinds.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
     /// Rhai: `feed_request(feed)` and `search_request(query)` return a Site request,
     /// `parse(response)` a Listing page, optional `link_request(release)` the request
-    /// that fetches a link; with `sign_in: form`, `login(sign_in)` the sign-in's next
+    /// that fetches a link; with a form Sign-in, `login(sign_in)` the sign-in's next
     /// request, `()` once signed in.
     pub source: String,
 }
 
 impl IndexerScript {
-    /// The Access names an Indexer using it must give: its `access`, and `cookie` for a
-    /// cookie sign-in.
-    pub fn needs_access(&self) -> impl Iterator<Item = &str> {
-        let cookie = (self.sign_in == SignIn::Cookie && !self.access.iter().any(|a| a == COOKIE))
-            .then_some(COOKIE);
-        self.access.iter().map(String::as_str).chain(cookie)
+    /// The Sign-ins an Indexer that gives the Access names `given` can use, in order.
+    pub fn usable_sign_ins(&self, given: impl Fn(&str) -> bool) -> Vec<SignIn> {
+        self.sign_in
+            .iter()
+            .copied()
+            .filter(|kind| kind.access().iter().all(|name| given(name)))
+            .collect()
+    }
+
+    /// The Access names an Indexer giving `given` lacks: the script's own, and with no
+    /// Sign-in it can use, the first Sign-in's.
+    pub fn missing_access(&self, given: impl Fn(&str) -> bool) -> Vec<&str> {
+        let sign_in = match self.sign_in.first() {
+            Some(first) if self.usable_sign_ins(&given).is_empty() => first.access(),
+            _ => &[],
+        };
+        self.access
+            .iter()
+            .map(String::as_str)
+            .chain(sign_in.iter().copied())
+            .filter(|name| !given(name))
+            .collect()
+    }
+
+    /// The Access names a new Indexer using it gives: its own and its first Sign-in's.
+    pub fn first_access(&self) -> Vec<String> {
+        let sign_in = self.sign_in.first().map_or(&[][..], |kind| kind.access());
+        let mut names = self.access.clone();
+        names.extend(sign_in.iter().map(|name| (*name).to_owned()));
+        names
     }
 }
 
@@ -144,7 +189,7 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
             Required::Always => true,
             Required::WithFeed => script.feed == FeedOrder::NewestFirst,
             Required::WithSearch => !script.search.is_empty(),
-            Required::WithForm => script.sign_in == SignIn::Form,
+            Required::WithForm => script.sign_in.contains(&SignIn::Form),
             Required::Never => false,
         };
         let found: Vec<usize> = defined
@@ -175,21 +220,18 @@ pub fn validate_indexer_script(
     move |script| check_source(&scripts, script)
 }
 
-/// The scripts shipped in the binary, each `scripts/<id>/script.yaml`.
-// #461: json-cookie and html-form were written against the deleted Stub sites.
+/// The scripts shipped in the binary, each `scripts/<id>/script.yaml`: the operator's
+/// trackers.
 const BUILT_IN: [(&str, &str); 3] = [
     (
-        "header-key-json",
-        include_str!("../scripts/header-key-json/script.yaml"),
+        "tracker_one",
+        include_str!("../scripts/tracker_one/script.yaml"),
     ),
     (
-        "json-cookie",
-        include_str!("../scripts/json-cookie/script.yaml"),
+        "tracker_two",
+        include_str!("../scripts/tracker_two/script.yaml"),
     ),
-    (
-        "html-form",
-        include_str!("../scripts/html-form/script.yaml"),
-    ),
+    ("tracker_three", include_str!("../scripts/tracker_three/script.yaml")),
 ];
 
 /// The built-in scripts and those in Config; a Config item replaces the built-in one of
@@ -216,6 +258,15 @@ impl IndexerScripts {
     /// Changes whenever an apply replaces the Config items.
     pub fn config(&self) -> &KindReceiver<IndexerScript> {
         &self.config
+    }
+
+    /// Every script by id, a Config item over the built-in one of its id.
+    pub fn all(&self) -> BTreeMap<IndexerScriptId, IndexerScript> {
+        let mut all = (*self.built_in).clone();
+        for (id, script) in self.config.borrow().iter() {
+            all.insert(id.clone(), script.clone());
+        }
+        all
     }
 }
 
@@ -253,14 +304,50 @@ mod tests {
     }
 
     #[test]
+    fn an_indexer_gives_the_scripts_access_and_one_sign_ins() {
+        let tracker_two = &built_in()[&IndexerScriptId::new("tracker_two")];
+        let given = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
+        let cases: [(&[&str], &[SignIn], &[&str]); 4] = [
+            (
+                &["username", "password", "cookie"],
+                &[SignIn::Form, SignIn::Cookie],
+                &[],
+            ),
+            (&["cookie"], &[SignIn::Cookie], &[]),
+            (&["username"], &[], &["password"]),
+            (&[], &[], &["username", "password"]),
+        ];
+        for (names, usable, missing) in cases {
+            assert_eq!(
+                tracker_two.usable_sign_ins(given(names)),
+                usable,
+                "{names:?}"
+            );
+            assert_eq!(
+                tracker_two.missing_access(given(names)),
+                missing,
+                "{names:?}"
+            );
+        }
+        let one = &built_in()[&IndexerScriptId::new("tracker_one")];
+        assert_eq!(
+            one.missing_access(given(&["api_key"])),
+            ["authkey", "torrent_pass"]
+        );
+    }
+
+    #[test]
     fn the_header_calls_for_its_functions() {
         let host = ScriptHost::new(ScriptLimits::default());
         let script = IndexerScript {
+            name: None,
+            url: None,
+            rate_limit: None,
             hosts: vec!["https://x".to_owned()],
             access: vec!["Api-Key".to_owned()],
             search: vec![Kind::Film],
             feed: FeedOrder::NewestFirst,
-            sign_in: SignIn::Form,
+            sign_in: vec![SignIn::Cookie, SignIn::Form],
             categories: BTreeMap::new(),
             source: "fn parse(response) { #{ listings: [] } }\nfn link_request(a, b) { () }"
                 .to_owned(),

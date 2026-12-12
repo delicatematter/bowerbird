@@ -392,6 +392,15 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
+/** An Indexer that loads, by its last Feed poll; one that does not load reads `ignored`. */
+export type IndexerState = "ready" | "down" | "failing";
+
+export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
+  ready: "Ready",
+  down: "Down",
+  failing: "Failing",
+};
+
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",
   skyhook: "Skyhook",

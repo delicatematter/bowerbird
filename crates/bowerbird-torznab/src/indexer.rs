@@ -49,7 +49,8 @@ pub struct Indexer {
     /// At most this many pages per search.
     #[serde(default = "default_max_pages")]
     pub max_pages: u32,
-    /// Unset is the settings' `http.indexer_rate_limit`.
+    /// Unset is its Indexer script's `rate_limit`, else the settings'
+    /// `http.indexer_rate_limit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// Follow the Indexer's Feed of newest Releases. Off for one whose empty query

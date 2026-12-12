@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, Release,
@@ -11,6 +11,7 @@ use bowerbird_torznab::{Capabilities, Protocol, Torznab};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::indexer_script::SignIn;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -31,13 +32,26 @@ pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(),
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct IndexerListOutput {
     pub indexers: Vec<ListedIndexer>,
+    /// Every Indexer script, built in or from Config, by id.
+    pub scripts: Vec<ListedScript>,
+}
+
+/// What a new Indexer using the script starts from.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedScript {
+    pub id: IndexerScriptId,
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub sign_in: Vec<SignIn>,
+    /// The Access names it gives with the first Sign-in.
+    pub access: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedIndexer {
     pub id: IndexerId,
     pub protocol: Protocol,
-    /// Its own, or `http.indexer_rate_limit`.
+    /// Its own, its script's, or `http.indexer_rate_limit`.
     pub rate_limit: RateLimit,
     /// Only with a `per_day`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,7 +74,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -83,7 +97,16 @@ impl Operation for IndexerList {
                 quota,
             });
         }
-        Ok(IndexerListOutput { indexers })
+        let scripts = (self.indexers.scripts().all().into_iter())
+            .map(|(id, script)| ListedScript {
+                access: script.first_access(),
+                id,
+                name: script.name,
+                url: script.url,
+                sign_in: script.sign_in,
+            })
+            .collect();
+        Ok(IndexerListOutput { indexers, scripts })
     }
 }
 

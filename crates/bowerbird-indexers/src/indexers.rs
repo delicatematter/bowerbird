@@ -45,10 +45,15 @@ impl Indexers {
         http: HttpClient,
     ) -> Self {
         let items = Arc::clone(&config.borrow());
-        let applied = apply_rate_limits(&http, &BTreeSet::new(), &items);
+        let applied = apply_rate_limits(&http, &BTreeSet::new(), &items, &scripts);
         // `app` also runs in plain tests, outside any runtime.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(follow_rate_limits(config.clone(), http.clone(), applied));
+            runtime.spawn(follow_rate_limits(
+                config.clone(),
+                scripts.clone(),
+                http.clone(),
+                applied,
+            ));
         }
         Self {
             config,
@@ -115,6 +120,10 @@ impl Indexers {
         &self.responses
     }
 
+    pub fn scripts(&self) -> &IndexerScripts {
+        &self.scripts
+    }
+
     /// One Indexer for its protocol.
     pub fn build_one(
         &self,
@@ -158,28 +167,47 @@ impl Indexers {
     }
 }
 
+/// Applies again whenever the Indexers or the Indexer scripts change.
 async fn follow_rate_limits(
     mut config: KindReceiver<Indexer>,
+    scripts: IndexerScripts,
     http: HttpClient,
     mut applied: BTreeSet<IndexerId>,
 ) {
-    while config.changed().await.is_ok() {
+    let mut script_config = scripts.config().clone();
+    loop {
+        // Scripts whose sender is gone only stop being followed.
+        let changed = tokio::select! {
+            changed = config.changed() => changed.is_ok(),
+            Ok(()) = script_config.changed() => true,
+        };
+        if !changed {
+            return;
+        }
+        script_config.mark_unchanged();
         let items = Arc::clone(&config.borrow_and_update());
-        applied = apply_rate_limits(&http, &applied, &items);
+        applied = apply_rate_limits(&http, &applied, &items, &scripts);
     }
 }
 
-/// A removed Indexer goes back to the default.
+/// Each Indexer's own Rate limit, else its script's; a removed Indexer goes back to the
+/// default.
 fn apply_rate_limits(
     http: &HttpClient,
     applied: &BTreeSet<IndexerId>,
     items: &BTreeMap<IndexerId, Indexer>,
+    scripts: &IndexerScripts,
 ) -> BTreeSet<IndexerId> {
     for id in applied.iter().filter(|id| !items.contains_key(*id)) {
         http.set_rate_limit(&RateLimitKey::indexer(id), None);
     }
     for (id, indexer) in items {
-        http.set_rate_limit(&RateLimitKey::indexer(id), indexer.rate_limit);
+        let script = || {
+            let script = scripts.get(indexer.script.as_ref()?)?;
+            script.rate_limit
+        };
+        let rate_limit = indexer.rate_limit.or_else(script);
+        http.set_rate_limit(&RateLimitKey::indexer(id), rate_limit);
     }
     items.keys().cloned().collect()
 }
@@ -229,6 +257,24 @@ mod tests {
         let id = IndexerId::new("prowlarr");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
+    }
+
+    #[test]
+    fn an_indexer_without_a_rate_limit_takes_its_scripts() {
+        let indexer: Indexer = serde_json::from_value(serde_json::json!({
+            "protocol": "script", "script": "tracker_one", "url": "https://tracker-one.example/",
+        }))
+        .unwrap();
+        let id = IndexerId::new("one");
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let (_config, receiver) = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
+        let _indexers = Indexers::new(receiver, scripts(), host(), http.clone());
+        let expected = RateLimit {
+            per_minute: 6,
+            burst: 1,
+            per_day: Some(100),
+        };
+        assert_eq!(http.rate_limit(&RateLimitKey::indexer(&id)), expected);
     }
 
     /// No search runs: a grab after a restart or an apply must see the Indexer's limit.

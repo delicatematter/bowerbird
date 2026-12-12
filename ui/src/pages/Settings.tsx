@@ -6,6 +6,7 @@ import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import type { User, WarningListOutput } from "../types";
 import { Account } from "./Account";
+import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
@@ -139,7 +140,7 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
         </>
       );
     case "indexers":
-      return <Subpage page={page} title="Indexers" />;
+      return <Indexers />;
     case "downloads":
       return <Subpage page={page} title="Downloads" />;
     case "metadata":

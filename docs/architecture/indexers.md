@@ -19,11 +19,11 @@
 **Revisit if:** a site transforms a secret in a way the marker transforms (below) do not cover.
 
 ### Signing in: a pasted cookie, or a form `login` describes ([#407](https://github.com/delicatematter/bowerbird/issues/407))
-**Chose:** a header's `sign_in` names how its site knows who is asking. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only.
+**Chose:** a header's `sign_in` lists, in order, the ways its site knows who is asking; none listed means the keys in `access` do. An Indexer uses the first whose Access it gives, and falls to the next when a form sign-in is answered with a `challenge`. Bowerbird sends every sign-in request and holds every cookie; the script sees markers only.
 
 | `sign_in` | The script declares | Bowerbird does | When it fails, a person |
 |---|---|---|---|
-| `none` | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Indexer's `access` |
+| (none) | keys it uses, as `access` names | fills markers on the wire | fixes the key in the Indexer's `access` |
 | `cookie` | nothing more; the Indexer gives `access.cookie`, the whole Cookie header from a browser | sends it on every Site request and link; each value of 8+ characters is marked too; `signed_out` is failing, "the cookie is no longer accepted" | signs in with a browser and pastes the new cookie |
 | `form` | `login(sign_in)`, typically: GET the form for its token, POST `access("username")` and `access("password")`, `()` on the redirect | runs `login` when it has no Site session, each request under the Rate limit and to the Hosts only; keeps the cookies set (marked `⟦access:session⟧`); on `signed_out` from `parse`, signs in again once and resends; `signed_out` from `login` (a wrong password) or a `challenge` is failing and held until the Indexer's `access` changes; at most `SIGN_INS_PER_DAY` (3) a UTC day, not counting one the site never answered (down, a 5xx, a `site_said`); a grab's link fetch does not sign in again after the site ended the session, so it fails until the next poll | fixes the password, or turns off the second factor or CAPTCHA for the account, or switches the Indexer to a pasted cookie |
 
@@ -49,11 +49,18 @@
 **Because:** a header is one more thing a script author must know to declare, and when it is missing the key leaks, so it is not safe by default. Refusing bodies takes `indexer_response` away from the Indexers that need repair the most. Looking for a few fixed forms costs little and needs nobody to declare anything. A hash cannot be reversed, but filling only needs the value. Short values would match unrelated text in hex or base64.
 **Revisit if:** a site echoes a key under a transform not in the list (a keyed HMAC, a salt, uppercase hex, unpadded standard base64). Markers cannot see that. The fixtures check (a token that looks like a key) is the remaining net.
 
-### Built-in scripts only for real wire shapes ([#436](https://github.com/delicatematter/bowerbird/issues/436))
-**Chose:** a script is built in only when a real tracker speaks its shape: `header-key-json` (JSON, the key in a header) is the one. `json-cookie` and `html-form` (#429) were written against Stub sites and hold the only tests of Sign-in; #461 records them from a real tracker or moves them into the tests. `tests/script_protocol.rs` configures its own `public-json` against a site of its own to test the protocol.
-**Over:** one example script per made-up site shape.
-**Because:** a script for a shape no real site serves proves nothing about real sites, and every one was a site to keep in step. A real-shape script is held by its fixtures and a local test site (`tests/header_key_json.rs`).
-**Revisit if:** two real shapes share most of a script, so one built-in with options would be shorter.
+### Built-in scripts are named for their site ([#434](https://github.com/delicatematter/bowerbird/issues/434))
+**Chose:** three built-in scripts, `tracker_one`, `tracker_two` and `tracker_three`, each with its site's `name`, `url`, `hosts` and, where a source states one, a `rate_limit`. Each header cites its public source, and every field, path and category comes from there; a `rate_limit` stricter than the source's names why in the script (tracker_one: #468). `tests/script_protocol.rs` configures its own scripts against a site of its own to test the protocol.
+**Over:** scripts per wire shape named for no site; example scripts for made-up shapes.
+**Because:** the project chose to name the trackers. A script per site can hold its host, categories and limit, so adding one is picking it in Settings and giving its Secret files. A shape script proved nothing about any site.
+
+| Script | Sign-in | Rate limit | Proven |
+|---|---|---|---|
+| `tracker_one` | none: `api_key` in the JSON-RPC params | 1 per 10 s, 100 a day (hourly cap: #468) | by hand; one live call got an empty page (#477) |
+| `tracker_two` | `[form, cookie]` | the settings' | by hand (#469) |
+| `tracker_three` | `[form]` | the settings' | by hand (#470); fetching a Release: #472 |
+
+**Revisit if:** a source changes under a script (the cited commit is where to diff from).
 
 ### Fixtures are Site responses with the Listings they yield
 **Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash). How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
@@ -61,11 +68,11 @@
 **Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand. A key can sit where no name gives it away (a path, a magnet's `tr=`), so the check goes by its look.
 **Revisit if:** a real site's ids look like keys; allow them by field, not by loosening the look.
 
-### Running against a real tracker ([#406](https://github.com/delicatematter/bowerbird/issues/406))
-**Chose:** a built-in script per wire shape, named for the shape and never the site; the host only in the Indexer's `url`; fixtures written from the shape, or recorded by hand and scrubbed (host `tracker.example`, which `tests/fixtures.rs` holds every fixture's hosts to; no name, user name or account id). Tests never call a real site.
-**Over:** a script per site with its host in `hosts`; recording fixtures through Bowerbird against the live tracker.
-**Because:** a site's name says nothing about its shape, and a shape is shared by every site running the same software. A tracker bans an account, not a test run, so every real call is one a person chose.
-**Revisit if:** two sites of one shape differ enough to need their own script, or the first real answer to `header-key-json` disproves one of its guesses: `index` as an offset, `added` at a fixed +02:00, an IMDb id plus an episode tag as search text.
+### Fixtures from a real tracker: recorded once, scrubbed, or written by hand
+**Chose:** a fixture is either taken from `indexer_response` after one call a person chose, under the script's Rate limit, then scrubbed of every account value and labelled recorded with its date; or written by hand from the header's source and said so in the folder's README. `tests/fixtures.rs` holds every fixture's hosts to the script's `url` and `hosts`. Tests never call a real site.
+**Over:** recording fixtures in CI or in tests.
+**Because:** a tracker bans an account, not a test run, so every real call is one a person chose.
+**Revisit if:** a site's ids look like keys to the fixtures check.
 
 ### The last Site responses live in memory, for repair
 **Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` and `rfc2822` hand back text they cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.

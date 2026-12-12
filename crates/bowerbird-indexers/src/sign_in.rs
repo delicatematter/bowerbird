@@ -45,7 +45,14 @@ pub(crate) struct SiteSession {
     sign_ins: u32,
     /// A sign-in the site turned down (a wrong password, a second factor): held until
     /// the Access changes, as trying again would only count against the account.
-    pub(crate) refused: Option<OperationError>,
+    pub(crate) refused: Option<Refused>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Refused {
+    pub(crate) error: OperationError,
+    /// A Challenge, which a later Sign-in of the script may get past.
+    pub(crate) challenge: bool,
 }
 
 impl SiteSession {
