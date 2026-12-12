@@ -19,7 +19,8 @@ const WRITES: &[(&str, &str)] = &[
     ("title_remove", "event title_removed"),
     (
         "title_refresh",
-        "nudge title; event want_added when a followed show gets a Want",
+        "nudge title; event want_added when a followed show gets a Want; \
+         event title_changed when it matches a Title a scan adopted",
     ),
     ("tag_add", "event tag_added"),
     ("tag_remove", "event tag_removed"),
