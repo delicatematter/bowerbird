@@ -9,7 +9,8 @@ const LIVE = "/api/v1/live";
 export type Nudge =
   | { name: "download"; download: DownloadProgress }
   | { name: "job"; job_id: string }
-  | { name: "feed"; indexer_id: string };
+  | { name: "feed"; indexer_id: string }
+  | { name: "title"; title_id: string };
 
 /** `reload`: re-read everything; the stream cannot say what changed. */
 export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge"; nudge: Nudge } | { kind: "reload" };

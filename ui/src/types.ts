@@ -365,6 +365,18 @@ export type LoggedEvent = {
   name: "title_changed";
   title: Title;
 } | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "tag_added";
+  tag: Tag;
+  title: Title;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "tag_removed";
+  tag: Tag;
+  title: Title;
+} | {
   /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
   files_deleted: boolean;
   name: "title_removed";
@@ -431,6 +443,13 @@ export type LoggedEvent = {
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
   want_id: string | null;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  cleared: number;
+  name: "refusal_cleared";
+  part: Part;
+  title: Title;
 } | {
   name: "part_available";
   part: Part;

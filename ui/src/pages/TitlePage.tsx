@@ -46,12 +46,13 @@ import {
 import { ProfileChooser } from "./WantPage";
 
 /** A film or show in the library: its files, Tags, Profile and where it lives. */
-/** Whether a change from the Live stream touches this Title: an Event naming it, a Job
+/** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
  * moving, or a Download for its Parts that the page does not show yet. */
 export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
   if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
   if (change.kind !== "nudge") return false;
   if (change.nudge.name === "job") return true;
+  if (change.nudge.name === "title") return change.nudge.title_id === got.title.id;
   if (change.nudge.name !== "download") return false;
   const { download } = change.nudge;
   const mine = got.seasons.some((group) => group.parts.some((part) => download.part_ids.includes(part.id)));

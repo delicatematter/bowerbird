@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::event::Event;
-use crate::id::{EventId, IndexerId, JobId};
+use crate::id::{EventId, IndexerId, JobId, TitleId};
 use crate::plugin::DownloadProgress;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
@@ -27,6 +27,8 @@ pub enum Nudge {
     Job { job_id: JobId },
     /// An Indexer's Feed was read, or its link failure cleared.
     Feed { indexer_id: IndexerId },
+    /// A Title's metadata was read again: its Parts, dates, Tags or poster may differ.
+    Title { title_id: TitleId },
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

@@ -352,7 +352,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   const loaded = useLoad(
     `refusal_list:${titleId}:${ids}`,
     () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [] })),
-    (change) => change.kind === "event" && change.event.name === "release_refused",
+    (change) => change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name),
   );
   if (parts.length === 0) return null;
   const refusals = loaded.status === "ready" ? loaded.value.refusals : [];

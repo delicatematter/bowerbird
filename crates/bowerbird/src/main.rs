@@ -3,6 +3,8 @@ mod serve;
 mod system;
 #[cfg(test)]
 mod ui_types;
+#[cfg(test)]
+mod writes;
 
 use std::sync::Arc;
 

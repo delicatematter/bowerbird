@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::PartState;
 use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId};
 use bowerbird_core::plugin::ClientDownloadId;
-use bowerbird_store::{StoreError, want};
+use bowerbird_core::{Event, LoggedEvent, Part, PartState};
+use bowerbird_store::{StoreError, event_log, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -159,14 +159,15 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
 }
 
 /// Deletes one of the Part's Refusals, or all of them, and takes the Part out of
-/// `needs_help`. Returns how many were deleted.
+/// `needs_help`. Logs `refusal_cleared` unless nothing changed; publish it after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
     part_id: &PartId,
     id: Option<&RefusalId>,
-) -> Result<usize, StoreError> {
+    by: String,
+) -> Result<(u32, Part, Option<LoggedEvent>), StoreError> {
     let transaction = connection.transaction()?;
-    let part = want::part(&transaction, part_id)?;
+    let before = want::part(&transaction, part_id)?;
     let deleted = transaction.execute(
         "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
         (part_id, id.map(RefusalId::as_str)),
@@ -178,11 +179,25 @@ pub(crate) fn clear(
             "refusal {id} of part {part_id}"
         )));
     }
-    if part.state == PartState::NeedsHelp {
+    let needed_help = before.state == PartState::NeedsHelp;
+    if needed_help {
         job::settle(&transaction, part_id, PartState::Missing)?;
     }
+    let cleared = u32::try_from(deleted).unwrap_or(u32::MAX);
+    let part = want::part(&transaction, part_id)?;
+    let logged = if cleared > 0 || needed_help {
+        let event = Event::RefusalCleared {
+            by,
+            title: want::title(&transaction, &part.title_id)?,
+            part: part.clone(),
+            cleared,
+        };
+        Some(event_log::append(&transaction, &event)?)
+    } else {
+        None
+    };
     transaction.commit()?;
-    Ok(deleted)
+    Ok((cleared, part, logged))
 }
 
 #[cfg(test)]

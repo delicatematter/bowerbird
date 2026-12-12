@@ -4,8 +4,8 @@ use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
-    RegistryError, Tag, Title, Want,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
+    Registry, RegistryError, Tag, Title, Want,
 };
 use bowerbird_library::{PlacementScript, RootChoice};
 use bowerbird_store::{Store, StoreError, want};
@@ -426,10 +426,17 @@ pub async fn refresh(
                 continue;
             }
         };
-        let (today, bus, id) = (today.clone(), bus.clone(), title_id.clone());
-        let refreshed = store
-            .call(move |connection| want::refresh_title(connection, &bus, &id, &metadata, &today))
-            .await?;
+        let refreshed = {
+            let (today, bus, id) = (today.clone(), bus.clone(), title_id.clone());
+            store
+                .call(move |connection| {
+                    want::refresh_title(connection, &bus, &id, &metadata, &today)
+                })
+                .await?
+        };
+        bus.nudge(Nudge::Title {
+            title_id: title_id.clone(),
+        });
         output.refreshed.push(RefreshedTitle {
             title_id,
             added: refreshed.added,

@@ -5,6 +5,7 @@ use crate::config::ConfigChange;
 use crate::id::{IndexerId, JobId, ReleaseId, RootId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
+use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
 use crate::warning::{Warning, WarningAnswer};
@@ -44,6 +45,20 @@ pub enum Event {
     /// A Title's Profile or follow choice changed outside a Want.
     TitleChanged {
         title: Title,
+    },
+    /// A person or agent gave the Title the Tag; `title` is after the change.
+    TagAdded {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        tag: Tag,
+    },
+    /// A person or agent took the Tag away; the Classifier does not bring it back.
+    TagRemoved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        tag: Tag,
     },
     /// Taken out of the Library; any Want for it is gone.
     TitleRemoved {
@@ -123,6 +138,14 @@ pub enum Event {
         part: Part,
         reason: String,
     },
+    /// A person or agent cleared the Part's Refusals, taking it out of `needs_help`.
+    RefusalCleared {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        title: Title,
+        part: Part,
+        cleared: u32,
+    },
     /// A Job placed the Part in the Library: the Announce stage.
     PartAvailable {
         title: Title,
@@ -178,6 +201,8 @@ impl Event {
             Self::WantFulfilled { .. } => "want_fulfilled",
             Self::WantCancelled { .. } => "want_cancelled",
             Self::TitleChanged { .. } => "title_changed",
+            Self::TagAdded { .. } => "tag_added",
+            Self::TagRemoved { .. } => "tag_removed",
             Self::TitleRemoved { .. } => "title_removed",
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
@@ -188,6 +213,7 @@ impl Event {
             Self::ReleasePlaced { .. } => "release_placed",
             Self::ReleaseRefused { .. } => "release_refused",
             Self::PartNeedsHelp { .. } => "part_needs_help",
+            Self::RefusalCleared { .. } => "refusal_cleared",
             Self::PartAvailable { .. } => "part_available",
             Self::PlacementDefaulted { .. } => "placement_defaulted",
             Self::LibraryScanned { .. } => "library_scanned",

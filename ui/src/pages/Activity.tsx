@@ -251,6 +251,10 @@ function describe(event: LoggedEvent) {
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
       return <>Changed the Profile or following of <TitleName title={event.title} /></>;
+    case "tag_added":
+      return <>{event.by || "someone"} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
+    case "tag_removed":
+      return <>{event.by || "someone"} took the tag <b>{event.tag}</b> off <TitleName title={event.title} /></>;
     case "title_removed":
       return (
         <>
@@ -292,6 +296,13 @@ function describe(event: LoggedEvent) {
         <>
           <TitleName title={event.title} />
           {partsOf([event.part])} needs help: too many releases failed
+        </>
+      );
+    case "refusal_cleared":
+      return (
+        <>
+          {event.by || "someone"} cleared the given-up releases of <TitleName title={event.title} />
+          {partsOf([event.part])}, so it is searched again
         </>
       );
     case "part_available":

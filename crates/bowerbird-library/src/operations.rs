@@ -6,12 +6,12 @@ use std::sync::Arc;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Registry, RegistryError,
-    Tag, TagOrigin, Title, Want,
+    CallContext, ErrorKind, Event, EventBus, Kind, Operation, OperationError, Registry,
+    RegistryError, Tag, TagOrigin, Title, Want,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
-use bowerbird_store::{PartGroup, Store, by_season};
+use bowerbird_store::{PartGroup, Store, by_season, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -54,9 +54,11 @@ pub fn register(
         })?
         .register(TagAdd(SetTag {
             store: store.clone(),
+            bus: bus.clone(),
         }))?
         .register(TagRemove(SetTag {
             store: store.clone(),
+            bus: bus.clone(),
         }))?
         .register(PlacementExplain {
             store: store.clone(),
@@ -241,17 +243,44 @@ pub struct TagInput {
 
 struct SetTag {
     store: Store,
+    bus: EventBus,
 }
 
 impl SetTag {
-    async fn set(&self, input: TagInput, origin: TagOrigin) -> Result<Title, OperationError> {
-        Ok(self
+    /// Logs `tag_added` or `tag_removed` only when the Title's visible Tags changed.
+    async fn set(
+        &self,
+        context: CallContext,
+        input: TagInput,
+        origin: TagOrigin,
+    ) -> Result<Title, OperationError> {
+        let (title, logged) = self
             .store
             .call(move |connection| {
-                tag::set(connection, &input.title_id, &input.tag, origin)?;
-                want::title(connection, &input.title_id)
+                let transaction = connection.transaction()?;
+                let changed = tag::set(&transaction, &input.title_id, &input.tag, origin)?;
+                let title = want::title(&transaction, &input.title_id)?;
+                let logged = if changed {
+                    let by = context.caller.to_string();
+                    let (title, tag) = (title.clone(), input.tag);
+                    let event = match origin {
+                        TagOrigin::Removed => Event::TagRemoved { by, title, tag },
+                        TagOrigin::Added | TagOrigin::Classifier => {
+                            Event::TagAdded { by, title, tag }
+                        }
+                    };
+                    Some(event_log::append(&transaction, &event)?)
+                } else {
+                    None
+                };
+                transaction.commit()?;
+                Ok((title, logged))
             })
-            .await?)
+            .await?;
+        if let Some(logged) = logged {
+            self.bus.publish(logged);
+        }
+        Ok(title)
     }
 }
 
@@ -265,8 +294,8 @@ impl Operation for TagAdd {
     type Input = TagInput;
     type Output = Title;
 
-    async fn call(&self, _: CallContext, input: TagInput) -> Result<Title, OperationError> {
-        self.0.set(input, TagOrigin::Added).await
+    async fn call(&self, context: CallContext, input: TagInput) -> Result<Title, OperationError> {
+        self.0.set(context, input, TagOrigin::Added).await
     }
 }
 
@@ -279,8 +308,8 @@ impl Operation for TagRemove {
     type Input = TagInput;
     type Output = Title;
 
-    async fn call(&self, _: CallContext, input: TagInput) -> Result<Title, OperationError> {
-        self.0.set(input, TagOrigin::Removed).await
+    async fn call(&self, context: CallContext, input: TagInput) -> Result<Title, OperationError> {
+        self.0.set(context, input, TagOrigin::Removed).await
     }
 }
 

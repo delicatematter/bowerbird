@@ -82,20 +82,29 @@ pub fn list(connection: &Connection, title_id: &TitleId) -> Result<Vec<TitleTag>
 }
 
 /// Sets the Tag's origin to `added` or `removed`, whatever it was: a person's word outlasts
-/// every refresh.
+/// every refresh. True when that changed whether the Title shows the Tag, so a Classifier
+/// Tag added again, or one it never had removed, is no change.
 pub fn set(
     connection: &Connection,
     title_id: &TitleId,
     tag: &Tag,
     origin: TagOrigin,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     exists(connection, title_id)?;
+    let visible = |origin: Option<&str>| origin.is_some_and(|o| o != TagOrigin::Removed.as_str());
+    let before: Option<String> = connection
+        .query_row(
+            "SELECT origin FROM title_tag WHERE title_id = ?1 AND tag = ?2",
+            (title_id, tag.as_str()),
+            |row| row.get(0),
+        )
+        .optional()?;
     connection.execute(
         "INSERT INTO title_tag (title_id, tag, origin) VALUES (?1, ?2, ?3)
          ON CONFLICT (title_id, tag) DO UPDATE SET origin = excluded.origin",
         (title_id, tag.as_str(), origin.as_str()),
     )?;
-    Ok(())
+    Ok(visible(before.as_deref()) != visible(Some(origin.as_str())))
 }
 
 fn exists(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {

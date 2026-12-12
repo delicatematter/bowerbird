@@ -1,0 +1,69 @@
+//! Every operation that changes state says how other windows and Sinks hear of it: the
+//! Event it logs, the Nudge it sends, or why neither. A new one fails here until listed.
+
+use std::collections::BTreeMap;
+
+use bowerbird_settings::Settings;
+
+const WRITES: &[(&str, &str)] = &[
+    ("want_add", "event want_added"),
+    ("want_rescope", "event want_rescoped"),
+    ("want_set", "event want_changed"),
+    ("want_cancel", "event want_cancelled"),
+    (
+        "want_match",
+        "event want_matched, or want_changed when it needs a pick",
+    ),
+    ("want_search", "nudge job, per Job started"),
+    ("title_set", "event title_changed"),
+    ("title_remove", "event title_removed"),
+    (
+        "title_refresh",
+        "nudge title; event want_added when a followed show gets a Want",
+    ),
+    ("tag_add", "event tag_added"),
+    ("tag_remove", "event tag_removed"),
+    ("refusal_clear", "event refusal_cleared"),
+    ("warning_answer", "event warning_answered"),
+    ("library_scan", "event library_scanned"),
+    ("config_apply", "event config_applied"),
+    (
+        "place_file",
+        "none: a local disk check, outside the Library",
+    ),
+    ("cache_clear", "none: no page shows the cache"),
+    ("user_add", "none: no page lists Users"),
+    ("user_set", "none: no page lists Users"),
+    ("user_remove", "none: no page lists Users"),
+    // Activity is shared by every User; a Token is its owner's business.
+    ("token_add", "none: only its owner's Account page shows it"),
+    (
+        "token_remove",
+        "none: only its owner's Account page shows it",
+    ),
+];
+
+#[test]
+fn every_write_is_heard() {
+    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let listed: BTreeMap<&str, &str> = WRITES.iter().copied().collect();
+    let writes: Vec<&str> = app
+        .registry
+        .iter()
+        .filter(|spec| !spec.read_only)
+        .map(|spec| spec.name)
+        .collect();
+    let unlisted: Vec<&&str> = writes
+        .iter()
+        .filter(|name| !listed.contains_key(*name))
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "say in WRITES how other windows hear of these: {unlisted:?}"
+    );
+    let stale: Vec<&&str> = listed
+        .keys()
+        .filter(|name| !writes.contains(name))
+        .collect();
+    assert!(stale.is_empty(), "no longer write operations: {stale:?}");
+}

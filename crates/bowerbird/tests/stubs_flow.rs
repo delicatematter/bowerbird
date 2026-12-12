@@ -550,6 +550,37 @@ async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_ro
         .call("placement_explain", json!({"title_id": standup["id"]}))
         .await;
     assert_eq!(explained["choice"]["root_id"], "standup", "{explained:#}");
+
+    // Other windows hear of it. Only a change to the Tags a Title shows is logged: removing
+    // it again, removing one it never had, or adding a Classifier one is quiet.
+    for (operation, title, tag) in [
+        ("tag_remove", standup, "standup"),
+        ("tag_remove", standup, "western"),
+        ("tag_add", drama, "drama"),
+        ("tag_add", standup, "standup"),
+        ("tag_add", standup, "standup"),
+    ] {
+        let input = json!({"title_id": title["id"], "tag": tag});
+        bowerbird.call(operation, input).await;
+    }
+    let logged = |name| {
+        let bowerbird = &bowerbird;
+        async move {
+            let events = bowerbird
+                .call("event_list", json!({"name": name, "limit": 10}))
+                .await;
+            events["events"].as_array().unwrap().clone()
+        }
+    };
+    let events = logged("tag_removed").await;
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0]["tag"], "standup");
+    assert_eq!(events[0]["title"]["id"], standup["id"]);
+    assert!(events[0]["by"].as_str().unwrap().starts_with("user_"));
+    let events = logged("tag_added").await;
+    assert_eq!(events.len(), 1, "{events:#?}");
+    assert_eq!(events[0]["tag"], "standup");
+    assert_eq!(events[0]["title"]["id"], standup["id"]);
 }
 
 /// Invariant 19: an agent adds an Indexer, changes a Profile's Tiers and the Placement script

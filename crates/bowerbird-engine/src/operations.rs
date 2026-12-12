@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::{JobId, PartId, RefusalId, TitleId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Part, PartNumber, Registry,
-    RegistryError, Title,
+    CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Part, PartNumber,
+    Registry, RegistryError, Title,
 };
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -44,6 +44,7 @@ pub fn register(
         })?
         .register(RefusalClear {
             store: store.clone(),
+            bus: engine.inner.bus.clone(),
         })?
         .register(TitleRemove {
             engine: engine.clone(),
@@ -128,12 +129,13 @@ pub struct RefusalClearInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RefusalClearOutput {
-    pub cleared: usize,
+    pub cleared: u32,
     pub part: Part,
 }
 
 pub struct RefusalClear {
     store: Store,
+    bus: EventBus,
 }
 
 impl Operation for RefusalClear {
@@ -146,18 +148,18 @@ impl Operation for RefusalClear {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: RefusalClearInput,
     ) -> Result<RefusalClearOutput, OperationError> {
-        let output = self
+        let by = context.caller.to_string();
+        let (cleared, part, logged) = self
             .store
-            .call(move |c| {
-                let cleared = refusal::clear(c, &input.part_id, input.refusal_id.as_ref())?;
-                let part = want::part(c, &input.part_id)?;
-                Ok(RefusalClearOutput { cleared, part })
-            })
+            .call(move |c| refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), by))
             .await?;
-        Ok(output)
+        if let Some(logged) = logged {
+            self.bus.publish(logged);
+        }
+        Ok(RefusalClearOutput { cleared, part })
     }
 }
 
