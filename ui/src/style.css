@@ -135,7 +135,7 @@ button:focus-visible {
 }
 
 main {
-  max-width: 76rem;
+  max-width: 120rem;
   margin: 0 auto;
   padding: 1.5rem;
 }
@@ -507,6 +507,11 @@ td {
 
 tr:last-child td {
   border-bottom: none;
+}
+
+td button,
+td time {
+  white-space: nowrap;
 }
 
 .list {
