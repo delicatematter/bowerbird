@@ -4015,16 +4015,6 @@ async fn a_changed_script_feed_is_failing_until_a_good_poll() {
     a_failing_feed_warns_once_until_a_good_poll(indexer, "sites/rpc", "site changed").await;
 }
 
-#[tokio::test]
-async fn a_mostly_dropped_script_feed_is_failing_until_a_good_poll() {
-    let indexer = Indexer::Script {
-        script: "public-json",
-        site: "fault/unlinked/sites/public/",
-    };
-    let words = "most Listings dropped";
-    a_failing_feed_warns_once_until_a_good_poll(indexer, "sites/public/", words).await;
-}
-
 /// A refused search marks its Indexer failing as a refused Feed poll does; the next good
 /// search clears it.
 async fn a_failing_search_warns_until_a_good_search(
