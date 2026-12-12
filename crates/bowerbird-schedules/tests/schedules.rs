@@ -131,6 +131,8 @@ impl Harness {
 #[tokio::test]
 async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
     let h = harness();
+    // Seed before reading the clock: a built-in seeded a second after `now` is not due at `now`.
+    h.schedules.list().await.unwrap();
     let now = date::now_seconds();
     h.schedules.run_due_at(now).await.unwrap();
     assert!(
