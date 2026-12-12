@@ -59,7 +59,7 @@ A change that moves one of these behaviours updates its row.
 | 6.2 | | `an_episode_is_out_the_day_after_it_airs` | the day added dropped |
 | 6.3 | | `shows_refresh_once_per_interval_never_refreshed_first` | |
 | 6.4 | | `a_followed_show_gets_a_want_for_a_new_episode`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones` | |
-| 7.1 | | `a_part_needs_help_after_max_failures_in_a_row` | needs help at once |
+| 7.1 | `refusal::untried`, `refusal_clear { keep }` | `a_part_needs_help_after_max_failures_in_a_row`; `a_part_that_stops_with_releases_left_says_so_and_tries_them_when_asked` (`stubs_flow.rs`) | needs help at once |
 | 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time` | |
 | 7.3 | | `nothing_acceptable_sends_the_part_back_to_missing` | |
 | 7.4 | | rate limiter tests; `an_indexer_answering_429_is_left_alone_for_its_retry_after`; `a_restart_resumes_a_download` | also invariant 4 |
