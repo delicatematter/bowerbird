@@ -59,6 +59,9 @@ pub enum Event {
         answer: WarningAnswer,
     },
     ConfigApplied {
+        /// The Caller who applied it, as `Caller` displays; empty on rows logged before it.
+        #[serde(default)]
+        by: String,
         changes: Vec<ConfigChange>,
     },
     /// Decide chose the Release a Job grabs; not in shadow mode.
@@ -214,5 +217,12 @@ mod tests {
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
+    }
+
+    #[test]
+    fn config_applied_logged_without_by_still_reads() {
+        let event: Event =
+            serde_json::from_str(r#"{"name":"config_applied","changes":[]}"#).unwrap();
+        assert!(matches!(event, Event::ConfigApplied { by, .. } if by.is_empty()));
     }
 }

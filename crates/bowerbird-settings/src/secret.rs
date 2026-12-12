@@ -7,6 +7,10 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// Why a secret given as its value, or in any shape but a reference, is refused. The
+/// value itself is never quoted back.
+pub const SECRET_VALUE_REFUSED: &str = "a secret is never given as its value: put it in an environment variable or a file on the host, then name it here as {env: NAME} or {file: PATH}";
+
 /// Where a secret lives. Settings hold only this, never the value itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -67,7 +71,7 @@ impl<'de> Deserialize<'de> for Secret {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         // serde's error would quote the input, and a mistaken plain string is the secret itself.
         let reference = SecretRef::deserialize(deserializer)
-            .map_err(|_| D::Error::custom("expected {env: NAME} or {file: PATH}"))?;
+            .map_err(|_| D::Error::custom(SECRET_VALUE_REFUSED))?;
         Self::resolve(reference).map_err(D::Error::custom)
     }
 }

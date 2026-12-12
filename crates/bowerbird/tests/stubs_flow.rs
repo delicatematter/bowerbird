@@ -167,6 +167,18 @@ placement_script: |
         body
     }
 
+    /// Previews `changes` with config_plan, then applies them with its base, as an agent
+    /// does.
+    async fn config_apply(&self, changes: Value) -> Value {
+        let plan = self.call("config_plan", json!({"changes": changes})).await;
+        assert_eq!(plan["errors"], json!([]), "{plan:#}");
+        self.call(
+            "config_apply",
+            json!({"changes": changes, "base": plan["base"]}),
+        )
+        .await
+    }
+
     /// The `want_fulfilled` Event of the Want: `want` as it went and the `parts` it got.
     /// A fulfilled Want is gone; only the event log still has it.
     async fn placed(&self, want_id: &Value) -> Value {
@@ -285,8 +297,7 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
         json!({ "tiers": profile["tiers"] })
     };
     let apply = |profile: Value| {
-        let changes = json!({"changes": [{"kind": "profile", "id": "mine", "item": profile}]});
-        bowerbird.call("config_apply", changes)
+        bowerbird.config_apply(json!([{"kind": "profile", "id": "mine", "item": profile}]))
     };
     apply(builtin("1080p")).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
@@ -392,6 +403,96 @@ async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_ro
         .call("placement_explain", json!({"title_id": standup["id"]}))
         .await;
     assert_eq!(explained["choice"]["root_id"], "standup", "{explained:#}");
+}
+
+/// Invariant 19: an agent adds an Indexer, changes a Profile's Tiers and the Placement script
+/// through operations alone; the files follow and the running process uses them at once.
+#[tokio::test]
+async fn an_agent_changes_config_through_operations_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    // Provisioned on the host by its operator, as every secret is (#203).
+    let key = dir.path().join("indexer_key");
+    std::fs::write(&key, "hunter2\n").unwrap();
+    let stubs = bowerbird
+        .call("config_get", json!({"kind": "indexer", "id": "stubs"}))
+        .await;
+    let url = &stubs["item"]["url"];
+
+    let plain = json!([{"kind": "indexer", "id": "added",
+                        "item": {"url": url, "api_key": "hunter2", "feed": false}}]);
+    let plan = bowerbird
+        .call("config_plan", json!({"changes": plain}))
+        .await;
+    assert_eq!(plan["errors"][0]["field"], "api_key", "{plan:#}");
+    assert!(!plan.to_string().contains("hunter2"), "{plan:#}");
+
+    bowerbird
+        .config_apply(json!([{"kind": "indexer", "id": "added",
+                              "item": {"url": url, "api_key": {"file": key}, "feed": false}}]))
+        .await;
+    let written = std::fs::read_to_string(dir.path().join("config/indexers/added.yaml")).unwrap();
+    assert!(!written.contains("hunter2"), "{written}");
+    let searched = bowerbird
+        .call(
+            "indexer_test",
+            json!({"indexer_id": "added", "query": {"kind": "film", "name": "Dune", "year": 2021,
+                   "ids": {"tmdb_id": null, "imdb_id": null, "tvdb_id": null}}}),
+        )
+        .await;
+    assert!(
+        !searched["releases"].as_array().unwrap().is_empty(),
+        "{searched:#}"
+    );
+
+    let listed = bowerbird.call("profile_list", json!({})).await;
+    let tiers = |id: &str| {
+        let profiles = listed["profiles"].as_array().unwrap();
+        profiles.iter().find(|p| p["id"] == id).unwrap()["tiers"].clone()
+    };
+    let profile = |id: &str| json!([{"kind": "profile", "id": "hd", "item": {"tiers": tiers(id)}}]);
+    bowerbird.config_apply(profile("1080p")).await;
+    let applied = bowerbird.config_apply(profile("4k-preferred")).await;
+    assert_eq!(applied["changes"][0]["action"], "update", "{applied:#}");
+    let now = bowerbird.call("profile_list", json!({})).await;
+    let hd = now["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "hd");
+    assert_eq!(hd.unwrap()["tiers"], tiers("4k-preferred"));
+    let written = std::fs::read_to_string(dir.path().join("config/profiles/hd.yaml")).unwrap();
+    assert!(written.contains("tiers:"), "{written}");
+
+    let library = bowerbird
+        .call("config_get", json!({"kind": "library", "id": "library"}))
+        .await;
+    let mut item = library["item"].clone();
+    item["placement_script"] = json!("\"standup\"\n");
+    let changes = json!([{"kind": "library", "id": "library", "item": item}]);
+    let plan = bowerbird
+        .call("config_plan", json!({"changes": changes}))
+        .await;
+    let shown = plan["changes"][0]["diff"].as_str().unwrap();
+    assert!(shown.contains("+  \"standup\""), "{shown}");
+    bowerbird.config_apply(changes).await;
+    let add = json!({"kind": "film", "name": "The Godfather", "year": 1972, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert!(
+        bowerbird.dir.join("standup").join(&files[0]).is_file(),
+        "{files:?}"
+    );
+
+    let events = bowerbird
+        .call("event_list", json!({"name": "config_applied", "limit": 10}))
+        .await;
+    assert_eq!(events["events"].as_array().unwrap().len(), 4, "{events:#}");
+    assert_eq!(events["events"][0]["by"], "anonymous", "{events:#}");
+    let shown = bowerbird.call("config_list", json!({})).await;
+    assert!(!shown.to_string().contains("hunter2"), "{shown:#}");
+    assert!(!events.to_string().contains("hunter2"), "{events:#}");
 }
 
 #[tokio::test]

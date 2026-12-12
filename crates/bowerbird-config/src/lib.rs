@@ -8,9 +8,11 @@ mod config;
 mod config_settings;
 mod diff;
 mod operations;
+mod text_diff;
 
 pub use config::{
-    Applied, Change, Config, ConfigError, Item, ItemError, KindReceiver, Plan, PlannedChange,
+    Applied, Change, Config, ConfigError, Item, ItemError, KindItems, KindReceiver, Plan,
+    PlannedChange,
 };
 pub use config_settings::ConfigSettings;
 pub use diff::FieldDiff;

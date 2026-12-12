@@ -32,6 +32,18 @@ pub enum Caller {
     User(UserId),
 }
 
+/// How an Event names who caused it: `local`, `anonymous`, `webhook <name>` or a user id.
+impl fmt::Display for Caller {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local => f.write_str("local"),
+            Self::Anonymous => f.write_str("anonymous"),
+            Self::Webhook { name } => write!(f, "webhook {name}"),
+            Self::User(id) => write!(f, "{id}"),
+        }
+    }
+}
+
 /// Per-call input that is not the operation's arguments. Long-lived handles (store,
 /// clients) live in the operation value itself, set when it is registered.
 #[derive(Debug, Clone)]

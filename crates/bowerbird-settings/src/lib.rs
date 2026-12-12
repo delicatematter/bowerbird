@@ -9,5 +9,5 @@ mod settings;
 
 pub use operations::register;
 pub use paths_settings::PathsSettings;
-pub use secret::{Secret, SecretRef};
+pub use secret::{SECRET_VALUE_REFUSED, Secret, SecretRef};
 pub use settings::{DEFAULT_FILE, Effective, Origin, Settings, SettingsError, SettingsSection};

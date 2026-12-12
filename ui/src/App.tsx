@@ -4,6 +4,7 @@ import { call } from "./api";
 import { Empty, useChanged } from "./common";
 import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
+import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
 import { TitlePage } from "./pages/TitlePage";
 import { Wants } from "./pages/Wants";
@@ -30,6 +31,9 @@ export function App() {
           <HelpBadge path={path} />
           <Link to="/activity" className={path === "/activity" ? "on" : undefined}>
             Activity
+          </Link>
+          <Link to="/config" className={path === "/config" ? "on" : undefined}>
+            Config
           </Link>
         </nav>
         <Link to="/add" className="add-want">
@@ -71,6 +75,7 @@ function Page({ path, query }: { path: string; query: URLSearchParams }) {
   if (path === "/wants") return <Wants state={query.get("state")} />;
   if (path === "/add") return <AddWant />;
   if (path === "/activity") return <Activity />;
+  if (path === "/config") return <Config />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
   return (

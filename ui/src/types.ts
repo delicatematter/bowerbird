@@ -244,6 +244,8 @@ export type Item = {
   id: ConfigItemId;
   /** Absent when the file is not valid YAML. */
   item: unknown;
+  /** The file as written. Absent when it holds a secret's value instead of a reference. */
+  text: string | null;
 };
 
 /** A validation error with the item it belongs to. */
@@ -307,6 +309,14 @@ export type JobSummary = {
 
 export type Kind = "film" | "series" | "daily_show" | "anime";
 
+/** A Config kind and every item in its folder. */
+export type KindItems = {
+  /** Under the config directory: `indexers`. */
+  folder: string;
+  items: Item[];
+  kind: string;
+};
+
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
 
@@ -355,6 +365,8 @@ export type LoggedEvent = {
   name: "warning_answered";
   warning: Warning;
 } | {
+  /** The Caller who applied it, as `Caller` displays; empty on rows logged before it. */
+  by: string;
   changes: ConfigChange[];
   name: "config_applied";
 } | {
@@ -535,9 +547,16 @@ export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
 
 export type PlannedChange = {
   action: ConfigAction;
+  /**
+   * The file as a line diff: `-` removed, `+` added, a space for context, `@@` for
+   * unchanged lines left out. Empty when a secret's value would show in it.
+   */
+  diff: string;
   fields: FieldDiff[];
   id: ConfigItemId;
   kind: string;
+  /** What the rewrite loses, such as comments in a hand-written file. */
+  warnings: string[];
 };
 
 /**
@@ -1058,13 +1077,20 @@ export type ConfigGetOutput = {
   id: ConfigItemId;
   /** Absent when the file is not valid YAML. */
   item: unknown;
+  /** The file as written. Absent when it holds a secret's value instead of a reference. */
+  text: string | null;
 };
 
 export type ConfigListOutput = {
-  items: Item[];
+  kinds: KindItems[];
 };
 
 export type ConfigPlanOutput = {
+  /**
+   * The files this plan read, hashed. config_apply takes it back and refuses the
+   * change if any of them changed since.
+   */
+  base: string;
   changes: PlannedChange[];
   /** Apply refuses the plan while any are left. */
   errors: ItemError[];
@@ -1505,6 +1531,9 @@ export type CacheClearInput = {
 export type CacheStatsInput = Record<string, never>;
 
 export type ConfigApplyInput = {
+  /** The plan's `base`: the apply is refused if any file it read has changed since. */
+  base: string;
+  /** The changes config_plan was given. */
   changes: Change[];
 };
 
@@ -1514,7 +1543,8 @@ export type ConfigGetInput = {
 };
 
 export type ConfigListInput = {
-  kind: string;
+  /** Leave out for every kind. */
+  kind?: string | null;
 };
 
 export type ConfigPlanInput = {

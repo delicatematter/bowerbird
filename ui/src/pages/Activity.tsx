@@ -262,7 +262,12 @@ function describe(event: LoggedEvent) {
         </>
       );
     case "config_applied":
-      return <>Config changed</>;
+      return (
+        <>
+          {event.by || "someone"} changed Config:{" "}
+          {event.changes.map((change) => `${change.action} ${change.kind} ${change.id}`).join(", ")}
+        </>
+      );
     case "feed_gap":
       return (
         <>

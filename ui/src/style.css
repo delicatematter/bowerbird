@@ -911,3 +911,28 @@ h3 {
 .gave-up {
   margin: 0 1rem 0.7rem 1.5rem;
 }
+
+.config-text {
+  margin: 0.6rem 0 0;
+  padding: 0.6rem 0.8rem;
+  overflow-x: auto;
+  background: var(--bg);
+  border-radius: var(--radius);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+.config-errors {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--trouble);
+}
+
+.config-origins {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+
+.panel-head .pill {
+  margin-left: 0.5rem;
+}

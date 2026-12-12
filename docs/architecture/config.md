@@ -24,8 +24,24 @@
 ### Apply is atomic per file, inside the store's call
 **Chose:** plan, write each file by rename, and append `config_applied` in one store transaction while holding the store's connection.
 **Over:** a staging directory swapped in whole.
-**Because:** applies run one at a time, so the plan cannot go stale before the write. A failure partway leaves earlier files written and no Event; receivers still get what was written, and the next plan shows what remains.
+**Because:** applies run one at a time, so the plan cannot go stale between its check and the write. A failure partway leaves earlier files written and no Event; receivers still get what was written, and the next plan shows what remains.
 **Revisit if:** applies across many files fail partway in practice.
+
+### Apply takes the plan's base back
+**Chose:** `config_plan` returns `base`, a SHA-256 of the files it read (absent ones included); `config_apply` takes the changes and that base, plans again and refuses with `conflict` if the base differs.
+**Over:** a stored plan applied by id; a hash of the whole config directory.
+**Because:** nothing to keep or expire, and it survives a restart. Hashing only the touched files means a change to an unrelated item does not refuse the plan, even one a `kind_validated` check reads (a Root a Library names); apply validates again, so that check still holds.
+
+### Bowerbird rewrites the whole file and keeps only its leading comments
+**Chose:** render the item as YAML (keys sorted, multi-line strings as `|` blocks), keep the comment block a file starts with, and warn in the plan when an update drops other comments.
+**Over:** a comment-preserving YAML editor.
+**Because:** no maintained pure-Rust YAML library edits a document in place. Sorted keys make every rewrite the same, so a git diff shows only what changed. A header is where people put comments, and keeping it costs a few lines.
+**Revisit if:** operators keep comments beside fields and lose them often.
+
+### A refused secret's value is withheld everywhere
+**Chose:** Config finds a kind's secret keys from its schema (properties whose schema is `SecretRef`) and, at any depth and case-blind, replaces each value under one that is not a reference, in `item` and the field diff, and leaves out the file's `text` and line diff. A file that does not parse loses its `text` and the quoted lines of its error when any line is keyed by a secret key.
+**Over:** withholding at the fields where `Secret` refused with `SECRET_VALUE_REFUSED`.
+**Because:** parsing stops at the first error, so an unknown key that sorts first hid the refusal and the value was shown. A key name shared with a non-secret field is withheld too; that only hides a value that was safe to show.
 
 ### Disk is the truth; receivers refresh on apply
 **Chose:** plan, list and get read the files every time; receivers get new items only after an apply or a restart.
