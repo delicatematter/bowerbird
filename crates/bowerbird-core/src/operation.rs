@@ -31,12 +31,10 @@ pub enum Caller {
     User(UserId),
     /// Signed in through one of the User's Tokens: an agent, named by the Token.
     Token { user: UserId, token: TokenId },
-    /// The Token of `auth.seed` when it names no User: tests and scripts before setup.
-    Seed,
 }
 
-/// How an Event names who caused it: `local`, `webhook <name>`, a user or Token id, or
-/// `seed`. `event_list`'s `callers` gives each id a name.
+/// How an Event names who caused it: `local`, `webhook <name>`, or a user or Token id.
+/// `event_list`'s `callers` gives each id a name.
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -44,7 +42,6 @@ impl fmt::Display for Caller {
             Self::Webhook { name } => write!(f, "webhook {name}"),
             Self::User(id) => write!(f, "{id}"),
             Self::Token { token, .. } => write!(f, "{token}"),
-            Self::Seed => f.write_str("seed"),
         }
     }
 }
@@ -54,7 +51,7 @@ impl Caller {
     pub fn user_id(&self) -> Option<&UserId> {
         match self {
             Self::User(user) | Self::Token { user, .. } => Some(user),
-            Self::Local | Self::Webhook { .. } | Self::Seed => None,
+            Self::Local | Self::Webhook { .. } => None,
         }
     }
 }

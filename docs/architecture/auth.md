@@ -13,7 +13,7 @@
 **Revisit if:** a proxy's identity should become the Caller.
 
 ### First run is the one anonymous write
-**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again whenever no user is left, after a wipe or removing the last one. The seed Token has full rights, user and Token management included.
+**Chose:** while no user exists, every UI address is the setup page, and `POST /auth/setup` (email and password; the display name defaults to the email's local part) creates the first user and signs them in. It is the only anonymous write besides sign-in, and refuses once any user exists. Setup shows again whenever no user is left, after a wipe or removing the last one.
 **Over:** a one-time code printed to the log, or refusing a non-loopback address until a user exists.
 **Because:** the project asked for the simple path (#351) and the service is not exposed to the internet. Invariant 3 still holds for everything else: every operation, the Live stream and MCP refuse anonymous calls while setup shows. `serve` warns when it starts that way off loopback.
 **Revisit if:** an instance is reachable by people the operator does not trust.
@@ -53,13 +53,6 @@
 **Over:** Argon2 for Tokens too.
 **Because:** a slow hash defends guessable secrets; a random 256-bit value is not guessable, and verifying runs on every request.
 
-### Test setups seed from settings
-**Chose:** `auth.seed` makes sure of a user, their password and a Token named `seed` at every `serve` start, with the values as `{env}` or `{file}` references. Without `email` the Token belongs to nobody: it is held in memory, calls as `Caller::Seed`, and setup still shows.
-**Over:** a CLI step before `serve`, or `token_add` taking a chosen value; for the Token alone, a hidden user to own it.
-**Because:** the playground image has no shell to run a step in, and its Token must be a known test value. A reference keeps settings free of secrets, and no operation ever accepts a Token's value. A hidden user would end setup, which the playground must show.
-**Revisit if:** a test needs more than one seeded user.
-**Since:** the playground is gone (#436) and nothing uses `auth.seed`; #453 removes it.
-
 ### OIDC by hand, ID token unsigned
 **Chose:** our own authorization code flow with PKCE (`oidc.rs`). We read the ID token's claims without checking its signature, then check issuer, audience, `azp`, expiry and nonce. The issuer must be https unless it is on loopback.
 **Over:** the `openidconnect` crate.
@@ -96,9 +89,9 @@
 **Revisit if:** something other than Bowerbird must verify a Session.
 
 ### The signing key is a file beside the database
-**Chose:** `<database>-session.key`, 32 random bytes, made at the first `serve` start by a create-new open with mode 600 and read at every start. A wrong size or an unreadable file stops the start. No setting names it; only `serve` loads it.
-**Over:** a key in settings, or one made at every start.
-**Because:** a restart must keep everyone signed in, and the file goes wherever the database goes. Deleting it signs everyone out.
+**Chose:** `<database>-session.key`, 32 random bytes, made at the first `serve` start and read at every start. It is written whole, mode 600, under a temporary name and hard-linked into place, which fails if the key exists: a crash leaves no short file, and of two starts at once one key wins. A wrong size or an unreadable file stops the start. No setting names it; only `serve` loads it.
+**Over:** a key in settings, or one made at every start; a no-replace rename, which some filesystems lack.
+**Because:** a restart must keep everyone signed in, and the file goes wherever the database goes. Deleting it signs everyone out. A link works wherever the Placer places (it falls back to one); a data folder without hard links, such as SMB or exFAT, fails the first start, and SQLite is unsafe there anyway.
 **Revisit if:** two instances must accept each other's Sessions.
 
 ### Revocation is a query on every request

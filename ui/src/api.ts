@@ -41,11 +41,14 @@ export function authorization(): Record<string, string> {
   return value ? { authorization: `Bearer ${value}` } : {};
 }
 
+/** A 401: forget the Session and show sign-in. */
+export function sessionEnded() {
+  forgetSession();
+  window.dispatchEvent(new Event(SIGNED_OUT));
+}
+
 async function parse<T>(response: Response): Promise<T> {
-  if (response.status === 401) {
-    forgetSession();
-    window.dispatchEvent(new Event(SIGNED_OUT));
-  }
+  if (response.status === 401) sessionEnded();
   if (!response.ok) {
     // An error body may not be JSON (an empty 404, a proxy page).
     const body = await response.json().catch(() => undefined);

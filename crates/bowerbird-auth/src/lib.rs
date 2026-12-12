@@ -15,7 +15,7 @@ mod user;
 mod value;
 
 pub use auth::{Auth, AuthError, Credential, MIGRATIONS};
-pub use auth_settings::{AuthSettings, OidcSettings, SeedSettings};
+pub use auth_settings::{AuthSettings, OidcSettings};
 pub use bowerbird_core::id::TokenId;
 pub use caller_names::names as caller_names;
 pub use operations::register;

@@ -538,6 +538,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn two_starts_at_once_make_one_key() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let first = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
+            let second = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
+            let (a, b) = tokio::join!(first.load_key(), second.load_key());
+            a.unwrap();
+            b.unwrap();
+            let input = json!({"email": ADA, "password": "correct horse"});
+            let session = send(&app(&first), "POST", SETUP_PATH, None, Some(input))
+                .await
+                .session();
+            assert_eq!(status(&app(&second), &session).await, StatusCode::OK);
+            let other = sign_in(&app(&second)).await;
+            assert_eq!(status(&app(&first), &other).await, StatusCode::OK);
+            let files: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name.to_string_lossy().contains("session.key"))
+                .collect();
+            assert_eq!(files.len(), 1, "{files:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_key_file_of_the_wrong_size_stops_the_start() {
         let dir = tempfile::tempdir().unwrap();
         let auth = Auth::new(AuthSettings::default(), store(&dir)).unwrap();

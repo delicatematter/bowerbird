@@ -3,9 +3,10 @@
 use std::fmt;
 use std::io::{ErrorKind, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bowerbird_core::confined;
 use bowerbird_core::id::{SessionId, UserId};
 use bowerbird_store::StoreError;
 use hmac::{Hmac, KeyInit as _, Mac as _};
@@ -13,7 +14,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
-use crate::value::{base64url, from_base64url};
+use crate::value::{base64url, from_base64url, random};
 
 /// `{"alg":"HS256","typ":"JWT"}`, the only header minted or accepted: a token never chooses
 /// how it is checked.
@@ -40,33 +41,51 @@ pub enum KeyError {
 }
 
 impl SigningKey {
-    /// Reads the key at `path`, or makes it there, mode 600. Create-new: of two processes,
-    /// only one makes it.
+    /// Reads the key at `path`, or makes it there, mode 600. Written whole under a
+    /// temporary name and linked into place only if `path` is free: a crash leaves no short
+    /// file, and of two processes starting at once both read the one key that won.
     pub fn load_or_create(path: &Path) -> Result<Self, KeyError> {
         let named = |error| KeyError::Io(path.display().to_string(), error);
-        match std::fs::OpenOptions::new()
+        match Self::from_file(path) {
+            Err(KeyError::Io(_, error)) if error.kind() == ErrorKind::NotFound => {}
+            read => return read,
+        }
+        let folder = match path.parent() {
+            Some(folder) if !folder.as_os_str().is_empty() => folder,
+            _ => Path::new("."),
+        };
+        let mut temporary = path.as_os_str().to_owned();
+        temporary.push(format!(".{}.tmp", random(8)?));
+        let temporary = PathBuf::from(temporary);
+        let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(path)
-        {
-            Ok(mut file) => {
-                let mut key = [0; KEY_BYTES];
-                getrandom::fill(&mut key)?;
-                file.write_all(&key).map_err(named)?;
-                file.sync_all().map_err(named)?;
-                Ok(Self(key))
-            }
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                let bytes = std::fs::read(path).map_err(named)?;
-                let found = bytes.len();
-                let key = bytes
-                    .try_into()
-                    .map_err(|_| KeyError::Size(path.display().to_string(), found))?;
-                Ok(Self(key))
-            }
+            .open(&temporary)
+            .map_err(named)?;
+        let mut key = [0; KEY_BYTES];
+        getrandom::fill(&mut key)?;
+        let written = file
+            .write_all(&key)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| confined::link_new(folder, &temporary, path));
+        // A failed remove leaves a file nothing reads.
+        let _ = confined::remove_file(folder, &temporary);
+        match written {
+            Ok(()) => Ok(Self(key)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Self::from_file(path),
             Err(error) => Err(named(error)),
         }
+    }
+
+    fn from_file(path: &Path) -> Result<Self, KeyError> {
+        let bytes =
+            std::fs::read(path).map_err(|error| KeyError::Io(path.display().to_string(), error))?;
+        let found = bytes.len();
+        let key = bytes
+            .try_into()
+            .map_err(|_| KeyError::Size(path.display().to_string(), found))?;
+        Ok(Self(key))
     }
 
     #[allow(

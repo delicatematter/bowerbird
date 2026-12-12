@@ -46,21 +46,6 @@ pub fn add(
     Ok(connection.query_row(&format!("{SELECT} WHERE token.id = ?1"), [id], read)?)
 }
 
-/// Gives the user's Token named `name` this value, adding it if missing.
-pub fn put(
-    connection: &Connection,
-    user_id: &UserId,
-    name: &str,
-    value: &ValueHash,
-) -> Result<(), StoreError> {
-    connection.execute(
-        "INSERT INTO token (id, user_id, name, value_hash) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (user_id, name) DO UPDATE SET value_hash = excluded.value_hash",
-        (TokenId::generate(), user_id, name, value.as_str()),
-    )?;
-    Ok(())
-}
-
 /// Every user's Tokens when `user_id` is `None`.
 pub fn list(connection: &Connection, user_id: Option<&UserId>) -> Result<Vec<Token>, StoreError> {
     let mut statement = connection.prepare(&format!(

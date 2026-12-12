@@ -10,7 +10,7 @@ A change that moves one of these behaviours updates its row.
 |---|---|---|---|
 | 1 One Library | `Library::of` (`bowerbird-core/src/library.rs`) reads the one item `library`; `Library::refuse_id` refuses any other at load and plan | `a_library_under_another_id_is_refused_at_plan_and_load` | another id accepted |
 | 2 Everything has an id | `id::check` (`bowerbird-core/src/id.rs`); `ReleaseId::of` | `parse_refuses_another_entity_or_a_bad_body`; `release_id_is_deterministic`; `no_operation_carries_an_integer_id` | body length unchecked |
-| 3 Nobody is anonymous | `routes::authenticate` (`bowerbird-auth`) | `no_operation_is_reachable_without_signing_in`; `anonymous_paths_are_fixed`; `setup_first_then_sign_in`; `forged_expired_and_revoked_sessions_get_the_same_answer`; a Session across a restart, sign-out and a new password: #463 | no credential after setup let through |
+| 3 Nobody is anonymous | `routes::authenticate` (`bowerbird-auth`) | `no_operation_is_reachable_without_signing_in`; `anonymous_paths_are_fixed`; `setup_first_then_sign_in`; `forged_expired_and_revoked_sessions_get_the_same_answer`; `a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password` | no credential after setup let through |
 | 4 Every indexer call is rate limited | `HttpClient::send_limited` (`bowerbird-http`), `RateLimiter` | `a_hundred_searches_at_once_leave_at_the_configured_rate`; `a_pause_is_honoured_until_it_ends_and_spares_other_services`; `a_restart_mid_burst_grants_no_fresh_burst`; `a_spent_daily_quota_waits_for_the_next_day_across_a_restart` | `wait_turn` skipped; the Store not kept (`keep_rate_limits`). Partly: on the limiter alone; a 429 reaching the pause through a real Indexer is checked on a local run (#456) |
 
 ## #159

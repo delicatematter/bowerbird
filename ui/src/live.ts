@@ -2,7 +2,7 @@
 // listen through `useLoad`; nothing here knows a page. The connection itself is shared by
 // every tab (live-hub.ts).
 import { useEffect, useState } from "react";
-import { sessionValue } from "./api";
+import { SESSION_KEY, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import type { DownloadProgress, LoggedEvent } from "./types";
 
@@ -38,6 +38,11 @@ function receive(message: HubMessage) {
     emit(message.change);
     return;
   }
+  if (message.kind === "sessionRefused") {
+    // Not when another tab has signed in since.
+    if (sessionValue() === message.session) sessionEnded();
+    return;
+  }
   downSince = message.since;
   notifyStatus();
 }
@@ -60,11 +65,11 @@ function hubPort(): (message: TabMessage) => void {
   const hub = new Hub();
   let leave: (() => void) | undefined;
   return (message) => {
-    if (message !== "stop") leave ??= hub.join(receive, message.start);
-    else {
+    if (message === "stop") {
       leave?.();
       leave = undefined;
-    }
+    } else if (leave) hub.follow(message.start);
+    else leave = hub.join(receive, message.start);
   };
 }
 
@@ -85,15 +90,22 @@ function onPageShow(event: PageTransitionEvent) {
   emit({ kind: "reload" });
 }
 
+// Another tab signed in: the stream follows its Session. A sign-out unmounts the Shell instead.
+function onStorage(event: StorageEvent) {
+  if ((event.key === SESSION_KEY || event.key === null) && sessionValue()) port?.(start());
+}
+
 /** Joins the stream for a signed-in Shell; the returned function leaves it. */
 export function startLive(): () => void {
   port ??= hubPort();
   port(start());
   window.addEventListener("pagehide", onPageHide);
   window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener("pagehide", onPageHide);
     window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("storage", onStorage);
     port?.("stop");
     downSince = null;
     notifyStatus();

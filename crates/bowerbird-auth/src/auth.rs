@@ -3,16 +3,15 @@ use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::id::UserId;
 use bowerbird_core::{Caller, ErrorKind, OperationError};
-use bowerbird_settings::Secret;
 use bowerbird_store::{Store, StoreError};
 use tokio::sync::Semaphore;
 use url::Url;
 
-use crate::auth_settings::{AuthSettings, SeedSettings};
+use crate::auth_settings::AuthSettings;
 use crate::oidc::Oidc;
 use crate::session::{self, KeyError, SessionClaims, SigningKey};
 use crate::user::{self, Email, NewUser, User};
-use crate::value::{TOKEN_PREFIX, TokenValue, ValueHash};
+use crate::value::TokenValue;
 use crate::{password, token};
 
 #[derive(Debug, thiserror::Error)]
@@ -85,7 +84,6 @@ struct Inner {
     key: OnceLock<SigningKey>,
     password: bool,
     oidc: Option<Oidc>,
-    seed: Option<Seed>,
     // Each Argon2 run holds 19 MiB and a blocking thread, and sign-in is unauthenticated: a
     // burst would exhaust memory and starve the store's blocking calls. Excess waits here.
     hashing: Semaphore,
@@ -98,61 +96,6 @@ pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations 
 };
 
 const CONCURRENT_HASHES: usize = 2;
-const SEED_TOKEN: &str = "seed";
-
-#[derive(Debug, Clone)]
-struct Seed {
-    /// `None`: the Token belongs to nobody and signs in as [`Caller::Seed`].
-    user: Option<SeedUser>,
-    token: Option<ValueHash>,
-}
-
-#[derive(Debug, Clone)]
-struct SeedUser {
-    email: Email,
-    display_name: Option<String>,
-    password: Option<Secret>,
-}
-
-impl Seed {
-    fn new(settings: SeedSettings) -> Result<Self, AuthError> {
-        let token = settings.token.map(|token| TokenValue::new(token.expose()));
-        if token.as_ref().is_some_and(|token| !token.is_token()) {
-            return Err(AuthError::Settings(format!(
-                "seed.token must start with {TOKEN_PREFIX}"
-            )));
-        }
-        let user = match settings.email {
-            Some(email) => Some(SeedUser {
-                email: email
-                    .parse()
-                    .map_err(|error| AuthError::Settings(format!("seed.email: {error}")))?,
-                display_name: settings.display_name,
-                password: settings.password,
-            }),
-            None if settings.password.is_some() || settings.display_name.is_some() => {
-                return Err(AuthError::Settings(
-                    "seed.password and seed.display_name need seed.email".into(),
-                ));
-            }
-            None if token.is_none() => {
-                return Err(AuthError::Settings(
-                    "seed needs an email, a token or both".into(),
-                ));
-            }
-            None => None,
-        };
-        Ok(Self {
-            user,
-            token: token.map(|token| token.hash()),
-        })
-    }
-
-    /// The Token that belongs to nobody, kept in memory only.
-    fn unowned_token(&self) -> Option<&ValueHash> {
-        self.token.as_ref().filter(|_| self.user.is_none())
-    }
-}
 
 impl Auth {
     pub fn new(settings: AuthSettings, store: Store) -> Result<Self, AuthError> {
@@ -166,7 +109,6 @@ impl Auth {
                 "nobody could sign in: turn password on or configure oidc".into(),
             ));
         }
-        let seed = settings.seed.map(Seed::new).transpose()?;
         let public_url = settings
             .public_url
             .as_deref()
@@ -189,7 +131,6 @@ impl Auth {
                 key: OnceLock::new(),
                 password: settings.password,
                 oidc,
-                seed,
                 hashing: Semaphore::new(CONCURRENT_HASHES),
             }),
         })
@@ -228,7 +169,7 @@ impl Auth {
         self.inner.key.get().ok_or(AuthError::NoKey)
     }
 
-    /// Exactly while no user exists. Tokens, the seed's included, are not users.
+    /// Exactly while no user exists.
     pub async fn setup_needed(&self) -> Result<bool, StoreError> {
         let any = self
             .store()
@@ -246,10 +187,6 @@ impl Auth {
                 .map(|claims| Caller::User(claims.sub)),
             Credential::Token(value) => {
                 let hash = value.hash();
-                let seed = self.inner.seed.as_ref().and_then(Seed::unowned_token);
-                if seed == Some(&hash) {
-                    return Ok(Some(Caller::Seed));
-                }
                 self.store()
                     .call(move |connection| token::verify(connection, &hash))
                     .await?
@@ -375,45 +312,6 @@ impl Auth {
         Ok(user.id)
     }
 
-    /// Makes sure of `auth.seed`: its user, password and Token. A Token without a user is
-    /// held in memory only.
-    pub async fn seed(&self) -> Result<(), AuthError> {
-        let Some(Seed {
-            user: Some(seed),
-            token,
-        }) = self.inner.seed.clone()
-        else {
-            return Ok(());
-        };
-        let hash = match &seed.password {
-            Some(password) => Some(self.hash_password(password.expose().to_owned()).await?),
-            None => None,
-        };
-        self.store()
-            .call(move |connection| {
-                let user_id = match user::find(connection, &seed.email)? {
-                    Some(user) => user.id,
-                    None => {
-                        let new = NewUser {
-                            email: seed.email,
-                            display_name: seed.display_name,
-                            password_hash: None,
-                        };
-                        user::add(connection, new)?.id
-                    }
-                };
-                if let Some(hash) = hash {
-                    user::keep_sessions_set_password(connection, &user_id, &hash)?;
-                }
-                if let Some(token) = token {
-                    token::put(connection, &user_id, SEED_TOKEN, &token)?;
-                }
-                Ok(())
-            })
-            .await?;
-        Ok(())
-    }
-
     pub(crate) async fn hash_password(&self, password: String) -> Result<String, AuthError> {
         self.hashing(move || password::hash(&password))
             .await?
@@ -466,15 +364,11 @@ mod tests {
         text.parse().unwrap()
     }
 
-    async fn with(dir: &tempfile::TempDir, settings: AuthSettings) -> Auth {
+    async fn fresh(dir: &tempfile::TempDir) -> Auth {
         let store = Store::new(dir.path().join("test.db"), &[MIGRATIONS]);
-        let auth = Auth::new(settings, store).unwrap();
+        let auth = Auth::new(AuthSettings::default(), store).unwrap();
         auth.load_key().await.unwrap();
         auth
-    }
-
-    async fn fresh(dir: &tempfile::TempDir) -> Auth {
-        with(dir, AuthSettings::default()).await
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {
@@ -493,12 +387,6 @@ mod tests {
 
     fn signed_in(user: &UserId) -> Option<Caller> {
         Some(Caller::User(user.clone()))
-    }
-
-    /// `Secret` has no constructor outside settings loading.
-    fn secret(path: &std::path::Path, value: &str) -> Secret {
-        std::fs::write(path, value).unwrap();
-        serde_json::from_value(serde_json::json!({"file": path})).unwrap()
     }
 
     #[tokio::test]
@@ -558,57 +446,6 @@ mod tests {
         assert!(signed_in.is_some());
         let wiped = tempfile::tempdir().unwrap();
         assert!(fresh(&wiped).await.setup_needed().await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn a_seeded_user_needs_no_setup_and_a_seeded_token_alone_does() {
-        let dir = tempfile::tempdir().unwrap();
-        let token = secret(&dir.path().join("token"), "bbt_seed-test");
-        let alone = SeedSettings {
-            email: None,
-            display_name: None,
-            password: None,
-            token: Some(token.clone()),
-        };
-        let auth = with(
-            &dir,
-            AuthSettings {
-                seed: Some(alone),
-                ..AuthSettings::default()
-            },
-        )
-        .await;
-        auth.seed().await.unwrap();
-        assert!(auth.setup_needed().await.unwrap(), "a Token is not a user");
-        let presented = Credential::Token(TokenValue::new("bbt_seed-test"));
-        assert_eq!(auth.verify(&presented).await.unwrap(), Some(Caller::Seed));
-        let other = Credential::Token(TokenValue::new("bbt_other"));
-        assert_eq!(auth.verify(&other).await.unwrap(), None);
-
-        let seeded = tempfile::tempdir().unwrap();
-        let user = SeedSettings {
-            email: Some("test@example.com".into()),
-            display_name: None,
-            password: None,
-            token: Some(token),
-        };
-        let auth = with(
-            &seeded,
-            AuthSettings {
-                seed: Some(user),
-                ..AuthSettings::default()
-            },
-        )
-        .await;
-        auth.seed().await.unwrap();
-        assert!(!auth.setup_needed().await.unwrap());
-        assert!(
-            matches!(
-                auth.verify(&presented).await.unwrap(),
-                Some(Caller::Token { .. })
-            ),
-            "a seeded user owns the Token"
-        );
     }
 
     #[tokio::test]

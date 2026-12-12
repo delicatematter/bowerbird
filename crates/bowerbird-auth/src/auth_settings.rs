@@ -15,9 +15,6 @@ pub struct AuthSettings {
     /// Sign in through an OpenID Connect provider. Until a user exists, its first sign-in
     /// can also be how setup ends.
     pub oidc: Option<OidcSettings>,
-    /// A user, a Token, or both, made sure of at every start. For tests and scripts.
-    // #453: unused since #436.
-    pub seed: Option<SeedSettings>,
 }
 
 impl Default for AuthSettings {
@@ -27,7 +24,6 @@ impl Default for AuthSettings {
             public_url: None,
             password: true,
             oidc: None,
-            seed: None,
         }
     }
 }
@@ -38,7 +34,6 @@ impl SettingsSection for AuthSettings {
         ("password", "could lock everyone out"),
         ("oidc", "could lock everyone out"),
         ("public_url", "could lock everyone out"),
-        ("seed", "signs in without a password"),
     ];
 }
 
@@ -60,21 +55,4 @@ pub struct OidcSettings {
 
 fn default_provider_name() -> String {
     "single sign-on".to_owned()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SeedSettings {
-    /// The user to make sure of. Without one, no user is seeded, setup still shows, and the
-    /// Token belongs to nobody.
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub display_name: Option<String>,
-    /// Set as the user's password at every start.
-    #[serde(default)]
-    pub password: Option<Secret>,
-    /// A Token named `seed` with this value, which must start with `bbt_`.
-    #[serde(default)]
-    pub token: Option<Secret>,
 }

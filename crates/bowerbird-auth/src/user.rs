@@ -193,24 +193,9 @@ pub fn set_display_name(
 /// Also ends every Session the user has so far: a reset password signs everyone out. A
 /// fresh id sorts after all of them, and before any signed in from now on.
 pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
-    keep_sessions_set_password(connection, id, hash)?;
     connection.execute(
-        "UPDATE user SET sessions_ended_through = ?2 WHERE id = ?1",
-        (id, SessionId::generate()),
-    )?;
-    Ok(())
-}
-
-/// For `auth.seed`, which sets the same password at every start and must not sign the
-/// browser out each time.
-pub fn keep_sessions_set_password(
-    connection: &Connection,
-    id: &UserId,
-    hash: &str,
-) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE user SET password_hash = ?2 WHERE id = ?1",
-        (id, hash),
+        "UPDATE user SET password_hash = ?2, sessions_ended_through = ?3 WHERE id = ?1",
+        (id, hash, SessionId::generate()),
     )?;
     Ok(())
 }

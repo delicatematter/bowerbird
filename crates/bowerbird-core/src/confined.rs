@@ -1,5 +1,5 @@
-//! Deleting and renaming inside a folder of Bowerbird's own: a Workspace, a
-//! cache, the Config folder, a probe's file or a placing file. Library files go
+//! Deleting, renaming and linking inside a folder of Bowerbird's own: a Workspace, a
+//! cache, the Config folder, a probe's file, a placing file or the signing key. Library files go
 //! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,
@@ -40,6 +40,14 @@ pub fn rename(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
     let from = inside(dir, from)?;
     let to = inside(dir, to)?;
     fs::rename(from, to)
+}
+
+/// Links `from` at `to` as well, both inside `dir`; fails if `to` exists, so it never
+/// replaces a file.
+pub fn link_new(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    let from = inside(dir, from)?;
+    let to = inside(dir, to)?;
+    fs::hard_link(from, to)
 }
 
 /// `path` with its folder resolved, when it lies strictly below `dir` resolved: a symlink

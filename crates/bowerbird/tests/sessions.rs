@@ -1,0 +1,265 @@
+//! Sessions through the built binary: what a restart keeps, and what ends one.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and read their own files"
+)]
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
+
+use std::io::BufRead;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+
+const WITHIN: Duration = Duration::from_secs(20);
+const EMAIL: &str = "test@example.com";
+/// The Session signing key, beside the database.
+const KEY_FILE: &str = "bowerbird.db-session.key";
+
+struct Bowerbird {
+    child: Child,
+    url: String,
+    http: reqwest::Client,
+    dir: PathBuf,
+    /// Every line Bowerbird logged, and every operation answer this test saw.
+    log: Arc<Mutex<Vec<String>>>,
+    answers: Mutex<Vec<String>>,
+}
+
+impl Drop for Bowerbird {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Bowerbird {
+    async fn start(dir: &Path) -> Self {
+        std::fs::write(
+            dir.join("settings.yaml"),
+            format!(
+                "paths: {{data_dir: '{}'}}\nserve: {{listen: '127.0.0.1:0'}}\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (child, url) = serve(dir, &log).await;
+        Self {
+            child,
+            url,
+            http: reqwest::Client::new(),
+            dir: dir.to_owned(),
+            log,
+            answers: Mutex::default(),
+        }
+    }
+
+    /// Kills Bowerbird and starts it again on the same files, its log kept.
+    async fn restart(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let (child, url) = serve(&self.dir, &self.log).await;
+        self.child = child;
+        self.url = url;
+    }
+
+    async fn post(&self, path: &str, bearer: Option<&str>, body: Value) -> (StatusCode, String) {
+        let mut request = self.http.post(format!("{}{path}", self.url)).json(&body);
+        if let Some(bearer) = bearer {
+            request = request.bearer_auth(bearer);
+        }
+        let response = request.send().await.unwrap();
+        let cookie = response.headers().get(reqwest::header::SET_COOKIE);
+        assert!(cookie.is_none(), "{path} set a cookie");
+        let status = response.status();
+        let body = response.text().await.unwrap();
+        // Sign-in answers hold a Session by design.
+        if path.starts_with("/api/") {
+            self.answers.lock().unwrap().push(body.clone());
+        }
+        (status, body)
+    }
+
+    async fn session(&self, path: &str, password: &str) -> String {
+        let (status, body) = self
+            .post(path, None, json!({"email": EMAIL, "password": password}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        body["session"].as_str().unwrap().to_owned()
+    }
+
+    async fn sign_in(&self, password: &str) -> String {
+        self.session("/auth/sign-in", password).await
+    }
+
+    async fn sign_out(&self, session: &str) {
+        let (status, body) = self.post("/auth/sign-out", Some(session), json!({})).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "sign-out: {body}");
+    }
+
+    /// How an operation answers a Session.
+    async fn as_session(&self, session: &str) -> StatusCode {
+        let path = "/api/v1/operations/system_info";
+        self.post(path, Some(session), json!({})).await.0
+    }
+
+    /// No answer, log line, metric, database row or file but the key's own holds a secret.
+    async fn assert_nowhere(&self, session: &str, secrets: &[&str]) {
+        let path = "/api/v1/operations/event_list";
+        let (status, body) = self.post(path, Some(session), json!({"limit": 500})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let metrics = self.http.get(format!("{}/metrics", self.url)).send();
+        let metrics = metrics.await.unwrap().text().await.unwrap();
+        assert!(!self.log.lock().unwrap().is_empty(), "no log was captured");
+        let mut found: Vec<String> = Vec::new();
+        let mut check = |place: &dyn Fn() -> String, text: &str| {
+            for secret in secrets {
+                if text.contains(secret) {
+                    found.push(format!("{secret} in {}", place()));
+                }
+            }
+        };
+        for body in self.answers.lock().unwrap().iter() {
+            check(&|| format!("the answer {body}"), body);
+        }
+        for line in self.log.lock().unwrap().iter() {
+            check(&|| format!("the log line {line}"), line);
+        }
+        check(&|| "/metrics".to_owned(), &metrics);
+        let db = rusqlite::Connection::open_with_flags(
+            self.dir.join("bowerbird.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let tables: Vec<String> = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for table in tables {
+            let mut select = db.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+            let columns = select.column_count();
+            let mut rows = select.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                for column in 0..columns {
+                    let text = match row.get_ref(column).unwrap() {
+                        rusqlite::types::ValueRef::Text(bytes)
+                        | rusqlite::types::ValueRef::Blob(bytes) => {
+                            String::from_utf8_lossy(bytes).into_owned()
+                        }
+                        _ => continue,
+                    };
+                    check(&|| format!("table {table}"), &text);
+                }
+            }
+        }
+        let mut dirs = vec![self.dir.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if !path.ends_with(KEY_FILE) {
+                    // A file can go between listing and reading, as the store's journal does.
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        let text = String::from_utf8_lossy(&bytes);
+                        check(&|| path.display().to_string(), &text);
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "{found:#?}");
+    }
+}
+
+/// The server's address, read from its log: port 0, as a free port picked here could be
+/// taken before Bowerbird binds it.
+async fn serve(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> (Child, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        .args(["serve", "--settings"])
+        .arg(dir.join("settings.yaml"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (listening, listen) = tokio::sync::oneshot::channel();
+    let stderr = std::io::BufReader::new(child.stderr.take().unwrap());
+    let kept = Arc::clone(log);
+    std::thread::spawn(move || {
+        let mut listening = Some(listening);
+        for line in stderr.lines().map_while(Result::ok) {
+            match serving_address(&line) {
+                Some(address) if listening.is_some() => {
+                    let _ = listening.take().unwrap().send(address);
+                }
+                _ => eprintln!("{line}"),
+            }
+            kept.lock().unwrap().push(line);
+        }
+    });
+    let address = match tokio::time::timeout(WITHIN, listen).await {
+        Ok(Ok(address)) => address,
+        Ok(Err(_)) => panic!("Bowerbird exited before serving; its log is above"),
+        Err(_) => panic!("Bowerbird not serving after {WITHIN:?}"),
+    };
+    (child, format!("http://{address}"))
+}
+
+fn serving_address(line: &str) -> Option<String> {
+    let logged: Value = serde_json::from_str(line).ok()?;
+    if logged["fields"]["message"] != "serving" {
+        return None;
+    }
+    logged["fields"]["listen"].as_str().map(str::to_owned)
+}
+
+#[tokio::test]
+async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
+    use base64::Engine as _;
+    let dir = tempfile::tempdir().unwrap();
+    let mut bowerbird = Bowerbird::start(dir.path()).await;
+    bowerbird.session("/auth/setup", "first horse").await;
+    let one = bowerbird.sign_in("first horse").await;
+    let two = bowerbird.sign_in("first horse").await;
+    assert_eq!(bowerbird.as_session(&one).await, StatusCode::OK);
+
+    bowerbird.restart().await;
+    assert_eq!(
+        bowerbird.as_session(&one).await,
+        StatusCode::OK,
+        "restarted"
+    );
+    bowerbird.sign_out(&one).await;
+    assert_eq!(bowerbird.as_session(&one).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        bowerbird.as_session(&two).await,
+        StatusCode::OK,
+        "the other"
+    );
+
+    // The host's reset, in a process of its own while the server runs.
+    let reset = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        .args(["user-set", "--email", EMAIL, "--settings"])
+        .arg(dir.path().join("settings.yaml"))
+        .env("BOWERBIRD_PASSWORD", "second horse")
+        .output()
+        .unwrap();
+    assert!(reset.status.success(), "{reset:?}");
+    assert_eq!(bowerbird.as_session(&two).await, StatusCode::UNAUTHORIZED);
+    let three = bowerbird.sign_in("second horse").await;
+    assert_eq!(bowerbird.as_session(&three).await, StatusCode::OK);
+
+    let key = std::fs::read(dir.path().join(KEY_FILE)).unwrap();
+    let base64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&key);
+    let hex: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+    bowerbird
+        .assert_nowhere(&three, &[&base64, &hex, &three])
+        .await;
+}

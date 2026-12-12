@@ -61,7 +61,6 @@ pub async fn serve(
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
     auth.load_key().await.context("auth")?;
-    auth.seed().await.context("auth.seed")?;
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
@@ -251,34 +250,6 @@ mod tests {
                 "/auth/oidc/callback",
             ]
         );
-    }
-
-    /// A seeded Token is nobody: setup still shows, and the Token still calls.
-    #[tokio::test]
-    async fn a_seeded_token_calls_while_setup_shows() {
-        let dir = tempfile::tempdir().unwrap();
-        let token = dir.path().join("token");
-        std::fs::write(&token, "bbt_seed-test").unwrap();
-        let flags = [
-            format!("paths.data_dir={}", dir.path().display()),
-            format!("auth.seed={{token: {{file: '{}'}}}}", token.display()),
-        ];
-        let settings = Settings::from_sources(None, [], &flags).unwrap();
-        let crate::App {
-            registry,
-            auth,
-            events,
-            ..
-        } = crate::app(settings).unwrap();
-        auth.load_key().await.unwrap();
-        auth.seed().await.unwrap();
-        let router = surfaces(Arc::new(registry), auth, events.live_router());
-        let (status, body) = send(&router, operation("user_list", Some("bbt_seed-test"))).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body.contains(r#""users":[]"#), "{body}");
-        let state = Request::get("/auth/session").body(Body::empty()).unwrap();
-        let (_, body) = send(&router, state).await;
-        assert!(body.contains(r#""setup":true"#), "{body}");
     }
 
     /// Every operation over REST and MCP refuses a caller without credentials, before setup

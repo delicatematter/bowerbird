@@ -7,7 +7,7 @@ use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
-/// their email; a Token's name. Other Callers (`local`, `webhook <name>`, `seed`) already
+/// their email; a Token's name. Other Callers (`local`, `webhook <name>`) already
 /// read as names, and a User or Token since removed has none, so neither is listed.
 pub fn names<'a>(
     connection: &Connection,

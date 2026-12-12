@@ -26,7 +26,7 @@ pub fn register(registry: &mut Registry, auth: &Auth) -> Result<(), RegistryErro
 /// Managing credentials needs someone accountable: never a Webhook.
 fn require_signed_in(context: &CallContext) -> Result<(), OperationError> {
     match context.caller {
-        Caller::Local | Caller::User(_) | Caller::Token { .. } | Caller::Seed => Ok(()),
+        Caller::Local | Caller::User(_) | Caller::Token { .. } => Ok(()),
         Caller::Webhook { .. } => Err(OperationError::new(
             ErrorKind::Unauthenticated,
             "managing users and Tokens needs a signed-in caller",
@@ -47,7 +47,7 @@ impl Subject {
             (None, Caller::User(user_id) | Caller::Token { user: user_id, .. }) => {
                 Ok(Self::Id(user_id.clone()))
             }
-            (None, Caller::Local | Caller::Webhook { .. } | Caller::Seed) => {
+            (None, Caller::Local | Caller::Webhook { .. }) => {
                 Err(OperationError::new(ErrorKind::InvalidInput, "which user?")
                     .with_hint("pass email"))
             }
@@ -340,7 +340,7 @@ impl Operation for TokenAdd {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TokenListInput {
-    /// Whose Tokens. Defaults to the caller's own; from the CLI or the seed Token, everyone's.
+    /// Whose Tokens. Defaults to the caller's own; from the CLI, everyone's.
     #[serde(default)]
     pub user: Option<Email>,
 }
@@ -368,7 +368,7 @@ impl Operation for TokenList {
     ) -> Result<TokenListOutput, OperationError> {
         require_signed_in(&context)?;
         let subject = match (input.user, &context.caller) {
-            (None, Caller::Local | Caller::Seed) => None,
+            (None, Caller::Local) => None,
             (user, _) => Some(Subject::of(user, &context)?),
         };
         let tokens = self

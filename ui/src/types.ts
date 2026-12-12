@@ -3443,7 +3443,7 @@ export type TokenAddInput = {
 };
 
 export type TokenListInput = {
-  /** Whose Tokens. Defaults to the caller's own; from the CLI or the seed Token, everyone's. */
+  /** Whose Tokens. Defaults to the caller's own; from the CLI, everyone's. */
   user?: Email | null;
 };
 
