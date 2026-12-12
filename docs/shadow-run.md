@@ -13,7 +13,7 @@ With `engine.shadow: true` (the default, see [Shadow mode](architecture/vocabula
 | Where | What |
 |---|---|
 | `paths.data_dir` | `bowerbird.db` (with `-wal`, `-shm`), `cache/`, `backups/` (one every `backups.every_hours`, newest `backups.keep` kept), `config/` (only through `config_apply`). `workspaces/` stays empty. |
-| Each Root | The [Probe](architecture/vocabulary.md#placement) writes, copies and deletes a small `.probe.bowerbird-*` file. On a read-only Root it fails with a logged warning and is retried; nothing else is affected. A Root's folder is created only when it is missing, its parent exists and it never held a file. Scans never write. |
+| Each Root | The [Probe](architecture/vocabulary.md#placement) writes, copies and deletes a small `.probe.bowerbird-*` file. A read-only Root is logged once at info (`a Root is read-only`) and probed again every ten minutes; nothing else is affected. A Root's folder is created only when it is missing, its parent exists and it never held a file. Scans never write. |
 | Indexers (Prowlarr) | Searches and Feed polls, under each Indexer's rate limit. Torrent files are never fetched. |
 | TMDB | Lookups, cached. |
 | Radarr, Sonarr | Read only. `takeover` never writes to them. |
@@ -64,7 +64,7 @@ Examples below are MCP tool calls: the operation and its arguments.
 | 2 | Create the first user: open the UI, or `POST /auth/setup` with `{"email", "display_name", "password"}` (JSON). Once only. | |
 | 3 | Make the agent a Token on the Account page, or on the host. Its value is shown once. | `bowerbird token-add --name shadow-agent --user <email>` |
 | 4 | Define the Library: the existing folders as Roots and the empty one as `default_root`. Then the Indexers and the Jellyfin sink. Preview, then apply with the plan's `base`. Kinds are singular (`indexer`, not the folder name `indexers`). | `config_plan {"changes": [{"kind": "library", "id": "library", "item": {"roots": {"films": {"path": "/library/films"}, "shows": {"path": "/library/shows"}, "new": {"path": "/library/bowerbird"}}, "default_root": "new"}}, {"kind": "indexer", "id": "tracker-a", "item": {"url": "http://prowlarr:9696/1/", "api_key": {"env": "PROWLARR_API_KEY"}}}, {"kind": "jellyfin_sink", "id": "jellyfin", "item": {"url": "http://jellyfin:8096", "api_key": {"env": "JELLYFIN_API_KEY"}}}]}`, then `config_apply {"changes": [same], "base": "<plan.base>"}` |
-| 5 | Check the Roots. `probe.error` "Permission denied" on a read-only Root is expected. | `root_list` |
+| 5 | Check the Roots. A read-only Root shows `probe.found.read_only: true` and no `probe.error`: expected, nothing is placed there. | `root_list` |
 | 6 | The worker scans at once, then every `scan_interval_hours`. Read what it could not adopt; a folder that is not media is ignored for good. | `library_unmatched`, `library_ignore {"root_id": "films", "path": "Home Videos"}` |
 | 7 | Watch details fill in, paced (`engine.adopted_calls_per_minute`). Done when `adopted_waiting` stops falling. | `match_attempt_list` |
 | 8 | Answer what needs a pick: pass a candidate's `tmdb_id`. A `not_found` Title stays as it is, unmatched and never upgraded; give it the right id if you know one. | `title_refresh {"title_id": "title_…", "tmdb_id": 2316}` |
@@ -83,11 +83,11 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 | | `match_attempt_list`, Warnings page, `/metrics` `bowerbird_adopted_titles` | `needs_pick` answered, `unmatched` small and explained. |
 | | `/metrics` `bowerbird_library_scan_files{outcome}` | `gone` 0; `adopted` plus `known` close to the files on disk. |
 | After a day | `would_take_list {"since": "<yesterday>"}` | The day's totals: Tiers you expect, no Indexer doing all the work, `bytes` your disk and connection would take. |
-| | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. |
-| | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. |
+| | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. An Indexer that was down shows in `feed_list` `error` and `bowerbird_feed_poll_failing` only, with no Warning; Jobs started then fail "unavailable" and wait for the comb, about a day. |
+| | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. Shadowed Jobs then level off: a Part whose shadowed choice meets its Profile is not combed again, so after the first days only new episodes and better Releases add any. Both counters restart with the process. |
 | | `warning_list` | Only `file_gone` for files you really deleted. A `scan_refused` means a Root looked unmounted or lost too many files, and nothing in it changed: the On disk page says what to do. |
 | After a week | Page through `would_take_list` and compare each choice with what Sonarr and Radarr grabbed for the same item (their History). | Same or better choices; anything worse is a Profile to change (`profile_check`, `release_explain`). |
-| | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds`, `backup_list` | 0; under a minute; a Backup a day. |
+| | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds`, `backup_list` | 0; under a minute; a Backup a day, the oldest let go past `backups.keep`. No `still_wanted` yet: it asks only once a Want and its Part have both waited `wants.ask_after_days` (180). |
 
 Every metric: [metrics.md](metrics.md).
 

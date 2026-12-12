@@ -56,8 +56,18 @@ pub const REQUESTS_PATH: &str = "/debug/requests";
 
 /// The day the Stubs take as today, in UTC.
 pub fn today() -> jiff::civil::Date {
-    let days = jiff::Timestamp::now().as_second().div_euclid(86_400);
+    let days = now().as_second().div_euclid(86_400);
     add_days(jiff::civil::Date::constant(1970, 1, 1), days)
+}
+
+/// Now, on the Playground clock when `--clock` set one.
+pub(crate) fn now() -> jiff::Timestamp {
+    match bowerbird_core::date::playground_clock() {
+        // Cannot fail: jiff spans years -9999 to 9999, far past any clock a soak sets.
+        Some(_) => jiff::Timestamp::from_second(bowerbird_core::date::now_seconds())
+            .unwrap_or_else(|_| jiff::Timestamp::now()),
+        None => jiff::Timestamp::now(),
+    }
 }
 
 impl Stubs {

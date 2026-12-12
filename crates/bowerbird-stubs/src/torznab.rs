@@ -4,10 +4,12 @@
 //! A search with no query is the Feed, which gains a Release every `feed_every`.
 //! `/quiet/api` answers every search with nothing but has the same Feed, so a Want can
 //! only be found through it. `/few/api` answers as `/api` with a hundredth of the seeders:
-//! a second Indexer offering the same Releases, less well seeded.
+//! a second Indexer offering the same Releases, less well seeded. `/week/api` brings what
+//! a tracker brings in a week (see [`TorznabStub::week_entry`]) and is down for an hour.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -19,9 +21,10 @@ use axum::routing::get;
 use jiff::Timestamp;
 use jiff::civil::Date;
 
-use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, fold};
+use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, add_days, fold};
 use crate::magnet::{Magnet, Pack};
 use crate::not_found::not_found;
+use crate::stubs::{now, today};
 
 const PAGE: usize = 100;
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -82,7 +85,7 @@ const FEED_GROUP: &str = "FEED";
 const FEED_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 150);
 
 /// Where the Feed's clock stands: real time, or held a set time after the stub started so
-/// a test reads pages from a Feed that does not move.
+/// a test reads pages from a Feed that does not move. A hold overrides the Playground clock.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FeedClock(Arc<Mutex<Option<Duration>>>);
 
@@ -96,7 +99,7 @@ impl FeedClock {
     fn now(&self, started: Timestamp) -> Timestamp {
         match self.0.lock().ok().and_then(|held| *held) {
             Some(since_start) => started + since_start,
-            None => Timestamp::now(),
+            None => now(),
         }
     }
 }
@@ -104,7 +107,7 @@ impl FeedClock {
 pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: FeedClock) -> Router {
     let stub = Arc::new(TorznabStub {
         catalogue,
-        started: Timestamp::now(),
+        started: now(),
         feed_every: feed_every.max(Duration::from_millis(1)),
         clock,
     });
@@ -118,6 +121,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .route("/api", get(api))
         .route("/quiet/api", get(quiet))
         .route("/few/api", get(few))
+        .route("/week/api", get(week))
         .fallback(not_found)
         .with_state(stub)
         .merge(busy)
@@ -161,9 +165,80 @@ impl TorznabStub {
     /// and one more every `feed_every`, cycling through the catalogue.
     fn feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
         let entries = feed_entries(&self.catalogue);
-        if entries.is_empty() {
-            return Vec::new();
+        self.published(now, offset, limit, |k, _| cycled(&entries, k))
+    }
+
+    /// What searches take as today: the catalogue's, unless a Playground clock moves it.
+    fn today(&self) -> Date {
+        match bowerbird_core::date::playground_clock() {
+            Some(_) => today(),
+            None => self.catalogue.today,
         }
+    }
+
+    /// As [`TorznabStub::feed`], with a week's news between the usual entries.
+    fn week_feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
+        let entries = feed_entries(&self.catalogue);
+        self.published(now, offset, limit, |k, at| {
+            // Only the fourth slot falls back, so a page never lists one Release twice.
+            match k % 4 {
+                3 => cycled(&entries, k / 4),
+                _ => self.week_entry(k, at),
+            }
+        })
+    }
+
+    /// Of every four Feed entries: a film's Release no better than the one it has (a
+    /// different group at the same quality), a better one (a PROPER, or 2160p), the latest
+    /// episode out by `at` of a show still airing, and an entry of the usual Feed.
+    fn week_entry(&self, k: usize, at: Timestamp) -> Option<StubRelease> {
+        let n = k / 4;
+        let films = &self.catalogue.films;
+        let film = (!films.is_empty()).then(|| &films[n % films.len()])?;
+        let round = n / films.len();
+        let base = format!("{}.{}", dotted(film.title), film.year());
+        let (tag, gib, seeders) = match (k % 4, n % 2) {
+            (0, _) => (format!("1080p.BluRay.x264-SPRIG{round}"), 11.8, 220),
+            (1, 0) => (format!("1080p.BluRay.x264.PROPER-PLUME{round}"), 11.9, 260),
+            (1, _) => (
+                format!("2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS{round}"),
+                18.2,
+                180,
+            ),
+            (2, _) => return self.aired(n, at),
+            _ => return None,
+        };
+        let mut release = film_releases(film).into_iter().last()?;
+        release.name = format!("{base}.{tag}");
+        release.bytes = (gib * GIB) as u64;
+        release.seeders = seeders;
+        Some(release)
+    }
+
+    /// The latest episode out by `at` of the `n`th show still airing, as its search lists it.
+    fn aired(&self, n: usize, at: Timestamp) -> Option<StubRelease> {
+        let airing: Vec<&Show> = (self.catalogue.shows.iter())
+            .filter(|show| show.airing && !show.anime)
+            .collect();
+        let show = (!airing.is_empty()).then(|| airing[n % airing.len()])?;
+        let day = add_days(
+            Date::constant(1970, 1, 1),
+            at.as_second().div_euclid(86_400),
+        );
+        let episode = (show.seasons.iter())
+            .flat_map(|season| &season.episodes)
+            .rfind(|episode| episode.air <= day)?;
+        episode_releases(show, episode).into_iter().nth(1)
+    }
+
+    /// Entries `0..` published one every `feed_every` from the start, newest first.
+    fn published(
+        &self,
+        now: Timestamp,
+        offset: usize,
+        limit: usize,
+        entry: impl Fn(usize, Timestamp) -> Option<StubRelease>,
+    ) -> Vec<StubRelease> {
         let elapsed = now.duration_since(self.started).unsigned_abs();
         let every = self.feed_every.as_nanos().max(1);
         let published = usize::try_from(elapsed.as_nanos() / every)
@@ -172,17 +247,26 @@ impl TorznabStub {
         let newest = published.saturating_sub(1);
         let mut page = Vec::new();
         for k in (0..published).rev().skip(offset).take(limit) {
-            let mut release = entries[k % entries.len()].clone();
-            let round = k / entries.len();
-            if round > 0 {
-                release.name = format!("{}{round}", release.name);
-            }
-            let at = u32::try_from(newest - k).unwrap_or(u32::MAX);
-            release.published_at = Some(now - self.feed_every * at);
+            let ago = u32::try_from(newest - k).unwrap_or(u32::MAX);
+            let at = now - self.feed_every * ago;
+            let Some(mut release) = entry(k, at) else {
+                continue;
+            };
+            release.published_at = Some(at);
             page.push(release);
         }
         page
     }
+}
+
+/// The `k`th of `entries` round and round, renamed each round so it is a new Release.
+fn cycled(entries: &[StubRelease], k: usize) -> Option<StubRelease> {
+    let mut release = entries.get(k % entries.len().max(1))?.clone();
+    let round = k / entries.len();
+    if round > 0 {
+        release.name = format!("{}{round}", release.name);
+    }
+    Some(release)
 }
 
 /// Every film, then each show's latest aired episode, at one quality.
@@ -267,6 +351,21 @@ async fn few(
     answer(&stub, &params, Answer::FewSeeders)
 }
 
+async fn week(
+    State(stub): State<Arc<TorznabStub>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let since = bowerbird_core::date::playground_clock().map(|clock| clock.since);
+    if since.is_some_and(|since| WEEK_DOWN.contains(&(now().as_second() - since))) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "down for the hour").into_response();
+    }
+    answer(&stub, &params, Answer::Week)
+}
+
+/// When `/week/api` is down, in seconds after the Playground clock's `since`: an hour on
+/// the third day. It never is without a Playground clock.
+const WEEK_DOWN: Range<i64> = 50 * 3600..51 * 3600;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Full,
@@ -274,6 +373,8 @@ enum Answer {
     Quiet,
     /// A hundredth of the seeders.
     FewSeeders,
+    /// The week's Feed.
+    Week,
 }
 
 /// No query, no ids: what an Indexer's Feed is asked.
@@ -309,13 +410,18 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> 
         .unwrap_or(PAGE)
         .min(PAGE);
     if is_feed(mode, params) {
-        let page = stub.feed(stub.clock.now(stub.started), offset, limit);
+        let at = stub.clock.now(stub.started);
+        let page = if how == Answer::Week {
+            stub.week_feed(at, offset, limit)
+        } else {
+            stub.feed(at, offset, limit)
+        };
         return xml(rss(&page.iter().collect::<Vec<_>>()));
     }
     let mut releases = if how == Answer::Quiet {
         Vec::new()
     } else {
-        search(&stub.catalogue, mode, params)
+        search(&stub.catalogue, stub.today(), mode, params)
     };
     if how == Answer::FewSeeders {
         for release in &mut releases {
@@ -330,9 +436,10 @@ fn xml(body: String) -> Response {
     ([(header::CONTENT_TYPE, "application/rss+xml")], body).into_response()
 }
 
-/// Ids first, then the name in `q`. Unreleased Parts have nothing.
+/// Ids first, then the name in `q`. Parts unreleased by `today` have nothing.
 pub fn search(
     catalogue: &Catalogue,
+    today: Date,
     mode: &str,
     params: &HashMap<String, String>,
 ) -> Vec<StubRelease> {
@@ -420,11 +527,11 @@ pub fn search(
                     .split_whitespace()
                     .next_back()
                     .and_then(|n| n.parse().ok());
-                anime_releases(show, catalogue.today, absolute)
+                anime_releases(show, today, absolute)
             }
             _ => Vec::new(),
         },
-        Some(Entry::Show(show)) => show_releases(show, catalogue.today, season, episode),
+        Some(Entry::Show(show)) => show_releases(show, today, season, episode),
         None => Vec::new(),
     }
 }
@@ -681,7 +788,8 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        search(&catalogue(), mode, &params)
+        let catalogue = catalogue();
+        search(&catalogue, catalogue.today, mode, &params)
             .into_iter()
             .map(|release| release.name)
             .collect()
@@ -795,5 +903,35 @@ mod tests {
         assert!(is_feed("search", &params));
         let params = HashMap::from([("q".to_owned(), "Dune".to_owned())]);
         assert!(!is_feed("search", &params));
+    }
+
+    #[test]
+    fn the_week_feed_brings_a_twin_a_better_one_an_episode_just_out_and_the_usual() {
+        let stub = TorznabStub {
+            catalogue: Arc::new(catalogue()),
+            started: Timestamp::from_second(1_000_000).unwrap(),
+            feed_every: Duration::from_secs(600),
+            clock: FeedClock::default(),
+        };
+        let today = bowerbird_core::date::days(&stub.catalogue.today.to_string()).unwrap();
+        let start = Timestamp::from_second(today * 86_400).unwrap();
+        let in_a_week = Timestamp::from_second((today + 7) * 86_400).unwrap();
+        let names: Vec<String> = (0..8)
+            .map(|k| stub.week_entry(k, start).map(|release| release.name))
+            .map(|name| name.unwrap_or_default())
+            .collect();
+        assert_eq!(names[0], "Alien.1979.1080p.BluRay.x264-SPRIG0");
+        assert_eq!(names[1], "Alien.1979.1080p.BluRay.x264.PROPER-PLUME0");
+        assert!(
+            names[2].contains(".S0") && names[2].ends_with("-TWIG"),
+            "{names:?}"
+        );
+        assert_eq!(names[3], "", "the usual Feed's entry");
+        assert_eq!(names[5], "Amelie.2001.2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS0");
+        assert_ne!(
+            stub.week_entry(2, in_a_week).map(|release| release.name),
+            Some(names[2].clone()),
+            "a week on, a later episode is out"
+        );
     }
 }

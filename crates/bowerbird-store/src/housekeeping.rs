@@ -67,7 +67,7 @@ impl Housekeeping {
             let mut ran = Ran::default();
             loop {
                 housekeeping.run_due(date::now_seconds(), &mut ran).await;
-                tokio::time::sleep(WAKE).await;
+                tokio::time::sleep(date::real_wait(WAKE)).await;
             }
         });
     }

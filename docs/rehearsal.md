@@ -88,3 +88,50 @@ node ui/scripts/pages.mjs --email test@rehearsal.invalid --password rehearsal \
 The `library_unmatched` row comes from the same tree plus 2,000 loose films (no year), 1,000 loose episodes (no show folder) and 500 empty folders, scanned once (0.55 s), timed over HTTP after.
 
 The CI guard runs 100 films and 20 shows: a scan within 10 s and a page of `title_list` within 1 s, against 0.4 s and 5 ms here at five times the size. A busy runner stays far inside; a query per file or a list read whole does not.
+
+## A week of shadow mode
+
+The same catalogue and tree, shadow mode on, run through [shadow-run.md](shadow-run.md)'s steps (Config through the API, scan, details, Takeover, a Backup, one Want live), then left for a week on the [Playground clock](architecture/vocabulary.md) at 168 (a week in an hour) against the Torznab Stub's week Feed (`/week/api`: every ten minutes a near-identical Release, a better one, an episode just out, or the usual entry; down for hour 50). Real intervals throughout: Feed every 15 minutes, comb 4 an hour, scans every 6 hours, a Backup a day; Retention at 2 days and `backups.keep: 3` so both prune within the week. Seed 1, release build, 2026-12-12. Bowerbird was killed and restarted twice: mid-download of the live Want (hour 10) and at hour 96.
+
+| Hour | Memory | Database (+WAL) | Jobs shadowed / failed | Shadowed repeats | `would_take_list` | Events | Torznab calls | Backups |
+|---|---|---|---|---|---|---|---|---|
+| 24 | 67 MB | 12.8 + 4.1 MB | 417 / 9 | 0 | 417, 4.1 TB | 729 | 4,160 | 2 |
+| 48 | 74 MB | 13.3 + 4.2 MB | 509 / 9 | 0 | 509, 5.1 TB | 730 | 4,345 | 3 |
+| 96 | 75 MB | 14.6 + 4.2 MB | 633 / 31 | 0 | 633, 5.9 TB | 160 | 4,679 | 3 |
+| many | 72 MB | 14.8 + 4.1 MB | 644 / 51 | 0 | 644, 5.9 TB | 162 | 4,897 | 3 |
+| 180 | 74 MB | 14.8 + 4.1 MB | 644 / 70 | 0 | 644, 5.9 TB | 162 | 5,055 | 3 |
+
+What levelled off, and why:
+
+- **Shadowed Jobs** stop by day 4: in shadow mode a Part whose shadowed choice meets its Profile counts as done, so the comb drains. `step_result` is the largest table (6.4 MB of 14.8) and stops with them. Not one shadowed Job repeated an earlier one's choice for the same Parts.
+- **Events** drop at day 3 when Retention first prunes (`history_pruned`); Backups hold at three, one a day.
+- **Memory** 59 to 76 MB. **Logs** 1,550 lines in all, none at error: about 2 a simulated hour (combing, scans), 4 warnings for the Indexer's hour down.
+- **Feed** read every 15 minutes; down for an hour it set `bowerbird_feed_poll_failing`, raised no Warning, failed 13 Jobs ("unavailable") and caught up on its next poll. Its Cursor survived both restarts. 12 episodes that aired on day 4 became missing the next day and were searched at once.
+- **Roots** untouched: the films and shows Roots, read-only, were identical before and after; `library/new` held only the live Want's film, placed after the mid-download restart.
+
+What does not level off: failed Jobs for Parts nothing finds, one a day each (#314); `release_seen`, one row per Feed Release for `indexers.seen_days` (834 rows, 37 KB here; a real tracker's 100 a poll would be about 55 MB at 90 days).
+
+Not exercised: a stalled download (no wanted film stalls at seed 1, #315); `still_wanted`, which asks only once a Want and its Part have both waited `wants.ask_after_days` (180). TMDB took no calls all week: its cache expires in real time, so show refreshes on the Playground clock hit it.
+
+### Running the soak
+
+Build both binaries in release. Use ports and a folder of your own; the settings file holds ports 33050 to 33056.
+
+```sh
+D=/tmp/bowerbird-soak; CLOCK="168@$(date +%s)"; mkdir -p $D/library/new $D/downloads
+target/release/bowerbird-stubs --clock $CLOCK --generate-films 500 --generate-shows 150 library \
+  --films $D/library/films --shows $D/library/shows
+chmod -R a-w $D/library/films $D/library/shows
+nice target/release/bowerbird-stubs --clock $CLOCK --generate-films 500 --generate-shows 150 \
+  --feed-seconds 600 --download-min-seconds 20 --download-max-seconds 40 --downloads $D/downloads \
+  --tmdb-port 33051 --torznab-port 33052 --qbittorrent-port 33053 --radarr-port 33054 \
+  --sonarr-port 33055 --jellyfin-port 33056 > $D/stubs.log 2>&1 &
+STUB_API_KEY=any REHEARSAL_PASSWORD=rehearsal REHEARSAL_TOKEN=bbt_rehearsal-token \
+  nice target/release/bowerbird --settings playground/rehearsal/soak.settings.yaml \
+  --set paths.data_dir=$D/data --set qbittorrent.save_path=$D/downloads \
+  serve --playground-clock $CLOCK >> $D/log 2>&1 & echo $! > $D/pid
+node playground/rehearsal/soak.mjs setup --dir $D --clock $CLOCK
+node playground/rehearsal/soak.mjs sample --dir $D --clock $CLOCK --hours 180
+```
+
+`sample` appends a line per simulated hour to `$D/samples.jsonl`: memory, rows and bytes per table, log lines by level and message, calls per Stub, Jobs by state and shadowed repeats, Events by kind, open Warnings by kind, `would_take_list` totals, Backups, Feeds and `/metrics`. Restart Bowerbird with the same `--playground-clock`, writing its new pid to `$D/pid`; time carries on. `--feed-seconds` is on the Playground clock; download times are real.

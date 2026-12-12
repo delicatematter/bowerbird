@@ -198,6 +198,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Rehearsal | | `docs/rehearsal.md` | Bowerbird run natively against a Generated catalogue and its Stub library tree at full size, timed step by step. Its cut-down guard is a `stubs_flow.rs` case. |
 | Wait | `bowerbird_stubs::wait::until`, `TimedOut` | | How a test waits: for a condition it checks again and again up to a deadline, never for a length of time. On timeout it says what it waited for and the state it last saw. `no_sleeps.rs` fails on a `sleep(` anywhere else in test code. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
+| Playground clock | `date::PlaygroundClock`, `date::now_seconds`, `date::instant`, `date::real_wait` | `serve --playground-clock`, `bowerbird-stubs --clock`, `RATE@SINCE` | Time running RATE times real time from SINCE, for Bowerbird (SQL's `'now'` included) and the Stubs alike, so every real interval passes in minutes. Only a hand-given flag sets it, never Settings. |
+| Soak | | `playground/rehearsal/soak.mjs` | A Rehearsal left running for a simulated week on the Playground clock, sampled every simulated hour, against the Torznab Stub's week Feed (`/week/api`). |
 
 ## Crossing the plugin points
 

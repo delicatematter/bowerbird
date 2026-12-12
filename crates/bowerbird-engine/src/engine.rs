@@ -202,7 +202,9 @@ impl Engine {
     /// The worker, for the life of the process. Only `serve` starts it; a Job started by a
     /// CLI process waits for the next poll.
     pub fn start(&self) {
-        let poll = Duration::from_secs(self.inner.settings.poll_interval_seconds.max(1));
+        let poll = date::real_wait(Duration::from_secs(
+            self.inner.settings.poll_interval_seconds.max(1),
+        ));
         // Apart from Jobs: a slow Indexer, or its rate limit, never holds them up.
         let follower = self.clone();
         tokio::spawn(async move {
@@ -386,10 +388,10 @@ impl Engine {
             return;
         }
         let every = Duration::try_from_secs_f64(hours * 3600.0).unwrap_or(Duration::MAX);
-        if scanned.is_some_and(|at| at.elapsed() < every) {
+        if scanned.is_some_and(|at| date::instant().saturating_duration_since(at) < every) {
             return;
         }
-        *scanned = Some(Instant::now());
+        *scanned = Some(date::instant());
         if let Err(error) = self.inner.scan.scan(LibraryScanInput::default()).await {
             tracing::warn!(%error, "scheduled library scan");
         }
@@ -1656,7 +1658,7 @@ impl Engine {
                     .unwrap_or_else(|| "the download client reports it failed".into()),
             ),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
-                let now = Instant::now();
+                let now = date::instant();
                 let mut watches = self.inner.watches.lock().await;
                 let watch = stall::observe(
                     watches.get(&job.id).copied(),

@@ -1,14 +1,118 @@
 //! Calendar dates as `YYYY-MM-DD` text, the form metadata sources give and the store
 //! keeps. Day arithmetic only, so no date crate.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::str::FromStr;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Now as Unix seconds.
+/// The Playground clock: time running `rate` times real time from `since` (Unix
+/// seconds), so a soak lives a week in an hour. Two processes given the same one agree,
+/// and a restart carries on where it left off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaygroundClock {
+    pub rate: f64,
+    pub since: i64,
+}
+
+/// Why a `RATE@SINCE` was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PlaygroundClockError {
+    #[error("{0:?}: expected RATE@SINCE, e.g. 168@1765497600")]
+    Shape(String),
+    #[error("{0:?}: not a rate")]
+    Rate(String),
+    #[error("{0:?}: not Unix seconds")]
+    Since(String),
+    #[error("rate {0}: must be 1 or more")]
+    TooSlow(f64),
+    #[error("rate {0}: must be at most {MAX_RATE}")]
+    TooFast(f64),
+}
+
+/// Keeps `instant()`'s `Instant` arithmetic far from overflow.
+const MAX_RATE: f64 = 1e6;
+
+impl FromStr for PlaygroundClock {
+    type Err = PlaygroundClockError;
+
+    /// `RATE@SINCE`, e.g. `168@1765497600`.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (rate, since) = text
+            .split_once('@')
+            .ok_or_else(|| PlaygroundClockError::Shape(text.to_owned()))?;
+        let rate: f64 = rate
+            .parse()
+            .map_err(|_| PlaygroundClockError::Rate(rate.to_owned()))?;
+        let since: i64 = since
+            .parse()
+            .map_err(|_| PlaygroundClockError::Since(since.to_owned()))?;
+        if rate.is_nan() || rate < 1.0 {
+            return Err(PlaygroundClockError::TooSlow(rate));
+        }
+        if rate > MAX_RATE {
+            return Err(PlaygroundClockError::TooFast(rate));
+        }
+        Ok(Self { rate, since })
+    }
+}
+
+struct Running {
+    clock: PlaygroundClock,
+    started: Instant,
+}
+
+static PLAYGROUND: OnceLock<Running> = OnceLock::new();
+
+/// Runs this process on `clock` from now on; only the first call counts. Settings cannot
+/// set one: only a flag given by hand can.
+pub fn set_playground_clock(clock: PlaygroundClock) -> bool {
+    PLAYGROUND
+        .set(Running {
+            clock,
+            started: Instant::now(),
+        })
+        .is_ok()
+}
+
+pub fn playground_clock() -> Option<PlaygroundClock> {
+    PLAYGROUND.get().map(|running| running.clock)
+}
+
+/// Now as Unix seconds, on the Playground clock when one is set.
 pub fn now_seconds() -> i64 {
-    let seconds = SystemTime::now()
+    let real = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    i64::try_from(seconds).unwrap_or(i64::MAX)
+        .map_or(0.0, |since| since.as_secs_f64());
+    let now = match playground_clock() {
+        Some(clock) => {
+            #[allow(clippy::cast_precision_loss, reason = "Unix seconds fit an f64")]
+            let since = clock.since as f64;
+            since + (real - since) * clock.rate
+        }
+        None => real,
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "saturating; Unix seconds fit an i64"
+    )]
+    let seconds = now.floor() as i64;
+    seconds
+}
+
+/// A monotonic now at the Playground clock's rate, for waits measured with an `Instant`.
+pub fn instant() -> Instant {
+    match PLAYGROUND.get() {
+        Some(running) => running.started + running.started.elapsed().mul_f64(running.clock.rate),
+        None => Instant::now(),
+    }
+}
+
+/// How long to sleep in real time for `wait` to pass on the clock.
+pub fn real_wait(wait: Duration) -> Duration {
+    match playground_clock() {
+        Some(clock) => wait.div_f64(clock.rate),
+        None => wait,
+    }
 }
 
 /// Today in UTC.
@@ -131,6 +235,19 @@ mod tests {
         }
         assert_eq!(seconds("2026-06-12T24:00:00Z"), None);
         assert_eq!(seconds("2026-06-12 09:55:15Z"), None);
+    }
+
+    #[test]
+    fn a_playground_clock_reads_rate_at_since() {
+        let clock: PlaygroundClock = "168@1765497600".parse().unwrap();
+        let expected = PlaygroundClock {
+            rate: 168.0,
+            since: 1_765_497_600,
+        };
+        assert_eq!(clock, expected);
+        for wrong in ["168", "0.5@1", "x@1", "2@x", "inf@1", "NaN@1", "1e7@1"] {
+            assert!(wrong.parse::<PlaygroundClock>().is_err(), "{wrong}");
+        }
     }
 
     #[test]

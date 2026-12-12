@@ -63,6 +63,10 @@ struct Args {
     /// The generated catalogue's seed.
     #[arg(long, env = "BOWERBIRD_STUBS_SEED", global = true)]
     seed: Option<u64>,
+    /// The Playground clock, `RATE@SINCE`, the same as `bowerbird serve
+    /// --playground-clock`: searches, the Feed and the library tree's today move with it.
+    #[arg(long, env = "BOWERBIRD_STUBS_CLOCK", global = true)]
+    clock: Option<bowerbird_core::date::PlaygroundClock>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -109,6 +113,9 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let args = Args::parse();
+    if let Some(clock) = args.clock {
+        bowerbird_core::date::set_playground_clock(clock);
+    }
     let generated = args.generated();
     if let Some(Command::Library { films, shows }) = &args.command {
         let generated = generated.unwrap_or_default();

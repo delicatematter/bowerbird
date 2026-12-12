@@ -39,3 +39,9 @@
 **Over:** fixed sleeps; picking a free port in the test; a setting that holds the startup scan; listening to the Live stream instead of polling.
 **Because:** a sleep is too short on a loaded machine and too long everywhere else, and a "nothing happened" sleep passes without the worker having looked. A port picked by the test can be taken before Bowerbird binds it, by another test's server the test would then call. Waiting out the startup scan changes no default that other tests assert. Polling every 50 ms costs a few requests a second; a stream would need a client in every test for no steadier result.
 **Revisit if:** a wait's deadline (20 s) is reached by something slow but correct; that is a slow product path, not a reason for a longer deadline.
+
+### A Playground clock, not short intervals, for the soak
+**Chose:** `--playground-clock RATE@SINCE` on `serve` and `--clock` on the Stubs: `date::now_seconds`, `date::instant` and SQL's `'now'` run RATE times real time, and the worker's sleeps shrink by RATE. SQL follows through `strftime` and `unixepoch` overridden on each connection.
+**Over:** short intervals for every schedule; replacing SQLite's VFS clock; binding the time into every statement.
+**Because:** short intervals skip the real ones (the 15-minute Feed, the daily search, the comb, retention by days, six-month still-wanted) and several are not settings. The VFS needs `unsafe`, and binding touches every table's defaults in five crates. Without the flag nothing is overridden, so a normal run pays nothing.
+**Revisit if:** a timer measured with `Instant` and not `date::instant` (rate limits, sink retries, the Root probe's retry) starts to matter to a soak; those still run in real time.
