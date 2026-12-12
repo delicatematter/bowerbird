@@ -56,7 +56,7 @@
 
 | Script | Sign-in | Rate limit | Proven |
 |---|---|---|---|
-| `tracker_one` | none: `api_key` in the JSON-RPC params | 1 per 10 s, 100 a day (hourly cap: #468) | by hand; one live call got an empty page (#477) |
+| `tracker_one` | none: `api_key` in the JSON-RPC params | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477) |
 | `tracker_two` | `[form, cookie]` | the settings' | by hand (#469) |
 | `tracker_three` | `[form]` | the settings' | by hand (#470); fetching a Release: #472 |
 
