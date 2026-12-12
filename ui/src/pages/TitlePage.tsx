@@ -105,7 +105,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
   const onWant = wantable
     ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
     : undefined;
-  // Specials last and closed
   const ordered = [...seasons.filter((group) => group.season !== 0), ...seasons.filter((group) => group.season === 0)];
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {

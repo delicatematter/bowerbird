@@ -86,6 +86,12 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** the project's call (#337): the header holds what people use daily. Bookmarks and links in issues keep working.
 **Revisit if:** a page under Settings becomes a daily one.
 
+### Desktop first; a phone only must not scroll sideways
+**Chose:** pages laid out for a desktop window (`main` up to 120rem); at a phone's width a page only has to fit, which `ui/scripts/narrow.mjs` checks at 390 px.
+**Over:** designing and polishing each page for 390 px.
+**Because:** a product decision.
+**Revisit if:** the operator starts using Bowerbird mostly from a phone.
+
 ### Settings subpages home each key by prefix, in a JSON file both sides read
 **Chose:** `ui/src/settings-homes.json` lists each subpage's setting-key prefixes and Config kinds; a key lives on the page with its longest matching prefix. A Rust test (`settings_homes`) walks every key `settings_effective` gives with default settings and every Config kind, and fails on one with no home or a prefix used twice.
 **Over:** a list of every key in TypeScript; homing keys by section alone; a test in the UI's toolchain.
