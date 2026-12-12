@@ -311,6 +311,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | Page | `Page`, `Offset`, `Limit`, `bowerbird_core::page` | `offset`, `limit`, `items`, `total`, `next_offset` | How every list operation answers a long list: it takes `offset` (default 0) and `limit` (1 to 500, default 100) and answers `items` with `total` across every page and `next_offset`, null on the last. Not a UI page. A list that stays short says why in `UNPAGED` (`crates/bowerbird/src/lists.rs`). |
 | UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
+| Search bar | `SearchBar` (UI) | | The UI's one field for finding a Title by name: Titles held or wanted (`title_list` `name`), then candidates from the Metadata source (`title_search`). Not the Search stage, which asks Indexers. |
 
 ## Auth
 

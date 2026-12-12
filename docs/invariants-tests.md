@@ -25,6 +25,7 @@ A change that moves one of these behaviours updates its row.
 | 1.6 | `want::fulfil` (`bowerbird-store/src/want.rs`) | `a_want_goes_once_fulfilled_and_the_log_keeps_it`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | fulfilled Want kept |
 | 1.7 | | `a_removed_title_is_hidden_and_not_adopted`; `a_removed_title_stays_removed` | |
 | 1.8 | `want::fulfil` | `a_film_is_in_the_library_wanted_or_absent` | audited with 1.6: fulfilled Want kept |
+| 1.9 | `SearchBar` (`ui/src/search.tsx`) | `title_list_finds_a_wanted_title_by_part_of_its_name`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
 | 2.2 | `CompiledProfile::tier` (`bowerbird-rules/src/compiled_profile.rs`) | `tiers_need_a_unique_name_and_an_expression`; `upgrading_stops_at_the_cutoff_or_else_the_top_tier`; `a_release_falls_in_the_first_tier_it_matches` | last matching Tier taken |
 | 2.3 | | `only_a_higher_tier_is_better`; `a_tier_that_fails_matches_nothing` | also 2.2, 2.6 |
@@ -60,6 +61,7 @@ A change that moves one of these behaviours updates its row.
 | 7.3 | | `nothing_acceptable_sends_the_part_back_to_missing` | |
 | 7.4 | | rate limiter tests; `an_indexer_answering_429_is_left_alone_for_its_retry_after`; `a_restart_resumes_a_download` | also invariant 4 |
 | 7.5 | `warning::ask_still_wanted` (`bowerbird-store/src/warning.rs`); Decide sends the Part back to missing | `a_want_long_out_with_nothing_found_asks_if_still_wanted` (case added); `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part` | out-date compared to today, not the cutoff (survived before the added case) |
+| 7.6 | `warning::dismiss`, `warning::raise`, `warning::again` (`bowerbird-store/src/warning.rs`) | `a_dismissed_warning_stays_open_and_shows_again_when_raised_again` | |
 | 8.1 | | `adopts_film_folders_and_lists_the_rest`; `a_want_reuses_the_title_a_scan_adopted` | |
 | 8.2 | | `auto_import_off_lists_new_files_and_keeps_known_ones`; `root_list_says_when_a_quiet_scan_ran`; `in_shadow_mode_with_no_live_want_nothing_under_a_root_changes` | |
 | 8.3 | | `identifies_films_on_disk`; `reads_an_nfo`; `identifies_films_by_what_they_carry`; `a_misnamed_file_is_identified_and_junk_ignored` | |
@@ -77,6 +79,7 @@ A change that moves one of these behaviours updates its row.
 | 9.4 | | `an_agent_changes_config_through_operations_alone` | also 9.6 |
 | 9.5 | | `backups_follow_the_interval_and_the_oldest_go_past_keep`; `events_before_the_cutoff_go_unless_something_still_needs_them` | |
 | 9.6 | `Config::apply` (`bowerbird-config/src/config.rs`) | `apply_writes_records_and_notifies`; `an_agent_changes_config_through_operations_alone` | files not written |
+| 9.7 | `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact` | `an_indexer_key_in_a_link_query_stays_in_the_requests`; `an_indexer_passkey_in_a_link_path_stays_in_the_requests` | links left unmarked (#334) |
 | 10.1 | | `a_release_holds_the_parts_it_names` (case added) | unreleased Parts allowed in a pack |
 | 10.3 | | none | Only Torznab and qBittorrent plugins exist |
 | 10.6 | | none | Not code |
