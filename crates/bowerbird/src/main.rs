@@ -3,6 +3,7 @@ mod cli;
 mod described;
 #[cfg(test)]
 mod lists;
+mod schedule_work;
 mod serve;
 #[cfg(test)]
 mod settings_homes;
@@ -21,6 +22,7 @@ use bowerbird_engine::{Engine, Indexers, Named, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_rules::Profiles;
+use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
 use bowerbird_store::{Backups, Housekeeping, Store};
@@ -31,7 +33,7 @@ struct App {
     auth: Auth,
     events: Events,
     engine: Engine,
-    housekeeping: Housekeeping,
+    schedules: Schedules,
     store: Store,
 }
 
@@ -69,6 +71,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
             bowerbird_auth::MIGRATIONS,
             bowerbird_engine::MIGRATIONS,
             bowerbird_library::MIGRATIONS,
+            bowerbird_schedules::MIGRATIONS,
+            bowerbird_onboarding::MIGRATIONS,
         ],
     );
     bowerbird_events::register(&mut registry, &store)?;
@@ -180,6 +184,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
+    bowerbird_onboarding::register(&mut registry, &store, &bus, &config)?;
     bowerbird_config::register(&mut registry, &config)?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     // Caught here rather than at the first Workspace, Download or poll.
@@ -200,6 +205,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         placement,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
+    let schedules = Schedules::new(store.clone(), bus.clone(), settings.section()?)?;
+    schedule_work::attach(&schedules, &engine, &housekeeping);
+    bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(
         webhooks,
         webhook_sinks,
@@ -216,7 +224,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         auth,
         events,
         engine,
-        housekeeping,
+        schedules,
         store,
     })
 }

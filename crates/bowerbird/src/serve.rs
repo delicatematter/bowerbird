@@ -13,8 +13,9 @@ use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
+use bowerbird_schedules::Schedules;
 use bowerbird_settings::SettingsSection;
-use bowerbird_store::{Housekeeping, Store};
+use bowerbird_store::Store;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -46,7 +47,7 @@ impl SettingsSection for ServeSettings {
 /// What runs in the background while `serve` does.
 pub struct Workers {
     pub engine: Engine,
-    pub housekeeping: Housekeeping,
+    pub schedules: Schedules,
 }
 
 pub async fn serve(
@@ -85,7 +86,7 @@ pub async fn serve(
         .with_context(|| format!("binding {listen}"))?;
     events.start_sinks().await?;
     workers.engine.start();
-    workers.housekeeping.start();
+    workers.schedules.start().await;
     // The bound address, so `serve.listen` with port 0 says which port it got.
     let listen = listener.local_addr().unwrap_or(listen);
     tracing::info!(%listen, "serving");

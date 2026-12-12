@@ -24,6 +24,12 @@
 **Because:** settings are read at start and hold secrets only as `{env}` or `{file}` references; no operation writes them.
 **Revisit if:** settings become writable through an operation.
 
+### Onboarding comes after Setup
+**Chose:** once signed in, a person whose Library has no Root lands on `/start` (Onboarding): add media paths, then time the first import. Unfinished means no Root and not skipped (`onboarding_get`); `onboarding_skip` stops the redirect for good, and Settings > Library links back. Onboarding calls signed-in operations only, no new anonymous route; `ANONYMOUS_PATHS` is unchanged. An agent does the same through `root_add`, then `schedule_set` or `schedule_run` on `library_scan`.
+**Over:** media paths on the first-person page, before any sign-in.
+**Because:** adding a Root writes Config; only a signed-in caller may (invariant 3). A path is typed, not browsed: a folder picker would list the server's disk to the browser.
+**Revisit if:** people mistype paths often; an operation listing folders under an allowed prefix would do.
+
 ### No lockouts, recovery or email
 **Chose:** any password but an empty one, and nothing else. A forgotten password is reset on the host: `bowerbird user-set --email <email> --password-stdin`, which also ends that user's Sessions.
 **Over:** lockouts, password rules, reset mails.

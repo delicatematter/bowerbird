@@ -121,7 +121,7 @@
 **Revisit if:** a Root's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new
-**Chose:** the worker scans every Root, one at a time, at startup and every `library.scan_interval_hours` (default 6, 0 off). A file not known is adopted unless `library.auto_import` is off; then it is listed `auto_import_off`, and `library_scan` with `auto_import: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
+**Chose:** the `library_scan` Schedule scans every Root, one at a time, at first start and every 6 hours by default ([schedules.md](schedules.md)). A file not known is adopted unless `library.auto_import` is off; then it is listed `auto_import_off`, and `library_scan` with `auto_import: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
 **Over:** a filesystem watcher; scanning only on request.
 **Because:** a person adds films by hand and expects them to show up (#159 8.2). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning-disk Root takes long enough to matter every few hours.
@@ -155,3 +155,9 @@
 **Over:** joining any such set (#266); using the Title's running time, which Bowerbird does not store.
 **Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (#159 8.9). A wrong refusal only lists a piece as an extra. Different years or titles differ outside the number, so they never form a set; a length that cannot be read proves nothing.
 **Revisit if:** metadata keeps a running time, so a `part` set adding up to it can join; or split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a Root's top level, which the walk does not join.
+
+### Root writes live in bowerbird-onboarding
+**Chose:** `root_add` is in `bowerbird-onboarding`; `root_list` and the other Root reads stay in `bowerbird-library`. A Root operation that writes Config goes beside `root_add`.
+**Over:** `bowerbird-library` depending on `bowerbird-config`.
+**Because:** adding a Root writes the Library's Config item, and the Library crate reads Config only through what the binary hands it.
+**Revisit if:** a second crate needs Config writes about Roots.

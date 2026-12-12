@@ -301,6 +301,10 @@ entity_id! {
     TokenId = "token",
     /// A Warning's id, `warning_` and 17 letters or digits.
     WarningId = "warning",
+    /// A Schedule's id, `schedule_` and 17 letters or digits.
+    ScheduleId = "schedule",
+    /// One run of a Schedule, `schedule_run_` and 17 letters or digits.
+    ScheduleRunId = "schedule_run",
 }
 
 generated_id! {
@@ -315,6 +319,8 @@ generated_id! {
     UserId,
     TokenId,
     WarningId,
+    ScheduleId,
+    ScheduleRunId,
 }
 
 impl ReleaseId {

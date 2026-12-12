@@ -202,7 +202,9 @@ impl Harness {
             self.tracker.publish(release);
         }
         match self.way {
-            Way::Feed => self.engine.follow(now).await,
+            Way::Feed => {
+                self.engine.follow(now).await;
+            }
             Way::Search if new => {
                 // A Part already in a Job is not searched again; that is no failure here.
                 let _ = self.engine.search_title(self.title_id.clone()).await;
@@ -354,7 +356,6 @@ fn engine(
         placement_script: String::new(),
         naming: Default::default(),
         max_gone_percent: 10,
-        scan_interval_hours: 6.0,
         auto_import: true,
         adopted_profile: None,
         adopted_follow: false,

@@ -22,6 +22,7 @@ pub mod plugin;
 pub mod profile;
 mod refusal_cause;
 pub mod release;
+pub mod schedule;
 pub mod storage;
 pub mod tag;
 mod text_enum;

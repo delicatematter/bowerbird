@@ -9,6 +9,8 @@ import { Account } from "./Account";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
 import { ConfigItems, Roots, SettingValues, type SettingsPage } from "./SettingsBlocks";
+import { Schedules } from "./Schedules";
+import { ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, warningsChanged } from "./Warnings";
 
 type Entry = { page: SettingsPage; label: string };
@@ -24,6 +26,7 @@ export const SETTINGS: Entry[] = [
   { page: "account", label: "Sign-in and Tokens" },
   { page: "connections", label: "Connections" },
   { page: "backups", label: "Backups" },
+  { page: "schedules", label: "Schedules" },
   { page: "takeover", label: "Takeover" },
   { page: "warnings", label: "Warnings" },
   { page: "advanced", label: "Advanced" },
@@ -115,6 +118,9 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
       return (
         <Subpage page={page} title="Library">
           <Roots />
+          <p>
+            <Link to={ONBOARDING_PATH}>Onboarding</Link>
+          </p>
         </Subpage>
       );
     case "disk":
@@ -158,6 +164,13 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
       return (
         <>
           <Warnings />
+          <SettingValues page={page} />
+        </>
+      );
+    case "schedules":
+      return (
+        <>
+          <Schedules />
           <SettingValues page={page} />
         </>
       );

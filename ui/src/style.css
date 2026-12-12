@@ -1576,4 +1576,23 @@ tr.arrived {
 
 .profile .levels + .toolbar {
   margin-top: 0.75rem;
+
+.field-error {
+  color: var(--trouble);
+  font-size: 0.875rem;
+}
+
+.when-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.when-editor input[type="number"] {
+  width: 5rem;
+}
+
+.onboarding .sign-in-form {
+  max-width: 32rem;
 }

@@ -189,7 +189,6 @@ mod tests {
             placement_script: placement.to_owned(),
             naming: Default::default(),
             max_gone_percent: 10,
-            scan_interval_hours: 6.0,
             auto_import: true,
             adopted_profile: None,
             adopted_follow: false,

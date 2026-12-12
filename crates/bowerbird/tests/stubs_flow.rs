@@ -227,7 +227,8 @@ takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
            rate_limit: {{per_minute: 6000, burst: 100}}}}
 engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: {give_up}, after_placing: {after_placing}}}
-indexers: {{feed_interval_minutes: 0.01{comb}}}
+indexers: {{feed_max_pages: 10{comb}}}
+schedules: {{defaults: {{feed_poll: {{when: {{every: {{minutes: 0.01}}}}}}}}}}
 ",
                 metadata = match sources {
                     Sources::Tmdb => format!(
@@ -1200,7 +1201,6 @@ async fn root_list_says_when_a_quiet_scan_ran() {
         1,
         "{listed:#}"
     );
-    assert_eq!(listed["scan_interval_hours"], 6.0, "{listed:#}");
     let logged = || bowerbird.call("event_list", json!({"name": "library_scanned"}));
     let events = logged().await["items"].as_array().unwrap().len();
 
@@ -1247,11 +1247,20 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         },
         "default_root": "films",
         "placement_script": "if tags.contains(\"standup\") { \"standup\" } else if tags.contains(\"show\") { \"shows\" }\n",
-        "scan_interval_hours": 0.0005,
     });
     bowerbird
         .config_apply(json!([{"kind": "library", "id": "library", "item": library}]))
         .await;
+    let schedules = bowerbird.call("schedule_list", json!({})).await;
+    let scan = schedules["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|schedule| schedule["name"] == "library_scan")
+        .unwrap();
+    let every = json!({"every": {"minutes": 0.03}});
+    let input = json!({"schedule_id": scan["id"], "when": every});
+    bowerbird.call("schedule_set", input).await;
 
     let refused = bowerbird
         .until("the worker's scan to refuse films", async || {

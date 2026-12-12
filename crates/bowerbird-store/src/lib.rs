@@ -22,7 +22,7 @@ pub mod warning;
 
 pub use backup::{BackupCheck, Backups};
 pub use backup_settings::BackupSettings;
-pub use housekeeping::Housekeeping;
+pub use housekeeping::{BackedUp, Housekeeping, Pruned};
 pub use operations::{PartGroup, WantView, by_season, register};
 pub use retention_settings::{EventLogSettings, JobHistorySettings};
 pub use store::{MIGRATIONS, Migrations, OpenError, Store, StoreError};

@@ -516,6 +516,14 @@ impl<K: ConfigKind> TypedKind<K> {
         if let Some(message) = K::refuse_id(id) {
             return Err(vec![ValidationError::new("", message)]);
         }
+        let moved: Vec<ValidationError> = K::MOVED
+            .iter()
+            .filter(|(key, _)| item.get(key).is_some())
+            .map(|(key, to)| ValidationError::new(*key, *to))
+            .collect();
+        if !moved.is_empty() {
+            return Err(moved);
+        }
         let parsed: K = serde_path_to_error::deserialize(item).map_err(|error| {
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),

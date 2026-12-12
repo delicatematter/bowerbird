@@ -24,6 +24,7 @@ pub use download_settings::{AfterPlacing, DownloadSettings};
 pub use engine::Engine;
 pub use engine_settings::EngineSettings;
 pub use feed::Feed;
+pub use follow::Polls;
 pub use indexer_settings::IndexerSettings;
 pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
 pub use match_attempt::MatchAttempt;

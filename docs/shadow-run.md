@@ -12,7 +12,7 @@ With `engine.shadow: true` (the default, see [Shadow mode](architecture/vocabula
 
 | Where | What |
 |---|---|
-| `paths.data_dir` | `bowerbird.db` (with `-wal`, `-shm`), `cache/`, `backups/` (one every `backups.every_hours`, newest `backups.keep` kept), `config/` (only through `config_apply`). `workspaces/` stays empty. |
+| `paths.data_dir` | `bowerbird.db` (with `-wal`, `-shm`), `cache/`, `backups/` (one per `backup` Schedule run, newest `backups.keep` kept), `config/` (only through `config_apply`). `workspaces/` stays empty. |
 | Each Root | The [Probe](architecture/vocabulary.md#placement) writes, copies and deletes a small `.probe.bowerbird-*` file. A read-only Root is logged once at info (`a Root is read-only`) and probed again every ten minutes; nothing else is affected. A Root's folder is created only when it is missing, its parent exists and it never held a file. Scans never write. |
 | Indexers (Prowlarr) | Searches and Feed polls, under each Indexer's rate limit. Torrent files are never fetched. |
 | TMDB | Lookups, cached. |
@@ -65,7 +65,7 @@ Examples below are MCP tool calls: the operation and its arguments.
 | 3 | Make the agent a Token on the Account page, or on the host. Its value is shown once. | `bowerbird token-add --name shadow-agent --user <email>` |
 | 4 | Define the Library: the existing folders as Roots and the empty one as `default_root`. Then the Indexers and the Jellyfin sink. Preview, then apply with the plan's `base`. Kinds are singular (`indexer`, not the folder name `indexers`). | `config_plan {"changes": [{"kind": "library", "id": "library", "item": {"roots": {"films": {"path": "/library/films"}, "shows": {"path": "/library/shows"}, "new": {"path": "/library/bowerbird"}}, "default_root": "new"}}, {"kind": "indexer", "id": "tracker-a", "item": {"url": "http://prowlarr:9696/1/", "api_key": {"env": "PROWLARR_API_KEY"}}}, {"kind": "jellyfin_sink", "id": "jellyfin", "item": {"url": "http://jellyfin:8096", "api_key": {"env": "JELLYFIN_API_KEY"}}}]}`, then `config_apply {"changes": [same], "base": "<plan.base>"}` |
 | 5 | Check the Roots. A read-only Root shows `probe.found.read_only: true` and no `probe.error`: expected, nothing is placed there. | `root_list` |
-| 6 | The worker scans at once, then every `scan_interval_hours`. Read what it could not adopt; a folder that is not media is ignored for good. | `library_unmatched`, `library_ignore {"root_id": "films", "path": "Home Videos"}` |
+| 6 | The `library_scan` Schedule scans at once, then every 6 hours. Read what it could not adopt; a folder that is not media is ignored for good. | `library_unmatched`, `library_ignore {"root_id": "films", "path": "Home Videos"}` |
 | 7 | Watch details fill in, paced (`engine.adopted_calls_per_minute`). Done when `adopted_waiting` stops falling. | `match_attempt_list` |
 | 8 | Answer what needs a pick: pass a candidate's `tmdb_id`. A `not_found` Title stays as it is, unmatched and never upgraded; give it the right id if you know one. | `title_refresh {"title_id": "title_…", "tmdb_id": 2316}` |
 | 9 | Preview the takeover. It names every Radarr and Sonarr quality profile that has no Profile; map them all, or give a default. | `takeover {"plan": true, "profiles": {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}, "default_profile": "any"}` |

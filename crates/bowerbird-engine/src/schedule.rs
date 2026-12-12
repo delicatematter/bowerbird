@@ -63,13 +63,13 @@ impl Searched {
 }
 
 /// When the worker searches a missing Part outside the comb: at once if never searched (a
-/// new Want, or a Part just out), and `fallback` after its last search while an Indexer
-/// has no usable Feed. Release dates play no part: nobody knows when a Release appears.
-pub(crate) fn search_due_at(searched: Searched, fallback: Option<i64>) -> Option<i64> {
+/// new Want, or a Part just out), and when last searched before the last `missing_search`
+/// run started at `since`. Release dates play no part: nobody knows when a Release appears.
+pub(crate) fn search_due_at(searched: Searched, since: Option<i64>) -> Option<i64> {
     match searched {
         Searched::Never => Some(0),
         Searched::Running => None,
-        Searched::At(at) => fallback.map(|interval| at.saturating_add(interval)),
+        Searched::At(at) => since.filter(|since| at < *since),
     }
 }
 
@@ -129,12 +129,8 @@ pub(crate) fn match_due_at(attempted_at: i64, attempts: u32, backoff: Backoff) -
     attempted_at.saturating_add(backoff.wait(attempts))
 }
 
-/// Seconds between two refreshes of a show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RefreshIntervals {
-    pub continuing: i64,
-    pub ended: i64,
-}
+/// The least time between two refreshes of an ended show: it rarely changes.
+pub(crate) const ENDED_REST: i64 = 7 * 86_400;
 
 /// This process's last refresh of a show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,16 +140,18 @@ pub(crate) struct LastRefresh {
     pub status: Option<ShowStatus>,
 }
 
-/// When a matched show is due for a refresh; never refreshed by this process: at once.
-/// A show of unknown status counts as continuing.
-pub(crate) fn refresh_due_at(last: Option<LastRefresh>, intervals: RefreshIntervals) -> i64 {
-    last.map_or(0, |last| {
-        let interval = match last.status {
-            Some(ShowStatus::Ended) => intervals.ended,
-            Some(ShowStatus::Continuing) | None => intervals.continuing,
-        };
-        last.at.saturating_add(interval)
-    })
+/// When a followed show is due for a refresh, given the start of the last `title_refresh`
+/// run: if this process last refreshed it before then, or never. An ended show rests
+/// [`ENDED_REST`] between refreshes; one of unknown status counts as continuing.
+pub(crate) fn refresh_due_at(last: Option<LastRefresh>, since: i64, now: i64) -> Option<i64> {
+    let Some(last) = last else {
+        return Some(since);
+    };
+    let rested = match last.status {
+        Some(ShowStatus::Ended) => last.at.saturating_add(ENDED_REST) <= now,
+        Some(ShowStatus::Continuing) | None => true,
+    };
+    (last.at < since && rested).then_some(since)
 }
 
 /// The due items, most overdue first.
@@ -313,13 +311,22 @@ mod tests {
     }
 
     #[test]
-    fn with_feeds_a_searched_part_waits_for_the_feed_and_the_comb() {
+    fn a_searched_part_waits_for_a_missing_search_run_after_it() {
         let failed = [job(JobState::Failed, 1000)];
-        assert_eq!(search_due_at(Searched::of(&failed), None), None);
         assert_eq!(
-            search_due_at(Searched::of(&failed), Some(24 * HOUR)),
-            Some(1000 + 24 * HOUR),
-            "without a usable Feed: daily"
+            search_due_at(Searched::of(&failed), None),
+            None,
+            "no run yet"
+        );
+        assert_eq!(
+            search_due_at(Searched::of(&failed), Some(1000)),
+            None,
+            "run before it"
+        );
+        assert_eq!(
+            search_due_at(Searched::of(&failed), Some(1001)),
+            Some(1001),
+            "due from that run"
         );
     }
 
@@ -442,32 +449,34 @@ mod tests {
     }
 
     #[test]
-    fn shows_refresh_once_per_interval_never_refreshed_first() {
-        let intervals = RefreshIntervals {
-            continuing: 24 * HOUR,
-            ended: 7 * 24 * HOUR,
-        };
+    fn shows_refresh_once_per_run_and_an_ended_one_rests_a_week() {
         let last = |at, status| Some(LastRefresh { at, status });
-        let shows = [
-            ("yesterday", Some(refresh_due_at(last(0, None), intervals))),
-            ("never", Some(refresh_due_at(None, intervals))),
-            (
-                "just now",
-                Some(refresh_due_at(
-                    last(20 * HOUR, Some(ShowStatus::Continuing)),
-                    intervals,
-                )),
-            ),
-            (
-                "ended yesterday",
-                Some(refresh_due_at(last(0, Some(ShowStatus::Ended)), intervals)),
-            ),
-        ];
-        assert_eq!(due(24 * HOUR, shows), ["never", "yesterday"]);
-        assert_eq!(due(HOUR, shows), ["never"]);
+        let shows = |since, now| {
+            [
+                ("yesterday", refresh_due_at(last(0, None), since, now)),
+                ("never", refresh_due_at(None, since, now)),
+                (
+                    "just now",
+                    refresh_due_at(last(20 * HOUR, Some(ShowStatus::Continuing)), since, now),
+                ),
+                (
+                    "ended yesterday",
+                    refresh_due_at(last(0, Some(ShowStatus::Ended)), since, now),
+                ),
+            ]
+        };
         assert_eq!(
-            due(7 * 24 * HOUR, shows),
-            ["never", "yesterday", "just now", "ended yesterday"],
+            due(24 * HOUR, shows(10 * HOUR, 24 * HOUR)),
+            ["yesterday", "never"]
+        );
+        assert_eq!(
+            due(24 * HOUR, shows(24 * HOUR, 24 * HOUR)),
+            ["yesterday", "never", "just now"],
+            "a run after the last refresh"
+        );
+        assert_eq!(
+            due(7 * 24 * HOUR, shows(7 * 24 * HOUR, 7 * 24 * HOUR)),
+            ["yesterday", "never", "just now", "ended yesterday"],
             "an ended show waits a week"
         );
     }

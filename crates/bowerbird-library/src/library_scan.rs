@@ -131,8 +131,8 @@ impl Operation for LibraryScan {
         another Root or one of Bowerbird's own folders is always refused. The other Roots \
         are still scanned; root_list shows the refusal, and a scan_refused Warning stays \
         open until a scan of that Root succeeds. Answers with counts and the first 20 of \
-        each list: title_list, library_unmatched and warning_list hold the rest. The worker \
-        also scans every library.scan_interval_hours.";
+        each list: title_list, library_unmatched and warning_list hold the rest. The \
+        library_scan Schedule runs it too.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -2105,7 +2105,6 @@ mod tests {
             placement_script: String::new(),
             naming: Default::default(),
             max_gone_percent: 10,
-            scan_interval_hours: 6.0,
             auto_import: true,
             adopted_profile: None,
             adopted_follow: false,

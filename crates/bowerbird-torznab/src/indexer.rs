@@ -56,7 +56,7 @@ pub struct Indexer {
     /// returns nothing useful; it is then searched about daily instead.
     #[serde(default = "default_feed")]
     pub feed: bool,
-    /// How often to poll the Feed, over `indexers.feed_interval_minutes`.
+    /// The least time between Feed polls; the `feed_poll` Schedule decides when.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed_interval_minutes: Option<f64>,
     /// Among Releases equal on everything else down to seeders, one from the Indexer with

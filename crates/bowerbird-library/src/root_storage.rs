@@ -88,8 +88,6 @@ pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RootListOutput {
     pub roots: BTreeMap<RootId, RootStatus>,
-    /// The Library's `scan_interval_hours`; 0 means the worker never scans.
-    pub scan_interval_hours: f64,
 }
 
 /// A Root's last scan, whether or not it changed anything.
@@ -212,9 +210,6 @@ impl Operation for RootList {
                 },
             );
         }
-        Ok(RootListOutput {
-            roots,
-            scan_interval_hours: library.scan_interval_hours,
-        })
+        Ok(RootListOutput { roots })
     }
 }

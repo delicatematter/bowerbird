@@ -29,12 +29,11 @@
       "radarr_metadata",
       "engine.match_interval_minutes",
       "engine.match_max_interval_minutes",
-      "engine.refresh_interval_hours",
-      "engine.ended_refresh_interval_hours",
       "engine.adopted_calls_per_minute"
     ],
     "config": []
   },
+  "schedules": { "settings": ["schedules"], "config": [] },
   "account": { "settings": ["auth", "serve.mcp_allowed_hosts"], "config": [] },
   "connections": { "settings": [], "config": ["jellyfin_sink", "webhook", "webhook_sink"] },
   "backups": { "settings": ["backups"], "config": [] },

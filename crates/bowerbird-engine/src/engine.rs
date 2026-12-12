@@ -20,8 +20,8 @@ use bowerbird_core::{
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::{
-    FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, MediaFile, NewMediaFile,
-    PlacementScript, RootChoice, media_file, naming, root_storage,
+    FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
+    NewMediaFile, PlacementScript, RootChoice, media_file, naming, root_storage,
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles, RuleChain};
@@ -82,6 +82,11 @@ pub(crate) struct Inner {
     adopted_budget: Mutex<CallBudget>,
     /// This process's last refresh of each show.
     refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
+    /// The start of the last `missing_search` run: a missing Part last searched before it
+    /// is due.
+    missing_search_since: Mutex<Option<i64>>,
+    /// The same for `title_refresh` and the shows it refreshes.
+    refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
     /// Whether shadowed choices left from a shadow run were cleared, with shadow mode off.
@@ -186,6 +191,8 @@ impl Engine {
                 match_pacer: Mutex::new(settings.pacer()),
                 adopted_budget: Mutex::new(settings.adopted_budget()),
                 refreshed: Mutex::default(),
+                missing_search_since: Mutex::default(),
+                refresh_since: Mutex::default(),
                 watches: Mutex::default(),
                 shadow_forgotten: AtomicBool::new(false),
                 settings,
@@ -206,22 +213,12 @@ impl Engine {
         let poll = date::real_wait(Duration::from_secs(
             self.inner.settings.poll_interval_seconds.max(1),
         ));
-        // Apart from Jobs: a slow Indexer, or its rate limit, never holds them up.
-        let follower = self.clone();
-        tokio::spawn(async move {
-            loop {
-                follower.follow(bowerbird_core::date::now_seconds()).await;
-                tokio::time::sleep(poll).await;
-            }
-        });
-        // Apart too: a scan of a slow disk never holds up Jobs.
+        // Apart from Jobs: probing a slow disk never holds them up.
         let library = self.clone();
         tokio::spawn(async move {
             let mut probes = RootProbes::default();
-            let mut scanned = None;
             loop {
                 library.probe_roots(&mut probes).await;
-                library.scan_when_due(&mut scanned).await;
                 tokio::time::sleep(poll).await;
             }
         });
@@ -377,25 +374,44 @@ impl Engine {
         }
     }
 
-    /// Scans every Root once `library.scan_interval_hours` has passed since the last scan
-    /// this worker ran, first at startup. One refusing Root is logged by the scan and does
-    /// not stop the others.
-    async fn scan_when_due(&self, scanned: &mut Option<Instant>) {
-        let Some(library) = self.inner.placement.library() else {
-            return;
-        };
-        let hours = library.scan_interval_hours;
-        if hours <= 0.0 {
-            return;
+    /// Scans every Root: the `library_scan` Schedule's run. One refusing Root is logged by
+    /// the scan and does not stop the others. `None` while the Library has no Root.
+    pub async fn scan_library(&self) -> Result<Option<LibraryScanOutput>, OperationError> {
+        if self.inner.placement.library().is_none() {
+            return Ok(None);
         }
-        let every = Duration::try_from_secs_f64(hours * 3600.0).unwrap_or(Duration::MAX);
-        if scanned.is_some_and(|at| date::instant().saturating_duration_since(at) < every) {
-            return;
+        self.inner
+            .scan
+            .scan(LibraryScanInput::default())
+            .await
+            .map(Some)
+    }
+
+    /// The `missing_search` run started at `since`: every missing Part last searched before
+    /// it is due, started as the pacer allows. Run on time, it does nothing while every
+    /// Indexer has a usable Feed: the Feed and the comb find those. Answers how many
+    /// Parts are due, or none when it did nothing.
+    pub async fn search_missing(
+        &self,
+        since: i64,
+        asked: bool,
+    ) -> Result<Option<usize>, StoreError> {
+        if !asked && !self.without_feed().await? {
+            return Ok(None);
         }
-        *scanned = Some(date::instant());
-        if let Err(error) = self.inner.scan.scan(LibraryScanInput::default()).await {
-            tracing::warn!(%error, "scheduled library scan");
-        }
+        *self.inner.missing_search_since.lock().await = Some(since);
+        let missing = self.inner.store.call(|c| want::missing(c)).await?;
+        self.inner.wake.notify_one();
+        Ok(Some(missing.len()))
+    }
+
+    /// The `title_refresh` run started at `since`: every followed show not refreshed since
+    /// is due, paced with matches. Answers how many shows are followed.
+    pub async fn refresh_followed(&self, since: i64) -> Result<usize, StoreError> {
+        *self.inner.refresh_since.lock().await = Some(since);
+        let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
+        self.inner.wake.notify_one();
+        Ok(shows.len())
     }
 
     /// Advances every running Job as far as it goes now. A failing Job is logged and
@@ -808,15 +824,17 @@ impl Engine {
         if !pacer.ready(now) {
             return Ok(());
         }
-        let intervals = self.inner.settings.refresh_intervals();
+        let Some(since) = *self.inner.refresh_since.lock().await else {
+            return Ok(());
+        };
         let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
         refreshed.retain(|id, _| shows.iter().any(|title| title.id == *id));
         let due = schedule::due(
             now,
             shows.into_iter().map(|title| {
-                let at = schedule::refresh_due_at(refreshed.get(&title.id).copied(), intervals);
-                (title, Some(at))
+                let at = schedule::refresh_due_at(refreshed.get(&title.id).copied(), since, now);
+                (title, at)
             }),
         );
         drop(refreshed);
@@ -884,18 +902,15 @@ impl Engine {
         }
     }
 
-    /// Parts never searched for real, and while an Indexer has no usable Feed, every
-    /// missing Part once per `indexers.search_interval_hours`. A shadowed Part counts as
-    /// in the Library: the comb and the Feed look for better.
+    /// Parts never searched for real, and those the last `missing_search` run found last
+    /// searched before it started. A shadowed Part counts as in the Library: the comb and
+    /// the Feed look for better.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.search_pacer.lock().await;
         if !pacer.ready(now) {
             return Ok(());
         }
-        let fallback = self
-            .without_feed()
-            .await?
-            .then(|| self.inner.indexer_settings.search_interval());
+        let since = *self.inner.missing_search_since.lock().await;
         let shadow = self.inner.settings.shadow;
         let (missing, history, titles) = self
             .inner
@@ -916,7 +931,7 @@ impl Engine {
         let due = schedule::due(
             now,
             missing.into_iter().map(|wanted| {
-                let at = schedule::search_due_at(searched(&wanted.part.id), fallback);
+                let at = schedule::search_due_at(searched(&wanted.part.id), since);
                 (wanted, at)
             }),
         );

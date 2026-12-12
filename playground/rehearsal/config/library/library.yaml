@@ -6,5 +6,3 @@ roots:
 default_root: films
 placement_script: |
   if tags.contains("show") { "shows" }
-# The rehearsal times the first scan itself.
-scan_interval_hours: 0

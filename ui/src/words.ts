@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  When,
   ConfigAction,
   DecidedBy,
   DownloadProgress,
@@ -210,11 +211,15 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** "6 hours", "hour", "30 min": a setting in hours, read after "every". Not `durationLabel`: "every 6 h 00 min" reads badly. */
-export function hoursLabel(hours: number): string {
-  if (hours === 1) return "hour";
-  if (hours < 1) return `${Math.round(hours * 60)} min`;
-  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hours`;
+/** "every 15 min", "every 6 h", "daily 03:00", "sunday 03:00". */
+export function whenLabel(when: When): string {
+  if ("every" in when) {
+    const minutes = when.every.minutes;
+    if (minutes < 1) return `every ${Math.round(minutes * 60)} s`;
+    return minutes % 60 === 0 ? `every ${minutes / 60} h` : `every ${minutes} min`;
+  }
+  if ("daily" in when) return `daily ${when.daily.at}`;
+  return `${when.weekly.day} ${when.weekly.at}`;
 }
 
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */

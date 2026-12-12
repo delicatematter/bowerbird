@@ -15,6 +15,7 @@ use bowerbird_store::{StoreError, event_log, want};
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read};
+use crate::indexer_settings::IndexerSettings;
 use crate::job::{self, Collect, Collected, JobRow, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
@@ -83,29 +84,45 @@ impl Targets {
     }
 }
 
+/// What one [`Engine::follow`] did.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Polls {
+    pub read: u32,
+    pub failed: u32,
+}
+
 impl Engine {
-    /// Polls every Feed that is due at `now`, Unix seconds. Errors are logged; the next
-    /// poll retries.
-    pub async fn follow(&self, now: i64) {
+    /// Polls every Feed at `now`, Unix seconds, but one polled within its Indexer's own
+    /// least wait. The `feed_poll` Schedule's run. Errors are logged; the next run retries.
+    pub async fn follow(&self, now: i64) -> Polls {
         let indexers = self.inner.plugins.indexers.indexers();
+        let mut polls = Polls::default();
         for (id, indexer) in indexers {
             if !indexer.has_feed() {
                 continue;
             }
-            if let Err(error) = self.follow_one(&id, indexer, now).await {
-                tracing::error!(indexer_id = %id, %error, "following a Feed");
+            match self.follow_one(&id, indexer, now).await {
+                Ok(Some(true)) => polls.read += 1,
+                Ok(Some(false)) => polls.failed += 1,
+                Ok(None) => {}
+                Err(error) => {
+                    polls.failed += 1;
+                    tracing::error!(indexer_id = %id, %error, "following a Feed");
+                }
             }
         }
+        polls
     }
 
+    /// Whether the poll read the Feed; none when its Indexer's own wait was not up.
     async fn follow_one(
         &self,
         id: &IndexerId,
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Option<bool>, StoreError> {
         let settings = &self.inner.indexer_settings;
-        let interval = settings.feed_interval(indexer.feed_interval_minutes());
+        let interval = IndexerSettings::feed_floor(indexer.feed_interval_minutes());
         let read_id = id.clone();
         let stored = self
             .inner
@@ -115,9 +132,9 @@ impl Engine {
         let mut row = stored.row;
         if row
             .polled_at
-            .is_some_and(|at| at.saturating_add(interval) > now)
+            .is_some_and(|at| interval > 0 && at.saturating_add(interval) > now)
         {
-            return Ok(());
+            return Ok(None);
         }
         // A first poll has nothing to page back to.
         let max_pages = if row.cursor.is_some() {
@@ -166,7 +183,7 @@ impl Engine {
             self.inner.bus.nudge(Nudge::Feed {
                 indexer_id: id.clone(),
             });
-            return Ok(());
+            return Ok(Some(false));
         }
         let gap = row.cursor.is_some() && !read.reached;
         if let Some(newest) = read.releases.first() {
@@ -225,7 +242,7 @@ impl Engine {
         self.inner.bus.nudge(Nudge::Feed {
             indexer_id: id.clone(),
         });
-        Ok(())
+        Ok(Some(true))
     }
 
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
@@ -442,11 +459,7 @@ impl Engine {
             feeds.push(Feed {
                 indexer_id: id,
                 has_feed,
-                interval_minutes: has_feed.then(|| {
-                    indexer
-                        .feed_interval_minutes()
-                        .unwrap_or(self.inner.indexer_settings.feed_interval_minutes)
-                }),
+                interval_minutes: indexer.feed_interval_minutes().filter(|_| has_feed),
                 polled_at: stored.and_then(|stored| stored.polled_at.clone()),
                 error: row.error,
                 link_error: stored.and_then(|stored| stored.link_error.clone()),

@@ -25,6 +25,10 @@ pub trait SettingsSection: Serialize + DeserializeOwned + JsonSchema + Default {
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVE__LISTEN`.
     const KEY: &'static str;
 
+    /// Keys this section no longer takes, each with where it went: a file, variable or
+    /// flag that still sets one is refused with that message rather than "unknown field".
+    const MOVED: &'static [(&'static str, &'static str)] = &[];
+
     /// Join each relative path onto `data_dir` (`Path::join` keeps absolute ones), so a
     /// deployment sets one directory instead of every path.
     fn resolve_paths(&mut self, _data_dir: &Path) {}
@@ -214,6 +218,14 @@ impl Settings {
                     .unwrap_or_else(|_| Value::String(item.raw.clone()))
             };
             set(&mut tree, path, value);
+        }
+        if let Some((moved, to)) = S::MOVED.iter().find(|(key, _)| tree.get(key).is_some()) {
+            let key = format!("{}.{moved}", S::KEY);
+            return Err(SettingsError::Invalid {
+                origin: self.origin_of(&key),
+                message: (*to).to_owned(),
+                key,
+            });
         }
         let mut section: S = serde_path_to_error::deserialize(tree).map_err(|error| {
             let mut key = S::KEY.to_owned();

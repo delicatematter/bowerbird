@@ -217,7 +217,6 @@ fn engine_with(
         placement_script: String::new(),
         naming: Default::default(),
         max_gone_percent: 10,
-        scan_interval_hours: 6.0,
         auto_import: true,
         adopted_profile: None,
         adopted_follow: false,
@@ -386,11 +385,6 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
         "Dune.2021.CAM-X",
         "Dune.2021.1080p.WEB-DL-GROUP",
     ]);
-    h.engine.follow(start + 5 * MINUTE).await;
-    assert!(
-        h.indexer.pages_read().is_empty(),
-        "not due before its interval"
-    );
     h.engine.follow(start + 15 * MINUTE).await;
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.matched), (3, 1), "{feed:?}");

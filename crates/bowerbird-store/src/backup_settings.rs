@@ -8,8 +8,6 @@ use serde::{Deserialize, Serialize};
 pub struct BackupSettings {
     /// Holds one folder per Backup. Relative to paths.data_dir.
     pub dir: PathBuf,
-    /// Hours between two Backups Housekeeping makes; 0 makes none.
-    pub every_hours: f64,
     /// How many Backups to keep, newest first, those made by hand too; 0 keeps all.
     pub keep: u32,
 }
@@ -18,7 +16,6 @@ impl Default for BackupSettings {
     fn default() -> Self {
         Self {
             dir: PathBuf::from("backups"),
-            every_hours: 24.0,
             keep: 7,
         }
     }
@@ -26,6 +23,11 @@ impl Default for BackupSettings {
 
 impl bowerbird_settings::SettingsSection for BackupSettings {
     const KEY: &'static str = "backups";
+    const MOVED: &'static [(&'static str, &'static str)] = &[(
+        "every_hours",
+        "moved to the backup Schedule: set it with schedule_set, or its default with \
+         schedules.defaults.backup",
+    )];
 
     fn resolve_paths(&mut self, data_dir: &Path) {
         self.dir = data_dir.join(&self.dir);

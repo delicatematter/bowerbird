@@ -9,7 +9,5 @@ default_root: media
 # such as The Godfather included, to the default.
 placement_script: |
   if tags.contains("standup") { "standup" }
-# A film dropped in or deleted by hand shows up within about a minute.
-scan_interval_hours: 0.02
 # A playground holds a few films: deleting one is more than the default 10%.
 max_gone_percent: 50

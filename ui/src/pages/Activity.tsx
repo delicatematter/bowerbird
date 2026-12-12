@@ -30,6 +30,7 @@ import {
   sizeLabel,
   timeLabel,
   warningAnswerLabel,
+  whenLabel,
 } from "../words";
 
 const RECENT = 40;
@@ -392,6 +393,20 @@ function describe(event: LoggedEvent) {
           ].join(", ")}
         </>
       );
+    case "schedule_ran":
+      return (
+        <>
+          <b>{event.schedule}</b> {event.failed ? "failed" : "ran"}: {event.outcome}
+        </>
+      );
+    case "schedule_changed":
+      return (
+        <>
+          <b>{event.schedule}</b> {event.on ? whenLabel(event.when) : "off"}
+        </>
+      );
+    case "onboarding_skipped":
+      return <>Onboarding skipped</>;
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

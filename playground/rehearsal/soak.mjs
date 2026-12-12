@@ -76,7 +76,9 @@ async function setup() {
   const roots = await call("root_list");
   const probes = Object.entries(roots.roots).map(([id, r]) => [id, r.probe?.error ?? (r.probe?.found?.read_only ? "read-only" : "ok")]);
   log("root_list", { probes: Object.fromEntries(probes) });
-  // Step 6: the worker scans at once.
+  // Step 6: the first scan, as setup's import step runs it.
+  const { schedules } = await call("schedule_list");
+  await call("schedule_run", { schedule_id: schedules.find((s) => s.name === "library_scan").id });
   let unmatched;
   for (;;) {
     await sleep(2000);

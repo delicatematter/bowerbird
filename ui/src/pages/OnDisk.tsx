@@ -18,7 +18,7 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_SHORT, hoursLabel, isShow, scanWords } from "../words";
+import { KIND_LABEL, UNMATCHABLE_SHORT, isShow, scanWords } from "../words";
 
 const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
@@ -390,7 +390,7 @@ function Scans() {
       <dl className="fields">
         <dt>Schedule</dt>
         <dd>
-          {roots.value.scan_interval_hours > 0 ? `every ${hoursLabel(roots.value.scan_interval_hours)}` : "off"}
+          <Link to="/settings/schedules">Schedules</Link>
         </dd>
       </dl>
       <ul className="disk-roots">

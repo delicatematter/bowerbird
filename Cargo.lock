@@ -319,6 +319,7 @@ dependencies = [
  "bowerbird-mcp",
  "bowerbird-metadata",
  "bowerbird-observability",
+ "bowerbird-onboarding",
  "bowerbird-parser",
  "bowerbird-placer",
  "bowerbird-process",
@@ -326,6 +327,7 @@ dependencies = [
  "bowerbird-radarr-metadata",
  "bowerbird-rest",
  "bowerbird-rules",
+ "bowerbird-schedules",
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-skyhook",
@@ -605,6 +607,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bowerbird-onboarding"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-config",
+ "bowerbird-core",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "bowerbird-parser"
 version = "0.1.0"
 dependencies = [
@@ -708,6 +726,23 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "bowerbird-schedules"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
  "tokio",
  "tracing",
 ]

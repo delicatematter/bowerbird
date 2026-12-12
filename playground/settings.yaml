@@ -31,6 +31,12 @@ engine:
   start_spacing_seconds: 0
   workspace_storage:
     filesystem: plain
+# Seeds for a fresh store: a film dropped in or deleted by hand shows up within a minute,
+# and the out-today film's Releases, minutes apart, are read as they come.
+schedules:
+  defaults:
+    library_scan: {when: {every: {minutes: 1}}}
+    feed_poll: {when: {every: {minutes: 0.5}}}
 downloads:
   # The best Releases of Gladiator and Pulp Fiction stall in the Stubs; give up soon.
   give_up_after_minutes: 2

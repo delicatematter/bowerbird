@@ -7,15 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct IndexerSettings {
-    /// How often each Indexer's Feed is polled; an Indexer may set its own. Fractional so
-    /// stubs_flow can poll every second.
-    pub feed_interval_minutes: f64,
     /// At most this many pages per poll while looking for the Cursor. Not reaching it opens
     /// a gap.
     pub feed_max_pages: u32,
-    /// While any Indexer has no usable Feed, each missing Part is searched again this long
-    /// after its last search.
-    pub search_interval_hours: f64,
     /// The comb: searches an hour over everything missing or wanting better, oldest
     /// searched first, so nothing hangs on having seen the Feed at the right moment.
     pub comb_per_hour: f64,
@@ -32,9 +26,7 @@ pub struct IndexerSettings {
 impl Default for IndexerSettings {
     fn default() -> Self {
         Self {
-            feed_interval_minutes: 15.0,
             feed_max_pages: 10,
-            search_interval_hours: 24.0,
             comb_per_hour: 4.0,
             comb_catch_up_per_hour: 30.0,
             comb_catch_up_hours: 12.0,
@@ -45,12 +37,9 @@ impl Default for IndexerSettings {
 }
 
 impl IndexerSettings {
-    pub(crate) fn feed_interval(&self, own: Option<f64>) -> i64 {
-        minutes(own.unwrap_or(self.feed_interval_minutes)).max(1)
-    }
-
-    pub(crate) fn search_interval(&self) -> i64 {
-        minutes(self.search_interval_hours * 60.0).max(1)
+    /// An Indexer's own least time between polls, in seconds; none without one.
+    pub(crate) fn feed_floor(own: Option<f64>) -> i64 {
+        own.map_or(0, |minutes_| minutes(minutes_).max(1))
     }
 
     /// Seconds between two comb searches, faster while catching up.
@@ -83,8 +72,6 @@ impl IndexerSettings {
     pub fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         for (key, value, zero) in [
-            ("feed_interval_minutes", self.feed_interval_minutes, false),
-            ("search_interval_hours", self.search_interval_hours, false),
             ("comb_per_hour", self.comb_per_hour, true),
             ("comb_catch_up_per_hour", self.comb_catch_up_per_hour, true),
             ("comb_catch_up_hours", self.comb_catch_up_hours, true),
@@ -127,4 +114,16 @@ fn seconds(seconds: f64) -> i64 {
 
 impl SettingsSection for IndexerSettings {
     const KEY: &'static str = "indexers";
+    const MOVED: &'static [(&'static str, &'static str)] = &[
+        (
+            "feed_interval_minutes",
+            "moved to the feed_poll Schedule: set it with schedule_set, or its default with \
+             schedules.defaults.feed_poll",
+        ),
+        (
+            "search_interval_hours",
+            "moved to the missing_search Schedule: set it with schedule_set, or its default \
+             with schedules.defaults.missing_search",
+        ),
+    ];
 }

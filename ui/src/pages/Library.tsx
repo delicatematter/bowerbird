@@ -19,6 +19,7 @@ import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
 import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
+import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
 import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
 
@@ -187,9 +188,11 @@ export function Library() {
       .finally(() => current() && setLoading(false));
   };
 
+  const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const titles = list?.titles ?? [];
   const total = list?.total;
   const filtered = address !== "/";
+  const noRoot = onboarding.status === "ready" && onboarding.value.roots === 0 && total === 0 && !filtered;
   const clear = () => {
     written.current = "";
     setTyped("");
@@ -251,7 +254,12 @@ export function Library() {
         )}
       </div>
       {error && <ErrorBox error={error} />}
-      {!error && total === 0 && !loading && (
+      {noRoot && (
+        <p className="no-root">
+          No media path. <Link to={ONBOARDING_PATH}>Add one</Link>
+        </p>
+      )}
+      {!error && !noRoot && total === 0 && !loading && (
         filtered ? (
           <Empty title="No matches">
             <button type="button" onClick={clear}>

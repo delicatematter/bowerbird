@@ -51,7 +51,6 @@ fn placement(root: &str, path: PathBuf) -> PlacementScript {
         placement_script: String::new(),
         naming: Default::default(),
         max_gone_percent: 10,
-        scan_interval_hours: 6.0,
         auto_import: true,
         adopted_profile: None,
         adopted_follow: false,
@@ -1022,9 +1021,14 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
 
-    // E02 announced since: the show is followed, so it gets a Want and the worker
-    // searches it.
-    shows(severance(2), true).schedule().await;
+    // E02 announced since: the show is followed, so a title_refresh run gives it a Want and
+    // the worker searches it.
+    let later = shows(severance(2), true);
+    later
+        .refresh_followed(bowerbird_core::date::now_seconds())
+        .await
+        .unwrap();
+    later.schedule().await;
     let title_id = want.title.id;
     let parts = h
         .store

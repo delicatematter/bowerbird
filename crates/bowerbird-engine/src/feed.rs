@@ -47,8 +47,10 @@ pub(crate) struct Stored {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Feed {
     pub indexer_id: IndexerId,
-    /// Whether the worker follows it; an Indexer without one is searched daily.
+    /// Whether the `feed_poll` Schedule follows it; an Indexer without one is searched by
+    /// the `missing_search` Schedule.
     pub has_feed: bool,
+    /// The Indexer's own least wait between polls; absent, every `feed_poll` run polls it.
     pub interval_minutes: Option<f64>,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,

@@ -7,7 +7,7 @@ A Backup is a folder under `backups.dir` (default `<data_dir>/backups`), named b
 
 `settings.yaml` and the secrets it references are not in it; keep those with your deployment.
 
-Make one with `backup_create` (CLI `bowerbird backup-create`). Housekeeping makes one every `backups.every_hours` (default 24, 0 off) and keeps the newest `backups.keep` (default 7, 0 keeps all). `backup_list` and `backup_remove` manage them.
+Make one with `backup_create` (CLI `bowerbird backup-create`). The `backup` Schedule makes one daily at 03:00 by default (`schedule_set` to change it) and keeps the newest `backups.keep` (default 7, 0 keeps all). `backup_list` and `backup_remove` manage them.
 
 ## Restore
 

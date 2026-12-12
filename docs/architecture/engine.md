@@ -73,7 +73,7 @@
 **Revisit if:** agents keep calling `want_search` on unmatched Wants.
 
 ### Follow Feeds; search on add, without a Feed, and in the comb
-**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part is also searched `indexers.search_interval_hours` after its last search. Release dates no longer schedule anything. The job table still says when each Part was last searched.
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates no longer schedule anything. The job table still says when each Part was last searched.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
 **Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
@@ -145,7 +145,7 @@
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken (today it is not).
 
 ### Show refresh times live in memory
-**Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `engine.refresh_interval_hours` (24), or `engine.ended_refresh_interval_hours` (a week) once it has ended, paced with matches through the same spacing. After a restart every show is due once more.
+**Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `title_refresh` run (daily by default), or at most once a week once it has ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
 **Over:** a table of refresh times; storing the status on the Title.
 **Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy the schedule nothing.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.

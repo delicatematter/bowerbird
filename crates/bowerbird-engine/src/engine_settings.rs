@@ -6,7 +6,7 @@ use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schedule::{Backoff, CallBudget, Pacer, RefreshIntervals};
+use crate::schedule::{Backoff, CallBudget, Pacer};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -32,11 +32,6 @@ pub struct EngineSettings {
     /// or for an Indexer without a Feed, and between two matches, so hundreds of Wants
     /// never burst at an Indexer or the metadata source. The comb has its own rate.
     pub start_spacing_seconds: u64,
-    /// How often the worker asks the metadata source again about each matched show, for
-    /// newly announced episodes and changed air dates. Paced with matches.
-    pub refresh_interval_hours: u64,
-    /// The same for a show the metadata source says has ended: it rarely changes.
-    pub ended_refresh_interval_hours: u64,
     /// Metadata source calls a minute for matching Titles a scan adopted, apart from the
     /// spacing above so a large library fills in within minutes. `main` caps it at the
     /// source's rate limit; the default leaves Wants and show refreshes room.
@@ -63,8 +58,6 @@ impl Default for EngineSettings {
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
-            refresh_interval_hours: 24,
-            ended_refresh_interval_hours: 7 * 24,
             adopted_calls_per_minute: 100,
             max_failures: 3,
             delete_removed_files: false,
@@ -76,14 +69,6 @@ impl Default for EngineSettings {
 impl EngineSettings {
     pub(crate) fn match_backoff(&self) -> Backoff {
         backoff(self.match_interval_minutes, self.match_max_interval_minutes)
-    }
-
-    pub(crate) fn refresh_intervals(&self) -> RefreshIntervals {
-        let hours = |h: u64| seconds(h.saturating_mul(3600)).max(1);
-        RefreshIntervals {
-            continuing: hours(self.refresh_interval_hours),
-            ended: hours(self.ended_refresh_interval_hours),
-        }
     }
 
     /// Spaced starts, as many per poll as the spacing allows.
@@ -138,6 +123,17 @@ fn backoff(first_minutes: u64, max_minutes: u64) -> Backoff {
 
 impl SettingsSection for EngineSettings {
     const KEY: &'static str = "engine";
+    const MOVED: &'static [(&'static str, &'static str)] = &[
+        (
+            "refresh_interval_hours",
+            "moved to the title_refresh Schedule: set it with schedule_set, or its default \
+             with schedules.defaults.title_refresh",
+        ),
+        (
+            "ended_refresh_interval_hours",
+            "gone: the title_refresh Schedule refreshes an ended show at most once a week",
+        ),
+    ];
 
     fn resolve_paths(&mut self, data_dir: &Path) {
         self.workspace_dir = data_dir.join(&self.workspace_dir);

@@ -275,9 +275,13 @@ export type Feed = {
   gap_open: boolean;
   /** RFC 3339, UTC. */
   gap_opened_at: string | null;
-  /** Whether the worker follows it; an Indexer without one is searched daily. */
+  /**
+   * Whether the `feed_poll` Schedule follows it; an Indexer without one is searched by
+   * the `missing_search` Schedule.
+   */
   has_feed: boolean;
   indexer_id: IndexerId;
+  /** The Indexer's own least wait between polls; absent, every `feed_poll` run polls it. */
   interval_minutes: number | null;
   /** Why the Indexer turns down Release links; its Jobs wait. */
   link_error: string | null;
@@ -701,7 +705,7 @@ export type LoggedEvent = {
 } | {
   /** The Backup's folder name, as `backup_list` shows it. */
   backup: string;
-  /** The Caller, as `Caller` displays; none when Housekeeping's schedule made it. */
+  /** The Caller, as `Caller` displays; none when the `backup` Schedule made it. */
   by: string | null;
   name: "backup_created";
   size_bytes: number;
@@ -718,6 +722,31 @@ export type LoggedEvent = {
   events: number;
   jobs: number;
   name: "history_pruned";
+} | {
+  /** The Caller of `schedule_run`; none when it ran on time. */
+  by: string | null;
+  failed: boolean;
+  name: "schedule_ran";
+  /** What the run did, or why it failed, in a few words. */
+  outcome: string;
+  run_id: ScheduleRunId;
+  /** The Schedule's name, e.g. `library_scan`. */
+  schedule: ScheduleName;
+  schedule_id: ScheduleId;
+  /** RFC 3339, UTC. */
+  started_at: string;
+} | {
+  by: string;
+  name: "schedule_changed";
+  /** RFC 3339, UTC; absent while off. */
+  next_run_at: string | null;
+  on: boolean;
+  schedule: ScheduleName;
+  schedule_id: ScheduleId;
+  when: When;
+} | {
+  by: string;
+  name: "onboarding_skipped";
 } | {
   /** The Caller, as `Caller` displays. */
   by: string;
@@ -1234,6 +1263,45 @@ export type ScanRefusal = {
 /** Why a scan refused a Root. */
 export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "overlap" | "failed";
 
+/** A Schedule as the operations answer it. */
+export type Schedule = {
+  description: string;
+  id: ScheduleId;
+  name: ScheduleName;
+  /** RFC 3339, UTC. Absent while off. */
+  next_run_at: string | null;
+  on: boolean;
+  /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
+  running_since: string | null;
+  /** The last few, newest first; the first may still be running. */
+  runs: ScheduleRun[];
+  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
+  utc_offset: UtcOffset;
+  when: When;
+};
+
+/** A Schedule's id, `schedule_` and 17 letters or digits. */
+export type ScheduleId = string;
+
+/** One of the six built-in Schedules. */
+export type ScheduleName = "feed_poll" | "missing_search" | "library_scan" | "title_refresh" | "backup" | "retention";
+
+export type ScheduleRun = {
+  /** The Caller of `schedule_run`; absent when it ran on time. */
+  by: string | null;
+  failed: boolean;
+  /** RFC 3339, UTC; absent while it runs. */
+  finished_at: string | null;
+  id: ScheduleRunId;
+  /** What it did, or why it failed, in a few words; absent while it runs. */
+  outcome: string | null;
+  /** RFC 3339, UTC. */
+  started_at: string;
+};
+
+/** One run of a Schedule, `schedule_run_` and 17 letters or digits. */
+export type ScheduleRunId = string;
+
 /**
  * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
  * Parts announced later join. Parts outside are `skipped`.
@@ -1523,6 +1591,9 @@ export type TakeoverItem = {
 /** A service whose monitored films or shows `takeover` reads. */
 export type TakeoverSource = "radarr" | "sonarr";
 
+/** A time of day, HH:MM on a 24-hour clock, in schedules.utc_offset. */
+export type TimeOfDay = string;
+
 export type Title = {
   /**
    * Other names the metadata source knows it by: the original title and alternative
@@ -1697,6 +1768,9 @@ export type User = {
 /** A User's id, `user_` and 17 letters or digits. */
 export type UserId = string;
 
+/** Hours and minutes east of UTC, +HH:MM or -HH:MM. */
+export type UtcOffset = string;
+
 export type ValidationError = {
   /** Dotted path inside the item; empty for the item as a whole. */
   field: string;
@@ -1799,6 +1873,24 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted";
+
+export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+
+/** When a Schedule runs. */
+export type When = {
+  every: {
+    minutes: number;
+  };
+} | {
+  daily: {
+    at: TimeOfDay;
+  };
+} | {
+  weekly: {
+    at: TimeOfDay;
+    day: Weekday;
+  };
+};
 
 /**
  * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
@@ -1990,6 +2082,22 @@ export type MatchAttemptListOutput = {
   total: number;
 };
 
+export type OnboardingGetOutput = {
+  /** Roots the Library has in Config. */
+  roots: number;
+  skipped: boolean;
+  /** No Root and not skipped: the onboarding page asks for media paths next. */
+  unfinished: boolean;
+};
+
+export type OnboardingSkipOutput = {
+  /** Roots the Library has in Config. */
+  roots: number;
+  skipped: boolean;
+  /** No Root and not skipped: the onboarding page asks for media paths next. */
+  unfinished: boolean;
+};
+
 export type PlaceFileOutput = {
   bytes: number;
   destination_filesystem: string;
@@ -2085,10 +2193,65 @@ export type ReleaseParseOutput = {
   year: number | null;
 };
 
+export type RootAddOutput = {
+  default_root: RootId;
+  path: string;
+  root_id: RootId;
+};
+
 export type RootListOutput = {
   roots: Record<string, RootStatus>;
-  /** The Library's `scan_interval_hours`; 0 means the worker never scans. */
-  scan_interval_hours: number;
+};
+
+export type ScheduleGetOutput = {
+  description: string;
+  id: ScheduleId;
+  name: ScheduleName;
+  /** RFC 3339, UTC. Absent while off. */
+  next_run_at: string | null;
+  on: boolean;
+  /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
+  running_since: string | null;
+  /** The last few, newest first; the first may still be running. */
+  runs: ScheduleRun[];
+  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
+  utc_offset: UtcOffset;
+  when: When;
+};
+
+export type ScheduleListOutput = {
+  /** The server's clock, RFC 3339 in UTC: a time picked for a next run is read against it. */
+  now: string;
+  schedules: Schedule[];
+};
+
+export type ScheduleRunOutput = {
+  /** The Caller of `schedule_run`; absent when it ran on time. */
+  by: string | null;
+  failed: boolean;
+  /** RFC 3339, UTC; absent while it runs. */
+  finished_at: string | null;
+  id: ScheduleRunId;
+  /** What it did, or why it failed, in a few words; absent while it runs. */
+  outcome: string | null;
+  /** RFC 3339, UTC. */
+  started_at: string;
+};
+
+export type ScheduleSetOutput = {
+  description: string;
+  id: ScheduleId;
+  name: ScheduleName;
+  /** RFC 3339, UTC. Absent while off. */
+  next_run_at: string | null;
+  on: boolean;
+  /** RFC 3339, UTC: when the run going on now started. Absent when none is. */
+  running_since: string | null;
+  /** The last few, newest first; the first may still be running. */
+  runs: ScheduleRun[];
+  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
+  utc_offset: UtcOffset;
+  when: When;
 };
 
 export type ScriptCheckOutput = {
@@ -2857,6 +3020,10 @@ export type MatchAttemptListInput = {
   title_id?: TitleId | null;
 };
 
+export type OnboardingGetInput = Record<string, never>;
+
+export type OnboardingSkipInput = Record<string, never>;
+
 export type PlaceFileInput = {
   /** Must not exist: placing never replaces a file. */
   destination: DestinationPath;
@@ -2947,7 +3114,46 @@ export type ReleaseParseInput = {
   name: string;
 };
 
+export type RootAddInput = {
+  /** Make it the default Root. The first Root is the default anyway. */
+  default?: boolean;
+  /** Absolute; the folder must exist and Bowerbird must be able to read it. */
+  path: string;
+  /** The Root's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`. */
+  root_id: RootId;
+  /** How the folder behaves; left out, a probe decides. */
+  storage?: Storage | null;
+};
+
 export type RootListInput = Record<string, never>;
+
+export type ScheduleGetInput = {
+  /** As schedule_list gives it. */
+  schedule_id: ScheduleId;
+};
+
+export type ScheduleListInput = Record<string, never>;
+
+export type ScheduleRunInput = {
+  /** As schedule_list gives it. */
+  schedule_id: ScheduleId;
+};
+
+export type ScheduleSetInput = {
+  /**
+   * RFC 3339: its next run, e.g. a first Library scan a minute from now. Without it, a
+   * Schedule turned on or retimed next runs at the first slot after now.
+   */
+  next_run_at?: string | null;
+  /** Off, it never runs by itself; schedule_run still runs it. */
+  on?: boolean | null;
+  schedule_id: ScheduleId;
+  /**
+   * `{"every": {"minutes": 15}}`, `{"daily": {"at": "03:00"}}` or
+   * `{"weekly": {"day": "sunday", "at": "03:00"}}`.
+   */
+  when?: When | null;
+};
 
 export type ScriptCheckInput = {
   /** Run one function on sample input under the same limits as production. */

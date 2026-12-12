@@ -24,7 +24,7 @@ pub trait IndexerProtocol: Send + Sync {
         false
     }
 
-    /// This Indexer's own poll interval, over `indexers.feed_interval_minutes`.
+    /// The least time between this Indexer's Feed polls, under the `feed_poll` Schedule.
     fn feed_interval_minutes(&self) -> Option<f64> {
         None
     }

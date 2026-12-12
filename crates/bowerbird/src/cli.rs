@@ -58,7 +58,7 @@ pub async fn run() -> anyhow::Result<()> {
                 auth,
                 events,
                 engine,
-                housekeeping,
+                schedules,
                 store,
             },
     } = match loaded {
@@ -102,10 +102,7 @@ pub async fn run() -> anyhow::Result<()> {
                 auth,
                 store,
                 &events,
-                &crate::serve::Workers {
-                    engine,
-                    housekeeping,
-                },
+                &crate::serve::Workers { engine, schedules },
                 serve_settings,
                 &observability,
             )

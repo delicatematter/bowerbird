@@ -4,10 +4,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{ConfigItemId, IndexerId, JobId, ReleaseId, RootId, TitleId, WantId};
+use crate::id::{
+    ConfigItemId, IndexerId, JobId, ReleaseId, RootId, ScheduleId, ScheduleRunId, TitleId, WantId,
+};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
+use crate::schedule::{ScheduleName, When};
 use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
@@ -241,13 +244,13 @@ pub enum Event {
     },
     /// A copy of the database and the Config directory was written under `backups.dir`.
     BackupCreated {
-        /// The Caller, as `Caller` displays; none when Housekeeping's schedule made it.
+        /// The Caller, as `Caller` displays; none when the `backup` Schedule made it.
         by: Option<String>,
         /// The Backup's folder name, as `backup_list` shows it.
         backup: String,
         size_bytes: u64,
     },
-    /// Housekeeping's scheduled Backup failed; it tries again an interval later.
+    /// The `backup` Schedule's run failed; it tries again at its next run.
     BackupFailed {
         reason: String,
     },
@@ -262,6 +265,34 @@ pub enum Event {
     HistoryPruned {
         events: u64,
         jobs: u64,
+    },
+    /// A Schedule's run ended.
+    ScheduleRan {
+        schedule_id: ScheduleId,
+        /// The Schedule's name, e.g. `library_scan`.
+        schedule: ScheduleName,
+        run_id: ScheduleRunId,
+        /// The Caller of `schedule_run`; none when it ran on time.
+        by: Option<String>,
+        /// RFC 3339, UTC.
+        started_at: String,
+        failed: bool,
+        /// What the run did, or why it failed, in a few words.
+        outcome: String,
+    },
+    /// `schedule_set` switched a Schedule on or off or retimed it.
+    ScheduleChanged {
+        schedule_id: ScheduleId,
+        schedule: ScheduleName,
+        by: String,
+        on: bool,
+        when: When,
+        /// RFC 3339, UTC; absent while off.
+        next_run_at: Option<String>,
+    },
+    /// Onboarding was skipped.
+    OnboardingSkipped {
+        by: String,
     },
     /// `takeover` applied what Radarr or Sonarr monitor: one Event per run, with counts.
     TakeoverApplied {
@@ -322,6 +353,9 @@ impl Event {
             Self::BackupRemoved { .. } => "backup_removed",
             Self::HistoryPruned { .. } => "history_pruned",
             Self::TakeoverApplied { .. } => "takeover_applied",
+            Self::ScheduleRan { .. } => "schedule_ran",
+            Self::ScheduleChanged { .. } => "schedule_changed",
+            Self::OnboardingSkipped { .. } => "onboarding_skipped",
         }
     }
 }

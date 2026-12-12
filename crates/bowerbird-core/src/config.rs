@@ -33,6 +33,10 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
         Vec::new()
     }
 
+    /// Keys this kind no longer takes, each with where it went: an item that still has
+    /// one is refused with that message rather than "unknown field".
+    const MOVED: &'static [(&'static str, &'static str)] = &[];
+
     /// Why no item of this kind may have this id: for a kind of which there is exactly one.
     fn refuse_id(_id: &ConfigItemId) -> Option<String> {
         None

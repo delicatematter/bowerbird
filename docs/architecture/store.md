@@ -47,7 +47,7 @@
 **Revisit if:** another area writes `placing`; then the table moves to the store.
 
 ### Housekeeping runs apart from the Engine
-**Chose:** its own task, started by `serve`, waking every ten minutes.
+**Chose:** `Housekeeping::back_up` and `prune`, run by the `backup` and `retention` Schedules ([schedules.md](schedules.md)) in their own tasks.
 **Over:** a step in the Engine's worker.
 **Because:** a Backup or a long prune never holds up Jobs, and Backups need the Config directory, which the Engine does not know.
 

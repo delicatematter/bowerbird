@@ -15,6 +15,7 @@ import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage } from 
 import { WarningPage } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar, focusSearch } from "./search";
+import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { User } from "./types";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
@@ -51,6 +52,11 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   useEffect(startLive, []);
   const down = useLiveDown();
   const moved = movedTo(path);
+  const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
+  const unfinished = onboarding.status === "ready" && onboarding.value.unfinished;
+  useEffect(() => {
+    if (unfinished && path === "/") redirect(ONBOARDING_PATH);
+  }, [unfinished, path]);
   useEffect(() => {
     if (moved === undefined) return;
     redirect(moved + location.search);
@@ -152,6 +158,7 @@ function OnDiskCount() {
 
 function Page({ path, user, onChanged }: { path: string; user: User; onChanged: () => void }) {
   if (path === "/") return <Library />;
+  if (path === ONBOARDING_PATH) return <Onboarding />;
   if (path === "/wants") return <Wants />;
   if (path === "/activity") return <Activity />;
   const settings = /^\/settings\/([a-z]+)$/.exec(path)?.[1];
