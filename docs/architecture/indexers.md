@@ -77,9 +77,9 @@
 **Revisit if:** a site changes its ids for the same torrent.
 
 ### A Listing that breaks the contract is dropped; a page mostly dropped fails
-**Chose:** each Listing is checked field by field and dropped with a reason (counted in `feed_list`, `indexer_test` and `bowerbird_indexer_listings_dropped_total`); a misspelt field, a script error or more than half the Listings dropped fails the whole page, so nothing from it is judged. A Feed page not newest first, within or across pages, fails the poll.
-**Over:** passing what parses; sorting a Feed quietly.
-**Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin.
+**Chose:** each Listing is checked field by field and dropped with a reason (counted in `feed_list`, `indexer_test` and `bowerbird_indexer_listings_dropped_total`); a misspelt field, a script error or more than half the Listings dropped fails the whole page, so nothing from it is judged. A Feed page not newest first fails the poll; each page is checked alone.
+**Over:** passing what parses; sorting a Feed quietly; checking across pages, which failed every poll of a busy site paged by number, whose next page repeats the last Listings of this one (#422).
+**Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin. A repeat across pages is harmless: `Read::page` drops it by id.
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
 ### Torznab meets the contract at paging only

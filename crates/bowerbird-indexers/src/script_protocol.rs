@@ -471,12 +471,6 @@ fn field_error(field: &str, value: &Value) -> Option<String> {
     })
 }
 
-/// The token Bowerbird hands back for the next Feed page: the script's own `next`, and
-/// the oldest date read so far, so the next page cannot go back up in time unseen.
-fn feed_token(next: Value, oldest: Option<&str>) -> PageToken {
-    PageToken(json!({ "next": next, "oldest": oldest }))
-}
-
 impl IndexerProtocol for ScriptIndexer {
     fn search<'a>(
         &'a self,
@@ -503,22 +497,21 @@ impl IndexerProtocol for ScriptIndexer {
     }
 
     /// A page not newest first fails the poll: the Cursor stops at the first older
-    /// Release, so sorting quietly would hide a broken script.
+    /// Release, so sorting quietly would hide a broken script. Each page is checked
+    /// alone: a site paged by number repeats the last Listings of one page at the top of
+    /// the next when Releases arrive in between.
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
         async move {
-            let token = next.map(|token| &token.0);
-            let script_next = token.map_or(Value::Null, |token| token["next"].clone());
-            let mut newer = token
-                .and_then(|token| token["oldest"].as_str())
-                .map(str::to_owned);
+            let script_next = next.map_or(Value::Null, |token| token.0.clone());
             let input = json!({ "url": self.indexer.url, "next": script_next });
             let (checked, next) = self
                 .page("feed_request", input, true)
                 .await
                 .map_err(|e| self.redacted(e))?;
+            let mut newer: Option<String> = None;
             for release in &checked.releases {
                 let at = release.published_at.as_deref().and_then(timestamp);
                 if let (Some(at), Some(before)) = (at, newer.as_deref().and_then(timestamp))
@@ -536,7 +529,7 @@ impl IndexerProtocol for ScriptIndexer {
                 newer.clone_from(&release.published_at);
             }
             Ok(FeedPage {
-                next: next.map(|next| feed_token(next, newer.as_deref())),
+                next: next.map(PageToken),
                 releases: checked.releases,
                 dropped: checked.dropped,
             })

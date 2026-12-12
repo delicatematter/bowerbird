@@ -292,6 +292,65 @@ async fn a_script_that_asks_for_more_is_not_given_more() {
     assert_eq!(run.asked().len(), 3);
 }
 
+/// A site paged by number, three to a page. Two Releases arrived between the requests, so
+/// page 2 starts with page 1's last two.
+const PAGED: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) {
+      let page = if feed.next == () { 1 } else { feed.next };
+      #{ url: url(feed.url, "api/latest"), state: page }
+  }
+  fn parse(response) {
+      if response.state == 1 {
+          #{ listings: [at("A", 3), at("B", 2), at("C", 1)], next: 2 }
+      } else {
+          #{ listings: [at("B", 2), at("C", 1), at("D", 0)] }
+      }
+  }
+  fn at(name, second) {
+      #{ name: name + ".2024.1080p", link: "magnet:?xt=urn:btih:" + name,
+         published_at: "2024-12-06T18:43:0" + second + "Z" }
+  }
+"#;
+
+/// One page with its second Listing newer than its first.
+const UNSORTED: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn parse(response) {
+      #{ listings: [
+          #{ name: "Older.2024.1080p", link: "magnet:?xt=urn:btih:1", published_at: "2024-12-06T18:43:40Z" },
+          #{ name: "Newer.2024.1080p", link: "magnet:?xt=urn:btih:2", published_at: "2024-12-06T18:43:41Z" },
+      ] }
+  }
+"#;
+
+/// #422
+#[tokio::test]
+async fn a_feed_page_repeating_the_page_before_is_newest_first() {
+    let run = Run::new(&[("other", PAGED)]).await;
+    let other = run.indexer("other");
+    let first = other.feed_page(None).await.unwrap();
+    let next = first.next.expect("a second page");
+    let second = other.feed_page(Some(&next)).await.unwrap();
+    let names: Vec<&str> = second.releases.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["B.2024.1080p", "C.2024.1080p", "D.2024.1080p"]);
+}
+
+#[tokio::test]
+async fn a_feed_page_out_of_order_in_itself_fails() {
+    let run = Run::new(&[("other", UNSORTED)]).await;
+    let error = run.indexer("other").feed_page(None).await.unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("Feed not newest first: Newer.2024.1080p is newer than the Listing above it"),
+        "{error:?}"
+    );
+}
+
 const OTHER_HOST: &str = r#"
 hosts: [api.tracker.example]
 feed: newest_first
