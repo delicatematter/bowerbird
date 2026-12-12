@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Instant;
 
+use bowerbird_core::confined;
 use bowerbird_core::{Event, EventBus, date};
 use rusqlite::{Connection, OpenFlags};
 use schemars::JsonSchema;
@@ -192,9 +193,9 @@ impl Backups {
             .into_iter()
             .find(|backup| backup.name == *name)
             .ok_or_else(|| StoreError::NotFound(format!("backup {name}")))?;
-        let path = self.dir.join(name.as_str());
+        let (dir, path) = (self.dir.clone(), self.dir.join(name.as_str()));
         tokio::task::spawn_blocking(move || {
-            fs::remove_dir_all(&path).map_err(|error| io_error(&path, &error))
+            confined::remove_dir_all(&dir, &path).map_err(|error| io_error(&path, &error))
         })
         .await??;
         let event = Event::BackupRemoved {
@@ -241,22 +242,17 @@ fn write(
         )));
     }
     let partial = dir.join(format!(".{name}.partial"));
-    match fs::remove_dir_all(&partial) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(io_error(&partial, &error));
-        }
-        _ => {}
-    }
+    confined::remove_dir_all(dir, &partial).map_err(|error| io_error(&partial, &error))?;
     fs::create_dir_all(&partial).map_err(|error| io_error(&partial, &error))?;
     let result = copy_database(database, &partial.join(DATABASE)).and_then(|()| {
         copy_tree(config_dir, &partial.join(CONFIG), dir)
             .map_err(|error| io_error(config_dir, &error))
     });
     if let Err(error) = result {
-        let _ = fs::remove_dir_all(&partial);
+        let _ = confined::remove_dir_all(dir, &partial);
         return Err(error);
     }
-    fs::rename(&partial, &target).map_err(|error| io_error(&target, &error))?;
+    confined::rename(dir, &partial, &target).map_err(|error| io_error(&target, &error))?;
     Ok(Backup {
         size_bytes: size(&target).map_err(|error| io_error(&target, &error))?,
         created_at: date::timestamp(now),
@@ -301,7 +297,7 @@ fn copy_tree(from: &Path, to: &Path, skip: &Path) -> io::Result<()> {
                 copy_tree(&entry.path(), &target, skip)?;
             }
         } else if kind.is_file() {
-            fs::copy(entry.path(), target)?;
+            confined::copy(to, &entry.path(), &target)?;
         }
     }
     Ok(())
@@ -438,6 +434,7 @@ fn io_error(path: &Path, error: &io::Error) -> StoreError {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests forge backups by hand")]
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

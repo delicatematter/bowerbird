@@ -8,13 +8,11 @@ publish.workspace = true
 [dependencies]
 bowerbird-core.workspace = true
 futures.workspace = true
+rustix.workspace = true
 schemars.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

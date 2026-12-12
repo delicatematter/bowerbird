@@ -1,0 +1,129 @@
+//! Deleting and renaming inside a folder of Bowerbird's own: a Workspace, the backups, a
+//! cache, the Config folder, a probe's or a placement's temporary file. Library files go
+//! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the one place outside the Library guard that removes and renames"
+)]
+
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+/// Removes the file `path`, which must sit inside `dir` once symlinks and `..` are
+/// resolved. A symlink is removed, not what it points at. Missing is not an error.
+pub fn remove_file(dir: &Path, path: &Path) -> io::Result<()> {
+    let removed = inside(dir, path).and_then(fs::remove_file);
+    match removed {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Removes the folder `path` with everything in it; `path` must sit strictly inside
+/// `dir`. `remove_dir_all` never follows a symlink inside it; one at `path` itself is
+/// removed as a link. Missing is not an error.
+pub fn remove_dir_all(dir: &Path, path: &Path) -> io::Result<()> {
+    let removed = inside(dir, path).and_then(|path| match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&path),
+        Ok(_) => fs::remove_file(&path),
+        Err(error) => Err(error),
+    });
+    match removed {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Renames `from` onto `to`, both inside `dir`, replacing a file at `to` atomically.
+pub fn rename(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
+    let from = inside(dir, from)?;
+    let to = inside(dir, to)?;
+    fs::rename(from, to)
+}
+
+/// Copies `from`, from anywhere, onto `to` inside `dir`, replacing a file there.
+pub fn copy(dir: &Path, from: &Path, to: &Path) -> io::Result<u64> {
+    let to = inside(dir, to)?;
+    fs::copy(from, to)
+}
+
+/// `path` with its folder resolved, when it lies strictly below `dir` resolved: a symlink
+/// or `..` cannot lead out, and `dir` itself is never the target. The last component is
+/// kept as it is, so a symlink there names the link.
+pub fn inside(dir: &Path, path: &Path) -> io::Result<PathBuf> {
+    let outside = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is not inside {}", path.display(), dir.display()),
+        )
+    };
+    let (Some(parent), Some(Component::Normal(name))) =
+        (path.parent(), path.components().next_back())
+    else {
+        return Err(outside());
+    };
+    let dir = fs::canonicalize(dir)?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let resolved = fs::canonicalize(parent)?.join(name);
+    if !resolved.starts_with(&dir) || resolved == dir {
+        return Err(outside());
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn nothing_outside_the_folder_is_touched() {
+        let temp = tempfile::tempdir().unwrap();
+        let own = temp.path().join("own");
+        let other = temp.path().join("other");
+        fs::create_dir_all(own.join("job")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("film.mkv"), b"film").unwrap();
+        fs::write(own.join("job/copy.mkv"), b"copy").unwrap();
+        symlink(&other, own.join("job/link")).unwrap();
+        symlink(&other, own.join("escape")).unwrap();
+
+        let refused = [
+            own.join("../other/film.mkv"),
+            own.join("escape/film.mkv"),
+            own.clone(),
+            own.join("job/.."),
+            other.join("film.mkv"),
+        ];
+        for path in &refused {
+            assert!(remove_file(&own, path).is_err(), "{}", path.display());
+            assert!(remove_dir_all(&own, path).is_err(), "{}", path.display());
+        }
+        assert!(other.join("film.mkv").is_file(), "a file outside went");
+
+        // A symlink inside is removed as a link; what it points at stays.
+        remove_dir_all(&own, &own.join("job")).unwrap();
+        remove_file(&own, &own.join("escape")).unwrap();
+        assert!(!own.join("job").exists() && !own.join("escape").exists());
+        assert!(other.join("film.mkv").is_file(), "followed a symlink out");
+        assert!(own.is_dir(), "the folder itself went");
+    }
+
+    #[test]
+    fn a_folder_reached_through_a_symlink_is_still_confined() {
+        let temp = tempfile::tempdir().unwrap();
+        let real = temp.path().join("real");
+        fs::create_dir_all(&real).unwrap();
+        let alias = temp.path().join("alias");
+        symlink(&real, &alias).unwrap();
+        fs::write(real.join("a"), b"a").unwrap();
+        remove_file(&alias, &alias.join("a")).unwrap();
+        assert!(!real.join("a").exists());
+    }
+}

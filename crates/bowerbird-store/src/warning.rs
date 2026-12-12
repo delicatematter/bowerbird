@@ -213,6 +213,7 @@ pub fn answer(
                         title,
                         files_deleted: false,
                         files: Vec::new(),
+                        kept: Vec::new(),
                     },
                 )?);
             }

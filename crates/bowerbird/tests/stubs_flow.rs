@@ -1,5 +1,9 @@
 //! The built binary served against the Stubs, driven over REST: a Want goes from
 //! want_add to a placed file with nothing faked inside Bowerbird.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use std::ops::Range;
@@ -35,12 +39,37 @@ struct Bowerbird {
     http: reqwest::Client,
     dir: PathBuf,
     jellyfin: String,
+    bystanders: Vec<(PathBuf, Vec<u8>)>,
 }
+
+/// Files in every Root before Bowerbird starts that no scenario names, some beside where
+/// it places films: each must be there unchanged when the scenario ends (#279).
+const BYSTANDERS: &[&str] = &[
+    "README.txt",
+    "Zz Bystander (1990)/notes.txt",
+    "Zz Bystander (1990)/Zz Bystander (1990).en.srt",
+    "Zz Bystander (1990)/folder.jpg",
+    "Dune (2021)/Dune (2021).en.srt",
+    "Dune (2021)/poster.jpg",
+];
 
 impl Drop for Bowerbird {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if std::thread::panicking() {
+            return;
+        }
+        for (path, bytes) in &self.bystanders {
+            match std::fs::read(path) {
+                Ok(now) => assert!(now == *bytes, "{} changed", path.display()),
+                Err(error) => panic!("{}: {error}", path.display()),
+            }
+        }
+        for root in ["films", "shows", "standup"] {
+            let empty = self.dir.join(root).join("Empty folder");
+            assert!(empty.is_dir(), "{} went", empty.display());
+        }
     }
 }
 
@@ -160,6 +189,15 @@ placement_script: |
 "
             ),
         );
+        let mut bystanders = Vec::new();
+        for root in ["films", "shows", "standup"] {
+            std::fs::create_dir_all(dir.join(root).join("Empty folder")).unwrap();
+            for name in BYSTANDERS {
+                let path = format!("{root}/{name}");
+                write(&path, &path);
+                bystanders.push((dir.join(&path), path.into_bytes()));
+            }
+        }
         let child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
             .args(["serve", "--settings"])
             .arg(dir.join("settings.yaml"))
@@ -172,6 +210,7 @@ placement_script: |
             http: reqwest::Client::new(),
             dir: dir.to_owned(),
             jellyfin: stubs.jellyfin_url(),
+            bystanders,
         };
         let started = Instant::now();
         while bowerbird
@@ -1486,6 +1525,13 @@ async fn a_misnamed_file_is_identified_and_junk_ignored() {
     std::fs::write(films.join("Filme/the.matrix.mkv"), vec![0; 2000]).unwrap();
     std::fs::create_dir_all(films.join("Junk")).unwrap();
     std::fs::write(films.join("Junk/notes.txt"), "hi").unwrap();
+    // The bystanders' folders hold no video either.
+    for root in ["films", "shows", "standup"] {
+        for folder in ["Zz Bystander (1990)", "Dune (2021)", "Empty folder"] {
+            let path = json!({"root_id": root, "path": folder});
+            bowerbird.call("library_ignore", path).await;
+        }
+    }
 
     bowerbird.call("library_scan", json!({})).await;
     let unmatched = bowerbird.call("library_unmatched", json!({})).await;
@@ -1922,4 +1968,92 @@ async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_pr
     for piece in pieces {
         assert!(!bowerbird.dir.join("films").join(piece).exists(), "{piece}");
     }
+}
+
+/// Every file under every Root with its bytes; a probe's own temporary file is left out.
+fn roots_on_disk(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(path: &Path, found: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in std::fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".bowerbird-probe-") {
+                continue;
+            }
+            if entry.file_type().unwrap().is_dir() {
+                found.insert(entry.path(), Vec::new());
+                walk(&entry.path(), found);
+            } else {
+                found.insert(entry.path(), std::fs::read(entry.path()).unwrap());
+            }
+        }
+    }
+    let mut found = std::collections::BTreeMap::new();
+    for root in ["films", "shows", "standup"] {
+        walk(&dir.join(root), &mut found);
+    }
+    found
+}
+
+/// #279: shadow mode with no live Want decides an upgrade of what is on disk and changes
+/// nothing under any Root.
+#[tokio::test]
+async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::QuietFeed,
+        AfterPlacing::Remove,
+        false,
+        true,
+    )
+    .await;
+    let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(9480), 1280, 720);
+    std::fs::write(
+        bowerbird
+            .dir
+            .join("films/Dune (2021)/Dune (2021) [WEBDL-720p].mkv"),
+        film,
+    )
+    .unwrap();
+    let before = roots_on_disk(&bowerbird.dir);
+    bowerbird.call("library_scan", json!({})).await;
+    let started = Instant::now();
+    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
+        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let library = bowerbird
+        .call("config_get", json!({"kind": "library", "id": "library"}))
+        .await;
+    let mut item = library["item"].clone();
+    item["adopted_profile"] = json!("1080p");
+    bowerbird
+        .config_apply(json!([{"kind": "library", "id": "library", "item": item}]))
+        .await;
+    bowerbird.call("library_scan", json!({})).await;
+    let want = json!({"kind": "film", "name": "The Godfather", "year": 1972,
+                      "profile_id": "1080p"});
+    bowerbird.call("want_add", want).await;
+
+    let started = Instant::now();
+    loop {
+        let jobs = bowerbird.call("job_list", json!({})).await;
+        let shadowed = jobs["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|job| job["state"] == "shadowed")
+            .count();
+        if shadowed == 2 {
+            break;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "never decided: {jobs:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        bowerbird.in_client().await.is_empty(),
+        "grabbed in shadow mode"
+    );
+    assert_eq!(roots_on_disk(&bowerbird.dir), before);
 }

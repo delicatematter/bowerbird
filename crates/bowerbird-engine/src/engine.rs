@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
+use bowerbird_core::confined;
+use bowerbird_core::id::{
+    IndexerId, JobId, MediaFileId, PartId, ProfileId, RootId, TitleId, WantId,
+};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, Unchecked,
@@ -15,6 +18,7 @@ use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
     RefusalCause, Release, Title, Want, WarningKind, WouldTake, date,
 };
+use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, MediaFile, NewMediaFile,
     PlacementScript, RootChoice, media_file, naming, root_storage,
@@ -51,6 +55,8 @@ pub struct TitleRemoval {
     pub title: Title,
     pub files: u32,
     pub deletes_files: bool,
+    /// The files the Guard refused to delete, each with why; they stay on disk.
+    pub kept: Vec<String>,
 }
 
 pub(crate) struct Inner {
@@ -283,6 +289,21 @@ impl Engine {
                 .get(root_id)
                 .and_then(|last| last.failed.clone());
             let failed = match &found {
+                // Probed again like a failure, in case it is remounted, but said once.
+                Ok(found) if found.read_only => {
+                    const READ_ONLY: &str = "read-only";
+                    if before
+                        .as_ref()
+                        .is_none_or(|before| before.error != READ_ONLY)
+                    {
+                        tracing::info!(root = %root_id, "a Root is read-only; nothing is placed there");
+                    }
+                    Some(ProbeFailure {
+                        at: Instant::now(),
+                        existed: true,
+                        error: READ_ONLY.to_owned(),
+                    })
+                }
                 Ok(found) => {
                     tracing::info!(root = %root_id, filesystem = %found.filesystem,
                         methods = ?found.methods, "probed a Root's storage");
@@ -1131,10 +1152,11 @@ impl Engine {
         };
         let job = job.clone();
         let job_id = job.id.clone();
+        let library = self.inner.placement.library();
         let applied = self
             .inner
             .store
-            .call(move |c| job::apply(c, &job, transition))
+            .call(move |c| job::apply(c, &job, transition, library.as_ref()))
             .await?;
         for event in applied.events {
             self.inner.bus.publish(event);
@@ -1142,8 +1164,8 @@ impl Engine {
         self.inner.bus.nudge(Nudge::Job { job_id });
         // Only after the commit: see library.md, "A scan decides what is gone under the
         // store's lock".
-        for file in applied.retired {
-            self.remove(file).await;
+        for cleared in applied.retired {
+            delete_cleared(cleared).await;
         }
         if title.kind == Kind::Film
             && let Some(file) = applied.upgraded.first()
@@ -1842,15 +1864,52 @@ impl Engine {
             .await;
         Ok(match (shared, &self.inner.plugins.download_client) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: another Job holds it".into())),
-            (Ok(false), Some(client)) => match client.remove(id, RemoveFiles::Delete).await {
-                Ok(()) => Some((StepOutcome::Ok, format!("removed {id}"))),
-                Err(error) if error.kind == ErrorKind::NotFound => None,
-                Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
-                Err(error) => Some((StepOutcome::Failed, error.to_string())),
-            },
+            (Ok(false), Some(client)) => {
+                let kept = self.keep_files(id).await?;
+                let files = match kept {
+                    Some(_) => RemoveFiles::Keep,
+                    None => RemoveFiles::Delete,
+                };
+                match client.remove(id, files).await {
+                    Ok(()) => Some(match kept {
+                        Some(reason) => (
+                            StepOutcome::Ok,
+                            format!("removed {id}, its files kept: {reason}"),
+                        ),
+                        None => (StepOutcome::Ok, format!("removed {id}")),
+                    }),
+                    Err(error) if error.kind == ErrorKind::NotFound => None,
+                    Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
+                    Err(error) => Some((StepOutcome::Failed, error.to_string())),
+                }
+            }
             (Ok(false), None) => None,
             (Err(error), _) => Some((StepOutcome::Failed, error.to_string())),
         })
+    }
+
+    /// Why the client must keep the Download's files when it removes it, if it must: one
+    /// is in the Library, or the client cannot say where they are.
+    async fn keep_files(&self, id: &ClientDownloadId) -> Result<Option<String>, OperationError> {
+        let Some(client) = &self.inner.plugins.download_client else {
+            return Ok(None);
+        };
+        let files = match client.status(id).await {
+            Ok(status) => status.files,
+            Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
+            Err(error) if error.kind == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Ok(Some(format!("where they are is unknown: {error}"))),
+        };
+        Ok(self.inside_library(files).await)
+    }
+
+    async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
+        let library = self.inner.placement.library()?;
+        tokio::task::spawn_blocking(move || {
+            guard::inside_library(&library, files.iter().map(|file| file.path.as_path()))
+        })
+        .await
+        .unwrap_or_else(|error| Some(error.to_string()))
     }
 
     /// `Ok(None)` while the client is unreachable: try again next tick.
@@ -1916,6 +1975,21 @@ impl Engine {
                     .await;
             }
         };
+        // A scan would adopt files saved inside a Root, and removing the Download would
+        // then delete Library files.
+        if let Some(reason) = self.inside_library(status.files.clone()).await {
+            return Some(ended(
+                Stage::Process,
+                JobState::Failed,
+                PartState::NeedsHelp,
+                vec![NewStepResult::new(
+                    Stage::Process,
+                    "download client",
+                    StepOutcome::Failed,
+                    format!("{reason}; set its save path outside every Root"),
+                )],
+            ));
+        }
         let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
         // Never remove anything in shadow mode. Otherwise the old file goes only because
         // Decide judged this one an upgrade over it.
@@ -1934,7 +2008,7 @@ impl Engine {
                 status.files,
             )
             .await;
-        remove_dir(workspace_dir).await;
+        remove_workspace(self.inner.settings.workspace_dir.clone(), workspace_dir).await;
         let with_placed = |mut transition: Transition| {
             let placed: Vec<Part> = held
                 .iter()
@@ -2237,12 +2311,12 @@ impl Engine {
                 }
             };
             if let Some(reason) = self
-                .occupied(&root, &root_id, &placed_path, &parts, &path)
+                .occupied(&library, &root_id, &placed_path, title, &parts, &path)
                 .await
             {
                 steps.push(NewStepResult::new(
                     Stage::Place,
-                    "placer",
+                    job::GUARD_STEP,
                     StepOutcome::Failed,
                     reason,
                 ));
@@ -2478,8 +2552,10 @@ impl Engine {
     }
 
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
-    /// when `delete_removed_files` permits; their rows stay, marked gone, as history. A
-    /// plan changes nothing and says what removing would do.
+    /// when `delete_removed_files` permits, and then only its media files: subtitles,
+    /// artwork and folders stay. Their rows stay, marked gone, as history. A file the Guard
+    /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
+    /// A plan changes nothing and says what removing would do.
     pub async fn remove_title(
         &self,
         title_id: TitleId,
@@ -2487,25 +2563,51 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
-        let engine = self.clone();
-        let (title, files, logged) = self
+        let library = self.inner.placement.library();
+        let (title, files, cleared, kept, logged) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 // Read before want::remove_title so plan and apply count the same files;
                 // that holds only while cancelling a Want leaves media_file rows alone.
+                let live = media_file::live_of_title(&transaction, &title_id)?;
                 let mut files: Vec<MediaFile> = Vec::new();
-                for file in media_file::live_of_title(&transaction, &title_id)? {
+                for file in &live {
                     if !files
                         .iter()
                         .any(|f| f.root_id == file.root_id && f.path == file.path)
                     {
-                        files.push(file);
+                        files.push(file.clone());
+                    }
+                }
+                let mut cleared = Vec::new();
+                let mut kept = Vec::new();
+                if delete {
+                    let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
+                    for file in &files {
+                        let clearance = match &library {
+                            Some(library) => guard::clear(
+                                &transaction,
+                                library,
+                                &file.id,
+                                &file.part_id,
+                                &going,
+                            )?,
+                            None => {
+                                Clearance::Refused(format!("{}: no Library in config", file.path))
+                            }
+                        };
+                        match clearance {
+                            Clearance::Delete(file) => cleared.push(file),
+                            Clearance::Keep => {}
+                            Clearance::Refused(reason) => kept.push(reason),
+                        }
                     }
                 }
                 if plan {
-                    return Ok((want::title(&transaction, &title_id)?, files, Vec::new()));
+                    let title = want::title(&transaction, &title_id)?;
+                    return Ok((title, files, Vec::new(), kept, Vec::new()));
                 }
                 let (_, mut logged) = want::remove_title(&transaction, &title_id)?;
                 if delete {
@@ -2522,35 +2624,29 @@ impl Engine {
                     }
                 }
                 let title = want::title(&transaction, &title_id)?;
-                let deleted = if delete {
-                    engine.absolute(files.iter().map(|file| (&file.root_id, file.path.as_str())))
-                } else {
-                    Vec::new()
-                };
                 let event = Event::TitleRemoved {
                     title: title.clone(),
                     files_deleted: delete,
-                    files: deleted,
+                    files: cleared.iter().map(|c| c.path().to_path_buf()).collect(),
+                    kept: kept.clone(),
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
                 transaction.commit()?;
-                Ok((title, files, logged))
+                Ok((title, files, cleared, kept, logged))
             })
             .await?;
         for event in logged {
             self.inner.bus.publish(event);
         }
-        let removal = TitleRemoval {
+        for file in cleared {
+            delete_cleared(file).await;
+        }
+        Ok(TitleRemoval {
             title,
             files: u32::try_from(files.len()).unwrap_or(u32::MAX),
             deletes_files: delete,
-        };
-        if !plan && delete {
-            for file in files {
-                self.remove(file).await;
-            }
-        }
-        Ok(removal)
+            kept,
+        })
     }
 
     /// Where the files are on disk, once each, for an Event. A file whose Root is no
@@ -2571,41 +2667,31 @@ impl Engine {
         absolute
     }
 
-    /// Why placing at `placed_path` would overwrite a file that is not the Parts' own, if
-    /// it would: renaming onto it deletes it. A file of the same size is taken for this
-    /// placement's own, left by a run a restart cut short.
+    /// Why placing at `placed_path` would overwrite a file the Guard does not let it
+    /// replace, if it would: renaming onto a file deletes it.
     async fn occupied(
         &self,
-        root: &bowerbird_core::Root,
+        library: &Library,
         root_id: &RootId,
         placed_path: &LibraryPath,
+        title: &Title,
         parts: &[&Part],
         source: &Path,
     ) -> Option<String> {
-        let there = tokio::fs::metadata(root.path.join(placed_path.as_str()))
-            .await
-            .ok()?;
-        let (id, at) = (root_id.clone(), placed_path.clone());
-        let holders = self
+        let (library, id, at) = (library.clone(), root_id.clone(), placed_path.clone());
+        let title_id = title.id.clone();
+        let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+        let source = source.to_owned();
+        let checked = self
             .inner
             .store
-            .call(move |c| media_file::live_at(c, &id, &at))
-            .await
-            .unwrap_or_default();
-        if holders
-            .iter()
-            .any(|held| parts.iter().any(|p| p.id == *held))
-        {
-            return None;
+            .call(move |c| guard::overwrite(c, &library, &id, &at, &title_id, &parts, &source))
+            .await;
+        match checked {
+            Ok(Overwrite::Free | Overwrite::Own) => None,
+            Ok(Overwrite::Refused(reason)) => Some(reason),
+            Err(error) => Some(format!("checking {placed_path}: {error}")),
         }
-        let size = tokio::fs::metadata(source).await.map(|m| m.len()).ok();
-        if size == Some(there.len()) {
-            return None;
-        }
-        Some(format!(
-            "{placed_path} is already in the Library and is not this Title's file; \
-             move it, then retry"
-        ))
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new
@@ -2706,28 +2792,6 @@ impl Engine {
             self.inner.bus.publish(logged);
         }
         Ok(())
-    }
-
-    /// The row already says replaced or gone; a file left behind is logged, not retried.
-    async fn remove(&self, file: MediaFile) {
-        let root = self
-            .inner
-            .placement
-            .library()
-            .and_then(|library| library.root(&file.root_id).cloned());
-        let Some(root) = root else {
-            tracing::warn!(root_id = %file.root_id, path = %file.path,
-                "a media file's Root is not in config; file left in place");
-            return;
-        };
-        let path = root.path.join(file.path.as_str());
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => tracing::info!(path = %path.display(), "removed a media file"),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "removing a media file");
-            }
-        }
     }
 }
 
@@ -3048,11 +3112,33 @@ fn short_of(release: Option<&Release>, files: &[DownloadFile]) -> Option<String>
         .then(|| format!("{got} bytes, far below the {said} the Release said"))
 }
 
-async fn remove_dir(dir: PathBuf) {
-    if let Err(error) = tokio::fs::remove_dir_all(&dir).await
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::warn!(dir = %dir.display(), %error, "removing a Workspace");
+/// The row already says replaced or gone; a file left behind is logged, not retried.
+async fn delete_cleared(cleared: Cleared) {
+    let deleted = tokio::task::spawn_blocking(move || {
+        let deleted = guard::delete(&cleared);
+        (cleared, deleted)
+    })
+    .await;
+    match deleted {
+        Ok((cleared, Ok(true))) => {
+            tracing::info!(path = %cleared.path().display(), "removed a media file");
+        }
+        Ok((_, Ok(false))) => {}
+        Ok((cleared, Err(error))) => {
+            tracing::warn!(path = %cleared.path().display(), %error, "removing a media file");
+        }
+        Err(error) => tracing::error!(%error, "removing a media file"),
+    }
+}
+
+async fn remove_workspace(workspaces: PathBuf, dir: PathBuf) {
+    let removed =
+        tokio::task::spawn_blocking(move || confined::remove_dir_all(&workspaces, &dir)).await;
+    match removed {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(Err(error)) => tracing::warn!(%error, "removing a Workspace"),
+        Err(error) => tracing::error!(%error, "removing a Workspace"),
     }
 }
 

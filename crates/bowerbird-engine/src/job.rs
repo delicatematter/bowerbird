@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
-use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, TitleId, WantId};
+use bowerbird_core::id::{JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
-use bowerbird_core::{Event, LoggedEvent, PartState, Release, WouldTake, text_enum};
+use bowerbird_core::{Event, Library, LoggedEvent, PartState, Release, WouldTake, text_enum};
+use bowerbird_library::NewMediaFile;
+use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
-use bowerbird_library::{MediaFile, NewMediaFile};
 use bowerbird_store::{Migrations, StoreError, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
@@ -168,12 +169,15 @@ pub(crate) struct Transition {
     pub would_take: Option<WouldTake>,
 }
 
+/// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
+pub(crate) const GUARD_STEP: &str = "guard";
+
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
     pub events: Vec<LoggedEvent>,
-    /// Media files the new one replaced; their files are still in the Library.
-    pub retired: Vec<MediaFile>,
+    /// Files of media files the new ones replaced, cleared by the Guard and still on disk.
+    pub retired: Vec<Cleared>,
     /// The new files, when they replaced others.
     pub upgraded: Vec<NewMediaFile>,
 }
@@ -277,6 +281,7 @@ pub(crate) fn apply(
     connection: &mut Connection,
     job: &Job,
     transition: Transition,
+    library: Option<&Library>,
 ) -> Result<Applied, StoreError> {
     let release = transition
         .release
@@ -339,20 +344,31 @@ pub(crate) fn apply(
         parts.clone_from(now);
     }
     let mut retired = Vec::new();
+    let mut refused = Vec::new();
     for file in &transition.media_files {
         let id = media_file::record(&transaction, file)?;
-        if transition.retire {
-            retired.extend(media_file::retire(&transaction, &file.part_id, &id)?);
+        if !transition.retire {
+            continue;
+        }
+        let going = media_file::retiring(&transaction, &file.part_id, &id)?;
+        let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
+        for old in going {
+            let clearance = match library {
+                Some(library) => guard::clear(&transaction, library, &old.id, &old.part_id, &ids)?,
+                None => Clearance::Refused(format!("{}: no Library in config", old.path)),
+            };
+            match clearance {
+                Clearance::Delete(cleared) => retired.push(cleared),
+                Clearance::Keep => {}
+                // Its row stays live beside the new one: both files are kept.
+                Clearance::Refused(reason) => {
+                    refused.push((old.part_id, reason));
+                    continue;
+                }
+            }
+            media_file::replace(&transaction, &old.id, &id)?;
         }
     }
-    // A multi-episode file stays while any Part still lives in it.
-    let mut kept = Vec::new();
-    for file in retired {
-        if media_file::sharing(&transaction, &file)?.is_empty() {
-            kept.push(file);
-        }
-    }
-    let retired = kept;
     let upgraded = if transition.retire {
         transition.media_files.clone()
     } else {
@@ -364,6 +380,19 @@ pub(crate) fn apply(
     for part_id in &transition.needs_help {
         settle(&transaction, part_id, PartState::NeedsHelp)?;
     }
+    // Settling would leave a Part with a file `available`; a refusal is for a person.
+    let guarded = transition
+        .steps
+        .iter()
+        .any(|step| step.step == GUARD_STEP && step.outcome == StepOutcome::Failed);
+    for part_id in refused.iter().map(|(part_id, _)| part_id) {
+        want::set_part_state(&transaction, part_id, PartState::NeedsHelp)?;
+    }
+    if guarded {
+        for part_id in &job.part_ids {
+            want::set_part_state(&transaction, part_id, PartState::NeedsHelp)?;
+        }
+    }
     // A Job finishing after its Want was cancelled can leave a choice no Want owns; it
     // shows nowhere and the next `ask_in` for the Title clears it.
     if let Some(would_take) = &transition.would_take {
@@ -371,6 +400,15 @@ pub(crate) fn apply(
     }
     for step in &transition.steps {
         record_step(&transaction, &job.id, step)?;
+    }
+    for (_, reason) in &refused {
+        let step = NewStepResult::new(
+            transition.stage,
+            GUARD_STEP,
+            StepOutcome::Failed,
+            format!("the old file was kept: {reason}"),
+        );
+        record_step(&transaction, &job.id, &step)?;
     }
     let mut events = Vec::new();
     for event in &transition.events {

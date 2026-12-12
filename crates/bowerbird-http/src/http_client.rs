@@ -307,6 +307,10 @@ impl HttpClient {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 

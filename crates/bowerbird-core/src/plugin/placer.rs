@@ -33,6 +33,9 @@ pub struct StorageProbe {
     pub methods: Vec<PlacementMethod>,
     /// What did not, and why.
     pub fell_back: Vec<Fallback>,
+    /// Mounted read-only, or not writable by this process: nothing can be placed here.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 text_enum! {

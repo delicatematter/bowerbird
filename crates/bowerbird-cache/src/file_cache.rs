@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
+use bowerbird_core::confined;
 use futures::future::BoxFuture;
 use sha2::{Digest, Sha256};
 
@@ -78,7 +79,7 @@ impl FileCache {
             Err(error) => return Err(error),
         };
         if age(&metadata) >= self.inner.ttl {
-            remove_if_present(path).await?;
+            remove_if_present(&self.inner.dir, path).await?;
             return Ok(None);
         }
         match tokio::fs::read(path).await {
@@ -99,9 +100,9 @@ impl FileCache {
         ));
         blocking(move || {
             fs::create_dir_all(&dir)?;
-            let result = write_and_rename(&temp, &dir.join(name), &bytes);
+            let result = write_and_rename(&dir, &temp, &dir.join(name), &bytes);
             if result.is_err() {
-                let _ = fs::remove_file(&temp);
+                let _ = confined::remove_file(&dir, &temp);
             }
             result
         })
@@ -109,7 +110,7 @@ impl FileCache {
     }
 
     pub async fn remove(&self, key: &str) -> io::Result<()> {
-        remove_if_present(&self.inner.dir.join(file_name(key))).await
+        remove_if_present(&self.inner.dir, &self.inner.dir.join(file_name(key))).await
     }
 }
 
@@ -131,16 +132,16 @@ fn age(metadata: &fs::Metadata) -> Duration {
         .unwrap_or(Duration::ZERO)
 }
 
-fn write_and_rename(temp: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write_and_rename(dir: &Path, temp: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = fs::File::create(temp)?;
     file.write_all(bytes)?;
     file.sync_data()?;
-    fs::rename(temp, target)
+    confined::rename(dir, temp, target)
 }
 
-async fn remove_if_present(path: &Path) -> io::Result<()> {
-    let path = path.to_owned();
-    blocking(move || remove_file_if_present(&path)).await
+async fn remove_if_present(dir: &Path, path: &Path) -> io::Result<()> {
+    let (dir, path) = (dir.to_owned(), path.to_owned());
+    blocking(move || confined::remove_file(&dir, &path)).await
 }
 
 async fn blocking<T: Send + 'static>(
@@ -176,8 +177,15 @@ fn list(dir: &Path, mut temp: impl FnMut(&Path, Duration)) -> io::Result<Vec<Cac
         }
         let path = entry.path();
         let age = age(&metadata);
-        if entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(TEMP_PREFIX) {
             temp(&path, age);
+            continue;
+        }
+        // Only names `file_name` gives: a cache set to a folder that holds anything else
+        // never counts or deletes it.
+        if name.len() != 64 || !name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
             continue;
         }
         files.push(CachedFile {
@@ -194,13 +202,13 @@ fn list(dir: &Path, mut temp: impl FnMut(&Path, Duration)) -> io::Result<Vec<Cac
 fn sweep(dir: &Path, ttl: Duration, max_bytes: u64) -> io::Result<()> {
     let mut files = list(dir, |path, age| {
         if age >= TEMP_MAX_AGE {
-            let _ = fs::remove_file(path);
+            let _ = confined::remove_file(dir, path);
         }
     })?;
     let mut kept = Vec::with_capacity(files.len());
     for file in files.drain(..) {
         if file.age >= ttl {
-            remove_file_if_present(&file.path)?;
+            confined::remove_file(dir, &file.path)?;
         } else {
             kept.push(file);
         }
@@ -212,17 +220,10 @@ fn sweep(dir: &Path, ttl: Duration, max_bytes: u64) -> io::Result<()> {
         if total <= max_bytes {
             break;
         }
-        remove_file_if_present(&file.path)?;
+        confined::remove_file(dir, &file.path)?;
         total -= file.len;
     }
     Ok(())
-}
-
-fn remove_file_if_present(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 impl AnyCache for Inner {
@@ -247,7 +248,7 @@ impl AnyCache for Inner {
             let dir = self.dir.clone();
             blocking(move || {
                 for file in list(&dir, |_, _| {})? {
-                    remove_file_if_present(&file.path)?;
+                    confined::remove_file(&dir, &file.path)?;
                 }
                 Ok(())
             })
@@ -264,6 +265,10 @@ impl AnyCache for Inner {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests clear their own scratch folders"
+)]
 mod tests {
     use super::*;
 

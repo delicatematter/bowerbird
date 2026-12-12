@@ -1,0 +1,62 @@
+# File safety
+
+A library may have no backup. Every way Bowerbird deletes, overwrites or renames a file is below, with what keeps it to the file it means. Clippy refuses the std and tokio `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link` everywhere else (`clippy.toml`); `crates/bowerbird/tests/guarded_removals.rs` keeps the `#[allow]`s to the modules named here and to tests.
+
+## Every path
+
+| Path | Reached from | Can touch | What confines it | Test |
+|---|---|---|---|---|
+| Retire on upgrade: `job::apply` → `guard::clear`, then `guard::delete` after the commit | Place of a Job whose Title has a Profile, never in shadow mode | the Part's other live media files | the Guard, in `apply`'s transaction, before the row is marked; `delete` checks the inode and folder again | `engine/tests/file_safety.rs`, all but the last two; `flow.rs` `an_upgrade_beside_a_second_film_leaves_it_and_warns` |
+| Overwrite by placing: `Placer::place` renames its temporary file onto the destination | Place of every Job | the file at the destination | `guard::overwrite` first: nothing there, the Parts' own file, or this placement's own left by a restart; else the Part needs help | `a_placement_cut_short_finishes_and_a_strangers_file_is_kept`, `nothing_outside_the_root_is_written_or_deleted` |
+| Removing a Title: `Engine::remove_title` → `guard::clear`, `guard::delete` | `title_remove` with `engine.delete_removed_files` on | the Title's live media files | the Guard; a refused file stays on disk and is named in `kept` (plan too), and the Title is removed all the same | `removing_a_title_deletes_its_videos_and_nothing_else`, `a_file_known_under_two_titles_is_never_deleted` |
+| The download client deletes a Download with its data: `Engine::remove_download` → `DownloadClient::remove` | a cancel, a refused Release (a stalled or failed Download too), `downloads.after_placing: remove` and its ratio and days | the Download's files, wherever the client saved them | Fetch claims only Downloads in Bowerbird's category; `Delete` only when the client names the files and none lies in a Root, else `Keep`; Process places nothing from a Download inside a Root | `a_download_saved_inside_the_library_is_neither_placed_nor_deleted`; `stubs_flow` `a_placed_download_is_removed_when_set_to_remove` |
+| A Job's Workspace: `remove_workspace` → `confined::remove_dir_all` | the end of Process and Place | `engine.workspace_dir/<job id>` | `confined`: strictly inside `workspace_dir`, resolved | `core/src/confined.rs` tests |
+| Unpack: `confined::remove_file` of a nested archive; `File::create` of each member | the Unpack Processor | files in the Workspace | member names sanitized by the archive readers; a Workspace never hardlinks (`workspace_methods`), so truncating one never reaches a seeding file | `process/src/unpack.rs` tests |
+| Probe: `placement::probe` | `serve` at startup, on a Library Config change, every ten minutes while a Root fails or is read-only | `.bowerbird-probe-<pid>-<n>` in the Root | created with `create_new`; removed through `confined`; a crash's leftovers removed only by that exact shape; nothing written on a read-only mount | `placer` `a_probe_leaves_nothing_and_always_copies`, `a_probe_removes_only_its_own_leftovers`; `stubs_flow` `in_shadow_mode_with_no_live_want_nothing_under_a_root_changes` |
+| A placement's temporary file: `.<name>.bowerbird-<pid>-<n>-<nanos>` | each Placement | that file | removed through `confined` on failure; a crash leaves it (#288) | `placer` tests |
+| Backups: `Backups::remove`, `write` | `backup_remove`, retention, `backup_create` | folders in `backups.dir` named like a Backup | `confined`; only names `list` returns | `store/src/backup.rs` tests |
+| Caches: `FileCache` `put`, `remove`, `sweep`, `clear` | every cached fetch, and the worker's sweep | files in the cache folder | `confined`; only names the cache gives (64 hex digits, `.tmp-`), so a cache set to any other folder deletes nothing there | `cache/src/file_cache.rs` tests |
+| Config writes: `write_atomically`, item removal | `config_apply` | `<config>/<kind>/<id>.yaml` | `confined`; ids are validated names | `config/src/config.rs` tests |
+| The qBittorrent Stub deleting its payload | stubs only, not the product | the Stub's own files | | |
+
+Bowerbird removes no folder under a Root, and never calls `remove_dir_all` there. It creates a Root's folder only for a Root that never held a file. Every `stubs_flow` scenario starts with bystander files in each Root, some beside where films go, and checks their bytes when it ends.
+
+### Retire checks in the transaction, deletes after the commit
+**Chose:** `guard::clear` runs in the transaction that records the new file, before the old row is marked; the file is deleted once that commits, and only if its inode and resolved folder are unchanged.
+**Over:** deleting inside the transaction.
+**Because:** a crash after the commit leaves the old file on disk with its row replaced, never neither file. A crash before the commit reruns Place, which finds its own file at the destination.
+**Revisit if:** orphaned old files show up in practice; a scan could list replaced rows still on disk.
+
+### The same file is found by inode, among rows of the same name
+**Chose:** before deleting, every live row whose file name matches ignoring ASCII case is stat'ed; one with the same inode of another Title refuses, of the same Title keeps the file.
+**Over:** comparing paths; stat'ing every row.
+**Because:** a path misses a Root inside another Root, a symlinked folder and a case-insensitive filesystem, where the old row's name can be the new file. Every row costs a stat per media file per upgrade. A hardlink under another name is missed, which is harmless: deleting one link keeps the data.
+**Revisit if:** non-ASCII names differing only by case turn up.
+
+### A refusal keeps both files and asks a person
+**Chose:** the refused row stays live beside the new one, a `guard` Step says why, and the Part goes `needs_help`.
+**Over:** skipping the deletion quietly, or failing the Job.
+**Because:** a skipped check is invisible, and failing would throw away a good placement. Two live rows are what a person sees and settles.
+**Revisit if:** refusals are common enough to want an answer on a Warning.
+
+### Only a file itself is deleted or replaced
+**Chose:** a symlink, a folder or anything not a regular file is refused, and so is a path with `..` or one that resolves outside its Root.
+**Over:** removing a symlink as a link.
+**Because:** a link in the Library is a person's arrangement; Bowerbird did not make it.
+**Revisit if:** people keep Libraries of links on purpose.
+
+### Removing a Title deletes its media files and nothing else
+**Chose:** subtitles, artwork, `.nfo` files, other videos and the folder stay.
+**Over:** deleting the folder, or what sits beside the film by name.
+**Because:** Bowerbird places only videos and cannot prove the rest belongs to the film; a person clears a folder in a second, but nobody gets a deleted one back.
+**Revisit if:** Bowerbird starts placing subtitles or artwork itself.
+
+### A leftover at the destination is ours by inode, or by size and its first and last MiB
+**Chose:** that check before replacing a file no row holds.
+**Over:** hashing every byte; never replacing.
+**Because:** a hash reads a whole film for a case only a restart leaves; never replacing would leave a cut-short placement needing help forever.
+**Revisit if:** two different files ever match that way.
+
+### Left open
+- Between `guard::overwrite` and the rename, a file put at that exact name is replaced. The window is one stat and a rename.
+- A Root may overlap Bowerbird's own folders (#287).

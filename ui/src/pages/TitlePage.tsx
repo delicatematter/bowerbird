@@ -359,6 +359,16 @@ function Remove({ title }: { title: Title }) {
             : plan.deletes_files
               ? `${files(plan.files)} will be deleted from disk.`
               : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk; Bowerbird deletes nothing.`}{" "}
+          {plan.kept.length > 0 && (
+            <>
+              These stay on disk, not provably only this title's:
+              <ul>
+                {plan.kept.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </>
+          )}
           <button type="button" className="danger" disabled={busy} onClick={() => run(false)}>
             {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
           </button>{" "}

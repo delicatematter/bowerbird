@@ -1244,6 +1244,10 @@ fn entries(dir: &Path) -> io::Result<Vec<Entry>> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
 mod tests {
     use bowerbird_core::id::{ProfileId, TitleId};
     use bowerbird_core::plugin::{Container, PartMetadata, ReleaseDates, TitleMetadata};

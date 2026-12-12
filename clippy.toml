@@ -1,2 +1,19 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+
+# Every delete, rename or copy onto a path goes through one of two guards; the Placer's
+# own rename onto a destination is checked first by guard::overwrite.
+disallowed-methods = [
+    { path = "std::fs::remove_file", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "std::fs::remove_dir", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "std::fs::remove_dir_all", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "std::fs::rename", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "std::fs::copy", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "std::fs::hard_link", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::remove_file", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::remove_dir", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::remove_dir_all", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::rename", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::copy", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+    { path = "tokio::fs::hard_link", reason = "a file under a Root goes through bowerbird_library::guard, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
+]

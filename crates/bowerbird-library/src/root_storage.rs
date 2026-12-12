@@ -124,6 +124,7 @@ pub struct RootStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<RootProbe>,
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+    /// Empty while the probe found the Root read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
     /// This process's last scan of the path, else the last logged one. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,12 +173,19 @@ impl Operation for RootList {
                 continue;
             };
             let detected = probe.as_ref().and_then(|p| p.methods_at(&root.path));
+            let read_only = probe.as_ref().is_some_and(|p| {
+                p.path == root.path && p.found.as_ref().is_some_and(|found| found.read_only)
+            });
             roots.insert(
                 id,
                 RootStatus {
                     path: root.path.clone(),
                     storage: root.storage.clone(),
-                    effective_methods: root.storage.methods_with(detected).to_vec(),
+                    effective_methods: if read_only {
+                        Vec::new()
+                    } else {
+                        root.storage.methods_with(detected).to_vec()
+                    },
                     probe,
                     last_scan,
                 },

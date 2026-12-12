@@ -210,7 +210,9 @@ fn harness_reading(
         container_reader,
         placer: placer.clone(),
     };
-    let placement = placement("films", PathBuf::from("/films"));
+    // A Root that is not there is a disk not mounted: the Guard places nothing in it.
+    std::fs::create_dir_all(dir.path().join("films")).unwrap();
+    let placement = placement("films", dir.path().join("films"));
     let settings = EngineSettings {
         shadow,
         workspace_dir: dir.path().join("workspaces"),
@@ -389,7 +391,9 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     assert_eq!(placed.len(), 1);
     assert_eq!(
         placed[0].as_path(),
-        PathBuf::from("/films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
+        h._dir
+            .path()
+            .join("films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
     );
     let media_file: (String, i64) = h
         .store
@@ -547,7 +551,7 @@ async fn a_restart_resumes_a_download() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        placement("films", PathBuf::from("/films")),
+        placement("films", h._dir.path().join("films")),
     );
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     restarted.tick().await.unwrap();
@@ -615,7 +619,7 @@ async fn a_failed_processor_needs_help() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        placement("films", PathBuf::from("/films")),
+        placement("films", h._dir.path().join("films")),
     );
     let jobs = engine.search(want_id.clone()).await.unwrap();
     engine.tick().await.unwrap();
@@ -943,7 +947,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             h.store.clone(),
             h.bus.clone(),
             plugins,
-            placement("shows", PathBuf::from("/shows")),
+            placement("shows", h._dir.path().join("films")),
         )
     };
     let engine = shows(severance(1), false);
@@ -989,7 +993,9 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     assert_eq!(h.part_state(want.id.clone()).await, PartState::Available);
     assert_eq!(
         h.placer.destinations()[0].as_path(),
-        PathBuf::from("/shows/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
+        h._dir
+            .path()
+            .join("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
     );
 
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
@@ -1048,7 +1054,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        placement("shows", PathBuf::from("/shows")),
+        placement("shows", h._dir.path().join("films")),
     );
     let bus = h.bus.clone();
     let want = h
@@ -1097,8 +1103,8 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .map(|d| d.as_path().to_path_buf())
         .collect();
     let episode = |n| {
-        PathBuf::from(format!(
-            "/shows/Severance (2022)/Season 01/Severance - S01E0{n} [WEBDL-720p].mkv"
+        h._dir.path().join(format!(
+            "films/Severance (2022)/Season 01/Severance - S01E0{n} [WEBDL-720p].mkv"
         ))
     };
     assert_eq!(placed, [episode(1), episode(2), episode(3)]);
@@ -1365,7 +1371,7 @@ async fn shadow_mode_off_clears_what_a_shadow_run_chose() {
             container_reader: Arc::new(FakeContainerReader),
             placer: h.placer.clone(),
         },
-        placement("films", PathBuf::from("/films")),
+        placement("films", h._dir.path().join("films")),
     );
     restarted.schedule_at(now).await;
     assert_eq!(h.shadow_choices().await, 0);

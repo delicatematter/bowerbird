@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
-use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_core::{ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -49,10 +49,51 @@ impl Placer for FilePlacer {
 /// comes first, as in the presets: `block_share` only on ZFS, since `copy_file_range`
 /// succeeds everywhere and on ext4 is a plain copy in the kernel; `reflink` wherever
 /// `FICLONE` worked, because it shares or fails.
+/// A Root mounted read-only is found without writing where `statvfs` says so, else by
+/// the one write that fails, as is one this process may not write; either way it is
+/// `read_only`, not an error. Files a crashed
+/// probe left are removed first: only names [`is_probe_file`] gives.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
-    let source = temp_path(dir, OsStr::new("probe"));
+    let filesystem = crate::filesystem::filesystem(dir);
+    let read_only = || StorageProbe {
+        filesystem: filesystem.clone(),
+        methods: Vec::new(),
+        fell_back: Vec::new(),
+        read_only: true,
+    };
+    let flags = rustix::fs::statvfs(dir).map_err(io::Error::from)?.f_flag;
+    if flags.contains(rustix::fs::StatVfsMountFlags::RDONLY) {
+        return Ok(read_only());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() && is_probe_file(&entry.file_name()) {
+            let _ = confined::remove_file(dir, &entry.path());
+        }
+    }
+    let source = probe_path(dir);
     // A few blocks, so a filesystem that clones only whole blocks has some.
-    fs::write(&source, vec![0x42; 64 * 1024])?;
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&source)
+        .and_then(|mut file| file.write_all(&[0x42; 64 * 1024]));
+    match written {
+        Ok(()) => {}
+        // Not writable by this process is read-only to Bowerbird, mounted so or not.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(read_only());
+        }
+        Err(error) => {
+            let _ = confined::remove_file(dir, &source);
+            return Err(error);
+        }
+    }
     let mut worked = Vec::new();
     let mut fell_back = Vec::new();
     for method in [
@@ -61,7 +102,7 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         PlacementMethod::Hardlink,
         PlacementMethod::Copy,
     ] {
-        let temp = temp_path(dir, OsStr::new("probe"));
+        let temp = probe_path(dir);
         match write_temp(method, &source, &temp) {
             Ok(()) => worked.push(method),
             Err(error) => fell_back.push(Fallback {
@@ -69,10 +110,9 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
                 error: error.to_string(),
             }),
         }
-        let _ = fs::remove_file(&temp);
+        let _ = confined::remove_file(dir, &temp);
     }
-    let _ = fs::remove_file(&source);
-    let filesystem = crate::filesystem::filesystem(dir);
+    let _ = confined::remove_file(dir, &source);
     let zfs = filesystem == "zfs";
     if !zfs
         && let Some(at) = worked
@@ -90,7 +130,32 @@ pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
         filesystem,
         methods: worked,
         fell_back,
+        read_only: false,
     })
+}
+
+const PROBE_PREFIX: &str = ".bowerbird-probe-";
+
+/// Hidden, unique per process and call, and shaped so the next probe knows its own
+/// leftovers from anything a person keeps in the Root.
+fn probe_path(dir: &Path) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    dir.join(format!(
+        "{PROBE_PREFIX}{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+fn is_probe_file(name: &OsStr) -> bool {
+    let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(PROBE_PREFIX)) else {
+        return false;
+    };
+    let mut numbers = rest.split('-');
+    let digits = |part: Option<&str>| {
+        part.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    digits(numbers.next()) && digits(numbers.next()) && numbers.next().is_none()
 }
 
 /// Whether `error` means "not possible here, try the next method" rather than a real
@@ -184,6 +249,10 @@ impl Placement {
     }
 
     /// `attempt` writes the source to a fresh temporary path by one method.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the rename into the Library; the engine asks the Guard before it places"
+    )]
     fn place_with(
         &self,
         attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
@@ -221,12 +290,12 @@ impl Placement {
             match attempt(method, &source, &temp) {
                 Ok(()) => {
                     if let Err(error) = fs::rename(&temp, destination) {
-                        let _ = fs::remove_file(&temp);
+                        let _ = confined::remove_file(directory, &temp);
                         return Err(io_error(destination)(error));
                     }
                     // Renaming onto a hardlink of the same inode is a no-op that leaves
                     // the temporary name behind.
-                    let _ = fs::remove_file(&temp);
+                    let _ = confined::remove_file(directory, &temp);
                     // Makes the new name durable. The file is already in place, so a
                     // failure here is not worth failing the placement over.
                     let _ = File::open(directory).and_then(|d| d.sync_all());
@@ -237,7 +306,7 @@ impl Placement {
                     });
                 }
                 Err(error) => {
-                    let _ = fs::remove_file(&temp);
+                    let _ = confined::remove_file(directory, &temp);
                     if !falls_back(method, &error) {
                         return Err(PlacementError::Method {
                             method,
@@ -272,6 +341,10 @@ fn temp_path(directory: &Path, name: &OsStr) -> PathBuf {
     directory.join(temp)
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "hard_link makes a new name only; it fails if the temporary name exists"
+)]
 fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
     let fill = match method {
         PlacementMethod::Hardlink => return fs::hard_link(source, temp),
@@ -352,6 +425,10 @@ fn plain_copy(mut input: &File, mut output: &File, _: u64) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests stand in for placement methods"
+)]
 mod tests {
     use std::os::unix::fs::MetadataExt;
 
@@ -543,6 +620,49 @@ mod tests {
         let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
         assert!(super::probe(&dir.path().join("absent")).is_err());
+    }
+
+    #[test]
+    fn a_root_it_may_not_write_is_read_only_and_untouched() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+        // Root writes anyway, so there is nothing to show.
+        if fs::write(dir.path().join("x"), b"x").is_ok() {
+            return;
+        }
+        let probe = probe(dir.path()).unwrap();
+        assert!(probe.read_only && probe.methods.is_empty(), "{probe:?}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A crashed probe's files go at the next one; a person's never do, however alike.
+    #[test]
+    fn a_probe_removes_only_its_own_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = [".bowerbird-probe-41-0", ".bowerbird-probe-41-3"];
+        let theirs = [
+            ".bowerbird-probe-notes",
+            ".bowerbird-probe-1-2-3",
+            ".bowerbird-probe-",
+            "bowerbird-probe-1-2",
+            ".probe.bowerbird-1-2-3",
+        ];
+        for name in mine.iter().chain(&theirs) {
+            fs::write(dir.path().join(name), name).unwrap();
+        }
+        fs::create_dir(dir.path().join(".bowerbird-probe-7-7")).unwrap();
+        probe(dir.path()).unwrap();
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let mut kept: Vec<&str> = theirs.to_vec();
+        kept.push(".bowerbird-probe-7-7");
+        kept.sort();
+        assert_eq!(left, kept);
     }
 
     #[tokio::test]

@@ -72,6 +72,9 @@ pub enum Event {
         /// The files deleted, absolute; empty when none were.
         #[serde(default)]
         files: Vec<PathBuf>,
+        /// Files the Guard refused to delete, each with why; they stay on disk.
+        #[serde(default)]
+        kept: Vec<String>,
     },
     WarningRaised {
         warning: Warning,

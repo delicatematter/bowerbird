@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::confined;
 use bowerbird_core::plugin::{DownloadFile, Processed, Processor, Workspace};
 use bowerbird_core::{ErrorKind, OperationError};
 use futures::FutureExt as _;
@@ -104,7 +105,7 @@ fn unpack(dir: &Path, archives: &[PathBuf]) -> Unpacked {
         Err(reason) => return Ok(Err(reason)),
     };
     for path in &nested_paths {
-        if let Err(error) = std::fs::remove_file(path) {
+        if let Err(error) = confined::remove_file(dir, path) {
             tracing::warn!(path = %path.display(), %error, "removing a nested archive");
         }
     }

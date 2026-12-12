@@ -470,6 +470,9 @@ pub struct TitleRemoveOutput {
     /// Whether removing deletes those files: only with `engine.delete_removed_files` on.
     /// Otherwise they stay on disk.
     pub deletes_files: bool,
+    /// Files the Guard would not delete, each with why: shared with another Title, a
+    /// symlink, outside its Root. They stay on disk for a person to clear.
+    pub kept: Vec<String>,
     /// False for a plan.
     pub applied: bool,
 }
@@ -502,6 +505,7 @@ impl Operation for TitleRemove {
             title: removal.title,
             files: removal.files,
             deletes_files: removal.deletes_files,
+            kept: removal.kept,
             applied: commit == want::Commit::Apply,
         })
     }

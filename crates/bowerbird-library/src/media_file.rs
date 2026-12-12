@@ -669,11 +669,11 @@ pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>,
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Marks the Part's other live rows replaced by `by` and returns them, so the caller
-/// removes their files once this commits. A piece joined by a guess may be another film
-/// (INVARIANTS.md 13): its row goes instead, so the file stays on disk, no longer this
-/// Part's, and the next scan lists it.
-pub fn retire(
+/// The Part's other live rows, which `by` replaces; the caller asks the Guard about each
+/// file, then marks the row with [`replace`]. A piece joined by a guess may be another
+/// film (INVARIANTS.md 13): its row goes here instead, so the file stays on disk, no
+/// longer this Part's, and the next scan lists it.
+pub fn retiring(
     connection: &Connection,
     part_id: &PartId,
     by: &MediaFileId,
@@ -684,15 +684,34 @@ pub fn retire(
              AND replaced_by IS NULL AND gone_at IS NULL",
         (part_id, by),
     )?;
-    let retired: Vec<MediaFile> = live(connection, part_id)?
+    Ok(live(connection, part_id)?
         .into_iter()
         .filter(|file| file.id != *by)
-        .collect();
+        .collect())
+}
+
+pub fn replace(
+    connection: &Connection,
+    id: &MediaFileId,
+    by: &MediaFileId,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE media_file SET replaced_by = ?2 WHERE id = ?1",
+        (id, by),
+    )?;
+    Ok(())
+}
+
+/// [`retiring`] and [`replace`] without the Guard, for tests that only need the rows.
+#[cfg(test)]
+pub(crate) fn retire(
+    connection: &Connection,
+    part_id: &PartId,
+    by: &MediaFileId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    let retired = retiring(connection, part_id, by)?;
     for file in &retired {
-        connection.execute(
-            "UPDATE media_file SET replaced_by = ?2 WHERE id = ?1",
-            (&file.id, &by),
-        )?;
+        replace(connection, &file.id, by)?;
     }
     Ok(retired)
 }

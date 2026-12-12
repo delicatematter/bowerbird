@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bowerbird_core::EventBus;
+use bowerbird_core::confined;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
@@ -456,10 +457,12 @@ impl Config {
             touched.insert(change.kind.as_str());
             match &change.text {
                 Some(text) => write_atomically(&path, text)?,
-                None => fs::remove_file(&path).map_err(|source| ConfigError::Io {
-                    path: path.clone(),
-                    source,
-                })?,
+                None => {
+                    confined::remove_file(&self.dir, &path).map_err(|source| ConfigError::Io {
+                        path: path.clone(),
+                        source,
+                    })?
+                }
             }
         }
         Ok(())
@@ -854,7 +857,7 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
     file.write_all(text.as_bytes()).map_err(io_error)?;
     // Else a power loss can leave the new name pointing at an empty file.
     file.sync_all().map_err(io_error)?;
-    fs::rename(&temporary, path).map_err(io_error)
+    confined::rename(folder, &temporary, path).map_err(io_error)
 }
 
 #[cfg(test)]

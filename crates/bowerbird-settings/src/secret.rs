@@ -87,6 +87,10 @@ impl JsonSchema for Secret {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
 mod tests {
     use serde_json::json;
 

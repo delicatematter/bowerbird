@@ -91,6 +91,10 @@ fn counts(connection: &Connection, sql: &str) -> Result<HashMap<String, i64>, St
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
 mod tests {
     use std::path::PathBuf;
 

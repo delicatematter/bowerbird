@@ -415,6 +415,10 @@ struct DeleteForm {
     delete_files: String,
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "stands in for qBittorrent deleting its own files, wherever they are"
+)]
 async fn delete(State(stub): State<QbittorrentStub>, Form(form): Form<DeleteForm>) -> Response {
     let all = form.hashes == "all";
     let hashes: Vec<&str> = form.hashes.split('|').collect();

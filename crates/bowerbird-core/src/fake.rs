@@ -112,6 +112,8 @@ struct FakeDownloads {
     added: Vec<Release>,
     statuses: HashMap<ClientDownloadId, DownloadStatus>,
     removed: Vec<ClientDownloadId>,
+    /// Those of `removed` whose files the client was told to keep.
+    kept_files: Vec<ClientDownloadId>,
     add_error: Option<OperationError>,
 }
 
@@ -149,6 +151,11 @@ impl FakeDownloadClient {
 
     pub fn removed(&self) -> Vec<ClientDownloadId> {
         lock(&self.downloads).removed.clone()
+    }
+
+    /// Those removed with `RemoveFiles::Keep`.
+    pub fn kept_files(&self) -> Vec<ClientDownloadId> {
+        lock(&self.downloads).kept_files.clone()
     }
 }
 
@@ -192,12 +199,15 @@ impl DownloadClient for FakeDownloadClient {
     fn remove<'a>(
         &'a self,
         id: &'a ClientDownloadId,
-        _: RemoveFiles,
+        files: RemoveFiles,
     ) -> BoxFuture<'a, Result<(), OperationError>> {
         let mut downloads = lock(&self.downloads);
         let result = match downloads.statuses.remove(id) {
             Some(_) => {
                 downloads.removed.push(id.clone());
+                if files == RemoveFiles::Keep {
+                    downloads.kept_files.push(id.clone());
+                }
                 Ok(())
             }
             None => Err(not_found(id)),
@@ -312,6 +322,7 @@ impl Placer for FakePlacer {
             filesystem: "fake".into(),
             methods: vec![PlacementMethod::Copy],
             fell_back: Vec::new(),
+            read_only: false,
         }))
         .boxed()
     }

@@ -23,6 +23,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-placer.workspace = true
 bowerbird-process.workspace = true
 bowerbird-script.workspace = true
 bowerbird-stubs.workspace = true

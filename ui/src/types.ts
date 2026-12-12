@@ -410,6 +410,8 @@ export type LoggedEvent = {
   files: string[];
   /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
   files_deleted: boolean;
+  /** Files the Guard refused to delete, each with why; they stay on disk. */
+  kept: string[];
   name: "title_removed";
   title: Title;
 } | {
@@ -922,7 +924,10 @@ export type RootScan = {
 };
 
 export type RootStatus = {
-  /** What a placement here tries, in order: Config's, else the probe's, else `zfs`'s. */
+  /**
+   * What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+   * Empty while the probe found the Root read-only: nothing can be placed there.
+   */
   effective_methods: PlacementMethod[];
   /** This process's last scan of the path, else the last logged one. Absent until scanned. */
   last_scan?: LastScan | null;
@@ -1098,6 +1103,8 @@ export type StorageProbe = {
   filesystem: string;
   /** What worked, in the order a placement tries them. */
   methods: PlacementMethod[];
+  /** Mounted read-only, or not writable by this process: nothing can be placed here. */
+  read_only: boolean;
 };
 
 /**
@@ -1756,6 +1763,11 @@ export type TitleRemoveOutput = {
   deletes_files: boolean;
   /** Its files on disk. */
   files: number;
+  /**
+   * Files the Guard would not delete, each with why: shared with another Title, a
+   * symlink, outside its Root. They stay on disk for a person to clear.
+   */
+  kept: string[];
   title: Title;
 };
 
