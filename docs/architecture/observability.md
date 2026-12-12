@@ -30,6 +30,12 @@
 **Because:** a gauge kept by writes drifts on every path that forgets it, and restarts at zero; the store is the truth. Counting at publish never runs ahead of the log and costs nothing. The ten seconds bound how often a scrape takes the store's one connection.
 **Revisit if:** a scrape's reads show up in store latency, or the CLI's own writes (counted only in its process) matter.
 
+### Scrape gauges go into a fresh recorder each read
+**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Roots and Sinks in Config get a series, so one removed is gone at the next read.
+**Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
+**Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a dead Indexer's series forever and needs a label set remembered per area.
+**Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
+
 ### Labels are fixed sets or Config names
 **Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names) or a Config item's name (`indexer`, `root`, `sink`); `METRIC_LABELS` in `stubs_flow.rs` fails on any other.
 **Over:** a Title, a path, or a Refusal's reason as a label.

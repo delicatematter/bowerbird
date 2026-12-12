@@ -357,6 +357,8 @@ pub(crate) fn apply(
     for part_id in &transition.needs_help {
         settle(&transaction, part_id, PartState::NeedsHelp)?;
     }
+    // A Job finishing after its Want was cancelled can leave a choice no Want owns; it
+    // shows nowhere and the next `ask_in` for the Title clears it.
     if let Some(would_take) = &transition.would_take {
         want::set_would_take(&transaction, would_take)?;
     }

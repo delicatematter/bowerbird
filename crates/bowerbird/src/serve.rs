@@ -12,7 +12,7 @@ use bowerbird_core::Registry;
 use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
-use bowerbird_observability::{Observability, SetGauges, track_requests};
+use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_settings::SettingsSection;
 use bowerbird_store::{Housekeeping, Store};
 use schemars::JsonSchema;
@@ -117,18 +117,20 @@ fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String], live: Rou
 
 /// Each area's gauges, read from the store for a scrape.
 fn set_gauges(store: Store, engine: Engine) -> SetGauges {
-    Arc::new(move || {
+    Arc::new(move |recorder: ScrapeRecorder| {
         let (store, engine) = (store.clone(), engine.clone());
         Box::pin(async move {
+            let into = Arc::clone(&recorder);
             let areas = store
-                .call(|connection| {
+                .call(move |connection| {
                     let now = bowerbird_core::date::now_seconds();
-                    bowerbird_store::gauges::set(connection, now)?;
-                    bowerbird_library::gauges::set(connection, now)?;
-                    bowerbird_events::gauges::set(connection, now)
+                    metrics::with_local_recorder(&*into, || {
+                        bowerbird_store::gauges::set(connection, now)?;
+                        bowerbird_events::gauges::set(connection, now)
+                    })
                 })
                 .await;
-            if let Err(error) = areas.and(engine.set_gauges().await) {
+            if let Err(error) = areas.and(engine.set_gauges(recorder).await) {
                 tracing::warn!(%error, "reading gauges");
             }
         })

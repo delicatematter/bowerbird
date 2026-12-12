@@ -311,8 +311,7 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root_id.to_string())
-            .set(started.elapsed().as_secs_f64());
+        crate::gauges::scanned(root_id, started.elapsed());
         Ok(RootScan {
             adopted: adoption.adopted,
             known: adoption.known,

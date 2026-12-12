@@ -2,6 +2,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
@@ -58,7 +59,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
-    placement: PlacementScript,
+    pub(crate) placement: PlacementScript,
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
@@ -69,6 +70,8 @@ pub(crate) struct Inner {
     refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// Whether shadowed choices left from a shadow run were cleared, with shadow mode off.
+    shadow_forgotten: AtomicBool,
 }
 
 /// The worker's last probe of each Root, and the Library Config it probed under.
@@ -169,6 +172,7 @@ impl Engine {
                 match_pacer: Mutex::new(settings.pacer()),
                 refreshed: Mutex::default(),
                 watches: Mutex::default(),
+                shadow_forgotten: AtomicBool::new(false),
                 settings,
                 downloads,
                 wants,
@@ -495,6 +499,9 @@ impl Engine {
 
     /// `schedule` at `now`, Unix seconds, so tests can run the clock.
     pub async fn schedule_at(&self, now: i64) {
+        if let Err(error) = self.forget_shadow_run().await {
+            tracing::error!(%error, "clearing what shadowed Jobs chose");
+        }
         if let Err(error) = self.match_pending(now).await {
             tracing::error!(%error, "matching pending Wants");
         }
@@ -510,6 +517,27 @@ impl Engine {
         if let Err(error) = self.comb(now).await {
             tracing::error!(%error, "combing");
         }
+    }
+
+    /// Once per process with shadow mode off: a choice left from a shadow run would still
+    /// show on the Title page as what Bowerbird would take.
+    async fn forget_shadow_run(&self) -> Result<(), StoreError> {
+        if self.inner.settings.shadow || self.inner.shadow_forgotten.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let forgotten = self
+            .inner
+            .store
+            .call(|c| want::forget_all_would_take(c))
+            .await?;
+        self.inner.shadow_forgotten.store(true, Ordering::Relaxed);
+        if forgotten > 0 {
+            tracing::info!(
+                parts = forgotten,
+                "shadow mode is off: cleared shadowed choices"
+            );
+        }
+        Ok(())
     }
 
     async fn match_pending(&self, now: i64) -> Result<(), StoreError> {
@@ -2638,10 +2666,13 @@ pub(crate) fn missing_or_below_cutoff(
         let profile = compiled
             .entry(part.profile_id.clone())
             .or_insert_with_key(|id| profiles.compiled(id).ok());
-        let below = profile
-            .as_ref()
-            .zip(file)
-            .is_some_and(|(profile, file)| profile.wants_upgrade(&file));
+        // A missing Part whose Profile does not compile stays wanted: its shadowed choice
+        // cannot be weighed, and dropping it would hide the Part until shadow mode ends.
+        let below = match (profile.as_ref(), file) {
+            (Some(profile), Some(file)) => profile.wants_upgrade(&file),
+            (None, _) => part.part.state == PartState::Missing,
+            (Some(_), None) => false,
+        };
         if below {
             wanted.push(part);
         }

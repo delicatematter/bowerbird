@@ -333,6 +333,7 @@ dependencies = [
  "bowerbird-torznab",
  "bowerbird-ui",
  "clap",
+ "metrics",
  "reqwest",
  "schemars",
  "serde",
@@ -437,6 +438,7 @@ dependencies = [
  "bowerbird-store",
  "futures",
  "metrics",
+ "metrics-exporter-prometheus",
  "rusqlite",
  "schemars",
  "serde",
@@ -552,6 +554,7 @@ dependencies = [
  "serde",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]

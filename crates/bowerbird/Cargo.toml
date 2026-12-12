@@ -33,6 +33,7 @@ bowerbird-torznab.workspace = true
 bowerbird-tmdb.workspace = true
 bowerbird-ui.workspace = true
 clap.workspace = true
+metrics.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

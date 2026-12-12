@@ -337,7 +337,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
-| Gauges | `SetGauges`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape; listed in [metrics.md](../metrics.md). |
+| Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape, into a recorder made fresh for each read so a series removed from Config drops out; listed in [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
@@ -348,6 +348,6 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
 | Live Want | `Want::live` | `live`, `want_live` | A Want marked to run for real while shadow mode is on: its Jobs grab and place. Set or cleared with `want_live` (`want_changed`). Meaningless with shadow mode off. |
-| Would take | `WouldTake`, `Want::would_take` | `would_take` | What a shadowed Job's Decide chose for the Parts it holds: Release name, Tier, Quality, when. Kept on each Part until a file is recorded for it; while shadow mode applies it stands for the Part's file. |
+| Would take | `WouldTake`, `Want::would_take` | `would_take` | What a shadowed Job's Decide chose for the Parts it holds: Release name, Tier, Quality, when. Kept on each Part until a file is recorded for it, its Want ends or goes live, or the process starts with shadow mode off; while shadow mode applies it stands for the Part's file. |
 | Client category | | `qbittorrent.category` | The label a Download client files Bowerbird's Downloads under, so they list apart from the rest. Not a Newznab Category. |
 | Path mapping | `PathMapping` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths (`local`) and the same place as an outside service sees it: a Download client's (`client`) or Jellyfin's (`jellyfin`). The first match wins. |

@@ -165,7 +165,16 @@ fn engine(
 ) -> Engine {
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
-    let indexers: Arc<dyn Indexers> = Arc::new(move || all.clone());
+    engine_with(dir, store, bus, client, Arc::new(move || all.clone()))
+}
+
+fn engine_with(
+    dir: &TempDir,
+    store: &Store,
+    bus: &EventBus,
+    client: &Arc<FakeDownloadClient>,
+    indexers: Arc<dyn Indexers>,
+) -> Engine {
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource::default()),
         indexers,
@@ -290,6 +299,44 @@ async fn run(engine: &Engine, store: &Store, now: i64) {
         })
         .await
         .unwrap();
+}
+
+/// An Indexer removed from Config leaves the next scrape's gauges (#251): each scrape sets
+/// them into a fresh recorder, as `/metrics` does.
+#[tokio::test]
+async fn a_removed_indexer_leaves_the_next_scrape() {
+    let h = harness(FakeFeed::new(true));
+    let configured: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(vec!["tracker", "gone"]));
+    let (ids, indexer) = (Arc::clone(&configured), Arc::clone(&h.indexer));
+    let indexers: Arc<dyn Indexers> = Arc::new(move || {
+        let ids = ids.lock().unwrap().clone();
+        ids.into_iter()
+            .map(|id| {
+                let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+                (IndexerId::new(id), protocol)
+            })
+            .collect::<BTreeMap<_, _>>()
+    });
+    let engine = engine_with(&h.dir, &h.store, &h.bus, &h.client, indexers);
+    let scrape = || async {
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        engine.set_gauges(Arc::new(recorder)).await.unwrap();
+        handle.render()
+    };
+
+    let before = scrape().await;
+    assert!(
+        before.contains(r#"bowerbird_indexer_failing{indexer="gone"} 0"#),
+        "{before}"
+    );
+    configured.lock().unwrap().retain(|id| *id != "gone");
+    let after = scrape().await;
+    assert!(
+        after.contains(r#"bowerbird_indexer_failing{indexer="tracker"} 0"#),
+        "{after}"
+    );
+    assert!(!after.contains(r#"indexer="gone""#), "{after}");
 }
 
 #[tokio::test]

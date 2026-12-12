@@ -1,12 +1,27 @@
 //! The Library's bytes and each Root's last scan, as `/metrics` shows them. Read on a
-//! scrape, so they survive a restart.
+//! scrape, so they survive a restart; the scan's duration is this process's own.
 
-use bowerbird_core::Event;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use bowerbird_core::id::RootId;
+use bowerbird_core::{Event, Library};
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
 
-/// `now` is Unix seconds.
-pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
+/// Each Root's last scan duration. Kept here rather than set at the scan, so a Root gone
+/// from Config drops out with the rest of its series.
+static SCAN_DURATIONS: Mutex<BTreeMap<RootId, Duration>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn scanned(root_id: &RootId, took: Duration) {
+    if let Ok(mut durations) = SCAN_DURATIONS.lock() {
+        durations.insert(root_id.clone(), took);
+    }
+}
+
+/// `now` is Unix seconds. Only Roots in `library` get a series.
+pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Result<(), StoreError> {
     // A multi-episode file is one row per Part.
     let bytes: i64 = connection.query_row(
         "SELECT coalesce(sum(bytes), 0) FROM (SELECT DISTINCT root_id, path, bytes
@@ -16,6 +31,17 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     )?;
     metrics::gauge!("bowerbird_library_bytes").set(bytes as f64);
 
+    let Some(library) = library else {
+        return Ok(());
+    };
+    if let Ok(durations) = SCAN_DURATIONS.lock() {
+        for (root_id, took) in durations.iter() {
+            if library.roots.contains_key(root_id) {
+                metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root_id.to_string())
+                    .set(took.as_secs_f64());
+            }
+        }
+    }
     let mut statement = connection.prepare(
         "SELECT payload, unixepoch(happened_at) FROM event WHERE seq IN (
              SELECT max(seq) FROM event WHERE name = 'library_scanned'
@@ -37,6 +63,9 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
         else {
             continue;
         };
+        if !library.roots.contains_key(&root_id) {
+            continue;
+        }
         let root = root_id.to_string();
         for (outcome, files) in [
             ("adopted", adopted),

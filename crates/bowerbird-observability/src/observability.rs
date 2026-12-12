@@ -39,8 +39,15 @@ pub enum ObservabilityError {
     Metrics(#[from] BuildError),
 }
 
-/// Sets the gauges read from the store. Errors are its own to log: a scrape still answers.
-pub type SetGauges = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+/// Where a read of the gauges sets them: a recorder made fresh for each read, so a series
+/// nothing sets any more (an Indexer, Root or Sink gone from Config) leaves `/metrics`.
+/// The `metrics` facade has no way to remove a series from the global recorder.
+pub type ScrapeRecorder = Arc<dyn metrics::Recorder + Send + Sync>;
+
+/// Sets the gauges read from the store, under `metrics::with_local_recorder` on the
+/// recorder it is given. Errors are its own to log: a scrape still answers.
+pub type SetGauges =
+    Arc<dyn Fn(ScrapeRecorder) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// Gauges are this stale at most. Each read holds the store's one connection, and
 /// several scrapers may each scrape every few seconds.
@@ -95,25 +102,46 @@ impl Observability {
     /// `GET /metrics` in the Prometheus text format. A scrape runs `set_gauges` first, at
     /// most once every `GAUGES_EVERY`.
     pub fn router(&self, set_gauges: SetGauges) -> Router {
-        let metrics = self.metrics.clone();
-        let set_at: Arc<tokio::sync::Mutex<Option<Instant>>> = Arc::default();
-        Router::new().route(
-            "/metrics",
-            get(move || async move {
-                {
-                    // Held while setting, so scrapes arriving together read the store once.
-                    let mut set_at = set_at.lock().await;
-                    if set_at.is_none_or(|at| at.elapsed() >= GAUGES_EVERY) {
-                        set_gauges().await;
-                        *set_at = Some(Instant::now());
-                    }
-                }
-                // Drains histogram samples; without it they grow until rendered.
-                metrics.run_upkeep();
-                metrics.render()
-            }),
-        )
+        metrics_router(self.metrics.clone(), set_gauges, GAUGES_EVERY)
     }
+}
+
+/// The last read of the gauges, rendered.
+#[derive(Default)]
+struct Gauges {
+    at: Option<Instant>,
+    rendered: String,
+}
+
+fn metrics_router(metrics: PrometheusHandle, set_gauges: SetGauges, every: Duration) -> Router {
+    let gauges: Arc<tokio::sync::Mutex<Gauges>> = Arc::default();
+    Router::new().route(
+        "/metrics",
+        get(move || async move {
+            let rendered = {
+                // Held while setting, so scrapes arriving together read the store once.
+                let mut gauges = gauges.lock().await;
+                if gauges.at.is_none_or(|at| at.elapsed() >= every) {
+                    let recorder = PrometheusBuilder::new().build_recorder();
+                    let handle = recorder.handle();
+                    set_gauges(Arc::new(recorder)).await;
+                    gauges.rendered = handle.render();
+                    gauges.at = Some(Instant::now());
+                }
+                gauges.rendered.clone()
+            };
+            // Drains histogram samples; without it they grow until rendered.
+            metrics.run_upkeep();
+            let mut text = metrics.render();
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            // Valid only while no metric name is set on both recorders: a second `# TYPE`
+            // line for one name makes the exposition invalid.
+            text.push_str(&rendered);
+            text
+        }),
+    )
 }
 
 /// Middleware counting HTTP requests. Labels stay bounded: method and status, never the
@@ -163,4 +191,56 @@ fn sentry_init(dsn: &Secret) -> Result<ClientInitGuard, ObservabilityError> {
         options.transport = Some(Arc::new(move |_: &ClientOptions| Arc::clone(&transport)));
     }
     Ok(sentry::init(options))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use axum::body::Body;
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    async fn scrape(router: &Router) -> String {
+        let request = axum::http::Request::get("/metrics")
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_series_nothing_sets_any_more_leaves_the_next_scrape() {
+        let indexers = Arc::new(Mutex::new(vec!["kept", "removed"]));
+        let configured = Arc::clone(&indexers);
+        let set_gauges: SetGauges = Arc::new(move |recorder: ScrapeRecorder| {
+            let indexers = configured.lock().unwrap().clone();
+            Box::pin(async move {
+                metrics::with_local_recorder(&*recorder, || {
+                    for indexer in indexers {
+                        metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer).set(1.0);
+                    }
+                });
+            })
+        });
+        let handle = PrometheusBuilder::new().build_recorder().handle();
+        let router = metrics_router(handle, set_gauges, Duration::ZERO);
+
+        let before = scrape(&router).await;
+        assert!(
+            before.contains(r#"bowerbird_indexer_failing{indexer="removed"} 1"#),
+            "{before}"
+        );
+        indexers.lock().unwrap().retain(|id| *id != "removed");
+        let after = scrape(&router).await;
+        assert!(
+            after.contains(r#"bowerbird_indexer_failing{indexer="kept"} 1"#),
+            "{after}"
+        );
+        assert!(!after.contains("removed"), "{after}");
+    }
 }

@@ -1,7 +1,9 @@
 //! Jobs, Downloads and Indexers, as `/metrics` shows them. Read on a scrape.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::DownloadState;
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
@@ -18,12 +20,41 @@ const RUNNING: [DownloadState; 3] = [
 ];
 
 impl Engine {
-    pub async fn set_gauges(&self) -> Result<(), StoreError> {
+    /// Sets these and the Library's gauges into `recorder`: only Indexers and Roots in
+    /// Config get a series.
+    pub async fn set_gauges(
+        &self,
+        recorder: Arc<dyn metrics::Recorder + Send + Sync>,
+    ) -> Result<(), StoreError> {
+        let library = self.inner.placement.library();
+        let indexers = self.inner.plugins.indexers.indexers();
+        let now = bowerbird_core::date::now_seconds();
+        let into = Arc::clone(&recorder);
         let (stages, downloads, feeds) = self
             .inner
             .store
-            .call(|c| Ok((running_by_stage(c)?, downloads(c)?, feed::all(c)?)))
+            .call(move |c| {
+                // Here, not in serve.rs like the other areas: only the engine holds the Library.
+                metrics::with_local_recorder(&*into, || {
+                    bowerbird_library::gauges::set(c, now, library.as_ref())
+                })?;
+                Ok((running_by_stage(c)?, downloads(c)?, feed::all(c)?))
+            })
             .await?;
+        metrics::with_local_recorder(&*recorder, || {
+            self.set(&stages, &downloads, &feeds, indexers.into_keys(), now);
+        });
+        Ok(())
+    }
+
+    fn set(
+        &self,
+        stages: &HashMap<String, i64>,
+        downloads: &[Download],
+        feeds: &[feed::Stored],
+        indexers: impl Iterator<Item = IndexerId>,
+        now: i64,
+    ) {
         for stage in Stage::ALL {
             let count = stages.get(stage.as_str()).copied().unwrap_or(0);
             metrics::gauge!("bowerbird_jobs_running", "stage" => stage.as_str()).set(count as f64);
@@ -38,9 +69,8 @@ impl Engine {
         let remaining: i64 = downloads.iter().filter_map(|d| d.remaining).sum();
         metrics::gauge!("bowerbird_downloads_remaining_bytes").set(remaining as f64);
 
-        let now = bowerbird_core::date::now_seconds();
         let window = self.inner.indexer_settings.catch_up();
-        for id in self.inner.plugins.indexers.indexers().into_keys() {
+        for id in indexers {
             let stored = feeds.iter().find(|stored| stored.indexer_id == id);
             let indexer = id.to_string();
             let poll_failing = stored.is_some_and(|s| s.row.error.is_some());
@@ -60,7 +90,6 @@ impl Engine {
                     .set(age as f64);
             }
         }
-        Ok(())
     }
 }
 

@@ -129,6 +129,7 @@ pub fn ask_in(
             })
         }
         None => {
+            forget_would_take_of(transaction, &title_id)?;
             let id = WantId::generate();
             transaction.execute(
                 "INSERT INTO want (id, title_id, scope) VALUES (?1, ?2, ?3)",
@@ -297,10 +298,13 @@ pub fn set_live(
         "UPDATE want SET live = ?2 WHERE id = ?1 AND live != ?2",
         (id, live),
     )?;
-    let want = get(&transaction, id)?;
     if changed == 0 {
-        return Ok(want);
+        return get(&transaction, id);
     }
+    if live {
+        forget_would_take_of(&transaction, &want_title(&transaction, id)?)?;
+    }
+    let want = get(&transaction, id)?;
     let logged = event_log::append(&transaction, &Event::WantChanged { want: want.clone() })?;
     transaction.commit()?;
     bus.publish(logged);
@@ -329,6 +333,24 @@ pub fn forget_would_take(connection: &Connection, id: &PartId) -> Result<(), Sto
         [id],
     )?;
     Ok(())
+}
+
+/// A shadowed choice belongs to the Want that made it: it goes when that Want ends or goes
+/// live, so a later Want for the Title starts from what is on disk.
+fn forget_would_take_of(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE part SET would_take = NULL WHERE title_id = ?1 AND would_take IS NOT NULL",
+        [title_id],
+    )?;
+    Ok(())
+}
+
+/// Shadow mode is off, so no shadowed choice stands for a file any more.
+pub fn forget_all_would_take(connection: &Connection) -> Result<usize, StoreError> {
+    Ok(connection.execute(
+        "UPDATE part SET would_take = NULL WHERE would_take IS NOT NULL",
+        [],
+    )?)
 }
 
 /// The Quality each Part's shadowed choice has; `shadowed_only` leaves out Parts whose
@@ -967,6 +989,7 @@ fn let_go(
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let logged = warning::close_of_want(connection, id)?;
     connection.execute("DELETE FROM want WHERE id = ?1", [id])?;
+    forget_would_take_of(connection, title_id)?;
     for part in parts(connection, title_id)? {
         if part.state == PartState::Available {
             continue;

@@ -1189,3 +1189,182 @@ async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
     h.engine.tick().await.unwrap();
     assert_eq!(h.client.added().len(), 1, "live: searched for real at once");
 }
+
+impl Harness {
+    /// A matched Want searched once in shadow mode, so its Part carries what it chose.
+    async fn shadow_decided(&self, now: i64) -> (WantId, TitleId) {
+        let want_id = self.matched_want().await;
+        self.engine.schedule_at(now).await;
+        self.engine.tick().await.unwrap();
+        assert_eq!(self.shadow_choices().await, 1, "decided once in shadow");
+        let title_id = self.title_of(want_id.clone()).await;
+        (want_id, title_id)
+    }
+
+    /// Parts that carry a shadowed choice.
+    async fn shadow_choices(&self) -> i64 {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM part WHERE would_take IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    async fn jobs(&self) -> i64 {
+        self.store
+            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |r| r.get(0))?))
+            .await
+            .unwrap()
+    }
+}
+
+/// A shadowed choice ends with its Want (#252): the Title wanted again is searched afresh,
+/// not skipped as if the old choice were on disk.
+#[tokio::test]
+async fn a_cancelled_want_takes_its_shadowed_choice_with_it() {
+    let h = harness(true, false);
+    let now = bowerbird_core::date::now_seconds();
+    let (want_id, title_id) = h.shadow_decided(now).await;
+    let bus = h.bus.clone();
+    h.store
+        .call(move |c| want::cancel(c, &bus, &want_id))
+        .await
+        .unwrap();
+    assert_eq!(h.shadow_choices().await, 0);
+
+    let bus = h.bus.clone();
+    let again = h
+        .store
+        .call(move |c| {
+            let input = NewWant {
+                kind: Kind::Film,
+                name: "Dune".into(),
+                year: Some(2021),
+                ids: ExternalIds::default(),
+                scope: Scope::default(),
+                profile_id: ProfileId::new("hd"),
+            };
+            let want = want::add(c, &bus, input)?;
+            c.execute(
+                "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
+                [&want.id],
+            )?;
+            c.execute(
+                "UPDATE part SET state = 'missing' WHERE title_id = ?1",
+                [&title_id],
+            )?;
+            Ok(want)
+        })
+        .await
+        .unwrap();
+    assert!(again.would_take.is_empty());
+    h.engine.schedule_at(now + 24 * 3600).await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.jobs().await, 2, "the new Want is searched");
+}
+
+#[tokio::test]
+async fn a_removed_title_takes_its_shadowed_choice_with_it() {
+    let h = harness(true, false);
+    let (_, title_id) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
+    h.engine
+        .remove_title(title_id, want::Commit::Apply)
+        .await
+        .unwrap();
+    assert_eq!(h.shadow_choices().await, 0);
+}
+
+#[tokio::test]
+async fn a_fulfilled_want_takes_its_shadowed_choice_with_it() {
+    let h = harness(true, false);
+    let (want_id, title_id) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE part SET state = 'available' WHERE title_id = ?1",
+                [&title_id],
+            )?;
+            want::fulfil(c, &title_id)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_eq!(h.want(want_id).await, None, "fulfilled");
+    assert_eq!(h.shadow_choices().await, 0);
+}
+
+#[tokio::test]
+async fn a_want_gone_live_drops_its_shadowed_choice() {
+    let h = harness(true, false);
+    let (want_id, _) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
+    let bus = h.bus.clone();
+    let live = h
+        .store
+        .call(move |c| want::set_live(c, &bus, &want_id, true))
+        .await
+        .unwrap();
+    assert!(live.would_take.is_empty(), "{:?}", live.would_take);
+}
+
+/// With shadow mode off, a choice left from a shadow run is cleared at the first
+/// scheduling, so the Title page does not show it as what Bowerbird would take.
+#[tokio::test]
+async fn shadow_mode_off_clears_what_a_shadow_run_chose() {
+    let h = harness(true, false);
+    let now = bowerbird_core::date::now_seconds();
+    h.shadow_decided(now).await;
+    let restarted = Engine::new(
+        EngineSettings {
+            shadow: false,
+            workspace_dir: h._dir.path().join("workspaces"),
+            ..EngineSettings::default()
+        },
+        DownloadSettings::default(),
+        WantSettings::default(),
+        IndexerSettings::default(),
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            metadata_source: metadata_source(),
+            indexers: no_indexers(),
+            profiles: profiles(),
+            download_client: Some(h.client.clone()),
+            processors: Vec::new(),
+            matcher: Arc::new(FakeMatcher),
+            container_reader: Arc::new(FakeContainerReader),
+            placer: h.placer.clone(),
+        },
+        placement("films", PathBuf::from("/films")),
+    );
+    restarted.schedule_at(now).await;
+    assert_eq!(h.shadow_choices().await, 0);
+}
+
+/// A shadowed missing Part whose Profile no longer compiles cannot have its choice
+/// weighed, so the comb keeps looking for it rather than treating it as in the Library.
+#[tokio::test]
+async fn a_shadowed_part_with_a_broken_profile_stays_wanted() {
+    let h = harness(true, false);
+    let now = bowerbird_core::date::now_seconds();
+    let (_, title_id) = h.shadow_decided(now).await;
+    h.store
+        .call(move |c| {
+            c.execute(
+                "UPDATE title SET profile_id = 'gone' WHERE id = ?1",
+                [&title_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    for day in 1..=5 {
+        h.engine.schedule_at(now + day * 24 * 3600).await;
+        h.engine.tick().await.unwrap();
+    }
+    assert!(h.jobs().await > 1, "the comb looked again");
+}
