@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{ProfileId, WantId};
+use crate::id::{JobId, PartId, ProfileId, WantId};
+use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::title::Title;
 
@@ -20,6 +21,13 @@ pub struct Want {
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
     pub progress: WantProgress,
+    /// While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+    /// shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+    #[serde(default)]
+    pub live: bool,
+    /// What shadowed Jobs chose for its Parts, one entry per decision, newest first.
+    #[serde(default)]
+    pub would_take: Vec<WouldTake>,
     /// RFC 3339, UTC.
     pub added_at: String,
 }
@@ -34,6 +42,8 @@ impl Serialize for Want {
             profile_id: &'a ProfileId,
             matched: bool,
             progress: &'a WantProgress,
+            live: bool,
+            would_take: &'a [WouldTake],
             added_at: &'a str,
         }
         #[derive(Serialize)]
@@ -52,10 +62,28 @@ impl Serialize for Want {
             profile_id: &self.profile_id,
             matched: self.matched,
             progress: &self.progress,
+            live: self.live,
+            would_take: &self.would_take,
             added_at: &self.added_at,
         }
         .serialize(serializer)
     }
+}
+
+/// The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
+/// placed for them. While shadow mode applies, Decide treats it as the Parts' file, so only
+/// a better Release is decided again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WouldTake {
+    pub job_id: JobId,
+    pub part_ids: Vec<PartId>,
+    pub release_name: String,
+    /// The Profile's Tier it fell in.
+    pub tier: String,
+    /// Size per Part, as Decide judged it.
+    pub quality: Quality,
+    /// RFC 3339, UTC.
+    pub decided_at: String,
 }
 
 /// Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether

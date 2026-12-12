@@ -25,6 +25,8 @@ pub(crate) struct Judged {
     pub held: Vec<PartId>,
     /// The Profile's Tier it falls in, best being 0.
     pub tier: Option<usize>,
+    /// Size per Part it holds.
+    pub quality: Quality,
 }
 
 impl Judged {
@@ -45,6 +47,9 @@ pub(crate) struct Wanted<'a> {
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
     /// Releases given up on for a Part: one refused for any Part it holds is rejected.
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
+    /// While shadow mode applies, the Quality of what a shadowed Job chose for a Part. It
+    /// stands in for the Part's file, so the same choice is never decided twice.
+    pub would_take: &'a HashMap<PartId, Quality>,
 }
 
 /// Judges every Release and returns the index of the winner among the accepted: the one
@@ -95,9 +100,14 @@ fn judge(
                 decision: None,
                 held: Vec::new(),
                 tier: None,
+                quality: parsed.quality,
             };
         }
     };
+    let parts = held.len().max(1) as u64;
+    let quality = parsed
+        .quality
+        .with_size(release.bytes.map(|bytes| bytes / parts));
     let refusal = held.iter().find_map(|part_id| {
         let refused = wanted.refused.get(part_id)?;
         refused.iter().find(|refused| refused.is(&release.name))
@@ -110,12 +120,9 @@ fn judge(
             decision: None,
             held,
             tier: None,
+            quality,
         };
     }
-    let parts = held.len().max(1) as u64;
-    let quality = parsed
-        .quality
-        .with_size(release.bytes.map(|bytes| bytes / parts));
     let tier = profile.tier(&quality);
     let candidate = Candidate {
         release: &release,
@@ -160,6 +167,7 @@ fn judge(
         decision,
         held,
         tier,
+        quality,
     }
 }
 
@@ -175,12 +183,20 @@ fn upgrades(
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let mut reasons = Vec::new();
     for part_id in held {
-        let Some(on_disk) = wanted.on_disk.get(part_id) else {
+        let shadowed = wanted.would_take.get(part_id);
+        let Some(on_disk) = shadowed.or_else(|| wanted.on_disk.get(part_id)) else {
             continue;
         };
-        let named = |reason: String| match find(part_id) {
-            Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
-            _ => reason,
+        let named = |reason: String| {
+            let reason = if shadowed.is_some() {
+                format!("{reason} (shadow mode: the Release it chose stands for the file)")
+            } else {
+                reason
+            };
+            match find(part_id) {
+                Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
+                _ => reason,
+            }
         };
         let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
         if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
@@ -383,6 +399,7 @@ mod tests {
             on_disk,
             sharing: &HashMap::new(),
             refused,
+            would_take: &HashMap::new(),
         };
         decide(&FilmParser, profile, &RuleChain::new(), &wanted, releases)
     }
@@ -419,6 +436,7 @@ mod tests {
             on_disk,
             sharing,
             refused: &HashMap::new(),
+            would_take: &HashMap::new(),
         };
         decide(
             &SeriesParser,

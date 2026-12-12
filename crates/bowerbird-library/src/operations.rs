@@ -29,6 +29,7 @@ pub fn register(
     bus: &EventBus,
     placement: &PlacementScript,
     reader: Arc<dyn ContainerReader>,
+    shadow: bool,
 ) -> Result<(), RegistryError> {
     registry
         .register(LibraryScan::new(
@@ -59,6 +60,7 @@ pub fn register(
         })?
         .register(TitleGet {
             store: store.clone(),
+            shadow,
         })?
         .register(TagList {
             store: store.clone(),
@@ -160,6 +162,8 @@ pub struct TitleGetInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleGetOutput {
+    /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
+    pub shadow: bool,
     pub title: Title,
     /// Every Part by season, `skipped` ones too. A film's one group has no season.
     pub seasons: Vec<PartGroup>,
@@ -173,12 +177,14 @@ pub struct TitleGetOutput {
 
 pub struct TitleGet {
     pub(crate) store: Store,
+    pub(crate) shadow: bool,
 }
 
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
     const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
-        files, its open Want and the progress of its running Downloads.";
+        files, its open Want and the progress of its running Downloads. While `shadow` is on, \
+        its Want's `would_take` says what shadowed Jobs chose.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -189,10 +195,12 @@ impl Operation for TitleGet {
         input: TitleGetInput,
     ) -> Result<TitleGetOutput, OperationError> {
         let id = input.title_id;
+        let shadow = self.shadow;
         Ok(self
             .store
             .call(move |connection| {
                 Ok(TitleGetOutput {
+                    shadow,
                     title: want::title(connection, &id)?,
                     seasons: by_season(want::parts(connection, &id)?),
                     media_files: media_file::live_of_title(connection, &id)?,
@@ -441,10 +449,13 @@ mod tests {
         let context = CallContext {
             caller: Caller::Local,
         };
-        let got = TitleGet { store }
-            .call(context, TitleGetInput { title_id })
-            .await
-            .unwrap();
+        let got = TitleGet {
+            store,
+            shadow: true,
+        }
+        .call(context, TitleGetInput { title_id })
+        .await
+        .unwrap();
         let seasons: Vec<(Option<u32>, usize)> = got
             .seasons
             .iter()

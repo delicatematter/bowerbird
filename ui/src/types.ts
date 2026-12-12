@@ -1191,6 +1191,11 @@ export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /**
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+   */
+  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1201,6 +1206,8 @@ export type Want = {
   progress: WantProgress;
   scope: Scope;
   title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
 };
 
 /** Where a Want stands: its Parts in scope, by what each waits on. */
@@ -1238,6 +1245,23 @@ export type Warning = {
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
 export type WarningKind = "still_wanted" | "file_gone";
+
+/**
+ * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
+ * placed for them. While shadow mode applies, Decide treats it as the Parts' file, so only
+ * a better Release is decided again.
+ */
+export type WouldTake = {
+  /** RFC 3339, UTC. */
+  decided_at: string;
+  job_id: string;
+  part_ids: string[];
+  /** Size per Part, as Decide judged it. */
+  quality: Quality;
+  release_name: string;
+  /** The Profile's Tier it fell in. */
+  tier: string;
+};
 
 export type BackupCreateOutput = {
   backup: Backup;
@@ -1547,6 +1571,8 @@ export type TitleGetOutput = {
   media_files: MediaFile[];
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
+  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
+  shadow: boolean;
   title: Title;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
@@ -1689,6 +1715,11 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /**
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+   */
+  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1699,12 +1730,19 @@ export type WantAddOutput = {
   progress: WantProgress;
   scope: Scope;
   title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
 };
 
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /**
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+   */
+  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1715,6 +1753,8 @@ export type WantCancelOutput = {
   progress: WantProgress;
   scope: Scope;
   title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
 };
 
 export type WantGetOutput = {
@@ -1723,13 +1763,40 @@ export type WantGetOutput = {
    * season.
    */
   seasons: PartGroup[];
+  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
+  shadow: boolean;
   want: Want;
 };
 
 export type WantListOutput = {
+  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
+  shadow: boolean;
   /** Open Wants across every page. */
   total: number;
   wants: Want[];
+};
+
+export type WantLiveOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: string;
+  /**
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+   */
+  live: boolean;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  /**
+   * The Title's: a Want and its Title share one Profile, which stays with the Title
+   * once the Want is gone.
+   */
+  profile_id: string;
+  progress: WantProgress;
+  scope: Scope;
+  title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
 };
 
 export type WantMatchOutput = {
@@ -1758,6 +1825,11 @@ export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
+  /**
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
+   */
+  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1768,6 +1840,8 @@ export type WantSetOutput = {
   progress: WantProgress;
   scope: Scope;
   title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
 };
 
 export type WarningAnswerOutput = {
@@ -2138,6 +2212,15 @@ export type WantListInput = {
   limit?: number;
   /** Skip this many; with `limit`, pages through the list. */
   offset?: number;
+};
+
+export type WantLiveInput = {
+  /**
+   * True: its Jobs grab and place for real while `engine.shadow` is on. False: shadowed
+   * again, from the next Job on.
+   */
+  live: boolean;
+  want_id: string;
 };
 
 export type WantMatchInput = {

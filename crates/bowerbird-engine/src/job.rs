@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bowerbird_core::id::{JobId, PartId, ReleaseId, StepResultId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
-use bowerbird_core::{Event, LoggedEvent, PartState, Release, text_enum};
+use bowerbird_core::{Event, LoggedEvent, PartState, Release, WouldTake, text_enum};
 use bowerbird_library::media_file;
 use bowerbird_library::{MediaFile, NewMediaFile};
 use bowerbird_store::{Migrations, StoreError, event_log, want};
@@ -164,6 +164,8 @@ pub(crate) struct Transition {
     pub refused: Option<NewRefusal>,
     /// Parts that go `needs_help`, held or let go.
     pub needs_help: Vec<PartId>,
+    /// A shadowed Decide's choice, kept on the Parts it holds.
+    pub would_take: Option<WouldTake>,
 }
 
 /// What `apply` wrote that the engine acts on after the commit.
@@ -178,7 +180,8 @@ pub(crate) struct Applied {
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
 /// other state, are left out of their group. `offered` is what a Feed found for them,
-/// judged instead of a search.
+/// judged instead of a search. `shadow` is `engine.shadow`; a live Want's Jobs are not
+/// shadowed.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
@@ -190,7 +193,9 @@ pub(crate) fn start(
         .then(|| serde_json::to_string(offered))
         .transpose()?;
     let transaction = connection.transaction()?;
-    let want_id = want::of_title(&transaction, title_id)?.map(|want| want.id);
+    let want = want::of_title(&transaction, title_id)?;
+    let shadow = shadow && !want.as_ref().is_some_and(|want| want.live);
+    let want_id = want.map(|want| want.id);
     let mut ids = Vec::new();
     for group in groups {
         let mut parts = Vec::new();
@@ -351,6 +356,9 @@ pub(crate) fn apply(
     }
     for part_id in &transition.needs_help {
         settle(&transaction, part_id, PartState::NeedsHelp)?;
+    }
+    if let Some(would_take) = &transition.would_take {
+        want::set_would_take(&transaction, would_take)?;
     }
     for step in &transition.steps {
         record_step(&transaction, &job.id, step)?;

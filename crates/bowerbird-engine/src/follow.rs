@@ -24,6 +24,8 @@ struct Target {
     parts: Vec<Part>,
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
+    /// Its Jobs would be shadowed, so what they chose before stands for a file.
+    shadowed: bool,
 }
 
 /// Every Target by each of its names as `comparable` writes them, so a poll looks each
@@ -256,10 +258,11 @@ impl Engine {
             }
         };
         let parts = target.parts.clone();
-        let (on_disk, sharing, refused) = self
+        let shadowed = target.shadowed;
+        let (on_disk, sharing, refused, would_take) = self
             .inner
             .store
-            .call(move |c| decide_inputs(c, &parts))
+            .call(move |c| decide_inputs(c, &parts, shadowed))
             .await?;
         let title = target.title.clone();
         let parts = target.parts.clone();
@@ -273,6 +276,7 @@ impl Engine {
                 on_disk: &on_disk,
                 sharing: &sharing,
                 refused: &refused,
+                would_take: &would_take,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases)
@@ -301,10 +305,11 @@ impl Engine {
     /// Every Title with missing Parts or files below their Profile's cutoff.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
+        let shadow = self.inner.settings.shadow;
         self.inner
             .store
             .call(move |c| {
-                let wanted = missing_or_below_cutoff(c, &profiles)?;
+                let wanted = missing_or_below_cutoff(c, &profiles, shadow)?;
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let title_id = part.part.title_id.clone();
@@ -312,11 +317,13 @@ impl Engine {
                         target.wanted.push(part.part.id);
                         continue;
                     }
+                    let live = want::of_title(c, &title_id)?.is_some_and(|want| want.live);
                     let target = Target {
                         profile_id: part.profile_id,
                         title: want::title(c, &title_id)?,
                         parts: want::parts(c, &title_id)?,
                         wanted: vec![part.part.id],
+                        shadowed: shadow && !live,
                     };
                     by_title.push((title_id, target));
                 }

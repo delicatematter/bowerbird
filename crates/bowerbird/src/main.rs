@@ -92,7 +92,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &scripts,
     );
     bowerbird_rules::register(&mut registry, &profiles)?;
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups)?;
+    let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
+    let shadow = engine_settings.shadow;
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups, shadow)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
@@ -103,12 +105,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &bus,
         &placement,
         Arc::new(bowerbird_process::HeaderReader),
+        shadow,
     )?;
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_config::register(&mut registry, &config)?;
-    let engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
     // Caught here rather than at the first Workspace, Download or poll.

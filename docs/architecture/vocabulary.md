@@ -335,5 +335,7 @@ What the Parser reads from a Release name.
 | Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit` | How often Bowerbird may call one Indexer, or TMDB: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
+| Live Want | `Want::live` | `live`, `want_live` | A Want marked to run for real while shadow mode is on: its Jobs grab and place. Set or cleared with `want_live` (`want_changed`). Meaningless with shadow mode off. |
+| Would take | `WouldTake`, `Want::would_take` | `would_take` | What a shadowed Job's Decide chose for the Parts it holds: Release name, Tier, Quality, when. Kept on each Part until a file is recorded for it; while shadow mode applies it stands for the Part's file. |
 | Client category | | `qbittorrent.category` | The label a Download client files Bowerbird's Downloads under, so they list apart from the rest. Not a Newznab Category. |
 | Path mapping | `PathMapping` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths (`local`) and the same place as an outside service sees it: a Download client's (`client`) or Jellyfin's (`jellyfin`). The first match wins. |

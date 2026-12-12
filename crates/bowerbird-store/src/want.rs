@@ -8,7 +8,8 @@ use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, Title
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, LoggedEvent,
-    Part, PartChange, PartNumber, PartState, Scope, Selection, Tag, Title, Want, WantProgress,
+    Part, PartChange, PartNumber, PartState, Quality, Scope, Selection, Tag, Title, Want,
+    WantProgress, WouldTake,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -253,6 +254,106 @@ pub fn mark_needs_pick(
     transaction.commit()?;
     bus.publish(logged);
     Ok(())
+}
+
+/// Marks the Want live or shadowed and publishes `want_changed` when that changed.
+pub fn set_live(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+    live: bool,
+) -> Result<Want, StoreError> {
+    let transaction = connection.transaction()?;
+    let changed = transaction.execute(
+        "UPDATE want SET live = ?2 WHERE id = ?1 AND live != ?2",
+        (id, live),
+    )?;
+    let want = get(&transaction, id)?;
+    if changed == 0 {
+        return Ok(want);
+    }
+    let logged = event_log::append(&transaction, &Event::WantChanged { want: want.clone() })?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(want)
+}
+
+/// Keeps a shadowed Job's choice on each Part it holds, `decided_at` now.
+pub fn set_would_take(connection: &Connection, would_take: &WouldTake) -> Result<(), StoreError> {
+    let ids: Vec<&str> = would_take.part_ids.iter().map(|id| id.as_str()).collect();
+    connection.execute(
+        "UPDATE part
+         SET would_take = json_set(?2, '$.decided_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        (
+            serde_json::to_string(&ids)?,
+            serde_json::to_string(would_take)?,
+        ),
+    )?;
+    Ok(())
+}
+
+/// A file is in the Library for it now, so no shadowed choice stands in for one.
+pub fn forget_would_take(connection: &Connection, id: &PartId) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE part SET would_take = NULL WHERE id = ?1 AND would_take IS NOT NULL",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// The Quality each Part's shadowed choice has; `shadowed_only` leaves out Parts whose
+/// Title's Want is live.
+pub fn would_take_quality(
+    connection: &Connection,
+    title_id: Option<&TitleId>,
+    shadowed_only: bool,
+) -> Result<HashMap<PartId, Quality>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT part.id, part.would_take FROM part
+         WHERE part.would_take IS NOT NULL AND (?1 IS NULL OR part.title_id = ?1)
+             AND NOT (?2 AND EXISTS (
+                 SELECT 1 FROM want WHERE want.title_id = part.title_id AND want.live))",
+    )?;
+    let rows = statement.query_map((title_id.map(TitleId::as_str), shadowed_only), |row| {
+        let text: String = row.get(1)?;
+        let would_take: WouldTake = serde_json::from_str(&text).map_err(|e| invalid(1, e))?;
+        Ok((row.get::<_, PartId>(0)?, would_take.quality))
+    })?;
+    Ok(rows.collect::<Result<HashMap<PartId, Quality>, rusqlite::Error>>()?)
+}
+
+/// Each shadowed choice standing for the Title's Parts, newest first, with the Parts that
+/// still carry it.
+fn would_take_of(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<WouldTake>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, would_take FROM part WHERE title_id = ?1 AND would_take IS NOT NULL
+         ORDER BY season, number, id",
+    )?;
+    let rows = statement.query_map([title_id], |row| {
+        let text: String = row.get(1)?;
+        let would_take: WouldTake = serde_json::from_str(&text).map_err(|e| invalid(1, e))?;
+        Ok((row.get::<_, PartId>(0)?, would_take))
+    })?;
+    let mut by_job: Vec<WouldTake> = Vec::new();
+    for row in rows {
+        let (part_id, would_take) = row?;
+        match by_job
+            .iter_mut()
+            .find(|known| known.job_id == would_take.job_id)
+        {
+            Some(known) => known.part_ids.push(part_id),
+            None => by_job.push(WouldTake {
+                part_ids: vec![part_id],
+                ..would_take
+            }),
+        }
+    }
+    by_job.sort_by(|a, b| b.job_id.cmp(&a.job_id));
+    Ok(by_job)
 }
 
 /// What [`refresh_title`] changed.
@@ -1778,7 +1879,8 @@ const TITLE_COLUMNS: &str =
 /// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
 fn select() -> String {
     format!(
-        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at, {TITLE_COLUMNS}
+        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at, want.live,
+             {TITLE_COLUMNS}
          FROM want JOIN title ON title.id = want.title_id"
     )
 }
@@ -1789,6 +1891,7 @@ struct WantRow {
     scope: Scope,
     matched: bool,
     added_at: String,
+    live: bool,
     title: Title,
 }
 
@@ -1800,7 +1903,8 @@ impl WantRow {
             scope: serde_json::from_str(&scope).map_err(|e| invalid(1, e))?,
             matched: row.get(2)?,
             added_at: row.get(3)?,
-            title: read_title(row, 4)?,
+            live: row.get(4)?,
+            title: read_title(row, 5)?,
         })
     }
 
@@ -1812,6 +1916,7 @@ impl WantRow {
                 self.id
             )));
         };
+        let would_take = would_take_of(connection, &self.title.id)?;
         Ok(Want {
             id: self.id,
             title: self.title,
@@ -1819,6 +1924,8 @@ impl WantRow {
             profile_id,
             matched: self.matched,
             progress: WantProgress::of(parts.iter().map(|part| part.state)),
+            live: self.live,
+            would_take,
             added_at: self.added_at,
         })
     }

@@ -11,7 +11,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
-    RefusalCause, Release, Title, Want, date,
+    RefusalCause, Release, Title, Want, WouldTake, date,
 };
 use bowerbird_library::{
     LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
@@ -51,7 +51,7 @@ pub struct TitleRemoval {
 }
 
 pub(crate) struct Inner {
-    settings: EngineSettings,
+    pub(crate) settings: EngineSettings,
     downloads: DownloadSettings,
     wants: WantSettings,
     pub(crate) indexer_settings: IndexerSettings,
@@ -770,8 +770,9 @@ impl Engine {
         }
     }
 
-    /// Parts never searched, and while an Indexer has no usable Feed, every missing Part
-    /// once per `indexers.search_interval_hours`.
+    /// Parts never searched for real, and while an Indexer has no usable Feed, every
+    /// missing Part once per `indexers.search_interval_hours`. A shadowed Part counts as
+    /// in the Library: the comb and the Feed look for better.
     async fn search_due(&self, now: i64) -> Result<(), StoreError> {
         let mut pacer = self.inner.search_pacer.lock().await;
         if !pacer.ready(now) {
@@ -781,17 +782,23 @@ impl Engine {
             .without_feed()
             .await?
             .then(|| self.inner.indexer_settings.search_interval());
+        let shadow = self.inner.settings.shadow;
         let (missing, history, titles) = self
             .inner
             .store
-            .call(|c| {
-                let missing = want::missing(c)?;
+            .call(move |c| {
+                let mut missing = want::missing(c)?;
+                if shadow {
+                    let shadowed = want::would_take_quality(c, None, true)?;
+                    missing.retain(|w| !shadowed.contains_key(&w.part.id));
+                }
                 let parts: Vec<PartId> = missing.iter().map(|w| w.part.id.clone()).collect();
                 let titles = kinds_and_parts(c, &missing)?;
                 Ok((missing, job::history(c, &parts)?, titles))
             })
             .await?;
-        let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
+        let searched =
+            |id: &PartId| Searched::for_real(history.get(id).map_or(&[][..], Vec::as_slice));
         let due = schedule::due(
             now,
             missing.into_iter().map(|wanted| {
@@ -824,11 +831,12 @@ impl Engine {
             return Ok(());
         }
         let profiles = self.inner.plugins.profiles.clone();
+        let shadow = self.inner.settings.shadow;
         let (wanted, history, titles) = self
             .inner
             .store
             .call(move |c| {
-                let wanted = missing_or_below_cutoff(c, &profiles)?;
+                let wanted = missing_or_below_cutoff(c, &profiles, shadow)?;
                 let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
                 let titles = kinds_and_parts(c, &wanted)?;
                 Ok((wanted, job::history(c, &parts)?, titles))
@@ -1150,15 +1158,16 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        let shadowed = job.shadow;
         let read = self
             .inner
             .store
             .call({
                 let parts = parts.clone();
-                move |c| decide_inputs(c, &parts)
+                move |c| decide_inputs(c, &parts, shadowed)
             })
             .await;
-        let (on_disk, sharing, refused) = match read {
+        let (on_disk, sharing, refused, would_take) = match read {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1183,11 +1192,17 @@ impl Engine {
                 on_disk: &on_disk,
                 sharing: &sharing,
                 refused: &refused,
+                would_take: &would_take,
             };
-            decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases)
+            let (judged, best) =
+                decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases);
+            let tier = best
+                .and_then(|best| judged[best].tier)
+                .map(|tier| profile.tier_name(tier).to_owned());
+            (judged, best, tier)
         })
         .await;
-        let (judged, best) = match decided {
+        let (judged, best, tier) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1224,6 +1239,15 @@ impl Engine {
             return Transition {
                 release: Some(chosen.release.clone()),
                 parts: Some(chosen.held.clone()),
+                would_take: Some(WouldTake {
+                    job_id: job.id.clone(),
+                    part_ids: chosen.held.clone(),
+                    release_name: chosen.release.name.clone(),
+                    tier: tier.unwrap_or_default(),
+                    quality: chosen.quality,
+                    // The store stamps it.
+                    decided_at: String::new(),
+                }),
                 ..ended(Stage::Decide, JobState::Shadowed, PartState::Missing, steps)
             };
         }
@@ -1252,6 +1276,7 @@ impl Engine {
             retire: false,
             refused: None,
             needs_help: Vec::new(),
+            would_take: None,
         }
     }
 
@@ -1380,6 +1405,7 @@ impl Engine {
                     retire: false,
                     refused: None,
                     needs_help: Vec::new(),
+                    would_take: None,
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
@@ -2524,16 +2550,19 @@ fn job_starts(
 }
 
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
-/// multi-episode file shares, and the Refusals of every Part.
+/// multi-episode file shares, the Refusals of every Part, and for a shadowed Job what
+/// earlier shadowed Jobs chose.
 type DecideInputs = (
     HashMap<PartId, Quality>,
     HashMap<PartId, Vec<PartId>>,
     HashMap<PartId, Vec<Refused>>,
+    HashMap<PartId, Quality>,
 );
 
 pub(crate) fn decide_inputs(
     connection: &rusqlite::Connection,
     parts: &[Part],
+    shadowed: bool,
 ) -> Result<DecideInputs, StoreError> {
     let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
     let refused = refusal::refused(connection, &every_part)?;
@@ -2552,7 +2581,13 @@ pub(crate) fn decide_inputs(
             sharing.insert(part.id.clone(), others);
         }
     }
-    Ok((files, sharing, refused))
+    let would_take = match parts.first() {
+        Some(part) if shadowed => {
+            want::would_take_quality(connection, Some(&part.title_id), false)?
+        }
+        _ => HashMap::new(),
+    };
+    Ok((files, sharing, refused, would_take))
 }
 
 /// Each Title's Kind and Parts, for grouping a season into one search.
@@ -2572,16 +2607,34 @@ fn kinds_and_parts(
 }
 
 /// Every missing Part, and every available Part whose Profile still wants better: what
-/// the comb and the Feed work over. Runs Tier expressions, so only on the store's thread,
-/// never the async runtime; each Profile compiles once.
+/// the comb and the Feed work over. With `shadow` on, what a shadowed Job chose stands for
+/// a shadowed Part's file, so the Part stays only while that choice is below the cutoff.
+/// Runs Tier expressions, so only on the store's thread, never the async runtime; each
+/// Profile compiles once.
 pub(crate) fn missing_or_below_cutoff(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
+    shadow: bool,
 ) -> Result<Vec<WantedPart>, StoreError> {
-    let mut wanted = want::missing(connection)?;
+    let would_take = if shadow {
+        want::would_take_quality(connection, None, true)?
+    } else {
+        HashMap::new()
+    };
     let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
-    for part in want::available(connection)? {
-        let file = on_disk(connection, &part.part.id)?;
+    let mut wanted = Vec::new();
+    for part in want::missing(connection)?
+        .into_iter()
+        .chain(want::available(connection)?)
+    {
+        let file = match would_take.get(&part.part.id) {
+            Some(chosen) => Some(*chosen),
+            None if part.part.state == PartState::Missing => {
+                wanted.push(part);
+                continue;
+            }
+            None => on_disk(connection, &part.part.id)?,
+        };
         let profile = compiled
             .entry(part.profile_id.clone())
             .or_insert_with_key(|id| profiles.compiled(id).ok());
@@ -2687,6 +2740,7 @@ fn ended(
         retire: false,
         refused: None,
         needs_help: Vec::new(),
+        would_take: None,
     }
 }
 

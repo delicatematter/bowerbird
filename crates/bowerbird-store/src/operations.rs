@@ -18,6 +18,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     backups: &Backups,
+    shadow: bool,
 ) -> Result<(), RegistryError> {
     backup_operations::register(registry, backups)?;
     registry
@@ -28,9 +29,15 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
+            shadow,
         })?
         .register(WantGet {
             store: store.clone(),
+            shadow,
+        })?
+        .register(WantLive {
+            store: store.clone(),
+            bus: bus.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -147,6 +154,8 @@ const MAX_LIMIT: u32 = 500;
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
+    /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
+    pub shadow: bool,
     pub wants: Vec<Want>,
     /// Open Wants across every page.
     pub total: u32,
@@ -154,6 +163,7 @@ pub struct WantListOutput {
 
 pub struct WantList {
     store: Store,
+    shadow: bool,
 }
 
 impl Operation for WantList {
@@ -161,7 +171,8 @@ impl Operation for WantList {
     const DESCRIPTION: &'static str = "List the open Wants, oldest first: what is still \
         missing or on its way. A fulfilled or cancelled Want is gone; its Title stays in \
         the Library. `needs_pick` marks one whose name fits several Titles: pass the \
-        chosen tmdb_id to want_match.";
+        chosen tmdb_id to want_match. While `shadow` is on, a Want that is not `live` is \
+        shadowed: its Jobs stop after Decide and `would_take` says what they chose.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -181,7 +192,11 @@ impl Operation for WantList {
             .store
             .call(move |connection| want::list(connection, input.offset, input.limit))
             .await?;
-        Ok(WantListOutput { wants, total })
+        Ok(WantListOutput {
+            shadow: self.shadow,
+            wants,
+            total,
+        })
     }
 }
 
@@ -193,6 +208,8 @@ pub struct WantGetInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantGetOutput {
+    /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
+    pub shadow: bool,
     pub want: Want,
     /// Every Part of the Title by season, `skipped` ones too. A film's one group has no
     /// season.
@@ -222,13 +239,15 @@ pub fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
 
 pub struct WantGet {
     store: Store,
+    shadow: bool,
 }
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
         progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
-        match_attempt_list has them, want_match with a tmdb_id picks one.";
+        match_attempt_list has them, want_match with a tmdb_id picks one. While `shadow` is \
+        on, a Want that is not `live` is shadowed: `would_take` says what its Jobs chose.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -238,18 +257,53 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
+        let shadow = self.shadow;
         let output = self
             .store
             .call(move |connection| {
                 let want = want::get(connection, &input.want_id)?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantGetOutput {
+                    shadow,
                     want,
                     seasons: by_season(parts),
                 })
             })
             .await?;
         Ok(output)
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantLiveInput {
+    pub want_id: WantId,
+    /// True: its Jobs grab and place for real while `engine.shadow` is on. False: shadowed
+    /// again, from the next Job on.
+    pub live: bool,
+}
+
+pub struct WantLive {
+    store: Store,
+    bus: EventBus,
+}
+
+impl Operation for WantLive {
+    const NAME: &'static str = "want_live";
+    const DESCRIPTION: &'static str = "Let one Want go live while shadow mode is on: the \
+        worker searches its missing Parts again and grabs, downloads, unpacks, checks and \
+        places them for real, while every other Want stays shadowed. Jobs already running \
+        keep theirs. Once the Want is fulfilled its Title's upgrades are shadowed again. \
+        Means nothing with engine.shadow off.";
+    type Input = WantLiveInput;
+    type Output = Want;
+
+    async fn call(&self, _: CallContext, input: WantLiveInput) -> Result<Want, OperationError> {
+        let bus = self.bus.clone();
+        Ok(self
+            .store
+            .call(move |connection| want::set_live(connection, &bus, &input.want_id, input.live))
+            .await?)
     }
 }
 

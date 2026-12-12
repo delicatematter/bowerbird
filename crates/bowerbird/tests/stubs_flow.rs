@@ -52,7 +52,15 @@ impl Bowerbird {
     /// The qBittorrent Stub takes between `takes.start` and `takes.end` for each Download.
     /// The Indexer is searched, not followed, so no Feed Release races a search.
     async fn start_downloading_for(dir: &Path, takes: Range<Duration>) -> Self {
-        Self::start_with(dir, takes, Indexer::Searched, AfterPlacing::Keep, false).await
+        Self::start_with(
+            dir,
+            takes,
+            Indexer::Searched,
+            AfterPlacing::Keep,
+            false,
+            false,
+        )
+        .await
     }
 
     async fn start_with(
@@ -62,6 +70,7 @@ impl Bowerbird {
         after_placing: AfterPlacing,
         // The comb runs at every poll and searches a Part again at once.
         comb_always: bool,
+        shadow: bool,
     ) -> Self {
         let stubs = Stubs::start(StubSettings {
             host: [127, 0, 0, 1].into(),
@@ -103,7 +112,7 @@ auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}
 tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
-engine: {{shadow: false, poll_interval_seconds: 1, start_spacing_seconds: 0}}
+engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
 indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
@@ -617,6 +626,7 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
         Indexer::Searched,
         AfterPlacing::Keep,
         true,
+        false,
     )
     .await;
     let listed = bowerbird.call("profile_list", json!({})).await;
@@ -1244,6 +1254,7 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
         Indexer::Searched,
         AfterPlacing::Remove,
         false,
+        false,
     )
     .await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
@@ -1290,6 +1301,7 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
         takes,
         Indexer::QuietFeed,
         AfterPlacing::Keep,
+        false,
         false,
     )
     .await;
@@ -1537,4 +1549,66 @@ async fn want_ids(bowerbird: &Bowerbird) -> Vec<Value> {
     let listed = bowerbird.call("want_list", json!({})).await;
     let wants = listed["wants"].as_array().unwrap();
     wants.iter().map(|want| want["id"].clone()).collect()
+}
+
+/// Shadow mode on, one Want marked live: its film is placed, the other film only records
+/// what it would take (#239).
+#[tokio::test]
+async fn in_shadow_mode_a_live_want_is_placed_and_the_rest_only_decide() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::Searched,
+        AfterPlacing::Keep,
+        false,
+        true,
+    )
+    .await;
+    let live = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let live = bowerbird.call("want_add", live).await;
+    let marked = bowerbird
+        .call("want_live", json!({"want_id": live["id"], "live": true}))
+        .await;
+    assert_eq!(marked["live"], true, "{marked:#}");
+    let shadowed = json!({"kind": "film", "name": "The Godfather", "year": 1972,
+                          "profile_id": "1080p"});
+    let shadowed = bowerbird.call("want_add", shadowed).await;
+
+    let placed = bowerbird.placed(&live["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files, ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"]);
+    let started = Instant::now();
+    let got = loop {
+        let got = bowerbird
+            .call("want_get", json!({"want_id": shadowed["id"]}))
+            .await;
+        if got["want"]["would_take"]
+            .as_array()
+            .is_some_and(|w| !w.is_empty())
+        {
+            break got;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "never decided: {got:#}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(got["shadow"], true);
+    assert_eq!(got["want"]["live"], false);
+    let would_take = &got["want"]["would_take"][0];
+    assert!(
+        would_take["release_name"]
+            .as_str()
+            .is_some_and(|name| name.contains("Godfather")),
+        "{would_take:#}"
+    );
+    assert_ne!(would_take["tier"], "", "{would_take:#}");
+    let in_client = bowerbird.in_client().await;
+    assert!(
+        in_client.iter().all(|name| !name.contains("Godfather")),
+        "{in_client:?}"
+    );
+    let title = bowerbird
+        .call("title_get", json!({"title_id": shadowed["title"]["id"]}))
+        .await;
+    assert_eq!(title["want"]["would_take"], got["want"]["would_take"]);
 }

@@ -13,10 +13,22 @@
 **Revisit if:** someone needs to query step results by Rule.
 
 ### Shadow mode is fixed when a Job starts
-**Chose:** `job.shadow` copies `engine.shadow` at `want_search`.
+**Chose:** `job.shadow` copies `engine.shadow` when the Job starts; off for a live Want.
 **Over:** reading the setting at Decide.
 **Because:** a settings change during a Job then never strands a grab halfway, and the Job explains itself.
 **Revisit if:** someone wants to promote a shadowed decision into a grab; that is a new Job.
+
+### One Want goes live, not one Title
+**Chose:** `want.live` marks a Want; while it is set a Job started for its Title is not shadowed. Once the Want is fulfilled and gone, the Title's upgrades are shadowed again.
+**Over:** a mark on the Title that outlives the Want; promoting a shadowed decision into a grab.
+**Because:** one film proves the whole path; a Want is the pending request (invariant 6), so the mark ends with it and nothing keeps grabbing unnoticed. A fresh Job keeps "fixed when a Job starts" true.
+**Revisit if:** proving upgrades for real one Title at a time is wanted.
+
+### A shadowed choice stands for the file
+**Chose:** a shadowed Decide keeps its choice on each Part it holds (`part.would_take`). While shadow mode applies to the Part, Decide treats that Quality as the Part's file, `search_due` skips the Part, and the comb and the Feed take it only while the choice is below the cutoff.
+**Over:** searching shadowed Parts as missing.
+**Because:** a missing Part is combed daily and every Feed match starts a Job, so a shadow run left for weeks would pile up a shadowed Job per Part per day, all naming the same Release. Treating the choice as placed gives the Job volume the live run would have, and a new shadowed Job only when something better shows up.
+**Revisit if:** a shadow run needs to show how often the same Release is found.
 
 ### Matching is not a Job Step
 **Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.

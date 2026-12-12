@@ -7,6 +7,7 @@ use bowerbird_settings::Settings;
 
 const WRITES: &[(&str, &str)] = &[
     ("want_add", "event want_added"),
+    ("want_live", "event want_changed"),
     ("want_rescope", "event want_rescoped"),
     ("want_set", "event want_changed"),
     ("want_cancel", "event want_cancelled"),

@@ -405,7 +405,7 @@ pub struct MediaFile {
 }
 
 /// The Part's row already at the path is taken over: the Placement replaced its file. A
-/// multi-episode file is recorded once for each Part it holds.
+/// multi-episode file is recorded once for each Part it holds. Its shadowed choice goes.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
     let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
     // On a conflict the row keeps its id, and RETURNING gives that one.
@@ -428,6 +428,7 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
         ),
         |row| row.get(0),
     )?;
+    want::forget_would_take(connection, &file.part_id)?;
     Ok(id)
 }
 

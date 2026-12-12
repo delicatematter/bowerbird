@@ -151,6 +151,17 @@ struct Harness {
 }
 
 fn harness(shadow: bool, processors: bool) -> Harness {
+    harness_with(
+        shadow,
+        processors,
+        vec![
+            release("Dune.2021.CAM-X"),
+            release("Dune.2021.1080p.WEB-DL-GROUP"),
+        ],
+    )
+}
+
+fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harness {
     let dir = TempDir::new().unwrap();
     let store = Store::new(
         StoreSettings {
@@ -164,10 +175,7 @@ fn harness(shadow: bool, processors: bool) -> Harness {
     let processor = Arc::new(FakeProcessor::default());
     let plugins = Plugins {
         metadata_source: metadata_source(),
-        indexers: indexers(vec![
-            release("Dune.2021.CAM-X"),
-            release("Dune.2021.1080p.WEB-DL-GROUP"),
-        ]),
+        indexers: indexers(releases),
         profiles: profiles(),
         download_client: Some(client.clone()),
         processors: if processors {
@@ -214,6 +222,10 @@ fn harness(shadow: bool, processors: bool) -> Harness {
 impl Harness {
     /// A Want, then matched the way a metadata source leaves it: one missing Part.
     async fn matched_want(&self) -> WantId {
+        self.matched_film(2021).await
+    }
+
+    async fn matched_film(&self, year: u16) -> WantId {
         let bus = self.bus.clone();
         let want = self
             .store
@@ -221,7 +233,7 @@ impl Harness {
                 let input = NewWant {
                     kind: Kind::Film,
                     name: "Dune".into(),
-                    year: Some(2021),
+                    year: Some(year),
                     ids: ExternalIds::default(),
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
@@ -1081,4 +1093,99 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .unwrap();
     assert_eq!(media_files, 3);
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
+}
+
+/// While shadow mode is on, a live Want is grabbed and placed; the rest only record what
+/// they would take (#239).
+#[tokio::test]
+async fn a_live_want_is_placed_while_the_rest_stay_shadowed() {
+    let h = harness_with(
+        true,
+        false,
+        vec![
+            release("Dune.2021.1080p.WEB-DL-GROUP"),
+            release("Dune.1984.1080p.WEB-DL-OLD"),
+        ],
+    );
+    let live = h.matched_film(2021).await;
+    let shadowed = h.matched_film(1984).await;
+    let (bus, id) = (h.bus.clone(), live.clone());
+    let marked = h
+        .store
+        .call(move |c| want::set_live(c, &bus, &id, true))
+        .await
+        .unwrap();
+    assert!(marked.live);
+
+    let live_jobs = h.engine.search(live.clone()).await.unwrap();
+    let shadowed_jobs = h.engine.search(shadowed.clone()).await.unwrap();
+    assert!(!live_jobs[0].shadow && shadowed_jobs[0].shadow);
+    h.engine.tick().await.unwrap();
+    let added = h.client.added();
+    assert_eq!(added.len(), 1, "only the live Want grabs");
+    assert_eq!(added[0].name, "Dune.2021.1080p.WEB-DL-GROUP");
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    h.engine.tick().await.unwrap();
+
+    assert_eq!(h.want(live).await, None, "placed, so fulfilled");
+    assert_eq!(h.placer.destinations().len(), 1);
+    let want = h.want(shadowed.clone()).await.unwrap();
+    assert!(!want.live);
+    assert_eq!(want.progress.missing, 1);
+    let [would_take] = want.would_take.as_slice() else {
+        panic!("{:?}", want.would_take);
+    };
+    assert_eq!(would_take.release_name, "Dune.1984.1080p.WEB-DL-OLD");
+    assert_eq!(would_take.tier, "web");
+    assert_eq!(would_take.job_id, shadowed_jobs[0].id);
+    assert!(!would_take.decided_at.is_empty());
+}
+
+/// A shadowed Part counts as in the Library: days of scheduling start nothing new, a
+/// search decides the same Release again for nothing, and marking the Want live searches
+/// it for real at once.
+#[tokio::test]
+async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
+    let h = harness(true, false);
+    let want_id = h.matched_want().await;
+    let now = bowerbird_core::date::now_seconds();
+    h.engine.schedule_at(now).await;
+    h.engine.tick().await.unwrap();
+    let jobs = |h: &Harness| {
+        let store = h.store.clone();
+        async move {
+            store
+                .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |r| r.get::<_, i64>(0))?))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(jobs(&h).await, 1, "searched once on add");
+    assert_eq!(h.want(want_id.clone()).await.unwrap().would_take.len(), 1);
+
+    for day in 1..=5 {
+        h.engine.schedule_at(now + day * 24 * 3600).await;
+        h.engine.tick().await.unwrap();
+    }
+    assert_eq!(jobs(&h).await, 1, "neither search_due nor the comb");
+
+    let again = h.engine.search(want_id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    let (job, steps) = h.job(&again[0]).await;
+    assert_eq!(job.state, JobState::Failed);
+    let same = steps
+        .iter()
+        .find(|s| s.release_name.as_deref() == Some("Dune.2021.1080p.WEB-DL-GROUP"))
+        .unwrap();
+    assert_eq!(same.outcome, StepOutcome::Rejected);
+    assert!(same.reason.contains("shadow mode"), "{}", same.reason);
+
+    let (bus, id) = (h.bus.clone(), want_id.clone());
+    h.store
+        .call(move |c| want::set_live(c, &bus, &id, true))
+        .await
+        .unwrap();
+    h.engine.schedule_at(now + 6 * 24 * 3600).await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.client.added().len(), 1, "live: searched for real at once");
 }

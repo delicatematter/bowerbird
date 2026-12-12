@@ -325,6 +325,8 @@ mod tests {
                 profile_id: ProfileId::new("hd"),
                 matched: false,
                 progress: WantProgress::default(),
+                live: false,
+                would_take: Vec::new(),
                 added_at: "2026-12-11T00:00:00Z".into(),
             },
         };

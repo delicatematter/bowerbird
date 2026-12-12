@@ -36,7 +36,9 @@ CREATE TABLE part (
     name TEXT,
     -- The latest DownloadProgress (JSON) of the Download holding the Part, while it is
     -- `downloading`.
-    download TEXT
+    download TEXT,
+    -- WouldTake (JSON): the Release a shadowed Job chose for it, until a file is recorded.
+    would_take TEXT
 ) STRICT;
 
 CREATE INDEX part_title_id ON part (title_id);
@@ -61,6 +63,8 @@ CREATE TABLE want (
     -- 1 when the name matched several Titles and nothing narrowed them: the worker stops
     -- trying until want_match picks one or want_add asks again.
     needs_pick INTEGER NOT NULL DEFAULT 0,
+    -- 1 when its Jobs grab for real while engine.shadow is on.
+    live INTEGER NOT NULL DEFAULT 0,
     -- When a person last said it is still wanted; the next ask waits from here.
     kept_at TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
