@@ -1144,6 +1144,15 @@ code.muted {
   gap: 0.3rem;
 }
 
+.sign-in-card .hint {
+  font-size: 0.85rem;
+}
+
+.sign-in-card .or {
+  margin: 0 0 1rem;
+  text-align: center;
+}
+
 a.button {
   display: block;
   padding: 0.4rem 0.8rem;

@@ -107,8 +107,8 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 const SIGN_IN_HINT: &str = "send Authorization: Bearer <Token>; token_add creates one";
-const SETUP_HINT: &str =
-    "open the UI to create the first user, or run bowerbird user-add on the host";
+const SETUP_HINT: &str = "open the setup page, /setup in a browser, to create the first user; \
+                          an install with a shell can run bowerbird user-add instead";
 
 fn refuse(message: &str, hint: &str) -> Response {
     let error = OperationError::new(ErrorKind::Unauthenticated, message).with_hint(hint);

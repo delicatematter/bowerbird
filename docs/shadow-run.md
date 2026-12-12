@@ -61,7 +61,7 @@ Examples below are MCP tool calls: the operation and its arguments.
 | # | Do | Operation, example |
 |---|---|---|
 | 1 | Start `serve` with the settings above and an empty `/data`. | |
-| 2 | Create the first user: open the UI, which shows setup while there is none, or `POST /auth/setup` with `{"email", "password"}` (JSON). Once only. | |
+| 2 | Create the first user: open the UI, which shows the setup page (`/setup`) while there is none, or `POST /auth/setup` with `{"email", "password"}` (JSON). Once only. | |
 | 3 | Make the agent a Token on the Account page, or on the host. Its value is shown once. | `bowerbird token-add --name shadow-agent --user <email>` |
 | 4 | Define the Library: the existing folders as Roots and the empty one as `default_root`. Then the Indexers and the Jellyfin sink. Preview, then apply with the plan's `base`. Kinds are singular (`indexer`, not the folder name `indexers`). | `config_plan {"changes": [{"kind": "library", "id": "library", "item": {"roots": {"films": {"path": "/library/films"}, "shows": {"path": "/library/shows"}, "new": {"path": "/library/bowerbird"}}, "default_root": "new"}}, {"kind": "indexer", "id": "tracker-a", "item": {"url": "http://prowlarr:9696/1/", "api_key": {"env": "PROWLARR_API_KEY"}}}, {"kind": "jellyfin_sink", "id": "jellyfin", "item": {"url": "http://jellyfin:8096", "api_key": {"env": "JELLYFIN_API_KEY"}}}]}`, then `config_apply {"changes": [same], "base": "<plan.base>"}` |
 | 5 | Check the Roots. A read-only Root shows `probe.found.read_only: true` and no `probe.error`: expected, nothing is placed there. | `root_list` |

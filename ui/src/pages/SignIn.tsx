@@ -46,48 +46,43 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
   const [password, setPassword] = useState("");
   const { busy, error, submit } = useSubmit(() => setup(email, password), onDone);
   return (
-    <Card title="Set up">
-      <p className="muted">
-        Nobody can sign in yet. Choose how the first person does; anyone signed in can do everything,
-        including adding others.
-      </p>
+    <Card title="Set up Bowerbird">
+      <p className="muted">Create the first person. They can do everything, adding others included.</p>
       {state.password && (
-        <>
-          <h2>With an email and password</h2>
-          <form className="sign-in-form" onSubmit={submit}>
-            <label>
-              Email
-              <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete="new-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </label>
-            {error && <ErrorBox error={error} />}
-            <button type="submit" className="primary" disabled={busy}>
-              Create and sign in
-            </button>
-          </form>
-        </>
+        <form className="sign-in-form" onSubmit={submit}>
+          <label>
+            Your email
+            <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+            <span className="hint muted">You sign in with it.</span>
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              autoComplete="new-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <span className="hint muted">Any password is accepted.</span>
+          </label>
+          {error && <ErrorBox error={error} />}
+          <button type="submit" className="primary" disabled={busy}>
+            Create and sign in
+          </button>
+        </form>
       )}
       {state.oidc ? (
         <>
-          <h2>With single sign-on</h2>
-          <p className="muted">The first person to sign in through {state.oidc} is added.</p>
+          {state.password && <p className="or muted">or</p>}
           <a className="button" href={OIDC_START}>
             Sign in with {state.oidc}
           </a>
+          <p className="hint muted">The first person to sign in through {state.oidc} is added.</p>
         </>
       ) : (
-        <p className="muted">
-          Single sign-on is set in the settings file under <code>auth.oidc</code>, its secret as{" "}
-          <code>{"{env: NAME}"}</code> or <code>{"{file: PATH}"}</code>, then a restart.
+        <p className="hint muted">
+          Single sign-on is set in the settings file under <code>auth.oidc</code>.
         </p>
       )}
     </Card>
