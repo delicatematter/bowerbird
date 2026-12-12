@@ -38,6 +38,12 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** Wants' matches during a first import starve the adopted budget.
 
+### A Radarr search result is the film, not asked for again
+**Chose:** `MetadataSource::searches_whole`: when it says so, `find` takes the result `pick` chose as the match instead of looking it up. Radarr's metadata service says so for films; TMDB and Skyhook do not.
+**Over:** looking up every pick.
+**Because:** `/search` and `/movie/{id}` answer the same Movie (the recorded Dune fixtures are identical), and the Call budget paces per request, so a second request per film doubles a first scan's matching (#419). Skyhook's search answers lack episodes, TMDB's ids and seasons.
+**Revisit if:** Radarr's search answer drops a field `Movie` reads.
+
 ### The metadata operations live in their own area crate
 **Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>` (`Sources` picks one by Kind); each source crate only implements the trait.
 **Over:** keeping them in the TMDB crate, or folding them into the engine.

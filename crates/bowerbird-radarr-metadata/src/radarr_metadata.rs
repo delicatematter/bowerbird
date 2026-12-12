@@ -97,4 +97,9 @@ impl MetadataSource for RadarrMetadata {
     fn requests_sent(&self) -> u64 {
         self.client.requests_sent()
     }
+
+    /// `/search` answers the same Movie as `/movie/{id}`.
+    fn searches_whole(&self, _: Kind) -> bool {
+        true
+    }
 }

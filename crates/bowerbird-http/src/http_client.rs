@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bowerbird_core::plugin::{FetchedLink, TorrentFile};
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError};
@@ -308,7 +308,9 @@ impl HttpClient {
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
+        let started = Instant::now();
         self.rate_limiter.wait_turn(key).await?;
+        let limited = started.elapsed();
         let response = if key.own_network() {
             let (client, request) = request.build_split();
             client.execute(request?).await?
@@ -316,6 +318,13 @@ impl HttpClient {
             self.send(request).await?
         };
         let status = response.status();
+        tracing::debug!(
+            ?key,
+            %status,
+            rate_limit_ms = limited.as_millis(),
+            send_ms = (started.elapsed() - limited).as_millis(),
+            "rate-limited request"
+        );
         let wait = response
             .headers()
             .get(RETRY_AFTER)

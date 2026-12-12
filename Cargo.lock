@@ -720,6 +720,7 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
+ "bowerbird-metadata",
  "bowerbird-settings",
  "futures",
  "schemars",

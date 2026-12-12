@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::path::Path;
+use std::time::Instant;
 
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, unchecked};
 use bowerbird_core::{ErrorKind, OperationError};
@@ -23,14 +24,20 @@ impl ContainerReader for HeaderReader {
         async move {
             // Both parsers trust the file more than they should (`matroska` asserts on a
             // bad SeekHead); in a blocking task a panic is a JoinError, not a crash.
-            tokio::task::spawn_blocking(move || read_headers(&path))
-                .await
-                .unwrap_or_else(|error| {
-                    Err(OperationError::new(
-                        ErrorKind::InvalidInput,
-                        format!("the header parser gave up: {error}"),
-                    ))
-                })
+            tokio::task::spawn_blocking(move || {
+                let started = Instant::now();
+                let read = read_headers(&path);
+                tracing::debug!(path = %path.display(), ms = started.elapsed().as_millis(),
+                    "read a container's headers");
+                read
+            })
+            .await
+            .unwrap_or_else(|error| {
+                Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("the header parser gave up: {error}"),
+                ))
+            })
         }
         .boxed()
     }

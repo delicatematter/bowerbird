@@ -5,8 +5,9 @@
 mod replay;
 
 use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
-use bowerbird_core::{ErrorKind, ExternalIds, Kind};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, Title};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_radarr_metadata::{RadarrMetadata, RadarrMetadataSettings};
 
@@ -42,6 +43,39 @@ fn tmdb(id: u64) -> ExternalIds {
         tmdb_id: Some(id),
         ..ExternalIds::default()
     }
+}
+
+/// A Library's films are matched by name: one request each, not a search and then the
+/// same film again.
+#[tokio::test]
+async fn a_film_matched_by_name_costs_one_request() {
+    let running = radarr().await;
+    let title = Title {
+        id: TitleId::generate(),
+        kind: Kind::Film,
+        name: "Dune".into(),
+        year: Some(2021),
+        ids: ExternalIds::default(),
+        poster: None,
+        aliases: Vec::new(),
+        profile_id: None,
+        never_upgrade: false,
+        follow: false,
+        removed: false,
+        needs_pick: false,
+        tags: Vec::new(),
+        show_type: None,
+    };
+    let matched = bowerbird_metadata::find(&running.radarr, &title)
+        .await
+        .unwrap();
+    assert_eq!(running.radarr.requests_sent(), 1);
+    let looked_up = running
+        .radarr
+        .lookup(Kind::Film, &tmdb(438631))
+        .await
+        .unwrap();
+    assert_eq!(matched, looked_up, "the search answered it whole");
 }
 
 #[tokio::test]

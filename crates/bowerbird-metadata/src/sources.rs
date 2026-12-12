@@ -46,6 +46,10 @@ impl MetadataSource for Sources {
         }
         self.films.requests_sent() + self.shows.requests_sent()
     }
+
+    fn searches_whole(&self, kind: Kind) -> bool {
+        self.of(kind).searches_whole(kind)
+    }
 }
 
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
@@ -136,5 +140,9 @@ impl MetadataSource for Watched {
 
     fn requests_sent(&self) -> u64 {
         self.source.requests_sent()
+    }
+
+    fn searches_whole(&self, kind: Kind) -> bool {
+        self.source.searches_whole(kind)
     }
 }

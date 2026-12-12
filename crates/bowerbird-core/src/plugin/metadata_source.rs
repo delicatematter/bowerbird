@@ -25,6 +25,12 @@ pub trait MetadataSource: Send + Sync {
 
     /// Requests sent past the cache since start: what the Call budget spends.
     fn requests_sent(&self) -> u64;
+
+    /// Whether a search result for `kind` is the same Title `lookup` returns, so `find` keeps
+    /// the one it picked.
+    fn searches_whole(&self, _kind: Kind) -> bool {
+        false
+    }
 }
 
 text_enum! {
