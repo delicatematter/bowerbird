@@ -13,6 +13,8 @@ CREATE TABLE title (
     poster TEXT,
     -- A JSON array of the other names the metadata source knows the Title by.
     aliases TEXT,
+    -- A show's ShowType as of the last match or refresh.
+    show_type TEXT,
     -- Set by a Want and kept after it; NULL for a Title only adopted from disk.
     profile_id TEXT,
     -- No Profile on purpose: a scan's adopted_profile passes it by.

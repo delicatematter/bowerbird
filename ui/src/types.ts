@@ -1198,6 +1198,12 @@ export type Selection = AllWord | Chosen;
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
 
+/**
+ * What sort of show the source says a show is. Tags only, apart from
+ * `suggested_kind`: a miniseries is placed and numbered like any show.
+ */
+export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reality" | "documentary";
+
 /** A Sink `serve` runs, and how its sending goes. */
 export type SinkStatus = {
   /** The last Event it is done with. */
@@ -1410,6 +1416,8 @@ export type Title = {
   profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** See ShowType; as of the last match or refresh. */
+  show_type?: ShowType | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -1424,6 +1432,8 @@ export type TitleFacts = {
   keywords: string[];
   /** ISO 639-1, e.g. `en`. */
   original_language: string | null;
+  /** A show's; see ShowType. */
+  show_type: ShowType | null;
   /** A film's production companies, a show's networks. */
   studios: string[];
 };
@@ -1960,6 +1970,8 @@ export type TagAddOutput = {
   profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** See ShowType; as of the last match or refresh. */
+  show_type?: ShowType | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -2005,6 +2017,8 @@ export type TagRemoveOutput = {
   profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** See ShowType; as of the last match or refresh. */
+  show_type?: ShowType | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;
@@ -2063,6 +2077,11 @@ export type TitleLookupOutput = {
   known: Known | null;
   /** Where the Placement script would put it. Absent without a Library. */
   placement: RootChoice | null;
+  /**
+   * The Kind its show type points to when that is not the `kind` asked: `daily_show`
+   * for a talk or news show. Only offered; pass it to want_add to take it.
+   */
+  suggested_kind: Kind | null;
   /** What the Classifier makes of it. */
   tags: Tag[];
   title: TitleMetadata;
@@ -2129,6 +2148,8 @@ export type TitleSetOutput = {
   profile_id: ProfileId | null;
   /** Taken out of the Library: hidden from lists, and a scan does not take its files in. */
   removed: boolean;
+  /** See ShowType; as of the last match or refresh. */
+  show_type?: ShowType | null;
   /** The Classifier's, with what people added and without what they removed. */
   tags: Tag[];
   year: number | null;

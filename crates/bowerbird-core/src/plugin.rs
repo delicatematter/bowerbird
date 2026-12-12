@@ -20,7 +20,8 @@ pub use download_client::{
 pub use indexer_protocol::{FetchedLink, IndexerProtocol, SearchQuery, TorrentFile};
 pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{
-    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata, TitleQuery,
+    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+    TitleQuery,
 };
 pub use parser::Parser;
 pub use placer::{

@@ -143,6 +143,7 @@ fn explain(
         removed: false,
         needs_pick: false,
         tags: Vec::new(),
+        show_type: None,
     };
     let on_disk = input
         .on_disk_name

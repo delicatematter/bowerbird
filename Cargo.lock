@@ -760,6 +760,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-metadata",
+ "bowerbird-parser",
  "bowerbird-rules",
  "bowerbird-script",
  "bowerbird-settings",

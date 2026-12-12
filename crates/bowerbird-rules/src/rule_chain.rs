@@ -118,6 +118,7 @@ mod tests {
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
+            show_type: None,
         };
         let parsed = FilmParser.parse(name);
         RuleChain::new()

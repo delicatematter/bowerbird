@@ -119,6 +119,7 @@ impl Harness {
                 removed: false,
                 needs_pick: false,
                 tags: Vec::new(),
+                show_type: None,
             },
             want_id: None,
             parts: Vec::new(),

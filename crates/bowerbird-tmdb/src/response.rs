@@ -1,6 +1,8 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
-use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata};
+use bowerbird_core::plugin::{
+    PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
@@ -77,6 +79,9 @@ pub struct Show {
     pub networks: Vec<Named>,
     #[serde(default)]
     pub origin_country: Vec<String>,
+    /// `Scripted`, `Miniseries`, `Talk Show`, `News`, `Reality`, `Documentary`, ...
+    #[serde(default, rename = "type")]
+    pub show_type: Option<String>,
 }
 
 /// What the Classifier reads, as both a film and a show carry it.
@@ -117,6 +122,7 @@ impl About {
             studios: names(studios),
             original_language: non_empty(self.original_language),
             countries,
+            show_type: None,
         }
     }
 }
@@ -352,6 +358,7 @@ impl Show {
         let external = self.external_ids;
         let status = self.status.as_deref().and_then(show_status);
         let others = self.alternative_titles.unwrap_or_default().names();
+        let show_type = self.show_type.as_deref().and_then(show_type);
         TitleMetadata {
             kind,
             original_name: original(&self.name, self.original_name.as_deref()),
@@ -367,7 +374,10 @@ impl Show {
             parts,
             poster: poster(self.poster_path),
             status,
-            facts: self.about.into_facts(self.networks, self.origin_country),
+            facts: TitleFacts {
+                show_type,
+                ..self.about.into_facts(self.networks, self.origin_country)
+            },
         }
     }
 }
@@ -431,6 +441,19 @@ fn show_status(status: &str) -> Option<ShowStatus> {
         "Ended" | "Canceled" => Some(ShowStatus::Ended),
         "" => None,
         _ => Some(ShowStatus::Continuing),
+    }
+}
+
+/// Any other word is no type, so a new one never fails a match.
+fn show_type(text: &str) -> Option<ShowType> {
+    match text {
+        "Scripted" => Some(ShowType::Scripted),
+        "Miniseries" => Some(ShowType::Miniseries),
+        "Talk Show" => Some(ShowType::TalkShow),
+        "News" => Some(ShowType::News),
+        "Reality" => Some(ShowType::Reality),
+        "Documentary" => Some(ShowType::Documentary),
+        _ => None,
     }
 }
 
@@ -582,6 +605,12 @@ mod tests {
     }
 
     #[test]
+    fn tmdb_show_types_map_to_ours() {
+        assert_eq!(show_type("Talk Show"), Some(ShowType::TalkShow));
+        assert_eq!(show_type("Miniseries"), Some(ShowType::Miniseries));
+    }
+
+    #[test]
     fn tmdb_statuses_map_to_continuing_or_ended() {
         let cases = [
             ("Ended", Some(ShowStatus::Ended)),
@@ -657,6 +686,18 @@ mod tests {
         let second = &new.parts[1];
         assert_eq!(second.name, None, "empty name is no name");
         assert_eq!(second.release_dates, ReleaseDates::default());
+    }
+
+    #[test]
+    fn a_show_type_nobody_mapped_is_none_and_tags_nothing() {
+        let show: Show = serde_json::from_value(serde_json::json!({
+            "id": 4, "name": "Odd", "type": "Video"
+        }))
+        .unwrap();
+        let odd = show.into_metadata(Kind::Show, Vec::new());
+        assert_eq!(odd.facts.show_type, None);
+        let tags = bowerbird_core::tag::classify(odd.kind, odd.year, &odd.facts);
+        assert_eq!(tags.len(), 1, "show only: {tags:?}");
     }
 
     #[test]

@@ -21,6 +21,7 @@ url.workspace = true
 [dev-dependencies]
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
+bowerbird-parser.workspace = true
 bowerbird-store.workspace = true
 bowerbird-script.workspace = true
 bowerbird-stubs.workspace = true

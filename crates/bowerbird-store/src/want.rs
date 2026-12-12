@@ -7,7 +7,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
 use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
-use bowerbird_core::plugin::{DownloadProgress, PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::plugin::{
+    DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleMetadata,
+};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, LoggedEvent,
@@ -223,7 +225,7 @@ pub fn match_title(
     transaction.execute(
         "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = COALESCE(?4, tmdb_id),
          imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id),
-         poster = COALESCE(?7, poster), aliases = ?8, needs_pick = 0,
+         poster = COALESCE(?7, poster), aliases = ?8, show_type = ?9, needs_pick = 0,
          metadata_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         (
             &want.title.id,
@@ -234,6 +236,7 @@ pub fn match_title(
             sql_id(metadata.ids.tvdb_id)?,
             &metadata.poster,
             aliases_json(&metadata.aliases)?,
+            show_type(metadata),
         ),
     )?;
     tag::classify_title(&transaction, &want.title.id, metadata)?;
@@ -551,7 +554,8 @@ fn refresh_in(
     transaction.execute(
         "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
          tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster),
-         aliases = ?6, metadata_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
+         aliases = ?6, show_type = ?7, metadata_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ?1",
         (
             title_id,
             sql_id(metadata.ids.tmdb_id)?,
@@ -559,6 +563,7 @@ fn refresh_in(
             sql_id(metadata.ids.tvdb_id)?,
             &metadata.poster,
             aliases_json(&metadata.aliases)?,
+            show_type(metadata),
         ),
     )?;
     tag::classify_title(transaction, title_id, metadata)?;
@@ -1532,11 +1537,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_out: row.get(15)?,
-                parts_available: row.get(16)?,
-                parts_unreleased: row.get(17)?,
-                parts_needs_help: row.get(18)?,
-                want_count: row.get(19)?,
+                parts_out: row.get(16)?,
+                parts_available: row.get(17)?,
+                parts_unreleased: row.get(18)?,
+                parts_needs_help: row.get(19)?,
+                want_count: row.get(20)?,
                 downloads: Vec::new(),
             })
         },
@@ -2075,7 +2080,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The fifteen `TITLE_COLUMNS` from `first` on.
+/// The sixteen `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: row.get(first)?,
@@ -2107,6 +2112,11 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
         removed: row.get(first + 11)?,
         needs_pick: row.get(first + 12)?,
         never_upgrade: row.get(first + 14)?,
+        show_type: row
+            .get::<_, Option<String>>(first + 15)?
+            .map(|text| text.parse())
+            .transpose()
+            .map_err(|e| invalid(first + 15, e))?,
         tags: {
             let text: String = row.get(first + 13)?;
             let mut tags: Vec<Tag> =
@@ -2115,6 +2125,10 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
             tags
         },
     })
+}
+
+fn show_type(metadata: &TitleMetadata) -> Option<&str> {
+    metadata.facts.show_type.map(ShowType::as_str)
 }
 
 /// `NULL` for none, as on a Title never matched.
@@ -2129,7 +2143,8 @@ const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
      title.poster, title.aliases, title.profile_id, title.follow, title.removed_at IS NOT NULL,
      title.needs_pick, (SELECT json_group_array(tag) FROM title_tag
-         WHERE title_tag.title_id = title.id AND origin != 'removed'), title.never_upgrade";
+         WHERE title_tag.title_id = title.id AND origin != 'removed'), title.never_upgrade,
+     title.show_type";
 
 /// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
 fn select() -> String {
@@ -3043,6 +3058,7 @@ mod tests {
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
+            show_type: None,
         };
         let named = |name, year, ids| Named {
             kind: Kind::Film,

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_core::id::{PartId, TitleId, WantId};
-use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
+use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
@@ -146,6 +146,9 @@ pub struct TitleLookupOutput {
     /// Where the Placement script would put it. Absent without a Library.
     pub placement: Option<RootChoice>,
     pub known: Option<Known>,
+    /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
+    /// for a talk or news show. Only offered; pass it to want_add to take it.
+    pub suggested_kind: Option<Kind>,
 }
 
 pub struct TitleLookup {
@@ -158,7 +161,8 @@ impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
-        and the Root the Placement script would put it in. The preview before want_add.";
+        the Root the Placement script would put it in, and a Kind its show type suggests. \
+        The preview before want_add.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -191,6 +195,7 @@ impl Operation for TitleLookup {
             removed: false,
             needs_pick: false,
             tags: tags.clone(),
+            show_type: title.facts.show_type,
         };
         let script = self.placement.clone();
         let placement = tokio::task::spawn_blocking(move || script.choose(&unsaved, None))
@@ -201,11 +206,17 @@ impl Operation for TitleLookup {
             .store
             .call(move |connection| known(connection, &metadata))
             .await?;
+        let suggested_kind = title
+            .facts
+            .show_type
+            .and_then(ShowType::suggested_kind)
+            .filter(|kind| *kind != input.kind);
         Ok(TitleLookupOutput {
             title,
             tags,
             placement,
             known,
+            suggested_kind,
         })
     }
 }

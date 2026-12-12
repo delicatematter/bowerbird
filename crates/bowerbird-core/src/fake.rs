@@ -411,6 +411,7 @@ mod tests {
             removed: false,
             needs_pick: false,
             tags: Vec::new(),
+            show_type: None,
         };
         let part = Part {
             id: PartId::generate(),

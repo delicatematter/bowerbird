@@ -79,3 +79,9 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Over:** keeping the writer in the engine.
 **Because:** `title_refresh` (metadata) records misses too, and the engine depends on metadata, not the reverse. A manual refresh that misses counts as an attempt, so it lengthens the worker's backoff for that Title.
 **Revisit if:** another crate needs to write the table, or the backoff should count only the worker's tries.
+
+### A show's type is Tags and a suggested Kind, nothing more
+**Chose:** TMDB's `type` becomes a Show type on the Title and one Classifier Tag. Talk and news shows suggest Kind `daily_show` in `title_lookup`; nothing applies it. A Title keeps the Kind its Want or Root gave, through match, adoption and refresh. `title_search` says nothing of it.
+**Over:** setting `daily_show` on match; a miniseries layout without season folders; suggesting the Kind in `title_search`.
+**Because:** the project's ruling on #331: the Tags slice and steer the Placement script, a miniseries keeps its season folder for simplicity, and a Kind a person chose is never changed behind them. TMDB's search answers carry no `type` (see the recorded `search_tv_*`), so `title_search` could say it only at one more request per result; `title_lookup` is already the preview before `want_add`.
+**Revisit if:** talk shows matched as `show` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Kind.

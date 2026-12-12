@@ -6,7 +6,7 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::plugin::TitleFacts;
+use crate::plugin::{ShowType, TitleFacts};
 use crate::text_enum;
 use crate::title::Kind;
 
@@ -92,6 +92,9 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
     }
     if let Some(code) = &facts.original_language {
         add(language_name(code).unwrap_or(code));
+    }
+    if let Some(tag) = facts.show_type.and_then(ShowType::tag) {
+        add(tag);
     }
     let named = |words: &[&str]| {
         facts
@@ -197,6 +200,7 @@ mod tests {
                     original_language: Some("en".into()),
                     countries: vec!["US".into()],
                     keywords: vec!["mafia".into()],
+                    show_type: None,
                 },
                 &[
                     "1970s",
@@ -256,6 +260,33 @@ mod tests {
                     ..facts(&["Talk"], &[])
                 },
                 &["daily", "show", "talk", "xx"],
+            ),
+            (
+                Kind::Show,
+                Some(2019),
+                TitleFacts {
+                    show_type: Some(ShowType::Miniseries),
+                    ..facts(&["Drama"], &[])
+                },
+                &["2010s", "drama", "miniseries", "show"],
+            ),
+            (
+                Kind::Show,
+                Some(2017),
+                TitleFacts {
+                    show_type: Some(ShowType::TalkShow),
+                    ..TitleFacts::default()
+                },
+                &["2010s", "show", "talk-show"],
+            ),
+            (
+                Kind::Show,
+                None,
+                TitleFacts {
+                    show_type: Some(ShowType::Scripted),
+                    ..TitleFacts::default()
+                },
+                &["show"],
             ),
         ];
         for (kind, year, facts, expected) in cases {

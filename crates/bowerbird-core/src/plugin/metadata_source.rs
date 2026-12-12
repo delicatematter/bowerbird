@@ -72,6 +72,41 @@ pub struct TitleFacts {
     pub original_language: Option<String>,
     /// ISO 3166-1, e.g. `US`.
     pub countries: Vec<String>,
+    /// A show's; see ShowType.
+    pub show_type: Option<ShowType>,
+}
+
+text_enum! {
+    /// What sort of show the source says a show is. Tags only, apart from
+    /// `suggested_kind`: a miniseries is placed and numbered like any show.
+    pub enum ShowType ("show type") {
+        Scripted = "scripted",
+        Miniseries = "miniseries",
+        TalkShow = "talk_show",
+        News = "news",
+        Reality = "reality",
+        Documentary = "documentary",
+    }
+}
+
+impl ShowType {
+    /// The Classifier's Tag for it: none for a scripted show, the common case.
+    pub fn tag(self) -> Option<&'static str> {
+        match self {
+            Self::Miniseries => Some("miniseries"),
+            Self::TalkShow => Some("talk-show"),
+            Self::News => Some("news"),
+            Self::Reality => Some("reality"),
+            Self::Documentary => Some("documentary"),
+            Self::Scripted => None,
+        }
+    }
+
+    /// Talk and news shows are numbered by air date. Offered, never applied: the Kind a
+    /// person or the Root gave wins.
+    pub fn suggested_kind(self) -> Option<Kind> {
+        matches!(self, Self::TalkShow | Self::News).then_some(Kind::DailyShow)
+    }
 }
 
 text_enum! {
@@ -147,6 +182,16 @@ mod tests {
             physical: physical.map(str::to_owned),
             air: None,
         }
+    }
+
+    #[test]
+    fn talk_and_news_shows_suggest_a_daily_show() {
+        assert_eq!(
+            ShowType::News.suggested_kind(),
+            Some(Kind::DailyShow),
+            "numbered by air date"
+        );
+        assert_eq!(ShowType::Miniseries.suggested_kind(), None);
     }
 
     #[test]

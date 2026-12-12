@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{ProfileId, TitleId};
+use crate::plugin::ShowType;
 use crate::tag::Tag;
 use crate::text_enum;
 
@@ -60,6 +61,9 @@ pub struct Title {
     /// The Classifier's, with what people added and without what they removed.
     #[serde(default)]
     pub tags: Vec<Tag>,
+    /// See ShowType; as of the last match or refresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_type: Option<ShowType>,
 }
 
 /// A Title's ids in outside databases. Indexers search by them, so a match does not
