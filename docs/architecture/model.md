@@ -37,7 +37,7 @@
 **Revisit if:** people want two Profiles for one film.
 
 ### A Want exists only while something is missing
-**Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile, Library and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
+**Chose:** a Want is deleted once every Part in its Scope is `available`, or when cancelled; `want_fulfilled` and `want_cancelled` carry the Want as it was. Profile and Follow live on the Title, so upgrades and newly announced episodes need no Want: a followed show gets a fresh Want, scoped to the new episodes, when the refresh finds them. Jobs keep `title_id` and a nullable `want_id` with no foreign key, as history.
 **Over:** a Want kept forever with derived states (`fulfilled`, `waiting`, `paused`) and the Profile on the Want.
 **Because:** the project's invariants: the list of Wants is the list of what is missing, and a show waiting for nothing has no Want. Pause went too: cancel and ask again does the same with less to explain. A cancel unfollows the show, or the next refresh would raise a new Want for what was just cancelled.
 **Revisit if:** people need to look up past Wants beyond the event log.

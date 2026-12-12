@@ -9,7 +9,7 @@
 ### One step result per Release in Decide
 **Chose:** each Release gets one `rule chain` step result; every Rule's Decision sits in its `detail`, rejects included, since `bowerbird_rules::RuleChain` runs every Rule (rules.md).
 **Over:** one step result per Rule per Release.
-**Because:** a search returns dozens of Releases and a Profile runs several Rules, so per-Rule rows bury `job_get` output. The reason line already names the Rules that lost it.
+**Because:** a search returns dozens of Releases and the Rule chain runs several Rules, so per-Rule rows bury `job_get` output. The reason line already names the Rules that lost it.
 **Revisit if:** someone needs to query step results by Rule.
 
 ### Shadow mode is fixed when a Job starts

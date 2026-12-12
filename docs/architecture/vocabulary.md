@@ -60,7 +60,7 @@ A Want has no state column: it exists while something it asked for is missing.
 
 | Step | Meaning |
 |---|---|
-| Ask | `want_add`, Event `want_added`; asking for a Title that has a Want changes it (`want_changed`): one Want per Title. Sets the Title's Profile, Library and Follow, and brings back a Removed Title. |
+| Ask | `want_add`, Event `want_added`; asking for a Title that has a Want changes it (`want_changed`): one Want per Title. Sets the Title's Profile and Follow, and brings back a Removed Title. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. Until then the Want only waits for a match. |
 | Progress | `WantProgress` (`progress`): its Parts in scope by state, counted at read. |
 | Fulfilled | Every Part in scope `available`: the Want is deleted and Event `want_fulfilled` keeps it, with its Parts. Upgrades carry on from the Title's Profile. |
