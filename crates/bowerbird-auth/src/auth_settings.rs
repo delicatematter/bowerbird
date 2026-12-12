@@ -10,13 +10,14 @@ pub struct AuthSettings {
     /// The URL people reach Bowerbird at, e.g. https://bowerbird.example.com. OIDC needs it
     /// for its redirect; an https URL also marks cookies Secure.
     pub public_url: Option<String>,
-    /// Sign in through an OpenID Connect provider as well as with a password.
+    /// Sign in with an email and password. Without OIDC this must stay on.
+    pub password: bool,
+    /// Sign in through an OpenID Connect provider. Its first sign-in is the first user,
+    /// so no setup step is needed.
     pub oidc: Option<OidcSettings>,
-    /// Callers without credentials are anonymous and may call every operation except
-    /// managing users and API tokens, even after a user exists; `serve` may bind any
-    /// address. Only where everyone who can reach it is trusted, or behind something else
-    /// that authenticates, such as an SSO proxy.
-    pub allow_anonymous: bool,
+    /// A user, and optionally a Token, made sure of at every start. For test setups such as
+    /// the playground.
+    pub seed: Option<SeedSettings>,
 }
 
 impl Default for AuthSettings {
@@ -24,8 +25,9 @@ impl Default for AuthSettings {
         Self {
             session_days: 30,
             public_url: None,
+            password: true,
             oidc: None,
-            allow_anonymous: false,
+            seed: None,
         }
     }
 }
@@ -44,8 +46,26 @@ pub struct OidcSettings {
     /// Label of the sign-in button.
     #[serde(default = "default_provider_name")]
     pub provider_name: String,
+    /// Only verified emails at these domains may sign in, e.g. `example.com`. Empty: any
+    /// verified email the provider vouches for, so set it for a public provider.
+    #[serde(default)]
+    pub allowed_domains: Vec<String>,
 }
 
 fn default_provider_name() -> String {
     "single sign-on".to_owned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeedSettings {
+    pub email: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Set as the user's password at every start.
+    #[serde(default)]
+    pub password: Option<Secret>,
+    /// A Token named `seed` with this value, which must start with `bbt_`.
+    #[serde(default)]
+    pub token: Option<Secret>,
 }

@@ -1,15 +1,16 @@
--- A user signs in with a password, an OIDC subject, or both.
+-- A user is an email, lowercased. No password: they sign in through OIDC only.
+-- display_name stays NULL until they choose one at their first sign-in.
 CREATE TABLE user (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT,
     password_hash TEXT,
-    oidc_subject TEXT UNIQUE,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
--- Tokens are stored as their SHA-256 only: they are random, so a slow hash adds nothing.
+-- Values are stored as their SHA-256 only: they are random, so a slow hash adds nothing.
 CREATE TABLE session (
-    token_hash TEXT PRIMARY KEY,
+    value_hash TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
     started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     expires_at TEXT NOT NULL
@@ -17,11 +18,11 @@ CREATE TABLE session (
 
 CREATE INDEX session_user_id ON session (user_id);
 
-CREATE TABLE api_token (
+CREATE TABLE token (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
+    value_hash TEXT NOT NULL UNIQUE,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     UNIQUE (user_id, name)
 ) STRICT;

@@ -13,16 +13,6 @@ export type Adopted = {
 
 export type AllWord = "all";
 
-/** An API token without its secret, which only `api_token_add` ever shows. */
-export type ApiToken = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: string;
-  name: string;
-  /** The user it signs in as. */
-  user: string;
-};
-
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
@@ -128,6 +118,12 @@ export type DownloadProgress = {
 };
 
 export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
+
+/**
+ * A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
+ * either side and no spaces. Nothing is ever sent to it.
+ */
+export type Email = string;
 
 /** One Tier's or the Cutoff's answer for one Quality. */
 export type Evaluated = {
@@ -1018,6 +1014,16 @@ export type TitleTag = {
   tag: Tag;
 };
 
+/** A Token without its value, which only `token_add` ever shows. */
+export type Token = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  id: string;
+  name: string;
+  /** The user it signs in as. */
+  user: Email;
+};
+
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_import_off" | "removed";
 
 export type Unmatched = {
@@ -1034,10 +1040,10 @@ export type Upgrade = {
 export type User = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /** What the UI calls them. Unset until they choose one at their first sign-in. */
+  display_name: string | null;
+  email: Email;
   id: string;
-  name: string;
-  /** The OIDC `sub` claim that signs in as this user. */
-  oidc_subject: string | null;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -1102,28 +1108,6 @@ export type Warning = {
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
 export type WarningKind = "still_wanted" | "file_gone";
-
-export type ApiTokenAddOutput = {
-  api_token: ApiToken;
-  /**
-   * Send as `Authorization: Bearer <token>`. Shown only this once; it cannot be
-   * recovered, only removed and replaced.
-   */
-  token: string;
-};
-
-export type ApiTokenListOutput = {
-  api_tokens: ApiToken[];
-};
-
-export type ApiTokenRemoveOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: string;
-  name: string;
-  /** The user it signs in as. */
-  user: string;
-};
 
 export type CacheClearOutput = {
   cleared: string[];
@@ -1460,13 +1444,35 @@ export type TitleSetOutput = {
   year: number | null;
 };
 
-export type UserAddOutput = {
+export type TokenAddOutput = {
+  token: Token;
+  /**
+   * Send as `Authorization: Bearer <value>`, or as `BOWERBIRD_TOKEN` to the CLI's
+   * `--server`. Shown only this once; it cannot be recovered, only revoked and replaced.
+   */
+  value: string;
+};
+
+export type TokenListOutput = {
+  tokens: Token[];
+};
+
+export type TokenRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: string;
   name: string;
-  /** The OIDC `sub` claim that signs in as this user. */
-  oidc_subject: string | null;
+  /** The user it signs in as. */
+  user: Email;
+};
+
+export type UserAddOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /** What the UI calls them. Unset until they choose one at their first sign-in. */
+  display_name: string | null;
+  email: Email;
+  id: string;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -1478,10 +1484,21 @@ export type UserListOutput = {
 export type UserRemoveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /** What the UI calls them. Unset until they choose one at their first sign-in. */
+  display_name: string | null;
+  email: Email;
   id: string;
-  name: string;
-  /** The OIDC `sub` claim that signs in as this user. */
-  oidc_subject: string | null;
+  /** Whether the user can sign in with a password. */
+  password: boolean;
+};
+
+export type UserSetOutput = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /** What the UI calls them. Unset until they choose one at their first sign-in. */
+  display_name: string | null;
+  email: Email;
+  id: string;
   /** Whether the user can sign in with a password. */
   password: boolean;
 };
@@ -1586,22 +1603,6 @@ export type WarningAnswerOutput = {
 
 export type WarningListOutput = {
   warnings: Warning[];
-};
-
-export type ApiTokenAddInput = {
-  /** What the token is for, e.g. the agent's name. Unique per user. */
-  name: string;
-  /** The user the token signs in as. Defaults to the caller; required from the CLI. */
-  user?: string | null;
-};
-
-export type ApiTokenListInput = {
-  /** Only this user's tokens. */
-  user?: string | null;
-};
-
-export type ApiTokenRemoveInput = {
-  api_token_id: string;
 };
 
 export type CacheClearInput = {
@@ -1845,21 +1846,42 @@ export type TitleSetInput = {
   title_id: string;
 };
 
-export type UserAddInput = {
+export type TokenAddInput = {
+  /** What the Token is for, e.g. the agent's name. Unique per user. */
   name: string;
-  /**
-   * The `sub` claim your OIDC provider issues for this person; the sign-in page shows
-   * it to anyone not linked yet.
-   */
-  oidc_subject?: string | null;
-  /** At least 8 characters. A user needs a password, an OIDC subject, or both. */
+  /** The user it signs in as. Defaults to the caller; required from the CLI. */
+  user?: Email | null;
+};
+
+export type TokenListInput = {
+  /** Whose Tokens. Defaults to the caller's own; from the CLI, everyone's. */
+  user?: Email | null;
+};
+
+export type TokenRemoveInput = {
+  token_id: string;
+};
+
+export type UserAddInput = {
+  /** Asked for at their first sign-in when left out. */
+  display_name?: string | null;
+  email: Email;
+  /** At least 8 characters. Without one the user signs in through OIDC only. */
   password?: string | null;
 };
 
 export type UserListInput = Record<string, never>;
 
 export type UserRemoveInput = {
-  name: string;
+  email: Email;
+};
+
+export type UserSetInput = {
+  display_name?: string | null;
+  /** The user to change. Defaults to the caller; required from the CLI. */
+  email?: Email | null;
+  /** A new password, at least 8 characters. Signs the user out everywhere. */
+  password?: string | null;
 };
 
 export type WantAddInput = {

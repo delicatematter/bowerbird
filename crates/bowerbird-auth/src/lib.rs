@@ -1,7 +1,7 @@
-//! Who may call: users with passwords or OIDC, UI sessions, and API tokens for agents.
-//! [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller) for every HTTP request.
+//! Who may call: users who sign in by password or OIDC, their Sessions, and Tokens for
+//! agents. [`authenticate`] resolves the [`Caller`](bowerbird_core::Caller) for every HTTP
+//! request; nothing over HTTP goes without one.
 
-mod api_token;
 mod auth;
 mod auth_settings;
 mod oidc;
@@ -11,12 +11,13 @@ mod routes;
 mod session;
 mod token;
 mod user;
+mod value;
 
-pub use api_token::ApiToken;
 pub use auth::{Auth, AuthError, Credential, MIGRATIONS};
-pub use auth_settings::{AuthSettings, OidcSettings};
-pub use bowerbird_core::id::ApiTokenId;
+pub use auth_settings::{AuthSettings, OidcSettings, SeedSettings};
+pub use bowerbird_core::id::TokenId;
 pub use operations::register;
-pub use routes::{LOGIN_PATH, LOGOUT_PATH, authenticate, router};
+pub use routes::{AUTH_PATH, authenticate, router};
 pub use token::Token;
-pub use user::User;
+pub use user::{Email, User};
+pub use value::TokenValue;

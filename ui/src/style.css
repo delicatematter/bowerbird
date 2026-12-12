@@ -1019,3 +1019,83 @@ h3 {
 .tiers td:first-child {
   width: 2rem;
 }
+
+/* Setup, sign-in and the display-name prompt: one small card before the app. */
+.sign-in {
+  max-width: 24rem;
+  padding-top: 12vh;
+}
+
+.sign-in-card {
+  padding: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.sign-in-card h1 {
+  margin: 1rem 0 0.5rem;
+  font-size: 1.3rem;
+}
+
+.sign-in-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin: 1rem 0;
+}
+
+.sign-in-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+a.button {
+  display: block;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--text);
+}
+
+a.button:hover {
+  border-color: var(--blue);
+  text-decoration: none;
+}
+
+.site-header .account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.site-header .account a {
+  color: var(--muted);
+}
+
+.site-header .account a.on {
+  color: var(--text);
+}
+
+.section-head {
+  margin: 2rem 0 0.5rem;
+}
+
+.token-created {
+  margin-bottom: 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--done);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+}
+
+.token-created p {
+  margin: 0 0 0.4rem;
+}
+
+.token-created code {
+  user-select: all;
+  word-break: break-all;
+}

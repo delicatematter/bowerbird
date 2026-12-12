@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -56,39 +56,16 @@ pub async fn serve(
     // Before binding, so a bad path or a failed migration fails the process, not a request
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
-    if !listen.ip().is_loopback() {
-        if auth.allow_anonymous() {
-            tracing::warn!(
-                %listen,
-                "auth.allow_anonymous: anyone who reaches this address without credentials can \
-                 call every operation but user and API token management, whether or not users \
-                 exist. Only safe where everyone who can reach it is trusted, or behind a proxy that \
-                 authenticates"
-            );
-        } else if !auth.configured().await? {
-            bail!(
-                "refusing to serve on {listen} with no way to sign in: anyone who can reach it \
-                 could call every operation. Add a user first (bowerbird user-add --name <name> \
-                 --password-stdin), configure auth.oidc, listen on a loopback address, or, \
-                 behind a proxy that authenticates, set auth.allow_anonymous"
-            );
-        }
+    auth.seed().await.context("auth.seed")?;
+    if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
+        tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
-    let webhooks = events.router(Arc::clone(&registry));
     let mut mcp_hosts = settings.mcp_allowed_hosts;
     mcp_hosts.extend(auth.public_host().map(str::to_owned));
-    let router = Router::new()
-        .merge(bowerbird_rest::router(Arc::clone(&registry)))
-        .nest_service("/mcp", McpServer::new(registry).http_service(&mcp_hosts))
-        .fallback(bowerbird_ui::serve)
-        .layer(middleware::from_fn_with_state(
-            auth.clone(),
-            bowerbird_auth::authenticate,
-        ))
-        // Outside auth: the sign-in pages must be reachable, and a scraper needs no credentials.
-        .merge(bowerbird_auth::router(auth))
+    let router = surfaces(Arc::clone(&registry), auth, &mcp_hosts)
         // Each Webhook checks its own secret.
-        .merge(webhooks)
+        .merge(events.router(registry))
+        // Outside auth: a scraper and the kubelet have no credentials.
         .merge(observability.router())
         .merge(probes(store))
         .layer(middleware::from_fn(track_requests));
@@ -102,6 +79,20 @@ pub async fn serve(
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())
+}
+
+/// REST and MCP behind sign-in, the sign-in routes, and the UI. The UI's files are served
+/// to anyone: they hold no data, and the app shows setup or sign-in until it may call.
+fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String]) -> Router {
+    Router::new()
+        .merge(bowerbird_rest::router(Arc::clone(&registry)))
+        .nest_service("/mcp", McpServer::new(registry).http_service(mcp_hosts))
+        .layer(middleware::from_fn_with_state(
+            auth.clone(),
+            bowerbird_auth::authenticate,
+        ))
+        .merge(bowerbird_auth::router(auth))
+        .fallback(bowerbird_ui::serve)
 }
 
 /// Outside auth, like `/metrics`: the kubelet has no credentials. Plain routes rather than
@@ -151,4 +142,98 @@ async fn shutdown_signal() {
         () = terminate => {},
     }
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use bowerbird_core::{CallContext, Caller};
+    use bowerbird_settings::Settings;
+    use serde_json::json;
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    async fn send(router: &Router, request: Request<Body>) -> (StatusCode, String) {
+        let response = router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    fn operation(name: &str, bearer: Option<&str>) -> Request<Body> {
+        let mut request = Request::post(format!("{}/{name}", bowerbird_rest::OPERATIONS_PATH))
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(bearer) = bearer {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
+        }
+        request.body(Body::from("{}")).unwrap()
+    }
+
+    fn mcp_call(name: &str) -> Request<Body> {
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": {}},
+        });
+        Request::post("/mcp")
+            .header(header::HOST, "localhost")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(call.to_string()))
+            .unwrap()
+    }
+
+    fn local() -> CallContext {
+        CallContext {
+            caller: Caller::Local,
+        }
+    }
+
+    /// Every operation over REST and MCP refuses a caller without credentials, before setup
+    /// and after.
+    #[tokio::test]
+    async fn no_operation_is_reachable_without_signing_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = format!("paths.data_dir={}", dir.path().display());
+        let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
+        let crate::App { registry, auth, .. } = crate::app(settings).unwrap();
+        let registry = Arc::new(registry);
+        let router = surfaces(Arc::clone(&registry), auth, &[]);
+        let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
+        assert!(names.len() > 20, "the registry is empty: {names:?}");
+
+        for (stage, expected) in [("before setup", "set up first"), ("after", "sign in first")] {
+            let refused = |what: &str, (status, body): (StatusCode, String)| {
+                assert_eq!(status, StatusCode::UNAUTHORIZED, "{stage}, {what}: {body}");
+                assert!(body.contains(expected), "{stage}, {what}: {body}");
+            };
+            let list = Request::get(bowerbird_rest::OPERATIONS_PATH)
+                .body(Body::empty())
+                .unwrap();
+            refused("the list", send(&router, list).await);
+            for name in &names {
+                refused(name, send(&router, operation(name, None)).await);
+                refused(name, send(&router, mcp_call(name)).await);
+            }
+            if stage == "before setup" {
+                let input = json!({"email": "ada@example.com", "password": "correct horse"});
+                registry.call(local(), "user_add", input).await.unwrap();
+            }
+        }
+
+        let input = json!({"name": "agent", "user": "ada@example.com"});
+        let added = registry.call(local(), "token_add", input).await.unwrap();
+        let value = added["value"].as_str().unwrap();
+        let (status, body) = send(&router, operation("system_info", Some(value))).await;
+        assert_eq!(status, StatusCode::OK, "a Token signs in: {body}");
+        let page = Request::get("/").body(Body::empty()).unwrap();
+        assert_eq!(
+            send(&router, page).await.0,
+            StatusCode::OK,
+            "the UI's files need no sign-in"
+        );
+    }
 }

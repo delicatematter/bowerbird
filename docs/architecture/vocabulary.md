@@ -8,7 +8,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `api_token`, `warning`. Things defined in config are named by their file instead. |
+| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `token`, `warning`. Things defined in config are named by their file instead. |
 | Want | `Want`, `WantId` | `want`, `want_id` | A request for what a Title is missing, with a Scope; it reads its Profile from the Title, and the Placement script picks where its files go. `want_get` returns it with its Parts, `want_set` changes the Title's Profile through it. |
 | Follow | `Title::follow` | `follow` | A show whose newly announced episodes get a Want on their own, with the Title's Profile. Set by `want_add` from the Scope's `future`, or `title_set` (Event `title_changed`); a cancel turns it off. |
 | Removed | `Title::removed` | `removed`, `removed_at`, `title_remove`, `title_removed` | A Title taken out of the Library: hidden from lists and not adopted again by a scan. Its files stay unless `engine.delete_removed_files` (default off); `title_remove` with `plan` says which before anything happens. Asking for it again brings it back. |
@@ -255,7 +255,7 @@ What the Parser reads from a Release name.
 | Registry | `Registry` | `registry` | Holds every Operation; the single dispatch path. |
 | Operation spec | `OperationSpec` | | A registered Operation with its types erased: name, description, schemas. |
 | Surface | | `surface` | A way to reach Operations: REST, MCP or CLI. Crates `bowerbird-rest`, `bowerbird-mcp`; the CLI is in the binary. |
-| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Anonymous`: HTTP without credentials, while not Configured or under `auth.allow_anonymous`. `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or an API token. |
+| Caller | `Caller` | `caller` | Who is calling, resolved by the surface. `Local`: whoever runs the binary (CLI, MCP over stdio). `Webhook { name }`: an inbound Webhook. `User`: signed in by a Session or a Token. HTTP has no Caller without one of these, so nothing runs. |
 | Call context | `CallContext` | | Per-call input besides the arguments: the Caller, later cancellation. |
 | Operation error | `OperationError`, `ErrorKind` | `error`, `kind` | The one error shape every surface renders: kind, message, hint. |
 | UI | | `ui` | The web app humans browse, served at `/`. A client of the REST surface, not a Surface itself. Source in `ui/`, embedded by `bowerbird-ui`. |
@@ -264,13 +264,15 @@ What the Parser reads from a Release name.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| User | `User`, `UserId` | `user`, `user_id` | Someone who signs in, with a password, an OIDC subject or both. |
+| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
+| Display name | | `display_name` | What the UI calls a User, chosen at their first sign-in and changed with `user_set`. |
+| Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in adds its User from the verified email. |
+| Setup | | `/auth/setup` | Creating the first User on a fresh Bowerbird with no OIDC. Until then nothing else works over HTTP. |
+| Seed | `SeedSettings` | `auth.seed` | A User, password and Token that settings make sure of at every start, for the playground and tests. |
 | Session | | `session` | One sign-in to the UI, carried by the `bowerbird_session` cookie. |
-| API token | `ApiToken`, `ApiTokenId` | `api_token`, `api_token_id` | A bearer credential for REST and MCP that signs in as a User; agents use these. Shown once, stored hashed. |
-| Token | `Token`, `TokenHash` | `token`, `token_hash` | The random secret behind a Session or an API token. |
-| Credential | `Credential` | | A Token as presented on a request, before it is verified. |
-| OIDC subject | | `oidc_subject` | The provider's `sub` claim, linked to one User. |
-| Configured | | | Anyone can sign in: a User exists or OIDC is set. Until then HTTP callers without credentials are `Anonymous`, and `serve` binds loopback only. `auth.allow_anonymous` keeps them `Anonymous` after too, and lets `serve` bind any address. |
+| Token | `Token`, `TokenId` | `token`, `token_id`, `token_add`, `token_list`, `token_remove` | A bearer credential for REST, MCP and the CLI's `--server` that signs in as its User; agents use these. Its value is shown once and stored hashed. |
+| Token value | `TokenValue`, `ValueHash` | `value`, `value_hash` | The random secret behind a Session or a Token. A Token's starts with `bbt_`. |
+| Credential | `Credential` | | A Token value as presented on a request, before it is verified. |
 
 ## Cross-cutting
 

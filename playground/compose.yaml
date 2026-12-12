@@ -38,6 +38,9 @@ services:
       BOWERBIRD_SETTINGS: /playground/settings.yaml
       BOWERBIRD_CONFIG__DIR: /playground/config
       TMDB_API_KEY: any-key
+      # Test credentials for the seeded user, not secrets.
+      PLAYGROUND_PASSWORD: playground
+      PLAYGROUND_TOKEN: bbt_playground-test-token
     volumes:
       - ./settings.yaml:/playground/settings.yaml:ro
       - ./config:/playground/config:ro

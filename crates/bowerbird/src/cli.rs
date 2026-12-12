@@ -24,7 +24,7 @@ const SETTINGS: &str = "settings";
 const SET: &str = "set";
 const SETTINGS_ENV: &str = "BOWERBIRD_SETTINGS";
 const SETTINGS_SCHEMA: &str = "settings-schema";
-/// The API token `--server` calls send.
+/// The Token `--server` calls send.
 const TOKEN_ENV: &str = "BOWERBIRD_TOKEN";
 /// Flags every operation subcommand already has, so no input property may become one.
 const RESERVED_FLAGS: [&str; 5] = ["help", JSON, SERVER, SETTINGS, SET];

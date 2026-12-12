@@ -280,7 +280,7 @@ entity_id! {
     RefusalId = "refusal",
     EventId = "event",
     UserId = "user",
-    ApiTokenId = "api_token",
+    TokenId = "token",
     WarningId = "warning",
 }
 
@@ -294,7 +294,7 @@ generated_id! {
     RefusalId,
     EventId,
     UserId,
-    ApiTokenId,
+    TokenId,
     WarningId,
 }
 

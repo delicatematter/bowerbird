@@ -4,9 +4,12 @@ Bowerbird against the Stubs: TMDB, a Torznab Indexer and qBittorrent stand-ins, 
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
-open http://localhost:7979   # add a Want, or: bowerbird want-add --server http://localhost:7979 ...
+open http://localhost:7979   # sign in, add a Want
+BOWERBIRD_TOKEN=bbt_playground-test-token bowerbird want-add --server http://localhost:7979 ...
 docker compose down -v       # stop and forget everything
 ```
+
+Sign in as `test@playground.invalid` with password `playground`, or send the Token `bbt_playground-test-token`. These are test values, set by `auth.seed` in `settings.yaml` from the compose file's environment.
 
 `docker compose pull` instead of `--build` runs the published `:main` images (amd64).
 
@@ -44,7 +47,8 @@ From the repository root, in two shells:
 
 ```sh
 cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20
-TMDB_API_KEY=any cargo run -p bowerbird -- --settings playground/settings.yaml \
+TMDB_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
+  cargo run -p bowerbird -- --settings playground/settings.yaml \
   --set config.dir=$PWD/playground/config serve
 ```
 

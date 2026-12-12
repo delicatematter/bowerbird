@@ -1,20 +1,45 @@
 import { useEffect, useState } from "react";
 import logo from "../../assets/brand/logo.svg";
-import { call } from "./api";
-import { Empty, useChanged } from "./common";
+import { SIGNED_OUT, call } from "./api";
+import { session, signOut, type SessionState } from "./auth";
+import { Empty, ErrorBox, Loading, toOperationError, useChanged, useLoad } from "./common";
+import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
 import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
 import { Profiles } from "./pages/Profiles";
+import { ChooseName, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
 import { Warnings } from "./pages/Warnings";
-import { Link, useLocation } from "./router";
-import type { WarningListOutput } from "./types";
+import { Link, navigate, useLocation } from "./router";
+import type { User, WarningListOutput } from "./types";
 
+/** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
+  const [version, setVersion] = useState(0);
+  const recheck = () => setVersion((n) => n + 1);
+  const loaded = useLoad(session, [version]);
+  useEffect(() => {
+    window.addEventListener(SIGNED_OUT, recheck);
+    return () => window.removeEventListener(SIGNED_OUT, recheck);
+  }, []);
+  const signedIn = () => {
+    if (location.pathname === "/sign-in") navigate("/");
+    recheck();
+  };
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const state: SessionState = loaded.value;
+  if (state.setup) return <Setup onDone={signedIn} />;
+  if (!state.user) return <SignIn state={state} onDone={signedIn} />;
+  if (!state.user.display_name) return <ChooseName user={state.user} onDone={recheck} />;
+  return <Shell user={state.user} onChanged={recheck} />;
+}
+
+function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
   return (
@@ -45,11 +70,34 @@ export function App() {
         <Link to="/add" className="add-want">
           Add
         </Link>
+        <span className="account">
+          <Link to="/account" className={path === "/account" ? "on" : undefined}>
+            {user.display_name}
+          </Link>
+          <SignOut onDone={onChanged} />
+        </span>
       </header>
       <main>
-        <Page path={path} />
+        {path === "/account" ? <Account user={user} onChanged={onChanged} /> : <Page path={path} />}
       </main>
     </>
+  );
+}
+
+function SignOut({ onDone }: { onDone: () => void }) {
+  const [failed, setFailed] = useState<string>();
+  const run = () =>
+    signOut().then(
+      () => {
+        navigate("/");
+        onDone();
+      },
+      (e: unknown) => setFailed(toOperationError(e).message),
+    );
+  return (
+    <button type="button" onClick={run} title={failed}>
+      Sign out
+    </button>
   );
 }
 

@@ -24,20 +24,17 @@ pub type JsonObject = Map<String, Value>;
 pub enum Caller {
     /// In-process CLI or MCP over stdio: whoever runs the binary.
     Local,
-    /// HTTP with no credentials, allowed only while no auth is configured.
-    Anonymous,
     /// An inbound Webhook, authenticated by its secret.
     Webhook { name: String },
-    /// Signed in through a session cookie or an API token.
+    /// Signed in through a Session or a Token.
     User(UserId),
 }
 
-/// How an Event names who caused it: `local`, `anonymous`, `webhook <name>` or a user id.
+/// How an Event names who caused it: `local`, `webhook <name>` or a user id.
 impl fmt::Display for Caller {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Local => f.write_str("local"),
-            Self::Anonymous => f.write_str("anonymous"),
             Self::Webhook { name } => write!(f, "webhook {name}"),
             Self::User(id) => write!(f, "{id}"),
         }

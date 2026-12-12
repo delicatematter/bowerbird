@@ -1,56 +1,69 @@
-//! The HTTP side: the layer that resolves a Caller, and the sign-in pages.
+//! The HTTP side: the layer that resolves a Caller, and the routes the UI signs in with.
 
-use axum::Router;
-use axum::extract::{Form, Query, Request, State};
+use axum::body::Bytes;
+use axum::extract::{Query, Request, State};
 use axum::http::StatusCode;
 use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::middleware::Next;
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use axum::{Json, Router};
 use bowerbird_core::{Caller, ErrorKind, OperationError};
 use bowerbird_rest::ApiError;
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use url::form_urlencoded;
 
 use crate::auth::{Auth, AuthError, Credential};
 use crate::oidc::{self, Pending};
-use crate::token::Token;
+use crate::operations;
+use crate::user::{Email, User};
+use crate::value::TokenValue;
 
-pub const LOGIN_PATH: &str = "/login";
-pub const LOGOUT_PATH: &str = "/logout";
+/// Every route here, which the UI must leave to the server.
+/// Keep in step with `bowerbird_ui::SERVER_PREFIXES`.
+pub const AUTH_PATH: &str = "/auth";
+const SESSION_PATH: &str = "/auth/session";
+const SETUP_PATH: &str = "/auth/setup";
+const SIGN_IN_PATH: &str = "/auth/sign-in";
+const SIGN_OUT_PATH: &str = "/auth/sign-out";
+/// The UI's sign-in page, where a failed OIDC sign-in lands with `?error=`.
+const SIGN_IN_PAGE: &str = "/sign-in";
 const SESSION_COOKIE: &str = "bowerbird_session";
 const OIDC_COOKIE: &str = "bowerbird_oidc";
 /// Long enough to type a password and pass a second factor at the provider.
 const OIDC_COOKIE_SECONDS: u32 = 600;
-/// Paths whose clients want the error envelope, not a redirect.
-/// Keep in step with `bowerbird_ui::SERVER_PREFIXES`.
-const API_PREFIXES: &[&str] = &["/api", "/mcp"];
 
-/// The sign-in pages. Mount outside [`authenticate`], or nobody could reach them.
+/// Signing in, out and setting up. Mount outside [`authenticate`], or nobody could reach
+/// them.
 pub fn router(auth: Auth) -> Router {
     Router::new()
-        .route(LOGIN_PATH, get(login_page).post(login))
-        .route(LOGOUT_PATH, post(logout))
+        .route(SESSION_PATH, get(session))
+        .route(SETUP_PATH, post(setup))
+        .route(SIGN_IN_PATH, post(sign_in))
+        .route(SIGN_OUT_PATH, post(sign_out))
         .route(oidc::START_PATH, get(oidc_start))
         .route(oidc::CALLBACK_PATH, get(oidc_callback))
         .with_state(auth)
 }
 
-/// Puts the [`Caller`] in the request extensions. A bearer API token or a session cookie
-/// signs in; without either the caller is `Anonymous` until auth is configured, or always
-/// under `auth.allow_anonymous`, and refused otherwise. A credential that fails is refused
-/// outright, never downgraded to `Anonymous`.
+/// Puts the [`Caller`] in the request extensions: a bearer Token or a Session cookie signs
+/// in. Without one, or with one that fails, the request is refused.
 pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: Next) -> Response {
-    let path = request.uri().path().to_owned();
     let caller = match credential(request.headers()) {
         Some(credential) => match auth.verify(&credential).await {
             Ok(Some(user_id)) => Caller::User(user_id),
-            Ok(None) => return refuse(&path, "the credential is unknown, revoked or expired"),
+            Ok(None) => {
+                return refuse(
+                    "the credential is unknown, revoked or expired",
+                    SIGN_IN_HINT,
+                );
+            }
             Err(error) => return failure(error.into()),
         },
-        None if auth.allow_anonymous() => Caller::Anonymous,
-        None => match auth.configured().await {
-            Ok(false) => Caller::Anonymous,
-            Ok(true) => return refuse(&path, "sign in first"),
+        None => match auth.setup_needed().await {
+            Ok(true) => return refuse("set up first", SETUP_HINT),
+            Ok(false) => return refuse("sign in first", SIGN_IN_HINT),
             Err(error) => return failure(error.into()),
         },
     };
@@ -59,10 +72,10 @@ pub async fn authenticate(State(auth): State<Auth>, mut request: Request, next: 
 }
 
 fn credential(headers: &HeaderMap) -> Option<Credential> {
-    if let Some(token) = bowerbird_rest::bearer_token(headers) {
-        return Some(Credential::ApiToken(Token::new(token)));
+    if let Some(value) = bowerbird_rest::bearer_token(headers) {
+        return Some(Credential::Token(TokenValue::new(value)));
     }
-    cookie(headers, SESSION_COOKIE).map(|token| Credential::Session(Token::new(token)))
+    cookie(headers, SESSION_COOKIE).map(|value| Credential::Session(TokenValue::new(value)))
 }
 
 fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
@@ -81,16 +94,12 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     None
 }
 
-/// API and MCP clients get the error envelope; a browser goes to the sign-in page.
-fn refuse(path: &str, message: &str) -> Response {
-    let is_api = API_PREFIXES
-        .iter()
-        .any(|prefix| path == *prefix || path.starts_with(&format!("{prefix}/")));
-    if !is_api {
-        return Redirect::to(LOGIN_PATH).into_response();
-    }
-    let error = OperationError::new(ErrorKind::Unauthenticated, message)
-        .with_hint("send Authorization: Bearer <API token>; api_token_add creates one");
+const SIGN_IN_HINT: &str = "send Authorization: Bearer <Token>; token_add creates one";
+const SETUP_HINT: &str =
+    "open the UI to create the first user, or run bowerbird user-add on the host";
+
+fn refuse(message: &str, hint: &str) -> Response {
+    let error = OperationError::new(ErrorKind::Unauthenticated, message).with_hint(hint);
     let mut response = ApiError(error).into_response();
     response
         .headers_mut()
@@ -115,56 +124,150 @@ fn set_cookie(auth: &Auth, name: &str, value: &str, path: &str, max_age: u64) ->
     format!("{name}={value}; Path={path}; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
 }
 
-fn session_response(auth: &Auth, token: &Token) -> Response {
+fn session_cookie(auth: &Auth, value: &TokenValue) -> (header::HeaderName, String) {
     let seconds = u64::from(auth.session_days()) * 24 * 60 * 60;
-    let cookie = set_cookie(auth, SESSION_COOKIE, token.expose(), "/", seconds);
-    ([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response()
+    (
+        header::SET_COOKIE,
+        set_cookie(auth, SESSION_COOKIE, value.expose(), "/", seconds),
+    )
 }
 
-async fn login_page(State(auth): State<Auth>) -> Response {
-    page(&auth, StatusCode::OK, None)
+/// What the UI needs before it can show anything.
+#[derive(Debug, Serialize)]
+struct SessionState {
+    /// No user exists and OIDC is off: only setup works.
+    setup: bool,
+    /// Email and password sign-in is on.
+    password: bool,
+    /// The OIDC provider's name, when OIDC sign-in is on.
+    oidc: Option<String>,
+    /// Who the Session cookie signs in as.
+    user: Option<User>,
+}
+
+async fn session(State(auth): State<Auth>, headers: HeaderMap) -> Response {
+    let setup = match auth.setup_needed().await {
+        Ok(setup) => setup,
+        Err(error) => return failure(error.into()),
+    };
+    let user = match cookie(&headers, SESSION_COOKIE) {
+        Some(value) => {
+            let credential = Credential::Session(TokenValue::new(value));
+            match auth.verify(&credential).await {
+                Ok(Some(user_id)) => match auth.user(user_id).await {
+                    Ok(user) => Some(user),
+                    Err(error) => return failure(error.into()),
+                },
+                Ok(None) => None,
+                Err(error) => return failure(error.into()),
+            }
+        }
+        None => None,
+    };
+    let state = SessionState {
+        setup,
+        password: auth.password(),
+        oidc: auth.oidc().map(|oidc| oidc.provider_name().to_owned()),
+        user,
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(state)).into_response()
+}
+
+/// Parsed here rather than by axum's `Json`, so a bad body gets the error envelope.
+/// Requiring `application/json` forces a CORS preflight; without it any page a LAN user
+/// visits could post a text/plain body to claim a fresh instance, or sign them in as the
+/// attacker.
+fn body<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes) -> Result<T, ApiError> {
+    let json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "send the body as Content-Type: application/json",
+        )
+        .into());
+    }
+    serde_json::from_slice(body)
+        .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()).into())
+}
+
+fn signed_in(auth: &Auth, value: &TokenValue) -> Response {
+    ([session_cookie(auth, value)], StatusCode::NO_CONTENT).into_response()
 }
 
 #[derive(Deserialize)]
-struct LoginForm {
-    name: String,
+#[serde(deny_unknown_fields)]
+struct SetupInput {
+    email: Email,
+    display_name: String,
     password: String,
 }
 
-async fn login(State(auth): State<Auth>, Form(form): Form<LoginForm>) -> Response {
-    let name = form.name.clone();
-    match auth.sign_in(form.name, form.password).await {
-        Ok(Some(token)) => {
-            tracing::info!(user = name, "signed in");
-            session_response(&auth, &token)
+async fn setup(
+    State(auth): State<Auth>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let input: SetupInput = body(&headers, &bytes)?;
+    let display_name = operations::non_empty("display_name", &input.display_name)?;
+    operations::long_enough(&input.password)?;
+    let email = input.email.clone();
+    match auth.setup(input.email, display_name, input.password).await {
+        Ok(Some(value)) => {
+            tracing::info!(%email, "set up with the first user");
+            Ok(signed_in(&auth, &value))
         }
-        Ok(None) => {
-            // No name: people type their password into it.
-            tracing::warn!("sign-in refused");
-            page(
-                &auth,
-                StatusCode::UNAUTHORIZED,
-                Some("Wrong name or password."),
-            )
-        }
-        Err(error) => error_page(&auth, error),
+        Ok(None) => Err(OperationError::new(ErrorKind::Conflict, "already set up")
+            .with_hint("sign in instead")
+            .into()),
+        Err(error) => Err(fail(error)),
     }
 }
 
-async fn logout(State(auth): State<Auth>, headers: HeaderMap) -> Response {
-    if let Some(token) = cookie(&headers, SESSION_COOKIE)
-        && let Err(error) = auth.end_session(&Token::new(token)).await
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SignInInput {
+    email: Email,
+    password: String,
+}
+
+async fn sign_in(
+    State(auth): State<Auth>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let input: SignInInput = body(&headers, &bytes)?;
+    let email = input.email.clone();
+    match auth.sign_in(input.email, input.password).await {
+        Ok(Some(value)) => {
+            tracing::info!(%email, "signed in");
+            Ok(signed_in(&auth, &value))
+        }
+        Ok(None) => {
+            // No email: people type their password into it.
+            tracing::warn!("sign-in refused");
+            Err(OperationError::new(ErrorKind::Unauthenticated, "wrong email or password").into())
+        }
+        Err(error) => Err(fail(error)),
+    }
+}
+
+fn fail(error: AuthError) -> ApiError {
+    tracing::error!(%error, "sign-in failed");
+    ApiError(error.into())
+}
+
+async fn sign_out(State(auth): State<Auth>, headers: HeaderMap) -> Response {
+    if let Some(value) = cookie(&headers, SESSION_COOKIE)
+        && let Err(error) = auth.end_session(&TokenValue::new(value)).await
     {
         return failure(error.into());
     }
-    (
-        [(
-            header::SET_COOKIE,
-            set_cookie(&auth, SESSION_COOKIE, "", "/", 0),
-        )],
-        Redirect::to(LOGIN_PATH),
-    )
-        .into_response()
+    let clear = set_cookie(&auth, SESSION_COOKIE, "", "/", 0);
+    ([(header::SET_COOKIE, clear)], StatusCode::NO_CONTENT).into_response()
 }
 
 async fn oidc_start(State(auth): State<Auth>) -> Response {
@@ -186,7 +289,7 @@ async fn oidc_start(State(auth): State<Auth>) -> Response {
             Redirect::to(started.url.as_str()),
         )
             .into_response(),
-        Err(error) => error_page(&auth, error),
+        Err(error) => back_to_sign_in(&error_message(error)),
     }
 }
 
@@ -206,16 +309,13 @@ async fn oidc_callback(
         return StatusCode::NOT_FOUND.into_response();
     };
     let pending = cookie(&headers, OIDC_COOKIE).and_then(Pending::from_cookie);
-    let (code, pending) = match (callback, pending) {
+    let mut response = match (callback, pending) {
         (
             Callback {
                 error: Some(error), ..
             },
             _,
-        ) => {
-            let message = format!("The provider refused: {error}.");
-            return page(&auth, StatusCode::UNAUTHORIZED, Some(&message));
-        }
+        ) => back_to_sign_in(&format!("The provider refused: {error}.")),
         (
             Callback {
                 code: Some(code),
@@ -223,39 +323,12 @@ async fn oidc_callback(
                 ..
             },
             Some(pending),
-        ) if state == pending.state() => (code, pending),
-        _ => {
-            return page(
-                &auth,
-                StatusCode::BAD_REQUEST,
-                Some("That sign-in expired or came from elsewhere. Try again."),
-            );
-        }
-    };
-    let subject = match oidc.finish(&pending, &code).await {
-        Ok(subject) => subject,
-        Err(error) => return error_page(&auth, error),
-    };
-    let lookup = subject.clone();
-    let user_id = auth
-        .store()
-        .call(move |connection| crate::user::by_oidc_subject(connection, &lookup))
-        .await;
-    let response = match user_id {
-        Ok(Some(user_id)) => match auth.start_session(user_id).await {
-            Ok(token) => session_response(&auth, &token),
-            Err(error) => error_page(&auth, error),
+        ) if state == pending.state() => match finish(&auth, oidc, &pending, &code).await {
+            Ok(value) => ([session_cookie(&auth, &value)], Redirect::to("/")).into_response(),
+            Err(error) => back_to_sign_in(&error_message(error)),
         },
-        Ok(None) => {
-            tracing::warn!(subject, "OIDC sign-in with no linked user");
-            let message = format!(
-                "No user is linked to this sign-in. Ask an admin to run: bowerbird user-add --name <name> --oidc-subject {subject}"
-            );
-            page(&auth, StatusCode::FORBIDDEN, Some(&message))
-        }
-        Err(error) => error_page(&auth, error.into()),
+        _ => back_to_sign_in("That sign-in expired or came from elsewhere. Try again."),
     };
-    let mut response = response;
     // Single use: a replayed callback finds no pending sign-in.
     let clear = set_cookie(&auth, OIDC_COOKIE, "", oidc::START_PATH, 0);
     if let Ok(clear) = HeaderValue::try_from(clear) {
@@ -264,97 +337,48 @@ async fn oidc_callback(
     response
 }
 
-fn error_page(auth: &Auth, error: AuthError) -> Response {
-    tracing::error!(%error, "sign-in failed");
-    let status = match error {
-        AuthError::Oidc(_) => StatusCode::BAD_GATEWAY,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    };
-    page(
-        auth,
-        status,
-        Some("Signing in failed on our side; the server log says why."),
-    )
+async fn finish(
+    auth: &Auth,
+    oidc: &oidc::Oidc,
+    pending: &Pending,
+    code: &str,
+) -> Result<TokenValue, AuthError> {
+    let email = oidc.finish(pending, code).await?;
+    let user_id = auth.oidc_user(email.clone()).await?;
+    tracing::info!(%email, "signed in through OIDC");
+    auth.start_session(user_id).await
 }
 
-fn page(auth: &Auth, status: StatusCode, message: Option<&str>) -> Response {
-    let message = message
-        .map(|message| format!("<p class=\"error\">{}</p>", escape(message)))
-        .unwrap_or_default();
-    let oidc = auth
-        .oidc()
-        .map(|oidc| {
-            format!(
-                "<p><a href=\"{}\">Sign in with {}</a></p>",
-                oidc::START_PATH,
-                escape(oidc.provider_name())
-            )
-        })
-        .unwrap_or_default();
-    let html = format!(
-        r#"<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · Bowerbird</title>
-<style>
-body {{ font-family: system-ui, sans-serif; max-width: 20rem; margin: 15vh auto; padding: 0 1rem; }}
-label, input, button {{ display: block; width: 100%; box-sizing: border-box; }}
-input {{ margin: 0.25rem 0 1rem; padding: 0.5rem; }}
-button {{ padding: 0.5rem; }}
-.error {{ color: #b00020; }}
-</style>
-<h1>Bowerbird</h1>
-{message}
-<form method="post" action="{LOGIN_PATH}">
-<label>Name <input name="name" autocomplete="username" required autofocus></label>
-<label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-<button>Sign in</button>
-</form>
-{oidc}
-</html>
-"#
-    );
-    (
-        status,
-        [
-            (header::CACHE_CONTROL, "no-store"),
-            (
-                header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-            ),
-        ],
-        Html(html),
-    )
-        .into_response()
-}
-
-fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for character in text.chars() {
-        match character {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            other => escaped.push(other),
-        }
+fn error_message(error: AuthError) -> String {
+    if let AuthError::Refused(message) = error {
+        tracing::warn!(message, "OIDC sign-in refused");
+        return message;
     }
-    escaped
+    tracing::error!(%error, "OIDC sign-in failed");
+    "Signing in failed on our side; the server log says why.".to_owned()
+}
+
+fn back_to_sign_in(message: &str) -> Response {
+    let query: String = form_urlencoded::Serializer::new(String::new())
+        .append_pair("error", message)
+        .finish();
+    Redirect::to(&format!("{SIGN_IN_PAGE}?{query}")).into_response()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
     use bowerbird_store::{Store, StoreSettings};
+    use serde_json::{Value, json};
     use tower::ServiceExt as _;
 
     use super::*;
-    use crate::auth_settings::AuthSettings;
-    use crate::user::{self, NewUser};
+    use crate::auth_settings::{AuthSettings, OidcSettings};
+    use crate::value::base64url;
 
     fn headers(pairs: &[(header::HeaderName, &str)]) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -382,9 +406,7 @@ mod tests {
             (header::AUTHORIZATION, "bearer bbt_x"),
             (header::COOKIE, "bowerbird_session=s"),
         ]);
-        assert!(
-            matches!(credential(&both), Some(Credential::ApiToken(t)) if t.expose() == "bbt_x")
-        );
+        assert!(matches!(credential(&both), Some(Credential::Token(t)) if t.expose() == "bbt_x"));
         let cookie_only = headers(&[(header::COOKIE, "bowerbird_session=s")]);
         assert!(
             matches!(credential(&cookie_only), Some(Credential::Session(t)) if t.expose() == "s")
@@ -393,173 +415,275 @@ mod tests {
         assert!(credential(&basic).is_none());
     }
 
-    #[test]
-    fn refuse_redirects_browsers_only() {
-        for path in ["/api", "/api/v1/operations", "/mcp", "/mcp/x"] {
-            assert_eq!(
-                refuse(path, "no").status(),
-                StatusCode::UNAUTHORIZED,
-                "{path}"
-            );
-        }
-        for path in ["/", "/apix", "/wants"] {
-            assert_eq!(refuse(path, "no").status(), StatusCode::SEE_OTHER, "{path}");
-        }
-    }
-
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
         format!("{caller:?}")
     }
 
-    async fn send(app: &Router, path: &str, authorization: Option<&str>) -> (StatusCode, String) {
-        let mut request = Request::builder().uri(path);
-        if let Some(authorization) = authorization {
-            request = request.header(header::AUTHORIZATION, authorization);
-        }
-        let response = app
-            .clone()
-            .oneshot(request.body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let status = response.status();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        (status, String::from_utf8(body.to_vec()).unwrap())
-    }
-
-    #[tokio::test]
-    async fn authenticate_gates_on_configuration_and_credentials() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(
+    fn store(dir: &tempfile::TempDir) -> Store {
+        Store::new(
             StoreSettings {
                 path: dir.path().join("test.db"),
             },
             &[crate::MIGRATIONS],
-        );
-        let auth = Auth::new(AuthSettings::default(), store).unwrap();
-        let app = Router::new()
-            .route("/", get(whoami))
+        )
+    }
+
+    /// The sign-in routes beside one protected route, as `serve` mounts them.
+    fn app(auth: &Auth) -> Router {
+        Router::new()
             .route("/api/x", get(whoami))
-            .layer(middleware::from_fn_with_state(auth.clone(), authenticate));
+            .layer(middleware::from_fn_with_state(auth.clone(), authenticate))
+            .merge(router(auth.clone()))
+    }
 
-        assert_eq!(
-            send(&app, "/api/x", None).await,
-            (StatusCode::OK, "Anonymous".into())
-        );
-        let bad = send(&app, "/api/x", Some("Bearer bbt_forged")).await;
-        assert_eq!(
-            bad.0,
-            StatusCode::UNAUTHORIZED,
-            "never downgraded to Anonymous"
-        );
+    struct Reply {
+        status: StatusCode,
+        headers: HeaderMap,
+        body: String,
+    }
 
-        let ada = auth
-            .store()
-            .call(|connection| {
-                user::add(
-                    connection,
-                    NewUser {
-                        name: "ada".into(),
-                        password_hash: None,
-                        oidc_subject: Some("ada".into()),
-                    },
-                )
-            })
-            .await
-            .unwrap()
-            .id;
-        auth.mark_configured();
-        assert_eq!(send(&app, "/api/x", None).await.0, StatusCode::UNAUTHORIZED);
-        assert_eq!(send(&app, "/", None).await.0, StatusCode::SEE_OTHER);
+    impl Reply {
+        fn cookie(&self, name: &str) -> Option<String> {
+            self.headers
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .find_map(|value| {
+                    let pair = value.split(';').next()?;
+                    let (key, value) = pair.split_once('=')?;
+                    (key == name && !value.is_empty()).then(|| value.to_owned())
+                })
+        }
 
-        let token = Token::api_token().unwrap();
-        let hash = token.hash();
-        let user_id = ada.clone();
-        auth.store()
-            .call(move |connection| crate::api_token::add(connection, &user_id, "agent", &hash))
+        fn location(&self) -> &str {
+            self.headers
+                .get(header::LOCATION)
+                .unwrap()
+                .to_str()
+                .unwrap()
+        }
+
+        fn json(&self) -> Value {
+            serde_json::from_str(&self.body).unwrap()
+        }
+    }
+
+    async fn send(
+        app: &Router,
+        method: &str,
+        path: &str,
+        headers: &[(header::HeaderName, String)],
+        body: Option<Value>,
+    ) -> Reply {
+        let mut request = Request::builder().method(method).uri(path);
+        if body.is_some() && !headers.iter().any(|(name, _)| name == header::CONTENT_TYPE) {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        let body = body.map_or(Body::empty(), |body| Body::from(body.to_string()));
+        let response = app
+            .clone()
+            .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
-        let bearer = format!("Bearer {}", token.expose());
-        let signed_in = send(&app, "/api/x", Some(&bearer)).await;
-        assert_eq!(
-            signed_in,
-            (StatusCode::OK, format!("{:?}", Caller::User(ada)))
-        );
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        Reply {
+            status,
+            headers,
+            body: String::from_utf8(body.to_vec()).unwrap(),
+        }
+    }
+
+    fn with_session(value: &str) -> Vec<(header::HeaderName, String)> {
+        vec![(header::COOKIE, format!("{SESSION_COOKIE}={value}"))]
     }
 
     #[tokio::test]
-    async fn caller_resolution_table() {
-        let anonymous = || (StatusCode::OK, "Anonymous".to_owned());
-        let refused = || (StatusCode::UNAUTHORIZED, String::new());
-        for allow_anonymous in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
-            let store = Store::new(
-                StoreSettings {
-                    path: dir.path().join("test.db"),
-                },
-                &[crate::MIGRATIONS],
-            );
-            let settings = AuthSettings {
-                allow_anonymous,
-                ..AuthSettings::default()
-            };
-            let auth = Auth::new(settings, store).unwrap();
-            let app = Router::new()
-                .route("/api/x", get(whoami))
-                .layer(middleware::from_fn_with_state(auth.clone(), authenticate));
-            // The error body is not part of the table.
-            let call = |authorization: Option<String>| {
-                let app = app.clone();
-                async move {
-                    let (status, body) = send(&app, "/api/x", authorization.as_deref()).await;
-                    let body = if status == StatusCode::OK {
-                        body
-                    } else {
-                        String::new()
-                    };
-                    (status, body)
-                }
-            };
-            let wrong = || Some("Bearer bbt_forged".to_owned());
-            let case = format!("allow_anonymous {allow_anonymous}");
+    async fn setup_first_then_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Auth::new(AuthSettings::default(), store(&dir)).unwrap();
+        let app = app(&auth);
 
-            assert_eq!(call(None).await, anonymous(), "{case}, no users, none");
-            assert_eq!(call(wrong()).await, refused(), "{case}, no users, wrong");
+        let state = send(&app, "GET", SESSION_PATH, &[], None).await.json();
+        assert_eq!(state["setup"], json!(true));
+        assert_eq!(state["user"], Value::Null);
+        let refused = send(&app, "GET", "/api/x", &[], None).await;
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        assert!(refused.body.contains("set up first"), "{}", refused.body);
+        let forged = [(header::AUTHORIZATION, "Bearer bbt_forged".to_owned())];
+        let forged = send(&app, "GET", "/api/x", &forged, None).await;
+        assert_eq!(forged.status, StatusCode::UNAUTHORIZED);
 
-            let token = Token::api_token().unwrap();
-            let hash = token.hash();
-            let ada = auth
-                .store()
-                .call(move |connection| {
-                    let ada = user::add(
-                        connection,
-                        NewUser {
-                            name: "ada".into(),
-                            password_hash: None,
-                            oidc_subject: Some("ada".into()),
-                        },
-                    )?;
-                    crate::api_token::add(connection, &ada.id, "agent", &hash)?;
-                    Ok(ada.id)
-                })
-                .await
-                .unwrap();
-            assert!(auth.configured().await.unwrap());
+        let short = json!({"email": "ada@example.com", "display_name": "Ada", "password": "short"});
+        let short = send(&app, "POST", SETUP_PATH, &[], Some(short)).await;
+        assert_eq!(short.status, StatusCode::UNPROCESSABLE_ENTITY);
+        let input =
+            json!({"email": "Ada@Example.com", "display_name": "Ada", "password": "correct horse"});
+        let plain = [(header::CONTENT_TYPE, "text/plain".to_owned())];
+        let plain = send(&app, "POST", SETUP_PATH, &plain, Some(input.clone())).await;
+        assert_eq!(
+            plain.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a cross-site simple request cannot set up"
+        );
+        let done = send(&app, "POST", SETUP_PATH, &[], Some(input.clone())).await;
+        assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.body);
+        let session = done.cookie(SESSION_COOKIE).unwrap();
+        let again = send(&app, "POST", SETUP_PATH, &[], Some(input)).await;
+        assert_eq!(again.status, StatusCode::CONFLICT, "setup runs once");
 
-            let absent = if allow_anonymous {
-                anonymous()
-            } else {
-                refused()
-            };
-            assert_eq!(call(None).await, absent, "{case}, users, none");
-            assert_eq!(call(wrong()).await, refused(), "{case}, users, wrong");
-            let valid = Some(format!("Bearer {}", token.expose()));
-            assert_eq!(
-                call(valid).await,
-                (StatusCode::OK, format!("{:?}", Caller::User(ada))),
-                "{case}, users, valid"
-            );
-        }
+        let state = send(&app, "GET", SESSION_PATH, &with_session(&session), None)
+            .await
+            .json();
+        assert_eq!(state["setup"], json!(false));
+        assert_eq!(state["user"]["email"], json!("ada@example.com"));
+        assert_eq!(state["user"]["display_name"], json!("Ada"));
+        let refused = send(&app, "GET", "/api/x", &[], None).await;
+        assert!(refused.body.contains("sign in first"), "{}", refused.body);
+        let ok = send(&app, "GET", "/api/x", &with_session(&session), None).await;
+        assert_eq!(ok.status, StatusCode::OK);
+        assert!(ok.body.starts_with("User("), "{}", ok.body);
+
+        let wrong = json!({"email": "ada@example.com", "password": "wrong horse"});
+        let wrong = send(&app, "POST", SIGN_IN_PATH, &[], Some(wrong)).await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        let right = json!({"email": "ada@example.com", "password": "correct horse"});
+        let right = send(&app, "POST", SIGN_IN_PATH, &[], Some(right)).await;
+        assert_eq!(right.status, StatusCode::NO_CONTENT);
+        let second = right.cookie(SESSION_COOKIE).unwrap();
+
+        let out = send(&app, "POST", SIGN_OUT_PATH, &with_session(&second), None).await;
+        assert_eq!(out.status, StatusCode::NO_CONTENT);
+        let gone = send(&app, "GET", "/api/x", &with_session(&second), None).await;
+        assert_eq!(gone.status, StatusCode::UNAUTHORIZED, "signed out");
+    }
+
+    #[derive(Default)]
+    struct Issuer {
+        url: String,
+        /// The nonce of the sign-in under way, echoed into the ID token.
+        nonce: Option<String>,
+        email: String,
+    }
+
+    /// A provider with discovery and a token endpoint; the browser's visit to its
+    /// authorization endpoint is skipped by calling the callback directly.
+    async fn issuer(email: &str) -> Arc<Mutex<Issuer>> {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let issuer = Arc::new(Mutex::new(Issuer {
+            url,
+            nonce: None,
+            email: email.to_owned(),
+        }));
+        let discovery = {
+            let issuer = Arc::clone(&issuer);
+            move || async move {
+                let url = issuer.lock().unwrap().url.clone();
+                Json(json!({
+                    "issuer": url,
+                    "authorization_endpoint": format!("{url}/authorize"),
+                    "token_endpoint": format!("{url}/token"),
+                }))
+            }
+        };
+        let token = {
+            let issuer = Arc::clone(&issuer);
+            move || async move {
+                let issuer = issuer.lock().unwrap();
+                let claims = json!({
+                    "iss": issuer.url,
+                    "sub": "provider-subject",
+                    "aud": "bowerbird",
+                    "exp": u64::MAX / 2,
+                    "nonce": issuer.nonce,
+                    "email": issuer.email,
+                    "email_verified": true,
+                });
+                let jwt = format!("e30.{}.sig", base64url(claims.to_string().as_bytes()));
+                Json(json!({"id_token": jwt, "token_type": "Bearer"}))
+            }
+        };
+        let routes = Router::new()
+            .route("/.well-known/openid-configuration", get(discovery))
+            .route("/token", post(token));
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        issuer
+    }
+
+    fn oidc_auth(dir: &tempfile::TempDir, issuer: &str) -> Auth {
+        let settings = AuthSettings {
+            public_url: Some("http://127.0.0.1:7979".into()),
+            password: false,
+            oidc: Some(OidcSettings {
+                issuer: issuer.to_owned(),
+                client_id: "bowerbird".into(),
+                // Secret has no constructor outside settings loading; PATH is always set.
+                client_secret: serde_json::from_str(r#"{"env":"PATH"}"#).unwrap(),
+                provider_name: "Stub".into(),
+                allowed_domains: vec!["example.com".into()],
+            }),
+            ..AuthSettings::default()
+        };
+        Auth::new(settings, store(dir)).unwrap()
+    }
+
+    async fn oidc_sign_in(app: &Router, issuer: &Mutex<Issuer>) -> Reply {
+        let started = send(app, "GET", oidc::START_PATH, &[], None).await;
+        assert_eq!(started.status, StatusCode::SEE_OTHER);
+        let authorize = url::Url::parse(started.location()).unwrap();
+        let query = |name: &str| {
+            authorize
+                .query_pairs()
+                .find(|(key, _)| key == name)
+                .unwrap()
+                .1
+                .into_owned()
+        };
+        issuer.lock().unwrap().nonce = Some(query("nonce"));
+        let pending = started.cookie(OIDC_COOKIE).unwrap();
+        let callback = format!("{}?code=c&state={}", oidc::CALLBACK_PATH, query("state"));
+        let cookie = [(header::COOKIE, format!("{OIDC_COOKIE}={pending}"))];
+        send(app, "GET", &callback, &cookie, None).await
+    }
+
+    #[tokio::test]
+    async fn oidc_sign_in_adds_its_user_and_needs_no_setup() {
+        let issuer = issuer("Ada@Example.com").await;
+        let url = issuer.lock().unwrap().url.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let auth = oidc_auth(&dir, &url);
+        let app = app(&auth);
+
+        let state = send(&app, "GET", SESSION_PATH, &[], None).await.json();
+        assert_eq!(state["setup"], json!(false), "OIDC needs no setup");
+        assert_eq!(state["password"], json!(false));
+        assert_eq!(state["oidc"], json!("Stub"));
+        let password = json!({"email": "ada@example.com", "password": "correct horse"});
+        let password = send(&app, "POST", SIGN_IN_PATH, &[], Some(password)).await;
+        assert_eq!(password.status, StatusCode::UNAUTHORIZED, "password is off");
+
+        let back = oidc_sign_in(&app, &issuer).await;
+        assert_eq!(back.location(), "/");
+        let session = back.cookie(SESSION_COOKIE).unwrap();
+        let state = send(&app, "GET", SESSION_PATH, &with_session(&session), None)
+            .await
+            .json();
+        assert_eq!(state["user"]["email"], json!("ada@example.com"));
+        assert_eq!(state["user"]["display_name"], Value::Null, "asked next");
+
+        issuer.lock().unwrap().email = "eve@example.org".into();
+        let refused = oidc_sign_in(&app, &issuer).await;
+        assert!(refused.location().starts_with("/sign-in?error="));
+        assert!(
+            refused.cookie(SESSION_COOKIE).is_none(),
+            "domain not allowed"
+        );
     }
 }

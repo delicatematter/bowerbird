@@ -18,6 +18,9 @@ const QUICK: Range<Duration> = Duration::from_millis(10)..Duration::from_millis(
 /// A round of the Stub's Feed through its catalogue takes about four seconds.
 const FEED_EVERY: Duration = Duration::from_millis(100);
 
+/// The Token `auth.seed` gives the test user; every call sends it.
+const SEED_TOKEN: &str = "bbt_stubs-flow-test-token";
+
 /// How Bowerbird is to reach the Torznab Stub.
 enum Indexer {
     /// Searched, Feed off.
@@ -84,6 +87,7 @@ impl Bowerbird {
             std::fs::write(path, body).unwrap();
         };
         write("tmdb_key", "any-key\n");
+        write("seed_token", SEED_TOKEN);
         let data = dir.display();
         write(
             "settings.yaml",
@@ -92,6 +96,7 @@ impl Bowerbird {
 serve: {{listen: '127.0.0.1:{port}'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
 observability: {{log_level: warn}}
+auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
 tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
@@ -157,6 +162,7 @@ placement_script: |
         let response = self
             .http
             .post(format!("{}/api/v1/operations/{name}", self.url))
+            .bearer_auth(SEED_TOKEN)
             .json(&input)
             .send()
             .await
@@ -244,6 +250,7 @@ placement_script: |
             .http
             .post(format!("{}/mcp", self.url))
             .header("accept", "application/json, text/event-stream")
+            .bearer_auth(SEED_TOKEN)
             .json(&request)
             .send()
             .await
@@ -261,6 +268,7 @@ placement_script: |
             .http
             .post(format!("{}/mcp", self.url))
             .header("accept", "application/json, text/event-stream")
+            .bearer_auth(SEED_TOKEN)
             .json(&request)
             .send()
             .await
@@ -579,7 +587,8 @@ async fn an_agent_changes_config_through_operations_alone() {
         .call("event_list", json!({"name": "config_applied", "limit": 10}))
         .await;
     assert_eq!(events["events"].as_array().unwrap().len(), 4, "{events:#}");
-    assert_eq!(events["events"][0]["by"], "anonymous", "{events:#}");
+    let by = events["events"][0]["by"].as_str().unwrap_or_default();
+    assert!(by.starts_with("user_"), "the seed user: {events:#}");
     let shown = bowerbird.call("config_list", json!({})).await;
     assert!(!shown.to_string().contains("hunter2"), "{shown:#}");
     assert!(!events.to_string().contains("hunter2"), "{events:#}");

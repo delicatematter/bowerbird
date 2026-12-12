@@ -19,7 +19,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when a call comes back 401: the Session ended, so show sign-in again. */
+export const SIGNED_OUT = "bowerbird:signed-out";
+
 async function parse<T>(response: Response): Promise<T> {
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
   if (!response.ok) {
     // An error body may not be JSON (an empty 404, a proxy page).
     const body = await response.json().catch(() => undefined);
