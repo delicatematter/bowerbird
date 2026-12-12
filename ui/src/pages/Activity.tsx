@@ -20,7 +20,6 @@ import {
   DOWNLOAD_STATE_LABEL,
   JOB_STATE_LABEL,
   STAGE_LABEL,
-  WARNING_ANSWER_LABEL,
   configItemWords,
   episodeCode,
   episodesLabel,
@@ -28,6 +27,7 @@ import {
   partNumbers,
   scanWords,
   sizeLabel,
+  warningAnswerLabel,
 } from "../words";
 
 const RECENT = 40;
@@ -270,7 +270,7 @@ function describe(event: LoggedEvent) {
     case "warning_raised":
       return <><TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "warning_answered":
-      return <>Answered “{WARNING_ANSWER_LABEL[event.answer]}” for <TitleName title={event.warning.title} /></>;
+      return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <TitleName title={event.warning.title} /></>;
     case "warning_closed":
       return <>Settled by itself for <TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "release_chosen":

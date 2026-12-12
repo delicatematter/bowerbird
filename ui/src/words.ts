@@ -305,6 +305,11 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   remove: "Remove",
 };
 
+/** `keep` means "keep looking" only for `still_wanted`; on `videos_beside` it leaves the files be. */
+export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): string {
+  return kind === "videos_beside" && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
+}
+
 export const JOB_STATE_LABEL: Record<JobState, string> = {
   running: "Working",
   succeeded: "Done",

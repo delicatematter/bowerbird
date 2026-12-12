@@ -4,7 +4,14 @@ import { Ago, Empty, ErrorBox, Loading, useAction, useChoices, useLoad } from ".
 import type { LiveMessage } from "../live";
 import { Link } from "../router";
 import type { Warning, WarningAnswer, WarningListOutput } from "../types";
-import { WARNING_ANSWER_LABEL, WARNING_KIND_LABEL, episodesLabel, partNumbers, profileWords } from "../words";
+import {
+  WARNING_ANSWER_LABEL,
+  WARNING_KIND_LABEL,
+  episodesLabel,
+  partNumbers,
+  profileWords,
+  warningAnswerLabel,
+} from "../words";
 
 export const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
@@ -82,7 +89,7 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
       </div>
       <p>{warning.message}</p>
       {answered ? (
-        <p className="muted">Answered “{WARNING_ANSWER_LABEL[answered]}”…</p>
+        <p className="muted">Answered “{warningAnswerLabel(warning.kind, answered)}”…</p>
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
@@ -107,7 +114,7 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
               disabled={action.pending}
               onClick={() => answer(choice)}
             >
-              {WARNING_ANSWER_LABEL[choice]}
+              {warningAnswerLabel(warning.kind, choice)}
               {((choice === "want" && needsProfile) || choice === "remove") && "…"}
             </button>
           ))}
@@ -126,8 +133,8 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
   const [picked, setPicked] = useState<string>();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  const profiles = choices.value.profiles;
-  const chosen = picked ?? profiles.find((p) => p.id === "1080p")?.id ?? profiles[0]?.id;
+  const { profiles, defaultProfileId } = choices.value;
+  const chosen = picked ?? profiles.find((p) => p.id === defaultProfileId)?.id ?? profiles[0]?.id;
   return (
     <div className="profile-pick">
       <p>It came from disk, so it has no Profile yet. Which quality should Bowerbird look for?</p>
