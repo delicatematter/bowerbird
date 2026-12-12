@@ -18,11 +18,6 @@ const UNPAGED: &[(&str, &str)] = &[
     ("feed_list", "one per Indexer in Config"),
     ("indexer_test", "one search's answer"),
     ("job_get", "one Job"),
-    (
-        "library_unmatched",
-        "the UI counts and filters the whole list; 2 KB at the rehearsal's size \
-         (docs/rehearsal.md); paging waits on server-side filters (#301)",
-    ),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),
     (

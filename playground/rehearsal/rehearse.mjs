@@ -138,6 +138,8 @@ const STEPS = {
     await time("event_list 500", "event_list", { limit: 500 });
     await time("match_attempt_list 500", "match_attempt_list", { limit: 500 });
     await time("library_unmatched", "library_unmatched", {});
+    await time("library_unmatched 500", "library_unmatched", { limit: 500 });
+    await time("library_unmatched extra_video", "library_unmatched", { reasons: ["extra_video"] });
     await time("warning_list", "warning_list", {});
     await time("takeover plan", "takeover", { plan: true, default_profile: "any" });
     const shows = (await call("title_list", { kinds: ["show"], limit: 500 })).out.items;

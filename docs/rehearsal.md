@@ -39,7 +39,8 @@ Operations, after all of the above (30,000 Events, 164 Wants):
 | `job_list` 500 | 0.6 ms | 18 KB |
 | `event_list`, 50 / 500 | 0.4 / 1.9 ms | 26 / 257 KB |
 | `match_attempt_list` 500 | 0.7 ms | 0.1 KB |
-| `library_unmatched`, `warning_list`, `profile_list`, `root_list`, `feed_list` | 0.2 ms each | under 2 KB |
+| `warning_list`, `profile_list`, `root_list`, `feed_list` | 0.2 ms each | under 2 KB |
+| `library_unmatched` with 3,301 not recognised, a page of 50 / 500 / the counts alone | 1.2 / 1.4 / 1.1 ms | 3 / 29 / 0.2 KB |
 | `title_get`, the 20-season show (440 episodes) | 0.6 ms | 47 KB |
 | `takeover` plan, a page of 100, within ten minutes of the last | 0.24 s | 28 KB; 62 KB over MCP |
 | `library_scan`, first | 0.38 s | 1.3 MB before #290; now counts and the first 20 of each list, 5.3 KB in the CI guard whatever the size |
@@ -83,5 +84,7 @@ node ui/scripts/pages.mjs --email test@rehearsal.invalid --password rehearsal \
 ```
 
 `--seed`, `--generate-seasons` and `--generate-episodes` change the catalogue; the tree command must be given the same. Each Stub counts its calls at `/debug/requests`. `pages.mjs --watch-seconds 150`, started before the scan, counts what an open Library page asks for while Titles are matched. Slow statements and store calls are in the log under `bowerbird_store::sql`. Delete `/tmp/bowerbird-rehearsal` to start over.
+
+The `library_unmatched` row comes from the same tree plus 2,000 loose films (no year), 1,000 loose episodes (no show folder) and 500 empty folders, scanned once (0.55 s), timed over HTTP after.
 
 The CI guard runs 100 films and 20 shows: a scan within 10 s and a page of `title_list` within 1 s, against 0.4 s and 5 ms here at five times the size. A busy runner stays far inside; a query per file or a list read whole does not.

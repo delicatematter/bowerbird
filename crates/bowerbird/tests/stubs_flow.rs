@@ -1750,10 +1750,10 @@ async fn a_misnamed_file_is_identified_and_junk_ignored() {
     bowerbird.call("library_scan", json!({})).await;
     let unmatched = bowerbird.call("library_unmatched", json!({})).await;
     assert_eq!(
-        unmatched["roots"]["films"],
+        unmatched["items"],
         json!([
-            {"path": "Filme/the.matrix.mkv", "reason": "no_year"},
-            {"path": "Junk", "reason": "no_video"},
+            {"root_id": "films", "path": "Filme/the.matrix.mkv", "reason": "no_year"},
+            {"root_id": "films", "path": "Junk", "reason": "no_video"},
         ]),
         "{unmatched:#}"
     );
@@ -1784,7 +1784,7 @@ async fn a_misnamed_file_is_identified_and_junk_ignored() {
 
     bowerbird.call("library_scan", json!({})).await;
     let unmatched = bowerbird.call("library_unmatched", json!({})).await;
-    assert_eq!(unmatched["roots"], json!({}), "{unmatched:#}");
+    assert_eq!(unmatched["total"], 0, "{unmatched:#}");
     let title = bowerbird
         .call("title_get", json!({"title_id": title_id}))
         .await;

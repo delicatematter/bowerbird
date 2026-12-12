@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
-import { Link } from "./router";
+import { Link, useLocation } from "./router";
 import type {
   DownloadProgress,
   Kind,
@@ -350,16 +350,29 @@ export function Poster({ name, url, small }: { name: string; url?: string | null
   );
 }
 
-/** Previous and next for a list read a page at a time; `page` counts from 0, the URL's from 1. */
-export function Pager({ path, page, pages }: { path: string; page: number; pages: number }) {
+/**
+ * Previous and next for a list read a page at a time; `page` counts from 0, the URL's from 1.
+ * `param` names the page in the query, so two lists on one page page apart; the rest of the
+ * query (a list's filters) is kept.
+ */
+export function Pager(props: { path: string; page: number; pages: number; param?: string }) {
+  const { path, page, pages, param = "page" } = props;
+  const { query } = useLocation();
   if (pages <= 1) return null;
+  const to = (index: number) => {
+    const next = new URLSearchParams(query);
+    if (index === 0) next.delete(param);
+    else next.set(param, String(index + 1));
+    const search = next.toString();
+    return search ? `${path}?${search}` : path;
+  };
   return (
     <div className="more">
-      {page > 0 && <Link to={page === 1 ? path : `${path}?page=${page}`}>Previous</Link>}{" "}
+      {page > 0 && <Link to={to(page - 1)}>Previous</Link>}{" "}
       <span className="muted">
         Page {page + 1} of {pages}
       </span>{" "}
-      {page + 1 < pages && <Link to={`${path}?page=${page + 2}`}>Next</Link>}
+      {page + 1 < pages && <Link to={to(page + 1)}>Next</Link>}
     </div>
   );
 }

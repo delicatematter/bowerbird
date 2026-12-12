@@ -221,6 +221,21 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
   removed: "Its title was removed from the library",
 };
 
+/** A reason in a few words, for a filter. */
+export const UNMATCHABLE_SHORT: Record<Unmatchable, string> = {
+  no_title: "No title",
+  no_year: "No year",
+  no_video: "No video",
+  disc_folder: "Disc folder",
+  extra_video: "Second video",
+  no_episode: "No episode number",
+  no_show_folder: "Outside a show folder",
+  not_utf8: "Name not UTF-8",
+  unreadable: "Unreadable",
+  auto_import_off: "New, not taken in",
+  removed: "Title removed",
+};
+
 /** "3 new, 120 known, 2 not recognised": what one Root's scan found. */
 export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
   const words = [`${scan.adopted} new`, `${scan.known} known`, `${scan.unmatched} not recognised`];

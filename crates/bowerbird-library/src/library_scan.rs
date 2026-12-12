@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser};
 use bowerbird_core::{
-    CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, LoggedEvent, NoInput,
-    Nudge, Operation, OperationError, ParsedRelease, PartState, WarningKind,
+    CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, Limit, LoggedEvent, Nudge,
+    Offset, Operation, OperationError, Page, ParsedRelease, PartState, WarningKind,
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning};
@@ -550,10 +550,42 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryUnmatchedInput {
+    /// Only this Root's.
+    #[serde(default)]
+    pub root_id: Option<RootId>,
+    /// Only these reasons. Default: every reason.
+    #[serde(default)]
+    pub reasons: Vec<Unmatchable>,
+    /// Only this path and those inside it, as library_unmatched lists paths.
+    #[serde(default)]
+    pub under: Option<LibraryPath>,
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
+}
+
+/// An `Unmatched` with its Root, as library_unmatched lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct RootUnmatched {
+    pub root_id: RootId,
+    pub path: LibraryPath,
+    pub reason: Unmatchable,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryUnmatchedOutput {
-    /// By Root; one never scanned is absent.
-    pub roots: BTreeMap<RootId, Vec<Unmatched>>,
+    #[serde(flatten)]
+    pub page: Page<RootUnmatched>,
+    /// Every Root's count whatever the filters; one with none is absent.
+    pub roots: BTreeMap<RootId, u32>,
+    /// Every reason's count across Roots whatever the filters; one with none is absent.
+    pub reasons: BTreeMap<Unmatchable, u32>,
+    /// Across Roots, those not `removed`: what waits on a person.
+    pub waiting: u32,
 }
 
 pub struct LibraryUnmatched {
@@ -563,45 +595,109 @@ pub struct LibraryUnmatched {
 impl Operation for LibraryUnmatched {
     const NAME: &'static str = "library_unmatched";
     const DESCRIPTION: &'static str = "List what each Root's last library_scan could not \
-        match and why.";
+        match and why, by Root then path, with counts by Root and by reason.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = LibraryUnmatchedInput;
     type Output = LibraryUnmatchedOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        _: NoInput,
+        input: LibraryUnmatchedInput,
     ) -> Result<LibraryUnmatchedOutput, OperationError> {
-        let roots = self.store.call(unmatched_by_root).await?;
-        Ok(LibraryUnmatchedOutput { roots })
+        Ok(self
+            .store
+            .call(move |connection| unmatched_page(connection, &input))
+            .await?)
     }
 }
 
-fn unmatched_by_root(
+fn unmatched_page(
     connection: &mut Connection,
-) -> Result<BTreeMap<RootId, Vec<Unmatched>>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT root_id, path, reason FROM library_unmatched ORDER BY root_id, path")?;
-    let rows = statement.query_map([], |row| {
-        let reason: String = row.get(2)?;
-        let reason = reason.parse::<Unmatchable>().map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
-        })?;
+    input: &LibraryUnmatchedInput,
+) -> Result<LibraryUnmatchedOutput, StoreError> {
+    let reason_of = |row: &rusqlite::Row, at: usize| {
+        row.get::<_, String>(at)?
+            .parse::<Unmatchable>()
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    at,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+    };
+    let mut roots = BTreeMap::new();
+    let mut reasons = BTreeMap::new();
+    let mut waiting = 0;
+    let mut statement = connection.prepare(
+        "SELECT root_id, reason, count(*) FROM library_unmatched GROUP BY root_id, reason",
+    )?;
+    let counts = statement.query_map([], |row| {
         Ok((
             RootId::new(row.get::<_, String>(0)?),
-            Unmatched {
-                path: LibraryPath::new(row.get::<_, String>(1)?),
-                reason,
-            },
+            reason_of(row, 1)?,
+            row.get::<_, u32>(2)?,
         ))
     })?;
-    let mut roots: BTreeMap<RootId, Vec<Unmatched>> = BTreeMap::new();
-    for row in rows {
-        let (root_id, unmatched) = row?;
-        roots.entry(root_id).or_default().push(unmatched);
+    for count in counts {
+        let (root_id, reason, n) = count?;
+        *roots.entry(root_id).or_insert(0) += n;
+        *reasons.entry(reason).or_insert(0) += n;
+        if reason != Unmatchable::Removed {
+            waiting += n;
+        }
     }
-    Ok(roots)
+
+    let root_id = input.root_id.as_ref().map(RootId::as_str);
+    let reasons_filter = if input.reasons.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&input.reasons)?)
+    };
+    // Agents pass "Heat (1995)/" as often as "Heat (1995)"; "" or "/" means no folder.
+    let under = input
+        .under
+        .as_ref()
+        .map(|under| under.as_str().trim_end_matches('/'))
+        .filter(|under| !under.is_empty());
+    // As settle reads a folder: not a sibling sharing its name's start.
+    let condition = "(?1 IS NULL OR root_id = ?1)
+        AND (?2 IS NULL OR reason IN (SELECT value FROM json_each(?2)))
+        AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')";
+    let total: u32 = connection.query_row(
+        &format!("SELECT count(*) FROM library_unmatched WHERE {condition}"),
+        (root_id, reasons_filter.as_deref(), under),
+        |row| row.get(0),
+    )?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT root_id, path, reason FROM library_unmatched WHERE {condition}
+         ORDER BY root_id, path LIMIT ?4 OFFSET ?5"
+    ))?;
+    let items = statement
+        .query_map(
+            (
+                root_id,
+                reasons_filter.as_deref(),
+                under,
+                input.limit.get(),
+                input.offset.get(),
+            ),
+            |row| {
+                Ok(RootUnmatched {
+                    root_id: RootId::new(row.get::<_, String>(0)?),
+                    path: LibraryPath::new(row.get::<_, String>(1)?),
+                    reason: reason_of(row, 2)?,
+                })
+            },
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(LibraryUnmatchedOutput {
+        page: Page::new(items, total, input.offset),
+        roots,
+        reasons,
+        waiting,
+    })
 }
 
 /// The walk's `missing` paths count as gone only if, under the store's lock, a live row
@@ -1518,11 +1614,18 @@ mod tests {
     }
 
     async fn listed(store: &Store) -> Vec<String> {
-        let roots = store.call(unmatched_by_root).await.unwrap();
-        roots
-            .get(&RootId::new("films"))
+        let input = LibraryUnmatchedInput {
+            root_id: Some(RootId::new("films")),
+            ..Default::default()
+        };
+        let listed = store
+            .call(move |connection| unmatched_page(connection, &input))
+            .await
+            .unwrap();
+        listed
+            .page
+            .items
             .into_iter()
-            .flatten()
             .map(|u| u.path.as_str().to_owned())
             .collect()
     }
@@ -1666,6 +1769,87 @@ mod tests {
                 "Home Videos/birthday.mp4",
             ],
             "a rescan replaces the Library's list"
+        );
+    }
+
+    #[tokio::test]
+    async fn library_unmatched_filters_pages_and_counts_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        store
+            .call(|connection| {
+                connection.execute_batch(
+                    "INSERT INTO library_unmatched (root_id, path, reason) VALUES
+                     ('films', 'Heat (1995)/sample.mkv', 'extra_video'),
+                     ('films', 'Heat (1995)/trailer.mkv', 'extra_video'),
+                     ('films', 'Heat (1995) Extended/x.mkv', 'extra_video'),
+                     ('films', 'Junk', 'no_video'),
+                     ('shows', 'Gone/s01e01.mkv', 'removed')",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let read = |input: LibraryUnmatchedInput| {
+            let store = store.clone();
+            async move {
+                store
+                    .call(move |connection| unmatched_page(connection, &input))
+                    .await
+                    .unwrap()
+            }
+        };
+        let paths = |listed: &LibraryUnmatchedOutput| -> Vec<String> {
+            let items = listed.page.items.iter();
+            items.map(|u| u.path.as_str().to_owned()).collect()
+        };
+
+        let under = read(LibraryUnmatchedInput {
+            root_id: Some(RootId::new("films")),
+            reasons: vec![Unmatchable::ExtraVideo],
+            under: Some(LibraryPath::new("Heat (1995)")),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(
+            paths(&under),
+            ["Heat (1995)/sample.mkv", "Heat (1995)/trailer.mkv"],
+            "a sibling sharing the folder's name is not inside it"
+        );
+        assert_eq!(
+            under.roots,
+            BTreeMap::from([(RootId::new("films"), 4), (RootId::new("shows"), 1)]),
+            "counts ignore the filters"
+        );
+        assert_eq!(under.reasons[&Unmatchable::ExtraVideo], 3);
+        assert_eq!(under.waiting, 4, "a removed Title's file waits on nobody");
+
+        let slashed = read(LibraryUnmatchedInput {
+            under: Some(LibraryPath::new("Heat (1995)/")),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(
+            paths(&slashed),
+            paths(&under),
+            "a trailing slash is the same folder"
+        );
+        let file = read(LibraryUnmatchedInput {
+            under: Some(LibraryPath::new("Junk")),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!(paths(&file), ["Junk"], "a path is inside itself");
+
+        let first = read(LibraryUnmatchedInput {
+            limit: Limit::try_from(2).unwrap(),
+            ..Default::default()
+        })
+        .await;
+        assert_eq!((first.page.total, first.page.next_offset), (5, Some(2)));
+        assert_eq!(
+            paths(&first),
+            ["Heat (1995) Extended/x.mkv", "Heat (1995)/sample.mkv"]
         );
     }
 
@@ -2694,10 +2878,10 @@ mod tests {
         let listed = LibraryUnmatched {
             store: store.clone(),
         }
-        .call(context(), NoInput {})
+        .call(context(), LibraryUnmatchedInput::default())
         .await
         .unwrap();
-        assert_eq!(listed.roots.get(&media).map(Vec::len).unwrap_or(0), 0);
+        assert_eq!(listed.roots.get(&media), None);
 
         let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
         let again = &again.roots[&media];

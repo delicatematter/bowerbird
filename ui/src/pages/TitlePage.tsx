@@ -469,27 +469,33 @@ function Unchecked({ files }: { files: MediaFile[] }) {
 
 /** Other videos the last scan found beside the film's file and left alone. */
 function ExtraVideos({ files }: { files: MediaFile[] }) {
+  // Each folder once: a film's pieces share theirs.
+  const folders = new Map<string, { root_id: string; under: string }>();
+  for (const file of files) {
+    const slash = file.path.lastIndexOf("/");
+    if (slash < 0) continue;
+    const under = file.path.slice(0, slash);
+    folders.set(`${file.root_id}/${under}`, { root_id: file.root_id, under });
+  }
   const loaded = useLoad(
-    "library_unmatched",
-    () => call<LibraryUnmatchedOutput>("library_unmatched"),
+    `library_unmatched:extra:${[...folders.keys()].join("|")}`,
+    () =>
+      Promise.all(
+        [...folders.values()].map((folder) =>
+          call<LibraryUnmatchedOutput>("library_unmatched", { ...folder, reasons: ["extra_video"], limit: 500 }),
+        ),
+      ),
     (change) => change.kind === "event" && change.event.name === "library_scanned",
   );
   if (loaded.status !== "ready") return null;
-  const skipped = files.flatMap((file) => {
-    const slash = file.path.lastIndexOf("/");
-    if (slash < 0) return [];
-    const folder = file.path.slice(0, slash + 1);
-    return (loaded.value.roots[file.root_id] ?? []).filter(
-      (unmatched) => unmatched.reason === "extra_video" && unmatched.path.startsWith(folder),
-    );
-  });
+  const skipped = loaded.value.flatMap((page) => page.items);
   if (skipped.length === 0) return null;
   return (
     <>
       <h3>Also in the folder, not used</h3>
       <ul className="files">
         {skipped.map((unmatched) => (
-          <li key={unmatched.path}>
+          <li key={`${unmatched.root_id}/${unmatched.path}`}>
             <code>{unmatched.path}</code>
             <span className="muted">{UNMATCHABLE_LABEL[unmatched.reason]}</span>
           </li>

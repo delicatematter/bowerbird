@@ -108,6 +108,12 @@
 **Because:** a first scan of thousands of videos answered over 1 MB, twice over MCP (#290); the lists it would page already exist elsewhere, and a scan cannot be re-run to fetch page two.
 **Revisit if:** an agent needs the adopted paths of one scan rather than the Titles.
 
+### library_unmatched counts everything whatever its filters
+**Chose:** each answer carries counts by Root and by reason across every row, and `waiting`, whatever `root_id`, `reasons` or `under` say.
+**Over:** counts of the filtered rows only.
+**Because:** the nav badge and the On disk page's filters read their numbers from one row (`limit: 1`) or the page they already load; a filtered count is `total`.
+**Revisit if:** a filter needs counts within another filter, as reasons within one Root.
+
 ### A Root's missing folder is created only if it never held a file
 **Chose:** at startup and on each probe, the worker creates a Root's missing folder when its parent exists and no media file was ever recorded in the Root; otherwise the probe fails and the scan refuses, each logged once until it changes.
 **Over:** always creating it; never creating it.

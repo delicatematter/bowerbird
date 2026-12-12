@@ -3,7 +3,7 @@ import { call, type OperationError } from "../api";
 import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad } from "../common";
 import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
-import { navigate, useLocation } from "../router";
+import { Link, navigate, useLocation } from "../router";
 import type {
   Kind,
   LibraryAdoptOutput,
@@ -18,7 +18,7 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_LABEL, hoursLabel, isShow, scanWords } from "../words";
+import { KIND_LABEL, UNMATCHABLE_LABEL, UNMATCHABLE_SHORT, hoursLabel, isShow, scanWords } from "../words";
 
 const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
@@ -37,13 +37,11 @@ const PICKS_PAGE = 20;
 export const unmatchedChanged = (change: LiveMessage) =>
   change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored"].includes(change.event.name);
 
-export function loadUnmatched() {
-  return call<LibraryUnmatchedOutput>("library_unmatched");
-}
+const FILES_PAGE = 50;
 
-/** A file whose Title was removed is there on purpose: nobody needs to say what it is. */
-export function unrecognised(output: LibraryUnmatchedOutput): number {
-  return Object.values(output.roots).reduce((n, files) => n + files.filter((f) => f.reason !== "removed").length, 0);
+/** The counts come whatever the filters, so one row is enough for them. */
+function loadUnmatchedCounts() {
+  return call<LibraryUnmatchedOutput>("library_unmatched", { limit: 1 });
 }
 
 // A match or a pick writes title_changed; a scan adds more to fill in.
@@ -65,11 +63,12 @@ export function loadNotFound(page: number, limit = PICKS_PAGE) {
 
 /** What waits on a person here: files not recognised, films or shows to pick for, and those not found. */
 export function useOnDiskWaiting(): { files: number; picks: number; notFound: number } {
-  const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
+  const unmatched = useLoad("library_unmatched:count", loadUnmatchedCounts, unmatchedChanged);
   const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
   const notFound = useLoad("match_attempt_list:not_found_count", () => loadNotFound(0, 1), picksChanged);
   return {
-    files: unmatched.status === "ready" ? unrecognised(unmatched.value) : 0,
+    // A file whose Title was removed is there on purpose: nobody needs to say what it is.
+    files: unmatched.status === "ready" ? unmatched.value.waiting : 0,
     picks: picks.status === "ready" ? picks.value.total : 0,
     notFound: notFound.status === "ready" ? notFound.value.total : 0,
   };
@@ -77,49 +76,121 @@ export function useOnDiskWaiting(): { files: number; picks: number; notFound: nu
 
 /** The places on disk: scanning them, what needs a pick or was not found, and what the last scans could not place. */
 export function OnDisk() {
-  const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
   const { files, picks, notFound } = useOnDiskWaiting();
   return (
     <section>
       <div className="page-head">
         <h1>On disk</h1>
-        {unmatched.status === "ready" && (
-          <span className="count">
-            {picks > 0 && `${picks} to pick · `}
-            {notFound > 0 && `${notFound} not found · `}
-            {files} not recognised
-          </span>
-        )}
+        <span className="count">
+          {picks > 0 && `${picks} to pick · `}
+          {notFound > 0 && `${notFound} not found · `}
+          {files} not recognised
+        </span>
       </div>
       <Scans />
       <Picks />
       <NotFound />
       <h2 className="section-title">Not recognised</h2>
-      {unmatched.status === "loading" && <Loading />}
-      {unmatched.status === "failed" && <ErrorBox error={unmatched.error} />}
-      {unmatched.status === "ready" &&
-        (Object.values(unmatched.value.roots).every((files) => files.length === 0) ? (
-          <Empty title="Every file was recognised">
-            Files the last scan could not place show here, so you can say what they are.
-          </Empty>
-        ) : (
-          Object.entries(unmatched.value.roots)
-            .filter(([, files]) => files.length > 0)
-            .map(([rootId, files]) => (
-              <div key={rootId} className="panel">
-                <div className="panel-head">
-                  <h2>{rootId}</h2>
-                  <span className="muted">{files.length} not recognised</span>
-                </div>
-                <ul className="disk-files">
-                  {files.map((file) => (
-                    <FileRow key={file.path} rootId={rootId} file={file} />
-                  ))}
-                </ul>
-              </div>
-            ))
-        ))}
+      <Unrecognised />
     </section>
+  );
+}
+
+/** What the last scans could not place, a page at a time, by place and reason. */
+function Unrecognised() {
+  const { query } = useLocation();
+  const root = query.get("root") ?? "";
+  const reason = (query.get("reason") ?? "") as Unmatchable | "";
+  const page = Math.max(0, Number(query.get("files") ?? 1) - 1) || 0;
+  const loaded = useLoad(
+    `library_unmatched:${root}:${reason}:${page}`,
+    () =>
+      call<LibraryUnmatchedOutput>("library_unmatched", {
+        root_id: root || undefined,
+        reasons: reason ? [reason] : [],
+        offset: page * FILES_PAGE,
+        limit: FILES_PAGE,
+      }),
+    unmatchedChanged,
+  );
+  // Ignoring or adopting the last row of a later page empties it: go to the page now last.
+  const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / FILES_PAGE) : 0;
+  useEffect(() => {
+    if (loaded.status === "ready" && page > 0 && page >= pages) filter("files", pages <= 1 ? "" : String(pages));
+  }, [loaded.status, page, pages]);
+  /** Another filter starts again at the first page. */
+  function filter(name: "root" | "reason" | "files", value: string) {
+    const next = new URLSearchParams(query);
+    if (name !== "files") next.delete("files");
+    if (value) next.set(name, value);
+    else next.delete(name);
+    const search = next.toString();
+    navigate(search ? `/disk?${search}` : "/disk");
+  }
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { items, total, roots, reasons } = loaded.value;
+  if (Object.keys(roots).length === 0) {
+    return (
+      <Empty title="Every file was recognised">
+        Files the last scan could not place show here, so you can say what they are.
+      </Empty>
+    );
+  }
+  const rootIds = Object.keys(roots);
+  // A filter whose rows are all gone keeps its option, or nothing on the page could clear it.
+  const places = [...new Set([...rootIds, ...(root ? [root] : [])])];
+  const counted = [
+    ...new Set([...(Object.keys(reasons) as Unmatchable[]).filter((r) => (reasons[r] ?? 0) > 0), ...(reason ? [reason] : [])]),
+  ];
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <div className="toolbar">
+          {(places.length > 1 || root) && (
+            <select aria-label="Place" value={root} onChange={(e) => filter("root", e.target.value)}>
+              <option value="">Every place</option>
+              {places.map((id) => (
+                <option key={id} value={id}>
+                  {id} ({roots[id] ?? 0})
+                </option>
+              ))}
+            </select>
+          )}
+          {(counted.length > 1 || reason) && (
+            <select aria-label="Reason" value={reason} onChange={(e) => filter("reason", e.target.value)}>
+              <option value="">Every reason</option>
+              {counted.map((r) => (
+                <option key={r} value={r}>
+                  {UNMATCHABLE_SHORT[r]} ({reasons[r] ?? 0})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        <span className="muted">{total} not recognised</span>
+      </div>
+      {items.length === 0 ? (
+        <p className="muted">
+          None here.{" "}
+          {(root || reason) && (
+            <Link to="/disk">Show every file</Link>
+          )}
+        </p>
+      ) : (
+        <ul className="disk-files">
+          {items.map((file) => (
+            <FileRow
+              key={`${file.root_id}/${file.path}`}
+              rootId={file.root_id}
+              file={file}
+              showRoot={rootIds.length > 1}
+            />
+          ))}
+        </ul>
+      )}
+      <Pager path="/disk" param="files" page={page} pages={pages} />
+    </div>
   );
 }
 
@@ -133,7 +204,11 @@ function Picks() {
   const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / PICKS_PAGE) : 0;
   useEffect(() => {
     if (loaded.status === "ready" && page > 0 && page >= pages) {
-      navigate(pages <= 1 ? "/disk" : `/disk?page=${pages}`);
+      const next = new URLSearchParams(query);
+      if (pages <= 1) next.delete("page");
+      else next.set("page", String(pages));
+      const search = next.toString();
+      navigate(search ? `/disk?${search}` : "/disk");
     }
   }, [loaded.status, page, pages]);
   if (loaded.status === "loading") return <Loading />;
@@ -451,7 +526,7 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
 }
 
 /** One file or folder the scan left alone, and what a person can say about it. */
-function FileRow({ rootId, file }: { rootId: string; file: Unmatched }) {
+function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; showRoot?: boolean }) {
   const [mode, setMode] = useState<"identify" | "ignore">();
   const ignore = useAction();
   const identifiable = IDENTIFIABLE.includes(file.reason);
@@ -460,7 +535,10 @@ function FileRow({ rootId, file }: { rootId: string; file: Unmatched }) {
       <div className="disk-file-head">
         <span>
           <code>{file.path}</code>
-          <span className="cell-note">{UNMATCHABLE_LABEL[file.reason]}</span>
+          <span className="cell-note">
+            {showRoot && `${rootId} · `}
+            {UNMATCHABLE_LABEL[file.reason]}
+          </span>
         </span>
         {mode === undefined && (
           <span className="disk-file-actions">

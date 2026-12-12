@@ -22,7 +22,7 @@ pub use episode_matcher::{EpisodeMatcher, KindMatcher};
 pub use film_matcher::{Clues, FilmMatcher, Identified, Unmatchable, is_sample, is_video};
 pub use library_scan::{
     FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
-    LibraryUnmatchedOutput, RootScan, Unmatched,
+    LibraryUnmatchedInput, LibraryUnmatchedOutput, RootScan, RootUnmatched, Unmatched,
 };
 pub use media_file::{Adopted, LibraryPath, MIGRATIONS, MediaFile, NewMediaFile};
 pub use operations::{

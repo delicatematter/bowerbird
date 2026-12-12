@@ -53,6 +53,7 @@ pub(crate) fn regex(pattern: &str) -> Regex {
 }
 
 text_enum! {
+    #[derive(PartialOrd, Ord)]
     pub enum Unmatchable ("unmatchable reason") {
         /// Neither the folder nor the file name gives a title.
         NoTitle = "no_title",

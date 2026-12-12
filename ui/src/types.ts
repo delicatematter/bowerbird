@@ -965,6 +965,13 @@ export type RootStatus = {
   storage: Storage;
 };
 
+/** An `Unmatched` with its Root, as library_unmatched lists it. */
+export type RootUnmatched = {
+  path: LibraryPath;
+  reason: Unmatchable;
+  root_id: string;
+};
+
 /** One Rule's verdict on one Release, with a reason a person can read later. */
 export type RuleDecision = {
   reason: string;
@@ -1611,8 +1618,17 @@ export type LibraryScanOutput = {
 };
 
 export type LibraryUnmatchedOutput = {
-  /** By Root; one never scanned is absent. */
-  roots: Record<string, Unmatched[]>;
+  items: RootUnmatched[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Every reason's count across Roots whatever the filters; one with none is absent. */
+  reasons: Record<string, number>;
+  /** Every Root's count whatever the filters; one with none is absent. */
+  roots: Record<string, number>;
+  /** Across every page. */
+  total: number;
+  /** Across Roots, those not `removed`: what waits on a person. */
+  waiting: number;
 };
 
 export type MatchAttemptListOutput = {
@@ -2306,7 +2322,18 @@ export type LibraryScanInput = {
   root_id?: string | null;
 };
 
-export type LibraryUnmatchedInput = Record<string, never>;
+export type LibraryUnmatchedInput = {
+  /** At most this many, 1 to 500. Default 100. */
+  limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
+  /** Only these reasons. Default: every reason. */
+  reasons?: Unmatchable[];
+  /** Only this Root's. */
+  root_id?: string | null;
+  /** Only this path and those inside it, as library_unmatched lists paths. */
+  under?: LibraryPath | null;
+};
 
 export type MatchAttemptListInput = {
   /** At most this many, 1 to 500. Default 100. */
