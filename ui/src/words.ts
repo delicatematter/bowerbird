@@ -6,6 +6,7 @@ import type {
   DownloadProgress,
   DownloadState,
   JobState,
+  JobSummary,
   Kind,
   LevelSummary,
   MediaFile,
@@ -48,6 +49,9 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
   skipped: "Not wanted",
 };
 
+/** "1 episode", "4 releases": every count says what it counts. */
+export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** "1 needs help", "3 need help": Parts in `needs_help`. */
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 
@@ -66,10 +70,9 @@ export const WANT_STATE_LABEL: Record<WantState, string> = {
   available: "In library",
 };
 
-/** A show's Parts by state, the same words in lower case: "23 in library · 2 downloading". */
+/** A show's Parts by state after the one in the Library, the same words in lower case. */
 const COUNTED: [keyof WantProgress, string][] = [
-  ["available", "in library"],
-  ["needs_help", "needs help"],
+  ["needs_help", ""],
   ["downloading", "downloading"],
   ["queued", "queued"],
   ["processing", "processing"],
@@ -79,10 +82,17 @@ const COUNTED: [keyof WantProgress, string][] = [
   ["unreleased", "not out yet"],
 ];
 
-export function countsWords(progress: WantProgress): string {
-  return COUNTED.filter(([field]) => progress[field] > 0)
-    .map(([field, word]) => `${progress[field]} ${word}`)
-    .join(" · ");
+/**
+ * "23 of 27 episodes in library · 4 not out yet", the same on every page. `parts` counts every
+ * episode wanted, out or not.
+ */
+export function countsWords(progress: Partial<WantProgress> & { parts: number; available: number }): string {
+  const rest = COUNTED.flatMap(([field, word]) => {
+    const n = progress[field] ?? 0;
+    if (n === 0) return [];
+    return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
+  });
+  return [`${progress.available} of ${countOf(progress.parts, "episode")} in library`, ...rest].join(" · ");
 }
 
 export function tone(state: PartState | WantState): string {
@@ -171,7 +181,8 @@ const UNITS: [number, string][] = [
 /** Decimal, as disks are sold: "65.8 GB" from 1 GB up, "658.2 MB" below. */
 export function sizeLabel(bytes: number, unitOf: number = bytes): string {
   const unit = UNITS.find(([scale]) => unitOf >= scale);
-  return unit ? `${(bytes / unit[0]).toFixed(1)} ${unit[1]}` : `${bytes} B`;
+  // A no-break space: a size never splits from its unit.
+  return unit ? `${(bytes / unit[0]).toFixed(1)}\u00a0${unit[1]}` : `${bytes}\u00a0B`;
 }
 
 export function fileLabel(file: MediaFile): string {
@@ -398,27 +409,25 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
   return (kind === "videos_beside" || kind === "parts_unlisted") && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
 }
 
-export const JOB_STATE_LABEL: Record<JobState, string> = {
-  running: "Working",
-  succeeded: "Done",
-  failed: "Failed",
+/** How a Job ended, in the Want state words (vocabulary.md, Job outcome words). */
+export const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
+  succeeded: WANT_STATE_LABEL.available,
   shadowed: "Shadow run",
   cancelled: "Cancelled",
 };
 
-export function jobTone(state: JobState): string {
-  switch (state) {
-    case "succeeded":
-      return "done";
-    case "running":
-      return "busy";
-    case "failed":
-      return "trouble";
-    case "shadowed":
-      return "wait";
-    default:
-      return "off";
+/** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */
+export function jobWord(job: JobSummary, queued: boolean): { word: string; tone: string } {
+  if (job.state === "running") {
+    if (queued) return { word: DOWNLOAD_STATE_LABEL.queued, tone: "wait" };
+    return { word: STAGE_LABEL[job.stage], tone: "busy" };
   }
+  if (job.state === "failed") {
+    const state = job.needs_help ? "needs_help" : "missing";
+    return { word: WANT_STATE_LABEL[state], tone: tone(state) };
+  }
+  if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded, tone: "done" };
+  return { word: JOB_STATE_LABEL[job.state], tone: job.state === "shadowed" ? "wait" : "off" };
 }
 
 /** A running Job's word: its Stage in the Want's words. Placing and announcing are processing to a person. */
@@ -473,20 +482,17 @@ export function stepWords(step: string, stage: Stage): string | null {
   return STEP_WORDS[step] ?? STAGE_LABEL[stage];
 }
 
-/** A Step whose reason is a whole sentence: no label before it. */
-export const SAYS_ITSELF = new Set(["placement script"]);
-
 const STEP_WORDS: Record<string, string> = {
   indexers: "Searching",
   profile: "Choosing",
   "media file": "Choosing",
   choose: "Choosing",
   "download client": "Download",
-  refuse: "Gave up",
+  refuse: "Refused",
   workspace: "Unpacking",
   verify: "Checked",
   matcher: "Recognised",
-  "placement script": "Where it goes",
+  "placement script": "Root",
   library: "Library",
   naming: "Named",
   guard: "Kept a file safe",
@@ -497,15 +503,15 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
-/** Why Releases were ruled out, said of a group: "3 Releases: meeting no level of the Profile". */
+/** Why Releases were ruled out, after their count: "3 fit no level"; the engine's `cause_words` says the same. */
 export const RULED_OUT_WORDS: Record<RuledOut, string> = {
   parts: "for other episodes",
-  refused: "given up on before",
+  refused: "refused before",
   rules: "turned down by a Rule",
-  no_level: "meeting no level of the Profile",
-  not_upgrade: "no better than the file already there",
-  rule_failed: "could not be judged",
-  one_missing: "for a season with one episode missing",
+  no_level: "fit no level",
+  not_upgrade: "no better than the file held",
+  rule_failed: "not judged",
+  one_missing: "season packs, 1 episode missing",
 };
 
 /** The fixed Rules every Release passes, by name; `cause_words` in the engine says the same. */
@@ -547,17 +553,6 @@ function leadWords(quality: Quality): string | undefined {
   return lead.length ? lead.join(" ") : undefined;
 }
 
-/** A group of Releases ruled out, after its count; the engine's `cause_words` says the same. */
-const MISS_WORDS: Record<RuledOut, string> = {
-  parts: "for other episodes",
-  refused: "given up on before",
-  rules: "turned down by a Rule",
-  no_level: "fit no level",
-  not_upgrade: "no better than the file held",
-  rule_failed: "not judged",
-  one_missing: "season packs, 1 episode missing",
-};
-
 /**
  * Why the last look took nothing, as the engine's `missed_words` writes it: "No release fits
  * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h".
@@ -573,7 +568,7 @@ export function missedWords(missed: Missed): string {
     words = causes
       .map((cause) => {
         const why = cause.ruled_out === "rules" && cause.rule ? RULE_WORDS[cause.rule] : undefined;
-        return `${cause.releases} ${why ?? MISS_WORDS[cause.ruled_out]}`;
+        return `${cause.releases} ${why ?? RULED_OUT_WORDS[cause.ruled_out]}`;
       })
       .join(", ");
   if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;

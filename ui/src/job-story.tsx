@@ -1,11 +1,26 @@
 // A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
-import type { RuledOut, StepDetail, StepResult } from "./types";
-import { DECIDED_BY_WORDS, RULE_WORDS, SAYS_ITSELF, RULED_OUT_WORDS, listWords, missedWords, sizeLabel, stepWords, timeLabel } from "./words";
+import { ChoosingTable } from "./choosing";
+import type { Collecting, RuledOut, StepDetail, StepResult } from "./types";
+import {
+  DECIDED_BY_WORDS,
+  RULE_WORDS,
+  RULED_OUT_WORDS,
+  WANT_STATE_LABEL,
+  countOf,
+  listWords,
+  missedWords,
+  sizeLabel,
+  stepWords,
+  timeLabel,
+} from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
-type Collecting = Extract<StepDetail, { name: "collecting" }>;
+type CollectingStep = Extract<StepDetail, { name: "collecting" }>;
+
+/** An open Job collecting, with its Want's Profile for the Level words. */
+export type Choosing = { collecting: Collecting; profileId: string };
 
 /** One Release however many Indexers offered it: Decide judges each sighting alike. */
 type Offered = { name: string; indexers: string[]; step: StepResult; judged: Judged };
@@ -16,7 +31,7 @@ type Attempt = { steps: StepResult[] };
 /** Past this many rows, Seen starts folded. */
 const SEEN_OPEN = 12;
 
-export function JobStory({ steps }: { steps: StepResult[] }) {
+export function JobStory({ steps, choosing }: { steps: StepResult[]; choosing?: Choosing }) {
   if (steps.length === 0) return <p className="muted story">No steps yet</p>;
   const attempts = split(steps);
   return (
@@ -24,7 +39,7 @@ export function JobStory({ steps }: { steps: StepResult[] }) {
       {attempts.map((attempt, index) => (
         <section key={index} className="attempt">
           {attempts.length > 1 && <h3>Try {index + 1}</h3>}
-          <AttemptStory steps={attempt.steps} />
+          <AttemptStory steps={attempt.steps} choosing={index === attempts.length - 1 ? choosing : undefined} />
         </section>
       ))}
     </div>
@@ -46,11 +61,11 @@ function split(steps: StepResult[]): Attempt[] {
   return attempts;
 }
 
-function AttemptStory({ steps }: { steps: StepResult[] }) {
+function AttemptStory({ steps, choosing }: { steps: StepResult[]; choosing?: Choosing }) {
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
-  const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as Collecting | undefined;
+  const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as CollectingStep | undefined;
   const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
@@ -64,7 +79,7 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
         <>
           <h4>Ruled out</h4>
           <div className="table-scroll">
-            <table className="data">
+            <table className="data stack">
               <thead>
                 <tr>
                   <th>Release</th>
@@ -74,10 +89,10 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
               <tbody>
                 {ruledOut.map((o) => (
                   <tr key={o.name}>
-                    <td>
+                    <td data-label="Release">
                       <code className="release">{o.name}</code>
                     </td>
-                    <td>{whyWords(o)}</td>
+                    <td data-label="Why">{whyWords(o)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -85,28 +100,47 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
           </div>
         </>
       )}
-      {collecting && (
+      {choosing ? (
         <>
-          <h4>Choosing</h4>
-          <dl className="fields">
-            <dt>Releases</dt>
-            <dd>{collecting.releases}</dd>
-            <dt>Best</dt>
-            <dd>
-              <code className="release">{collecting.best}</code>
-            </dd>
-            <dt>Level</dt>
-            <dd>{collecting.level_name}</dd>
-            <dt>Chooses</dt>
-            <dd>{timeLabel(collecting.choose_at)}</dd>
-          </dl>
+          <h4>
+            Choosing <span className="muted">{timeLabel(choosing.collecting.choose_at)}</span>
+          </h4>
+          <ChoosingTable collecting={choosing.collecting} profileId={choosing.profileId} />
         </>
+      ) : (
+        collecting && (
+          <>
+            <h4>Choosing</h4>
+            <table className="data stack">
+              <thead>
+                <tr>
+                  <th>Best</th>
+                  <th>Level</th>
+                  <th>Releases</th>
+                  <th>Chooses</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-label="Best">
+                    <code className="release">{collecting.best}</code>
+                  </td>
+                  <td data-label="Level">{collecting.level_name}</td>
+                  <td data-label="Releases" className="num">
+                    {collecting.releases}
+                  </td>
+                  <td data-label="Chooses">{timeLabel(collecting.choose_at)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </>
+        )
       )}
       {picked && chosen && (
         <>
           <h4>Picked</h4>
           <div className="table-scroll">
-            <table className="data">
+            <table className="data stack">
               <thead>
                 <tr>
                   <th>Release</th>
@@ -119,17 +153,17 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
               </thead>
               <tbody>
                 <tr>
-                  <td>
+                  <td data-label="Release">
                     <code className="release">{picked.name}</code>
                   </td>
-                  <td className="num">{sizeWords(picked.judged)}</td>
-                  <td className="num">{perHourWords(picked.judged)}</td>
-                  <td>
-                    {chosen.level} of {chosen.levels}
+                  <td data-label="Size" className="num">{sizeWords(picked.judged)}</td>
+                  <td data-label="GB/h" className="num">{perHourWords(picked.judged)}</td>
+                  <td data-label="Level">
+                    level {chosen.level} of {chosen.levels}
                     {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
                   </td>
-                  <td className="num">{picked.judged.seeders ?? "–"}</td>
-                  <td>{wonWords(chosen)}</td>
+                  <td data-label="Seeders" className="num">{picked.judged.seeders ?? "–"}</td>
+                  <td data-label="Won on">{wonWords(chosen)}</td>
                 </tr>
               </tbody>
             </table>
@@ -141,11 +175,11 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
   );
 }
 
-/** "only acceptable", or "closer to target, of 4". */
+/** "only acceptable", or "closer to target of 4 releases". */
 function wonWords(chosen: Chosen): string {
   if (chosen.decided_by === "only") return "only acceptable";
   const largest = chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size");
-  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]}, of ${chosen.acceptable}`;
+  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]} of ${countOf(chosen.acceptable, "release")}`;
 }
 
 /** The whole Release: the size per Part times the Parts it holds. */
@@ -174,7 +208,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   const failed = searched.filter(({ step }) => step.outcome !== "ok");
   const table = (
     <div className="table-scroll">
-      <table className="data">
+      <table className="data stack">
         <thead>
           <tr>
             <th>Release</th>
@@ -188,14 +222,14 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
         <tbody>
           {offered.map((o) => (
             <tr key={o.name} className={o === picked ? "picked" : o.step.outcome !== "accepted" ? "off" : undefined}>
-              <td>
+              <td data-label="Release">
                 <code className="release">{o.name}</code>
               </td>
-              <td className="num">{sizeWords(o.judged)}</td>
-              <td className="num">{perHourWords(o.judged)}</td>
-              <td>{levelWords(o.judged)}</td>
-              <td className="num">{o.judged.seeders ?? "–"}</td>
-              <td>{o.indexers.join(", ")}</td>
+              <td data-label="Size" className="num">{sizeWords(o.judged)}</td>
+              <td data-label="GB/h" className="num">{perHourWords(o.judged)}</td>
+              <td data-label="Level">{levelWords(o.judged)}</td>
+              <td data-label="Seeders" className="num">{o.judged.seeders ?? "–"}</td>
+              <td data-label="Indexer">{o.indexers.join(", ")}</td>
             </tr>
           ))}
         </tbody>
@@ -205,7 +239,7 @@ function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered
   return (
     <>
       <h4>
-        Seen <span className="muted">{total}{feed && " · feed"}</span>
+        Seen <span className="muted">{countOf(total, "release")}{feed && " · feed"}</span>
       </h4>
       {failed.map(({ step, detail }) => (
         <p key={detail.indexer_ids.join()} className="trouble">
@@ -229,14 +263,14 @@ function Steps({ steps }: { steps: StepResult[] }) {
     <>
       <h4>Steps</h4>
       <div className="table-scroll">
-        <table className="data story-steps">
+        <table className="data story-steps stack">
           <tbody>
             {steps.map((step, index) => {
               const words = stepWords(step.step, step.stage);
               if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
               return (
                 <tr key={index} className={`step-${step.outcome}`}>
-                  <td className="step-word">{step.detail?.name === "missed" ? "Took nothing" : SAYS_ITSELF.has(step.step) ? "" : words}</td>
+                  <td className="step-word">{step.detail?.name === "missed" ? WANT_STATE_LABEL.missing : words}</td>
                   <td>
                     <Outcome step={step} />
                   </td>

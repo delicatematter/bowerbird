@@ -2682,8 +2682,8 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
     let films = [
         ("Gladiator", 2000, "STALL", "stalled: no data for "),
         ("Pulp Fiction", 1994, "NOSEEDS", "stalled: no progress for "),
-        ("Inception", 2010, "ERROR", "state \"error\""),
-        ("Interstellar", 2014, "SAMPLE", "far below"),
+        ("Inception", 2010, "ERROR", "qBittorrent error"),
+        ("Interstellar", 2014, "SAMPLE", " GB of "),
         ("Whiplash", 2014, "REJECT", "did not add"),
     ];
     let mut wants = Vec::new();

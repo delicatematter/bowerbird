@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
@@ -40,7 +40,7 @@ async fn search(
         _ => catalogue.search_shows(term, None),
     };
     if !found.is_empty() {
-        let host = host(&headers);
+        let host = crate::poster::poster_host(&headers);
         let shows: Vec<Value> = found.iter().map(|show| summary(show, &host)).collect();
         return Json(json!(shows)).into_response();
     }
@@ -59,7 +59,7 @@ async fn show(
         .iter()
         .find(|show| show.tvdb_id.to_string() == id)
     {
-        let mut body = summary(show, &host(&headers));
+        let mut body = summary(show, &crate::poster::poster_host(&headers));
         if let Value::Object(fields) = &mut body {
             fields.insert("episodes".into(), episodes(show));
         }
@@ -84,15 +84,6 @@ fn by(catalogue: &Catalogue, matches: impl Fn(&Show) -> bool) -> Vec<&Show> {
         .iter()
         .filter(|show| matches(show))
         .collect()
-}
-
-/// The address the caller used, so a poster points back at this server.
-fn host(headers: &HeaderMap) -> String {
-    headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("localhost")
-        .to_owned()
 }
 
 fn summary(show: &Show, host: &str) -> Value {

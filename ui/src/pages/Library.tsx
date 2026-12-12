@@ -21,7 +21,7 @@ import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } 
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
+import { PART_STATE_LABEL, countOf, countsWords, downloadsLabel, helpLabel } from "../words";
 
 const PAGE = 60;
 
@@ -205,7 +205,7 @@ export function Library() {
         <h1>Library</h1>
         {total !== undefined && (
           <span className="count">
-            {total} {total === 1 ? "title" : "titles"}
+            {countOf(total, "title")}
           </span>
         )}
       </div>
@@ -247,16 +247,16 @@ export function Library() {
             </option>
           ))}
         </select>
-        {filtered && (
+        {filtered && total !== 0 && (
           <button type="button" className="link clear-filters" onClick={clear}>
-            Clear
+            Clear filters
           </button>
         )}
       </div>
       {error && <ErrorBox error={error} />}
       {noRoot && (
         <p className="no-root">
-          No media path. <Link to={ONBOARDING_PATH}>Add one</Link>
+          No media path · <Link to={ONBOARDING_PATH}>Add one</Link>
         </p>
       )}
       {!error && !noRoot && total === 0 && !loading && (
@@ -410,12 +410,10 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   }
   return (
     <>
-      {out > 0 && (
-        <span className="card-state">
-          {available} of {out} in library
-          {downloading && ` · ${downloading}`}
-        </span>
-      )}
+      <span className="card-state">
+        {countsWords({ parts: out + unreleased, available })}
+        {downloading && ` · ${downloading}`}
+      </span>
       {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}
       {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
     </>

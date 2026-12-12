@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ async fn search(
     let year: Option<i16> = params.get("year").and_then(|year| year.parse().ok());
     let found = catalogue.search_films(query, year);
     if !found.is_empty() {
-        let host = host(&headers);
+        let host = crate::poster::poster_host(&headers);
         let films: Vec<Value> = found.iter().map(|film| body(film, &host)).collect();
         return Json(json!(films)).into_response();
     }
@@ -56,7 +56,7 @@ async fn movie(
     Path(id): Path<String>,
 ) -> Response {
     if let Some(film) = id.parse().ok().and_then(|id| catalogue.film(id)) {
-        return Json(body(film, &host(&headers))).into_response();
+        return Json(body(film, &crate::poster::poster_host(&headers))).into_response();
     }
     let digits = !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
     digits
@@ -70,7 +70,7 @@ async fn by_imdb(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let host = host(&headers);
+    let host = crate::poster::poster_host(&headers);
     let found: Vec<Value> = catalogue
         .films
         .iter()
@@ -82,14 +82,6 @@ async fn by_imdb(
     }
     recorded_metadata::get(Service::Radarr, &format!("movie_imdb_{}.json", slug(&id)))
         .unwrap_or_else(|| Json(json!([])).into_response())
-}
-
-fn host(headers: &HeaderMap) -> String {
-    headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("localhost")
-        .to_owned()
 }
 
 fn body(film: &Film, host: &str) -> Value {

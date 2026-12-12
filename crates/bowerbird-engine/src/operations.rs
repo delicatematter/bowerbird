@@ -408,6 +408,8 @@ pub struct JobSummary {
     pub part_numbers: Vec<PartNumber>,
     /// Its Refusals, oldest first.
     pub refusals: Vec<job::JobRefusal>,
+    /// It left a Part `needs_help`: a failed Job reads Needs help, else Missing.
+    pub needs_help: bool,
 }
 
 fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
@@ -423,11 +425,13 @@ fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>,
             }
         };
         let refusals = job::refusals(connection, &job.id)?;
+        let needs_help = job::left_needs_help(connection, &job.id)?;
         summaries.push(JobSummary {
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,
             title,
             refusals,
+            needs_help,
         });
     }
     Ok(summaries)

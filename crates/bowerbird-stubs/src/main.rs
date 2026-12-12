@@ -46,6 +46,10 @@ struct Args {
         default_value_t = 600.0
     )]
     download_max_seconds: f64,
+    /// The host and port posters in Skyhook's and Radarr's answers point at; by default
+    /// the address Bowerbird called.
+    #[arg(long, env = "BOWERBIRD_STUBS_POSTER_HOST")]
+    poster_host: Option<String>,
     /// How often the Torznab stub's Feed gains a Release.
     #[arg(long, env = "BOWERBIRD_STUBS_FEED_SECONDS", default_value_t = 20.0)]
     feed_seconds: f64,
@@ -120,6 +124,9 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     if let Some(clock) = args.clock {
         bowerbird_core::date::set_playground_clock(clock);
+    }
+    if let Some(host) = args.poster_host.clone() {
+        bowerbird_stubs::set_poster_host(host);
     }
     let generated = args.generated();
     if let Some(Command::Library { films, shows }) = &args.command {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
 import type { DownloadProgress, JobListOutput, Want, WantListOutput } from "../types";
-import { isShow } from "../words";
+import { countsWords, isShow } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -89,7 +89,7 @@ export function Wants() {
             <SearchLink>Search</SearchLink>
           </Empty>
         ) : (
-          <table className="list wants">
+          <table className="list wants stack">
             <thead>
               <tr>
                 <th>Name</th>
@@ -118,8 +118,11 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
   return (
     <tr>
       <td className="name">
-        <Link to={`/wants/${want.id}`}>{title.name}</Link>
-        {title.year != null && <span className="muted"> ({title.year})</span>} <KindTag kind={title.kind} />
+        <Link to={`/wants/${want.id}`}>{title.name}</Link>{" "}
+        <span className="name-year">
+          {title.year != null && <span className="muted">({title.year}) </span>}
+          <KindTag kind={title.kind} />
+        </span>
       </td>
       <td className="state" data-label="State">
         <WantPill state={want.state} />
@@ -129,9 +132,7 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
           <DownloadBar key={download.client_download_id} download={download} compact />
         ))}
         {isShow(title.kind) && want.matched && progress.parts > 0 && (
-          <span className="cell-note">
-            {progress.available} of {progress.parts} in library
-          </span>
+          <span className="cell-note">{countsWords({ parts: progress.parts, available: progress.available })}</span>
         )}
       </td>
       <td className="profile" data-label="Profile">

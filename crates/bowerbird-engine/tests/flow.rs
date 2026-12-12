@@ -640,12 +640,67 @@ async fn a_failed_processor_needs_help() {
     assert_eq!(h.want(want_id).await.unwrap().progress.needs_help, 1);
     let (job, steps) = h.job(&jobs[0]).await;
     assert_eq!(job.state, JobState::Failed);
-    let last = steps.last().unwrap();
+    let [.., last, help] = steps.as_slice() else {
+        panic!("{steps:?}")
+    };
+    assert_eq!(help.step, "needs help");
     assert_eq!(last.step, "processor unpack");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
     let workspace = h._dir.path().join("workspaces").join(job.id.to_string());
     let left: Option<()> = std::fs::metadata(&workspace).ok().map(|_| ());
     assert!(left.is_none(), "the Workspace was left behind");
+}
+
+/// `job_list`'s `needs_help` holds for every way a Job leaves a Part `needs_help`, not
+/// only a Refusal, so the Job and its Want read the same word.
+#[tokio::test]
+async fn a_job_whose_placing_failed_reads_needs_help() {
+    let h = harness(false, false);
+    let want_id = h.matched_want().await;
+    // A Root not on disk: the Guard places nothing in it.
+    let engine = Engine::new(
+        EngineSettings {
+            shadow: false,
+            workspace_dir: h._dir.path().join("workspaces"),
+            place_unchecked: true,
+            ..EngineSettings::default()
+        },
+        DownloadSettings::default(),
+        WantSettings::default(),
+        IndexerSettings::default(),
+        h.store.clone(),
+        h.bus.clone(),
+        Plugins {
+            metadata_source: metadata_source(),
+            indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
+            profiles: profiles(),
+            download_client: Some(h.client.clone()),
+            processors: Vec::new(),
+            matcher: Arc::new(FakeMatcher),
+            container_reader: Arc::new(FakeContainerReader),
+            placer: h.placer.clone(),
+        },
+        placement("films", h._dir.path().join("not-mounted")),
+    );
+    let jobs = engine.search(want_id.clone()).await.unwrap();
+    engine.tick().await.unwrap();
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    engine.tick().await.unwrap();
+
+    assert_eq!(h.part_state(want_id).await, PartState::NeedsHelp);
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::Local,
+    };
+    let listed = registry
+        .call(context, "job_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    let job = &listed["items"][0];
+    assert_eq!(job["id"], jobs[0].id.as_str(), "{listed}");
+    assert_eq!(job["state"], "failed", "{job}");
+    assert_eq!(job["needs_help"], true, "{job}");
 }
 
 #[tokio::test]

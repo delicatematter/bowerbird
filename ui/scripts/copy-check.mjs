@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fails on any string in ui/src over --max words (default 12) that copy-allow.json does not
 // list with a reason (#369): on a page, a string that long is a sentence explaining something.
+// A shorter one fails too when it reads as an explanation (#409, `explains` below).
 // `--max 5 --list` prints every string of six words or more: the copy inventory.
 // A JSX run counts each `{…}` or child element as one word, so a sentence split by a <code>
 // is still one sentence. A word is a token with a letter or digit.
@@ -32,6 +33,50 @@ for (const entry of allowed) {
 const squash = (text) => text.replace(/\s+/g, " ").trim();
 const count = (text) => text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 
+// Signs of prose rather than a label, a value or an action. Labels never end in a full stop,
+// never join clauses, and rarely carry a finite verb; each sign below is one an explanation
+// removed from the pages had.
+const CONNECTOR = /\b(because|so that|when|until|unless|either way|otherwise|instead)\b|: the\b|\w \bwhich\b/i;
+const VERB = /\b(is|are|was|were|gives|goes|joins?|means|lets|said|says|will|would|should|could|cannot)\b/i;
+const ASIDE = /\((?:\s*[\p{L}']+[\s,]+){2,}[\p{L}']+[^)]*\)/u;
+
+/** Why `text` reads as an explanation, or null. Three words or more: "No tags." is a value. */
+function explains(text) {
+  if (count(text) < 3) return null;
+  if (/[^.]\.$/.test(text)) return "a full stop";
+  if (CONNECTOR.test(text)) return "a joining word";
+  if (ASIDE.test(text)) return "an aside in brackets";
+  if (VERB.test(text)) return "a verb";
+  return null;
+}
+
+// The sentences #409 took off the pages fail; labels in the same style pass. Run each time,
+// so a change to the rule that lets one back in fails here first.
+const EXPLAINS = [
+  "New episodes join when they are announced",
+  "(a ticked season takes its new episodes either way)",
+  "Want it again, or remove it.",
+  "qBittorrent stopped it in state \"error\" and gives the cause only in its own log",
+  "qBittorrent: stalled, no peers are sending",
+  "0.7 GB, far below the 65.8 GB the Release said",
+  "Goes to media (the default: the Placement script named no Root)",
+  "its files are already there",
+  "Saving changes no episodes.",
+];
+const LABELS = [
+  "New episodes",
+  "23 of 27 episodes in library · 4 not out yet",
+  "stalled · qBittorrent stalledDL",
+  "0.7 GB of 65.8 GB",
+  "media · /library/media · default, Placement script named none",
+  "Show more (3 left)",
+  "Which one?",
+  "Cancel want, keep files",
+  "largest of 4 releases",
+];
+for (const text of EXPLAINS) if (!explains(text)) throw new Error(`copy-check rule misses: ${text}`);
+for (const text of LABELS) if (explains(text)) throw new Error(`copy-check rule flags a label (${explains(text)}): ${text}`);
+
 function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -60,6 +105,10 @@ function strings(file, code) {
       case "TSTypeAnnotation":
       case "TSTypeParameterInstantiation":
         return;
+      case "JSXAttribute":
+        // A class list or style is never read.
+        if (node.name?.name === "className" || node.name?.name === "style") return;
+        break;
       case "Literal":
         if (typeof node.value === "string") add(node.value, node.start);
         return;
@@ -111,7 +160,9 @@ for (const path of files(src).sort()) {
   const code = readFileSync(path, "utf8");
   const file = relative(ui, path);
   for (const { text, words, start } of strings(path, code)) {
-    if (words <= MAX) continue;
+    const why = words > MAX ? `${words} words` : explains(text);
+    if (!why && !opts.list) continue;
+    if (opts.list && words <= MAX) continue;
     const where = `${file}:${lineOf(code, start)}`;
     if (opts.list) {
       console.log(`${where}\t${words}\t${text}`);
@@ -123,7 +174,7 @@ for (const path of files(src).sort()) {
       continue;
     }
     failed++;
-    console.error(`${where}: ${words} words: ${text}`);
+    console.error(`${where}: ${why}: ${text}`);
   }
 }
 if (opts.list) process.exit(0);
@@ -140,4 +191,4 @@ if (failed > 0) {
   );
   process.exit(1);
 }
-console.log(`copy-check: no string over ${MAX} words outside copy-allow.json (${allowed.length} allowed)`);
+console.log(`copy-check: no string over ${MAX} words or explaining outside copy-allow.json (${allowed.length} allowed)`);

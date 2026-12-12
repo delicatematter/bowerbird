@@ -303,7 +303,7 @@ pub(crate) fn releases_words(n: usize) -> String {
 fn cause_words(ruled_out: RuledOut, rule: Option<&str>) -> &'static str {
     match ruled_out {
         RuledOut::Parts => "for other episodes",
-        RuledOut::Refused => "given up on before",
+        RuledOut::Refused => "refused before",
         RuledOut::NoLevel => "fit no level",
         RuledOut::NotUpgrade => "no better than the file held",
         RuledOut::RuleFailed => "not judged",
@@ -378,7 +378,7 @@ fn judge(
         refused.iter().find(|refused| refused.is(&release.name))
     });
     if let Some(refusal) = refusal {
-        let reason = format!("given up on before: {}", refusal.reason);
+        let reason = format!("refused before: {}", refusal.reason);
         return refused(release, reason, RuledOut::Refused, held, quality, measured);
     }
     let fit = profile.fit(&quality, measured);
@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(best, Some(2), "{judged:?}");
         assert_eq!(
             judged[1].reason,
-            "given up on before: stalled: no data for 20 minutes"
+            "refused before: stalled: no data for 20 minutes"
         );
         let (_, best) = run_film(&profile, &HashMap::new(), &refused(&names[1..]), releases());
         assert_eq!(best, Some(0), "the 720p is all that is left");

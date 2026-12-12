@@ -2,6 +2,30 @@
 //! the name, so the playground shows images with no binary assets in the repository.
 
 use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+use axum::http::{HeaderMap, header};
+
+static HOST: OnceLock<String> = OnceLock::new();
+
+/// The host and port the browser reaches posters at, when it is not the one Bowerbird
+/// called: in Docker with a moved `TMDB_PORT`, Bowerbird calls the container's port.
+pub fn set_poster_host(host: String) {
+    let _ = HOST.set(host);
+}
+
+/// Where a poster URL in Skyhook's and Radarr's answers points: the set host, else the
+/// address the caller used.
+pub(crate) fn poster_host(headers: &HeaderMap) -> String {
+    if let Some(host) = HOST.get() {
+        return host.clone();
+    }
+    headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("localhost")
+        .to_owned()
+}
 
 /// 2:3, as TMDB's posters are.
 pub fn svg(name: &str, year: i16) -> String {

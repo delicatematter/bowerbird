@@ -41,6 +41,8 @@
 **Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. A drawn SVG needs no binary asset in the repository. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
+Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. The playground's Stubs answer with their own address, so in Docker with a moved `TMDB_PORT` they need `BOWERBIRD_STUBS_POSTER_HOST`, as `tmdb.image_url` does; `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
+
 ### Words on pages
 
 The project (#369): pages read like a control panel, not a narrator. A page shows names, states, numbers, times and actions.
@@ -53,7 +55,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 - A field may carry a hint of at most eight words when its name alone is ambiguous.
 - Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
 
-`ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. `--max 5 --list` prints the copy inventory. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
+`ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. It also fails on a string of three words or more that reads as prose (a full stop, a joining word, an aside, a verb from a short list): short sentences slipped past the length limit, and narration is mostly short. `--max 5 --list` prints the copy inventory. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
 
 ### Settings subpages edit through Fields and one Draft
 **Chose:** `ui/src/fields.tsx` draws an input per Field shape, labelled with its YAML key; a nested key sits under its group as YAML nests it. Every edit on a subpage waits in one Draft, marked in `--changed` with a dot, until Save (top right and bottom, only while something changed) sends one `settings_save`. Errors show beside their keys and the rest stays as typed. A link away asks once; a reload asks through the browser. Config items and sections fold, open when a kind has one item or a page five sections or fewer. Scripts' source text stays a plain text area.

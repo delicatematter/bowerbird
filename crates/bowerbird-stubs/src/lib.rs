@@ -30,6 +30,7 @@ pub use catalogue::OUT_TODAY;
 pub use generated_catalogue::{GeneratedCatalogue, Trouble, Troubled};
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
 pub use library_tree::{LibraryTree, write_library_tree};
+pub use poster::set_poster_host;
 pub use qbittorrent::QbittorrentStubSettings;
 pub use sites::{SITE_API_KEY, SITE_PASSKEY, SiteFault};
 pub use stubs::{BindError, REQUESTS_PATH, StubSettings, Stubs, today};

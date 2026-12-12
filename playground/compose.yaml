@@ -19,6 +19,8 @@ services:
       BOWERBIRD_STUBS_DOWNLOAD_MAX_SECONDS: ${DOWNLOAD_MAX_SECONDS:-600}
       # The files Radarr and Sonarr report, in the media Root, for the import.
       BOWERBIRD_STUBS_ARR_FILES: /tmp/bowerbird-playground/library/media
+      # Skyhook's and Radarr's posters: the host port, which TMDB_PORT may move.
+      BOWERBIRD_STUBS_POSTER_HOST: 127.0.0.1:${TMDB_PORT:-7980}
     # Bowerbird shares this network namespace, so its ports are published here too.
     ports:
       - "127.0.0.1:${BOWERBIRD_PORT:-7979}:7979"

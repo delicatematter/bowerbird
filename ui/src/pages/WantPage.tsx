@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { call, type OperationError } from "../api";
+import { MAX_PAGE, call, type OperationError } from "../api";
+import { ChoosingTable } from "../choosing";
 import { WantActions } from "../actions";
 import {
   Ago,
@@ -14,7 +15,6 @@ import {
   announceChange,
   toOperationError,
   useAction,
-  useChoices,
   useLoad,
 } from "../common";
 import { named, useNow } from "../live";
@@ -24,8 +24,8 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
+  EventListOutput,
   Part,
-  ProfileSummary,
   Refusal,
   RefusalClearOutput,
   RefusalListOutput,
@@ -41,18 +41,17 @@ import type {
   WouldTake,
 } from "../types";
 import {
+  WANT_STATE_LABEL,
+  countOf,
   countsWords,
   dateLabel,
   episodeCode,
   episodesLabel,
   isShow,
-  levelWords,
   missedWords,
   partNumbers,
-  qualityLead,
   scopeLabel,
   shortTimeLabel,
-  sizeLabel,
   timeLabel,
 } from "../words";
 import { touchesTitle } from "./TitlePage";
@@ -81,13 +80,7 @@ export function WantPage({ wantId }: { wantId: string }) {
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
-    if (loaded.error.kind === "not_found") {
-      return (
-        <Empty title="No longer wanted">
-          <Link to="/">Library</Link>
-        </Empty>
-      );
-    }
+    if (loaded.error.kind === "not_found") return <WantEnded wantId={wantId} />;
     return <ErrorBox error={loaded.error} />;
   }
   const { want, shadow, title: got, warnings } = loaded.value;
@@ -112,15 +105,9 @@ export function WantPage({ wantId }: { wantId: string }) {
           <h1>{title.name}</h1>
           <p className="card-meta">
             {title.year ?? "Year unknown"} · <KindTag kind={title.kind} />
-            {got.media_files.length > 0 && (
-              <>
-                {" · "}
-                <Link to={`/titles/${title.id}`}>In library</Link>
-              </>
-            )}
           </p>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
-          <Facts want={want} />
+          <Facts want={want} files={got.media_files.length} />
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
             {want.matched && parts.some((part) => part.state === "missing") && (
@@ -177,7 +164,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 
       {got.downloads.length > 0 && (
         <section className="panel">
-          <h2>Downloading</h2>
+          <h2>{got.downloads.every((download) => download.state === "queued") ? WANT_STATE_LABEL.queued : WANT_STATE_LABEL.downloading}</h2>
           <ul className="shared">
             {got.downloads.map((download) => (
               <li key={download.client_download_id}>
@@ -203,7 +190,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 }
 
 /** State, Profile and times, as a small grid. */
-function Facts({ want }: { want: Want }) {
+function Facts({ want, files }: { want: Want; files: number }) {
   const now = useNow();
   const choosing = want.collecting[0];
   return (
@@ -211,8 +198,21 @@ function Facts({ want }: { want: Want }) {
       <dt>State</dt>
       <dd>
         <WantPill state={want.state} />
-        {isShow(want.title.kind) && want.matched && <span className="muted"> {countsWords(want.progress)}</span>}
       </dd>
+      {isShow(want.title.kind) && want.matched && (
+        <>
+          <dt>Episodes</dt>
+          <dd>{countsWords(want.progress)}</dd>
+        </>
+      )}
+      {files > 0 && (
+        <>
+          <dt>Files</dt>
+          <dd>
+            <Link to={`/titles/${want.title.id}`}>{countOf(files, "file")}</Link>
+          </dd>
+        </>
+      )}
       <dt>Profile</dt>
       <dd>
         <ProfileSetting
@@ -245,51 +245,52 @@ function Facts({ want }: { want: Want }) {
   );
 }
 
-/** The Releases a collecting Job has seen, ranked as it ranks them, the best marked. */
 function Choosing({ collecting, profileId }: { collecting: Collecting; profileId: string }) {
-  const choices = useChoices();
-  const profile: ProfileSummary | undefined =
-    choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;
-  const level = (n: number) => {
-    const found = profile?.levels[n - 1];
-    return found ? levelWords(found) : `level ${n}`;
-  };
   return (
     <section className="panel">
       <h2>Choosing</h2>
-      <table className="list releases">
-        <thead>
-          <tr>
-            <th>Release</th>
-            <th>Quality</th>
-            <th>Size</th>
-            <th>GB/h</th>
-            <th>Level</th>
-            <th>Published</th>
-            <th>Indexer</th>
-          </tr>
-        </thead>
-        <tbody>
-          {collecting.collected.map((seen, at) => (
-            <tr key={seen.name}>
-              <td className="release-name" data-label="Release">
-                <code className="release">{seen.name}</code>
-                {at === 0 && <span className="pill pill-done best">Best</span>}
-              </td>
-              <td data-label="Quality">{seen.quality ? qualityLead(seen.quality) : ""}</td>
-              <td data-label="Size">{seen.quality?.size != null ? sizeLabel(seen.quality.size) : ""}</td>
-              <td data-label="GB/h">{seen.bytes_per_hour != null ? (seen.bytes_per_hour / 1e9).toFixed(1) : ""}</td>
-              <td data-label="Level">
-                {level(seen.level)}
-                {seen.on_target && ", on target"}
-              </td>
-              <td data-label="Published">{timeLabel(seen.published_at)}</td>
-              <td data-label="Indexer">{seen.indexers.join(", ")}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ChoosingTable collecting={collecting} profileId={profileId} />
     </section>
+  );
+}
+
+/**
+ * A Want gone from its address: fulfilled or cancelled, read from its Event, and its Title.
+ * Older than the last 500 of either, it reads as gone.
+ */
+function WantEnded({ wantId }: { wantId: string }) {
+  const ended = useLoad(
+    `want_ended:${wantId}`,
+    async () => {
+      for (const name of ["want_fulfilled", "want_cancelled"] as const) {
+        const { items } = await call<EventListOutput>("event_list", { name, limit: MAX_PAGE });
+        for (const event of items) {
+          if ((event.name === "want_fulfilled" || event.name === "want_cancelled") && event.want.id === wantId) {
+            return { fulfilled: event.name === "want_fulfilled", title: event.want.title };
+          }
+        }
+      }
+      return null;
+    },
+    false,
+  );
+  if (ended.status === "loading") return <Loading />;
+  if (ended.status === "failed") return <ErrorBox error={ended.error} />;
+  if (!ended.value) {
+    return (
+      <Empty title="Not found">
+        <Link to="/wants">Wants</Link>
+      </Empty>
+    );
+  }
+  const { fulfilled, title } = ended.value;
+  return (
+    <Empty title={fulfilled ? WANT_STATE_LABEL.available : "Cancelled"}>
+      <Link to={`/titles/${title.id}`}>
+        {title.name}
+        {title.year != null && ` (${title.year})`}
+      </Link>
+    </Empty>
   );
 }
 
@@ -310,12 +311,20 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
   };
   return (
     <section className="panel">
-      <h2>Which one?</h2>
+      <h2>Match</h2>
       {found.status === "loading" && <Loading />}
       {found.status === "failed" && <ErrorBox error={found.error} />}
       {found.status === "ready" &&
         (found.value.titles.length === 0 ? (
-          <p className="muted">No match found</p>
+          <dl className="fields">
+            <dt>Searched</dt>
+            <dd>
+              {title.name}
+              {title.year != null && ` (${title.year})`}
+            </dd>
+            <dt>Found</dt>
+            <dd>{countOf(0, isShow(title.kind) ? "show" : "film")}</dd>
+          </dl>
         ) : (
           <Candidates found={found.value.titles} onPick={(t) => t.ids.tmdb_id != null && pick(t.ids.tmdb_id)} />
         ))}
@@ -504,7 +513,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
     <section className="panel needs-help">
       <h2>Needs help</h2>
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      <table className="list failed">
+      <table className="list failed stack">
         <thead>
           <tr>
             {parts.some((part) => part.season != null) && <th>Episode</th>}
@@ -516,7 +525,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
         <tbody>
           {mine.map((refusal) => (
             <tr key={refusal.id}>
-              {parts.some((part) => part.season != null) && <td>{label(refusal.part_id)}</td>}
+              {parts.some((part) => part.season != null) && <td data-label="Episode">{label(refusal.part_id)}</td>}
               <td data-label="Release">
                 <code className="release">{refusal.release_name}</code>
               </td>
@@ -528,7 +537,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
           ))}
           <tr className="left">
             {parts.some((part) => part.season != null) && <td />}
-            <td colSpan={2}>{untried > 0 ? `${untried} not tried` : "None left to try"}</td>
+            <td colSpan={2}>{untried > 0 ? `${countOf(untried, "release")} not tried` : "None left to try"}</td>
             <td>
               {untried === 0 && !confirming ? (
                 <button type="button" disabled={loaded.status !== "ready"} onClick={() => setConfirming(true)}>

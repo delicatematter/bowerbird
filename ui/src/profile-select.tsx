@@ -20,18 +20,23 @@ export function ProfileSelect(props: {
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   const { profiles } = choices.value;
+  // The name alone in the box, so a phone shows it whole; its Levels go below.
+  const chosen = profiles.find((p) => p.id === value);
   return (
     <span className="profile-select">
-      <select id={id} aria-label="Profile" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {value === "" && <option value="">No Profile</option>}
-        {profiles.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.id} · {profileWords(p)}
-          </option>
-        ))}
-        {never && <option value={NEVER}>{NEVER}</option>}
-      </select>{" "}
-      <Link to="/settings/profiles">Profiles</Link>
+      <span className="profile-pick-line">
+        <select id={id} aria-label="Profile" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+          {value === "" && <option value="">No Profile</option>}
+          {profiles.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.id}
+            </option>
+          ))}
+          {never && <option value={NEVER}>{NEVER}</option>}
+        </select>
+        <Link to="/settings/profiles">Profiles</Link>
+      </span>
+      {chosen && <span className="profile-levels muted">{profileWords(chosen)}</span>}
     </span>
   );
 }

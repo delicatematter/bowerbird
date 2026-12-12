@@ -70,7 +70,7 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
         "stalledDL" => {
             return (
                 DownloadState::Downloading,
-                Some("qBittorrent: stalled, no peers are sending".to_owned()),
+                Some("stalled · qBittorrent stalledDL".to_owned()),
             );
         }
         // A recheck of a finished torrent may yet find pieces missing.
@@ -82,23 +82,20 @@ pub(crate) fn download_state(state: &str) -> (DownloadState, Option<String>) {
         "error" => {
             return (
                 DownloadState::Failed,
-                Some(
-                    "qBittorrent stopped it in state \"error\" and gives the cause only in its own log"
-                        .to_owned(),
-                ),
+                Some("failed · qBittorrent error".to_owned()),
             );
         }
         "missingFiles" => {
             return (
                 DownloadState::Failed,
-                Some("qBittorrent cannot find its files (state \"missingFiles\")".to_owned()),
+                Some("files missing · qBittorrent missingFiles".to_owned()),
             );
         }
         // A state from a newer qBittorrent: keep waiting rather than give up on it.
         other => {
             return (
                 DownloadState::Queued,
-                Some(format!("qBittorrent: unknown state {other}")),
+                Some(format!("qBittorrent state {other}")),
             );
         }
     };

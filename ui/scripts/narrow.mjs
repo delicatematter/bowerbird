@@ -1,0 +1,251 @@
+#!/usr/bin/env node
+// Loads every page outside Settings in headless Chrome at a phone's width (390 px) and fails
+// when one is wider than the window, naming the elements that stick out (#409). Pages: the
+// Library and its filters, Wants, every Want and every Title page, a fulfilled Want's old
+// address, Activity with every Job's story open, every Warning, the search panel and the add
+// dialog. It also fails when a Title card's poster does not load. `--shots <dir>` saves each
+// page at every `--widths` width. Needs a playground with something in it; usage:
+// playground/README.md.
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+const { values: opts } = parseArgs({
+  options: {
+    url: { type: "string", default: "http://127.0.0.1:7979" },
+    email: { type: "string", default: "root@root.local" },
+    // No default: the playground README gives its test password.
+    password: { type: "string" },
+    chrome: { type: "string", default: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" },
+    "debug-port": { type: "string", default: "9336" },
+    shots: { type: "string" },
+    widths: { type: "string", default: "390" },
+  },
+});
+if (!opts.password) throw new Error("--password: the playground README gives it");
+const BASE = opts.url.replace(/\/$/, "");
+const NARROW = 390;
+const WITHIN_MS = 20_000;
+const widths = [...new Set([NARROW, ...opts.widths.split(",").map(Number)])];
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    ws.addEventListener("message", (message) => {
+      const data = JSON.parse(message.data);
+      if (!data.id || !this.pending.has(data.id)) return;
+      const { resolve, reject } = this.pending.get(data.id);
+      this.pending.delete(data.id);
+      if (data.error) reject(new Error(`${data.error.message} (${data.error.code})`));
+      else resolve(data.result);
+    });
+  }
+  send(method, params = {}, sessionId) {
+    const id = this.next++;
+    this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+}
+
+async function launch() {
+  const profile = mkdtempSync(join(tmpdir(), "bowerbird-narrow-"));
+  const args = ["--headless=new", `--remote-debugging-port=${opts["debug-port"]}`, `--user-data-dir=${profile}`];
+  const chrome = spawn(opts.chrome, [...args, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+  for (let i = 0; i < 50; i++) {
+    try {
+      const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${opts["debug-port"]}/json/version`)).json();
+      const ws = new WebSocket(webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => {
+        ws.addEventListener("open", resolve, { once: true });
+        ws.addEventListener("error", reject, { once: true });
+      });
+      return { chrome, profile, cdp: new Cdp(ws) };
+    } catch {
+      await sleep(200);
+    }
+  }
+  chrome.kill();
+  throw new Error("Chrome did not open its DevTools port");
+}
+
+class Tab {
+  constructor(cdp, sessionId) {
+    this.cdp = cdp;
+    this.sessionId = sessionId;
+  }
+  send(method, params) {
+    return this.cdp.send(method, params, this.sessionId);
+  }
+  async evaluate(expression) {
+    const result = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(`${expression}: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+    return result.result.value;
+  }
+  async until(what, expression) {
+    const start = Date.now();
+    let last;
+    while (Date.now() - start < WITHIN_MS) {
+      last = await this.evaluate(expression).catch(() => undefined);
+      if (last) return last;
+      await sleep(50);
+    }
+    throw new Error(`no ${what} within ${WITHIN_MS} ms (last: ${JSON.stringify(last)})`);
+  }
+  call(name, args = {}) {
+    return this.evaluate(`fetch("/api/v1/operations/${name}", {
+      method: "POST", headers: {"content-type": "application/json"}, body: ${JSON.stringify(JSON.stringify(args))},
+    }).then(async (r) => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
+  }
+  width(width) {
+    return this.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width <= NARROW });
+  }
+  /** Loaded, drawn, nothing loading and every image settled. */
+  async settled(path) {
+    await this.until(
+      `${path} drawn`,
+      `document.readyState === 'complete' && !!document.querySelector('.site-header nav') && !document.querySelector('.loading') &&
+       [...document.images].every((img) => img.complete)`,
+    );
+  }
+}
+
+/** Selects narrower than their chosen option's text plus room for the arrow: a name cut short. */
+const CUT_SELECTS = `(() => {
+  const ruler = document.createElement('span');
+  ruler.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+  document.body.append(ruler);
+  const cut = [...document.querySelectorAll('select')].filter((select) => {
+    const style = getComputedStyle(select);
+    ruler.style.font = style.font;
+    ruler.textContent = select.selectedOptions[0]?.textContent ?? '';
+    const room = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 16;
+    return select.clientWidth > 0 && ruler.getBoundingClientRect().width + room > select.clientWidth;
+  }).map((select) => select.selectedOptions[0]?.textContent);
+  ruler.remove();
+  return cut;
+})()`;
+
+/**
+ * The page's width and the elements past the right edge, innermost first: what to fix. Not
+ * against `innerWidth`: a phone zooms out to fit a wide page, and `innerWidth` grows with it.
+ */
+const OVERFLOW = (width) => `(() => {
+  // Past the edge, or text spilling out of its own box (a long name that does not wrap).
+  const out = [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > ${width} + 1 ||
+    (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible' && el.clientWidth > 0));
+  const leaves = out.filter((el) => !out.some((other) => other !== el && el.contains(other)));
+  return { width: document.documentElement.scrollWidth, culprits: leaves.slice(0, 5).map((el) =>
+    \`\${el.tagName.toLowerCase()}\${el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).join('.') : ''} "\${(el.textContent ?? '').trim().slice(0, 40)}" right \${Math.round(el.getBoundingClientRect().right)}\`) };
+})()`;
+
+async function main() {
+  const { chrome, profile, cdp } = await launch();
+  const failures = [];
+  try {
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    const tab = new Tab(cdp, sessionId);
+    await tab.send("Page.enable");
+    await tab.send("Page.navigate", { url: `${BASE}/` });
+    await tab.until("the page to load", "document.readyState === 'complete'");
+    const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
+    })).then((r) => r.status)`);
+    if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
+
+    const [titles, wants, warnings, fulfilled] = await Promise.all([
+      tab.call("title_list", { limit: 500 }),
+      tab.call("want_list", { limit: 500 }),
+      tab.call("warning_list", { limit: 50 }),
+      tab.call("event_list", { name: "want_fulfilled", limit: 1 }),
+    ]);
+    const pages = [
+      { name: "library", path: "/" },
+      { name: "library-films", path: "/?kind=film" },
+      { name: "library-no-match", path: "/?name=zzzz" },
+      { name: "wants", path: "/wants" },
+      { name: "activity", path: "/activity", open: ".job-head" },
+      ...titles.items.map(({ title }) => ({ name: `title-${title.name}`, path: `/titles/${title.id}` })),
+      ...wants.items.map((want) => ({ name: `want-${want.title.name}`, path: `/wants/${want.id}` })),
+      ...fulfilled.items.map((event) => ({ name: `want-fulfilled-${event.want.title.name}`, path: `/wants/${event.want.id}` })),
+      ...warnings.items.map((warning) => ({ name: `warning-${warning.kind}`, path: `/settings/warnings/${warning.id}` })),
+      { name: "search", path: "/", search: "severance" },
+      { name: "add-dialog", path: "/", search: "breaking bad", add: true },
+    ];
+
+    for (const page of pages) {
+      for (const width of widths) {
+        await tab.width(width);
+        await tab.send("Page.navigate", { url: `${BASE}${page.path}` });
+        await tab.settled(page.path);
+        if (page.open) {
+          await tab.evaluate(`document.querySelectorAll('${page.open}').forEach((head) => head.getAttribute('aria-expanded') === 'false' && head.click())`);
+          await tab.settled(page.path);
+        }
+        if (page.search) {
+          await tab.evaluate("document.querySelector('[role=combobox]').focus()");
+          await tab.send("Input.insertText", { text: page.search });
+          await tab.until("search results", "document.querySelectorAll('.search-panel .search-row').length > 0 && !document.querySelector('.search-panel .loading')").catch(async (error) => {
+            throw new Error(`${error.message}; the panel: ${await tab.evaluate("document.querySelector('.search-panel')?.innerText ?? 'no panel'")}`);
+          });
+          if (page.add) {
+            await tab.evaluate("[...document.querySelectorAll('.search-panel .search-row')].find((row) => !row.querySelector('.pill'))?.querySelector('.search-main')?.click()");
+            await tab.until("the add dialog", "!!document.querySelector('.add-dialog') && !document.querySelector('.add-dialog .loading')");
+          }
+          await tab.settled(page.path);
+        }
+        if (width === NARROW) {
+          const cut = await tab.evaluate(CUT_SELECTS);
+          if (cut.length > 0) failures.push(`${page.name} (${page.path}) cuts a select to less than its choice: ${cut.join(", ")}`);
+          const seen = await tab.evaluate(OVERFLOW(width));
+          if (seen.width > width) {
+            failures.push(`${page.name} (${page.path}) is ${seen.width} px wide at ${width}: ${seen.culprits.join("; ")}`);
+          } else console.log(`ok: ${page.name} fits ${width} px`);
+        }
+        if (page.name === "library" && width === NARROW) {
+          const held = titles.items.filter(({ title }) => title.poster).map(({ title }) => title.name);
+          const broken = await tab.evaluate(`[...document.querySelectorAll('.grid .card')].filter((card) => {
+            const img = card.querySelector('img.poster');
+            return !img || !img.complete || img.naturalWidth === 0;
+          }).map((card) => card.querySelector('.card-name')?.textContent)`);
+          const missing = broken.filter((name) => held.includes(name));
+          if (missing.length > 0) {
+            failures.push(`posters not loaded: ${missing.join(", ")}`);
+            console.error(`FAIL: ${failures.at(-1)}`);
+          }
+          else console.log(`ok: ${held.length} posters loaded`);
+        }
+        if (opts.shots) {
+          mkdirSync(opts.shots, { recursive: true });
+          // The whole page in one window, so nothing scrolls out of the picture.
+          const height = await tab.evaluate("document.documentElement.scrollHeight");
+          await tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= NARROW });
+          const { data } = await tab.send("Page.captureScreenshot", { format: "png" });
+          const file = join(opts.shots, `${page.name.replace(/[^\w-]+/g, "-").toLowerCase()}-${width}.png`);
+          writeFileSync(file, Buffer.from(data, "base64"));
+        }
+      }
+    }
+  } finally {
+    chrome.kill();
+    await sleep(300);
+    rmSync(profile, { recursive: true, force: true });
+  }
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(`FAIL: ${failure}`);
+    process.exit(1);
+  }
+  console.log("every page fits");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

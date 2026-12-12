@@ -58,7 +58,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Comb due at | `Want::comb_due_at` | `comb_due_at` | The earliest the comb searches a missing Part again. Not `search_due_at`, the worker's pacing, which also applies the Feed fallback and Gap catch-up. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step in a Job. |
-| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result: what an Indexer or Feed returned; each Release's Indexer, Level, whether on target, size per hour, Parts held, Revision and why it was ruled out (`no_level`; `one_missing`: a season pack for one missing episode); whether its size per hour is over an assumed running time (`running_assumed`); the chosen Release's Level, whether that Level takes the largest (`largest`), and the first rung of the Rank that set it above the next best (`only`, `parts`, `level`, `on_target`, `distance`, `size`, `revision`, `seeders`, `indexer`, `tie`); a Job collecting, what it has and when it chooses. A Decide that took nothing records a Missed; a Part gone `needs_help` names the Releases given up on (`release_names`). Reasons count distinct Releases: one two Indexers offered is one. `job_list` gives each Job its `refusals` (see Refusal), last changed first. |
+| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `collecting`, `missed`, `needs_help`, `ruled_out`, `decided_by`, `refusals`, `running_assumed`, `largest` | The typed facts of a Search or Decide step result: what an Indexer or Feed returned; each Release's Indexer, Level, whether on target, size per hour, Parts held, Revision and why it was ruled out (`no_level`; `one_missing`: a season pack for one missing episode); whether its size per hour is over an assumed running time (`running_assumed`); the chosen Release's Level, whether that Level takes the largest (`largest`), and the first rung of the Rank that set it above the next best (`only`, `parts`, `level`, `on_target`, `distance`, `size`, `revision`, `seeders`, `indexer`, `tie`); a Job collecting, what it has and when it chooses. A Decide that took nothing records a Missed; a Part gone `needs_help` names the Releases refused (`release_names`). Reasons count distinct Releases: one two Indexers offered is one. `job_list` gives each Job its `refusals` (see Refusal), last changed first. |
 | Missed | `Missed`, `MissCause`, `BestMissed`, `Want::missed` | `missed`, `causes`, `best`, `lacked`, `unsearched` | What a Decide that took nothing saw: how many distinct Releases, grouped by why they were ruled out (and which Rule), and the best that missed with its Quality. When the best met no Level, `lacked` says why in words with the numbers for the Title (`66.0 GB, 33.0 GB/h, max 28.0 GB/h`, `no level for 720p`, `refused by this Profile's except`). The failed `choose` step's detail; `want_list` and `want_get` read it from each missing Part's latest Job rather than store it again. |
 
 ## Kinds
@@ -147,6 +147,19 @@ Rust `JobState`, column `state`.
 | `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
 | `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more. |
 
+**Job outcome words**: the one word a page shows for a Job (`words.ts`, `jobWord`), from the Want states so a Job and its Want never disagree. `job_list`'s `needs_help` says whether it left a Part `needs_help`: how the Job ended, so it stays after the Part is searched again.
+
+| Job | Word |
+|---|---|
+| `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits), Processing |
+| `succeeded` | In library |
+| `failed`, `needs_help` | Needs help |
+| `failed`, otherwise | Missing |
+| `shadowed` | Shadow run |
+| `cancelled` | Cancelled |
+
+A Release a Job gave up on is Refused on every page (Refusal, `release_refused`), never "given up" or "failed"; a step that took nothing reads Missing. The `placement script` Step reads Root, the Root it chose.
+
 ## Stages
 
 Rust `Stage`, column `stage`. Fixed, in this order.
@@ -171,7 +184,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | What happens to a Download the client says is downloading that makes no progress for that long, whether it never got data (no seeders) or stopped: it is removed and its Release refused. Time queued or paused in the client does not count. Settings section `downloads`. |
 | After placing, seeding | `AfterPlacing`, `job::Seeding` | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: `keep` (default) leaves it in the client to seed, `remove` removes it and its files. A kept one is seeding until the worker removes it at a share ratio or after days since placing, or the client no longer has it. Bowerbird removes only Downloads a Job added, in its Client category. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
-| Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release given up on for a Part, by name, with the reason: the download client would not add it (not a 401 or 403: see Indexer failing), its Download failed, stalled (see Stall, give up) or vanished from the client, came out far smaller than the Release said, held no video for the Part, was refused by a Processor or Verify, or had a container Bowerbird does not read while `engine.place_unchecked` is off (Unchecked). Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. `refusal_list`'s `untried` names the acceptable Releases the Job found and never tried when it stopped; `refusal_clear` with `keep` forgets nothing, so the next search tries them. |
+| Refusal | `Refusal`, `RefusalId`, `Untried` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared`, `untried`, `keep` | A Release refused for a Part, by name, with the reason: the download client would not add it (not a 401 or 403: see Indexer failing), its Download failed, stalled (see Stall, give up) or vanished from the client, came out far smaller than the Release said, held no video for the Part, was refused by a Processor or Verify, or had a container Bowerbird does not read while `engine.place_unchecked` is off (Unchecked). Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. `refusal_list`'s `untried` names the acceptable Releases the Job found and never tried when it stopped; `refusal_clear` with `keep` forgets nothing, so the next search tries them. |
 | Refusal cause | `RefusalCause` | `cause` | Which of those a Refusal was, as one word on `release_refused`: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`, `unchecked`. What `bowerbird_refusals_total` counts by; the reason says the rest. |
 
 ## Placement

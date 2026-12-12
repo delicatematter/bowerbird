@@ -331,6 +331,9 @@ pub(crate) const GUARD_STEP: &str = "guard";
 /// The Step that gives up on the Job's Release (a Refusal).
 pub(crate) const REFUSE_STEP: &str = "refuse";
 
+/// The Step that records a Part gone `needs_help`.
+pub(crate) const NEEDS_HELP_STEP: &str = "needs help";
+
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
@@ -582,8 +585,8 @@ pub(crate) fn apply_in(
     } else {
         Vec::new()
     };
-    for part_id in parts {
-        settle(transaction, &part_id, transition.part_state)?;
+    for part_id in &parts {
+        settle(transaction, part_id, transition.part_state)?;
     }
     for part_id in &transition.needs_help {
         settle(transaction, part_id, PartState::NeedsHelp)?;
@@ -616,6 +619,24 @@ pub(crate) fn apply_in(
             StepOutcome::Failed,
             format!("the old file was kept: {reason}"),
         );
+        record_step(transaction, &job.id, &step)?;
+    }
+    // `left_needs_help` reads this Step: every path that ends a Job with a Part in
+    // `needs_help` records one, not only the Refusal that writes its own.
+    if ended
+        && !transition
+            .steps
+            .iter()
+            .any(|step| step.step == NEEDS_HELP_STEP)
+        && any_needs_help(
+            transaction,
+            parts
+                .iter()
+                .chain(&job.part_ids)
+                .chain(&transition.needs_help),
+        )?
+    {
+        let step = NewStepResult::new(transition.stage, NEEDS_HELP_STEP, StepOutcome::Failed, "");
         record_step(transaction, &job.id, &step)?;
     }
     if searched {
@@ -762,6 +783,18 @@ pub(crate) fn stop_seeding(
     }
     transaction.commit()?;
     Ok(())
+}
+
+fn any_needs_help<'a>(
+    connection: &Connection,
+    part_ids: impl Iterator<Item = &'a PartId>,
+) -> Result<bool, StoreError> {
+    for part_id in part_ids {
+        if want::part(connection, part_id)?.state == PartState::NeedsHelp {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A Part skipped mid-Job stays skipped, and one with a live media file stays available.
@@ -997,6 +1030,16 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
         })
     })?;
     Ok(rows.collect::<Result<Vec<JobRefusal>, rusqlite::Error>>()?)
+}
+
+/// Whether the Job left a Part `needs_help`.
+pub(crate) fn left_needs_help(connection: &Connection, id: &JobId) -> Result<bool, StoreError> {
+    let found = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM step_result WHERE job_id = ?1 AND step = ?2)",
+        (id, NEEDS_HELP_STEP),
+        |row| row.get(0),
+    )?;
+    Ok(found)
 }
 
 /// In the order they were recorded.

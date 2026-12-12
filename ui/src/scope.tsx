@@ -1,6 +1,6 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
 import type { PartNumber, Scope } from "./types";
-import { episodeCode, pad, seasonLabel } from "./words";
+import { countOf, episodeCode, pad, seasonLabel } from "./words";
 
 export type Episode = PartNumber & { name?: string | null };
 
@@ -124,33 +124,28 @@ export function ScopePicker(props: {
       )}
       <label className="check future">
         <input type="checkbox" checked={scope.future} onChange={(e) => onChange({ ...scope, future: e.target.checked })} />
-        <span>
-          New episodes join when they are announced
-          {chosen && <span className="muted"> (a ticked season takes its new episodes either way)</span>}
-        </span>
+        <span>New episodes</span>
       </label>
     </div>
   );
 }
 
-const plural = (n: number) => `${n} ${n === 1 ? "episode" : "episodes"}`;
-
 /** What saving does: for a new Want counted here, for an existing one from `want_rescope`'s plan. */
 export function ScopePreview(props: { wanted: number; skipped: number; existing?: boolean }) {
   const { wanted, skipped, existing } = props;
   if (existing) {
-    if (wanted === 0 && skipped === 0) return <p className="preview muted">Saving changes no episodes.</p>;
-    const moves = [wanted > 0 && `wants ${plural(wanted)} more`, skipped > 0 && `stops wanting ${plural(skipped)}`];
+    if (wanted === 0 && skipped === 0) return <p className="preview muted">No change</p>;
+    const moves = [wanted > 0 && `wants ${countOf(wanted, "episode")} more`, skipped > 0 && `stops wanting ${countOf(skipped, "episode")}`];
     return (
       <p className="preview">
-        Saving {moves.filter(Boolean).join(" and ")}.
+        Saving {moves.filter(Boolean).join(" and ")}
         {skipped > 0 && <span className="muted"> Files already in the library stay.</span>}
       </p>
     );
   }
   return (
     <p className="preview">
-      {plural(wanted)} wanted{skipped > 0 && `, ${plural(skipped)} not`}.
+      {countOf(wanted, "episode")} wanted{skipped > 0 && `, ${countOf(skipped, "episode")} not`}
     </p>
   );
 }

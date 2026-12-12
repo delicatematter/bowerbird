@@ -72,13 +72,25 @@ export function MetadataNotice() {
   );
 }
 
-/** One quiet line under metadata results. */
+/** One quiet line under metadata results: each source as a labelled value, and TMDB's notice. */
 export function MetadataLine() {
   const sources = useSources();
+  const source = (which: "films" | "shows") =>
+    sources[which] === "tmdb" ? (
+      <Link href={TMDB}>TMDB</Link>
+    ) : which === "films" ? (
+      <>
+        <Link href={RADARR}>Radarr</Link> metadata
+      </>
+    ) : (
+      <>
+        <Link href={TVDB}>TheTVDB</Link> via <Link href={SONARR}>Sonarr</Link> Skyhook
+      </>
+    );
   return (
     <p className="attribution-line muted">
-      <Credits sources={sources} />
-      {usesTmdb(sources) && NOTICE}
+      Films: {source("films")} · Shows: {source("shows")}
+      {usesTmdb(sources) && <span className="attribution-notice">{NOTICE}</span>}
     </p>
   );
 }

@@ -917,14 +917,11 @@ fn warn_gone(
             continue;
         }
         let what = match (title.kind.is_show(), part_ids.len()) {
-            (false, _) => "its file is".to_owned(),
-            (true, 1) => "1 episode's file is".to_owned(),
-            (true, n) => format!("{n} episodes' files are"),
+            (false, _) => "file".to_owned(),
+            (true, 1) => "1 episode".to_owned(),
+            (true, n) => format!("{n} episodes"),
         };
-        let message = format!(
-            "{}: {what} gone from disk ({path}). Want it again, or remove it.",
-            title.name
-        );
+        let message = format!("{}: {what} gone · {path}", title.name);
         logged.push(warning::raise(
             connection,
             &NewWarning {

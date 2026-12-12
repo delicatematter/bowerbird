@@ -86,7 +86,8 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
     <li className={answered ? "panel warning answered" : "panel warning"}>
       <div className="panel-head">
         <h2>
-          <Link to={`/settings/warnings/${warning.id}`}>{WARNING_KIND_LABEL[warning.kind]}</Link>{" "}
+          <Link to={`/settings/warnings/${warning.id}`}>{WARNING_KIND_LABEL[warning.kind]}</Link>
+          {!compact && <span className="muted"> · </span>}
           {!compact &&
             (title ? (
               <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>
@@ -316,7 +317,7 @@ function LineAnswers({ warning }: { warning: Warning }) {
       {warning.answers.map((choice) =>
         asksFirst(choice) ? (
           <Link key={choice} to={`/settings/warnings/${warning.id}`} className="line-action">
-            {warningAnswerLabel(warning.kind, choice)}…
+            {warningAnswerLabel(warning.kind, choice)}
           </Link>
         ) : (
           <button

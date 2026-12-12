@@ -472,6 +472,8 @@ export type JobSummary = {
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
   id: JobId;
+  /** It left a Part `needs_help`: a failed Job reads Needs help, else Missing. */
+  needs_help: boolean;
   /** The Parts it searches for until Decide, then the Parts its Release holds. */
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */

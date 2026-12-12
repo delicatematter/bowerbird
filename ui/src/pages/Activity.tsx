@@ -12,19 +12,19 @@ import type {
   LoggedEvent,
   Part,
   Title,
+  WantGetOutput,
   Warning,
 } from "../types";
 import { JobStory } from "../job-story";
 import {
   CONFIG_ACTION_LABEL,
-  DOWNLOAD_STATE_LABEL,
-  JOB_STATE_LABEL,
-  STAGE_LABEL,
+  WANT_STATE_LABEL,
   WARNING_KIND_LABEL,
   configItemWords,
+  countOf,
   episodeCode,
   episodesLabel,
-  jobTone,
+  jobWord,
   partNumbers,
   scanWords,
   timeLabel,
@@ -85,7 +85,7 @@ export function Activity() {
       {events.length === 0 ? (
         <Empty title="Nothing has happened yet" />
       ) : (
-        <table className="list events">
+        <table className="list events stack">
           <tbody>
             {collapse(events).map(({ event, fulfilled }) => (
               <tr key={event.id} className={fresh.has(event.id) ? "arrived" : undefined}>
@@ -94,7 +94,7 @@ export function Activity() {
                 </td>
                 <td>
                   {describe(event)}
-                  {fulfilled && " · Fulfilled"}
+                  {fulfilled && ` · ${WANT_STATE_LABEL.available}`}
                 </td>
               </tr>
             ))}
@@ -129,12 +129,15 @@ function collapse(events: LoggedEvent[]): { event: LoggedEvent; fulfilled: boole
   });
 }
 
-/** "chooses 14:05", "2 given up", "try 2": what a Job is waiting on or how it ended, in a few words. */
+/** "chooses 14:05", "2 releases refused", "try 2": what a Job waits on or how it ended. */
 function jobPhrase(job: JobSummary): string {
-  const given = job.refusals.length;
-  if (job.state === "running") return job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
-  if (job.state === "failed") return given > 0 ? `${given} given up` : job.release_name ? "" : "nothing chosen";
-  if (job.state === "succeeded" && given > 0) return `try ${given + 1}`;
+  const refused = job.refusals.length;
+  if (job.state === "running") {
+    const collecting = job.choose_at && (job.stage === "search" || job.stage === "decide");
+    return collecting && job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
+  }
+  if (job.state === "failed" && refused > 0) return `${countOf(refused, "release")} refused`;
+  if (job.state === "succeeded" && refused > 0) return `try ${refused + 1}`;
   return "";
 }
 
@@ -144,12 +147,11 @@ function JobRow({ job }: { job: JobSummary }) {
   const download = job.download && liveDownload(job.download);
   const queued = job.state === "running" && download?.state === "queued";
   const phrase = jobPhrase(job);
+  const { word, tone } = jobWord(job, queued);
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={`pill pill-${queued ? "wait" : jobTone(job.state)}`}>
-          {queued ? DOWNLOAD_STATE_LABEL.queued : job.state === "running" ? STAGE_LABEL[job.stage] : JOB_STATE_LABEL[job.state]}
-        </span>
+        <span className={`pill pill-${tone}`}>{word}</span>
         <span className="job-name">
           <TitleName title={job.title} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
@@ -187,10 +189,21 @@ function WarningAbout({ warning }: { warning: Warning }) {
 }
 
 function Steps({ job }: { job: JobSummary }) {
-  const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
+  const loaded = useLoad(
+    `job_get:${job.id}:${job.updated_at}`,
+    async () => {
+      const { steps } = await call<JobGetOutput>("job_get", { job_id: job.id });
+      // An open Job collecting: its Releases as the Want page lists them.
+      if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps };
+      const { want } = await call<WantGetOutput>("want_get", { want_id: job.want_id }).catch(() => ({ want: undefined }));
+      const collecting = want?.collecting.find((one) => one.job_id === job.id);
+      return { steps, choosing: collecting && want ? { collecting, profileId: want.profile_id } : undefined };
+    },
+    false,
+  );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  return <JobStory steps={loaded.value.steps} />;
+  return <JobStory steps={loaded.value.steps} choosing={loaded.value.choosing} />;
 }
 
 /** Each Release the Job gave up on, and why. */
@@ -198,20 +211,20 @@ function Refusals({ job }: { job: JobSummary }) {
   if (job.refusals.length === 0) return null;
   return (
     <div className="table-scroll">
-      <table className="data gave-up">
+      <table className="data gave-up stack">
         <thead>
           <tr>
-            <th>Given up</th>
+            <th>Refused</th>
             <th>Why</th>
           </tr>
         </thead>
         <tbody>
           {job.refusals.map((refusal, index) => (
             <tr key={index}>
-              <td>
+              <td data-label="Refused">
                 <code className="release">{refusal.release_name}</code>
               </td>
-              <td>{refusal.reason}</td>
+              <td data-label="Why">{refusal.reason}</td>
             </tr>
           ))}
         </tbody>
@@ -241,7 +254,7 @@ function describe(event: LoggedEvent) {
     case "want_changed":
       return <>Changed the Want of <TitleName title={event.want.title} /></>;
     case "want_fulfilled":
-      return <>Fulfilled <TitleName title={event.want.title} /></>;
+      return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
@@ -284,7 +297,7 @@ function describe(event: LoggedEvent) {
     case "release_refused":
       return (
         <>
-          Gave up on <code>{event.release_name}</code> for <TitleName title={event.title} />
+          Refused <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
         </>
       );
@@ -298,7 +311,7 @@ function describe(event: LoggedEvent) {
     case "refusal_cleared":
       return (
         <>
-          {event.by || "someone"} cleared given-up releases of <TitleName title={event.title} />
+          {event.by || "someone"} cleared refused releases of <TitleName title={event.title} />
           {partsOf([event.part])}
         </>
       );
@@ -317,7 +330,7 @@ function describe(event: LoggedEvent) {
     case "library_adopted":
       return (
         <>
-          <code>{event.path}</code> in <b>{event.root_id}</b> is <TitleName title={event.title} />
+          Adopted <code>{event.path}</code> in <b>{event.root_id}</b>: <TitleName title={event.title} />
         </>
       );
     case "library_ignored":
@@ -418,7 +431,7 @@ function Feeds() {
   return (
     <>
       <h2 className="section-title">Feeds</h2>
-      <table className="list feeds">
+      <table className="list feeds stack">
         <tbody>
           {loaded.value.feeds.map((feed) => (
             <tr key={feed.indexer_id}>
@@ -440,7 +453,7 @@ function Feeds() {
               <td className="muted">
                 {feed.polled_at ? (
                   <>
-                    Read <Ago at={feed.polled_at} /> · {feed.seen} new · {feed.matched} wanted
+                    Read <Ago at={feed.polled_at} /> · {countOf(feed.seen, "new release")} · {feed.matched} wanted
                   </>
                 ) : (
                   "Not read yet"

@@ -3,5 +3,75 @@
     "file": "src/attribution.tsx",
     "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
     "reason": "TMDB API terms require this notice (#330)."
+  },
+  {
+    "file": "src/attribution.tsx",
+    "text": "data from x .",
+    "reason": "A required credit to a metadata source (#330, #363)."
+  },
+  {
+    "file": "src/attribution.tsx",
+    "text": "Show data from x by way of x 's Skyhook.",
+    "reason": "A required credit to a metadata source (#330, #363)."
+  },
+  {
+    "file": "src/attribution.tsx",
+    "text": "Film data by way of x 's metadata service.",
+    "reason": "A required credit to a metadata source (#330, #363)."
+  },
+  {
+    "file": "src/attribution.tsx",
+    "text": "Films from x ( x ), shows from x ( x ).",
+    "reason": "Settings, Metadata: which source answers which kind; #389's lane."
+  },
+  {
+    "file": "src/pages/Account.tsx",
+    "text": ": copy it now, it is shown once.",
+    "reason": "An instruction a person must act on: the Token is shown once."
+  },
+  {
+    "file": "src/pages/OnDisk.tsx",
+    "text": "Mark x files gone? Each raises a File gone Warning.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/OnDisk.tsx",
+    "text": "Say what it is…",
+    "reason": "A button: an action, not an explanation."
+  },
+  {
+    "file": "src/pages/OnDisk.tsx",
+    "text": "Ignore it for good? Nothing on disk changes.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "No files on disk.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "Deletes x from disk.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "x x on disk.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/Warnings.tsx",
+    "text": "Remove x ? Nothing more is downloaded for it.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/pages/Warnings.tsx",
+    "text": "Leave x out? With nothing else on disk, the show goes.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
+  },
+  {
+    "file": "src/scope.tsx",
+    "text": "Files already in the library stay.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   }
 ]

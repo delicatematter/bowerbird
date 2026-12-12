@@ -2142,7 +2142,7 @@ impl Engine {
                 RefusalCause::Failed,
                 status
                     .message
-                    .unwrap_or_else(|| "the download client reports it failed".into()),
+                    .unwrap_or_else(|| "failed in the download client".into()),
             ),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let now = date::instant();
@@ -2296,7 +2296,7 @@ impl Engine {
             };
             let mut step = NewStepResult::new(
                 stage,
-                "needs help",
+                job::NEEDS_HELP_STEP,
                 StepOutcome::Failed,
                 match part.season {
                     Some(_) => format!("{}: {}", decide::label(part), help.reason),
@@ -2701,7 +2701,12 @@ impl Engine {
             Stage::Place,
             "placement script",
             StepOutcome::Ok,
-            format!("Goes to {} ({})", choice.root_id, choice.reason),
+            format!(
+                "{} · {} · {}",
+                choice.root_id,
+                choice.path.display(),
+                choice.reason
+            ),
         ));
         let Some(root) = library.root(&choice.root_id).cloned() else {
             steps.push(NewStepResult::new(
@@ -3999,8 +4004,7 @@ fn short_of(release: Option<&Release>, files: &[DownloadFile]) -> Option<String>
     let said = release?.bytes?;
     let got: u64 = files.iter().map(|file| file.bytes).sum();
     let (got_words, said_words) = bowerbird_core::words::sizes(got, said);
-    (got.saturating_mul(4) < said)
-        .then(|| format!("{got_words}, far below the {said_words} the Release said"))
+    (got.saturating_mul(4) < said).then(|| format!("{got_words} of {said_words}"))
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.

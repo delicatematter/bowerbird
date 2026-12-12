@@ -116,14 +116,10 @@ pub fn choose(
     };
     let default = &library.default_root;
     if let Some(current) = current.filter(|id| library.root(id).is_some()) {
-        return choice(current, "its files are already there".to_owned(), None);
+        return choice(current, "already there".to_owned(), None);
     }
     if library.placement_script.trim().is_empty() {
-        return choice(
-            default,
-            "the default: there is no Placement script".into(),
-            None,
-        );
+        return choice(default, "default, no Placement script".into(), None);
     }
     let named = compile(scripts, &library.placement_script).and_then(|script| {
         let vars = ScriptVars {
@@ -136,23 +132,19 @@ pub fn choose(
     });
     let failed = match named {
         Ok(Value::Null) => {
-            return choice(
-                default,
-                "the default: the Placement script named no Root".into(),
-                None,
-            );
+            return choice(default, "default, Placement script named none".into(), None);
         }
         Ok(Value::String(name)) => {
             let id = RootId::new(name);
             if library.root(&id).is_some() {
-                return choice(&id, "the Placement script chose it".into(), None);
+                return choice(&id, "Placement script".into(), None);
             }
-            format!("the Placement script named Root {id}, which does not exist")
+            format!("Placement script named Root {id}, not in config")
         }
-        Ok(other) => format!("the Placement script returned {other}, not a Root's name"),
-        Err(error) => format!("the Placement script failed: {error}"),
+        Ok(other) => format!("Placement script returned {other}, not a Root name"),
+        Err(error) => format!("Placement script failed: {error}"),
     };
-    choice(default, format!("the default: {failed}"), Some(failed))
+    choice(default, format!("default, {failed}"), Some(failed))
 }
 
 /// The person writes a switch; the script host wants an entry function, so the facts become

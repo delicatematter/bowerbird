@@ -42,10 +42,10 @@ import {
   episodeCode,
   episodesLabel,
   fileLabel,
-  helpLabel,
   isShow,
   partNumbers,
   percent,
+  countOf,
   countsWords,
   qualityLabel,
   seasonLabel,
@@ -349,12 +349,17 @@ function Placement({ title }: { title: Title }) {
       {loaded.status === "ready" && (
         <dl className="fields">
           <dt>Root</dt>
+          <dd>{loaded.value.choice.root_id}</dd>
+          <dt>Path</dt>
           <dd>
-            {loaded.value.choice.root_id} <code>{loaded.value.choice.path}</code>
-            {!loaded.value.choice.already_there && (
-              <span className="muted"> · not there yet: {loaded.value.choice.reason}</span>
-            )}
+            <code>{loaded.value.choice.path}</code>
           </dd>
+          {!loaded.value.choice.already_there && (
+            <>
+              <dt>Not there yet</dt>
+              <dd>{loaded.value.choice.reason}</dd>
+            </>
+          )}
         </dl>
       )}
     </section>
@@ -397,7 +402,6 @@ function Remove({ title }: { title: Title }) {
       () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly }),
       (done) => (planOnly ? setPlan(done) : navigate("/")),
     );
-  const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
   return (
     <section className="panel remove">
       {plan ? (
@@ -407,8 +411,8 @@ function Remove({ title }: { title: Title }) {
           {plan.files === 0
             ? "No files on disk."
             : plan.deletes_files
-              ? `Deletes ${files(plan.files)} from disk.`
-              : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk.`}{" "}
+              ? `Deletes ${countOf(plan.files, "file")} from disk.`
+              : `${countOf(plan.files, "file")} ${plan.files === 1 ? "stays" : "stay"} on disk.`}{" "}
           {plan.kept.length > 0 && (
             <>
               Kept, shared with others:
@@ -559,21 +563,20 @@ function Season(props: {
 }) {
   const { group, filesByPart, downloadByPart } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
-  const [unreleased, help] = [count("unreleased"), count("needs_help")];
-  const wanted = group.parts.filter((part) => part.state !== "skipped").length - unreleased;
+  const wanted = group.parts.filter((part) => part.state !== "skipped").length;
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
-          {[
-            wanted > 0 && `${count("available")} of ${wanted} in library`,
-            unreleased > 0 && `${unreleased} not out yet`,
-            wanted === 0 && unreleased === 0 && "None wanted",
-            help > 0 && helpLabel(help),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {wanted === 0
+            ? "None wanted"
+            : countsWords({
+                parts: wanted,
+                available: count("available"),
+                needs_help: count("needs_help"),
+                unreleased: count("unreleased"),
+              })}
         </span>
       </div>
       <table className="episodes">

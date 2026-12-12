@@ -725,7 +725,6 @@ h3 {
   flex-wrap: wrap;
 }
 
-.want-actions button,
 .want-line > button {
   padding: 0.15rem 0.6rem;
   font-size: 0.85rem;
@@ -846,6 +845,10 @@ code.muted {
 .story-steps .step-rejected .step-word,
 .story-steps .step-failed .step-word {
   color: var(--trouble);
+}
+
+.events code {
+  overflow-wrap: anywhere;
 }
 
 .events .when {
@@ -1646,15 +1649,38 @@ tr.arrived {
 
 .profile-select {
   display: inline-flex;
-  gap: 0.5rem;
-  align-items: baseline;
+  flex-direction: column;
+  gap: 0.2rem;
   max-width: 100%;
 }
 
+.profile-pick-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: baseline;
+}
+
+/* Never narrower than the chosen name: the Profiles link wraps first. */
 .profile-select select {
-  min-width: 0;
+  flex: none;
   max-width: 100%;
-  text-overflow: ellipsis;
+}
+
+.profile-levels {
+  font-size: 0.85rem;
+}
+
+.attribution-notice {
+  display: block;
+}
+
+.wants .profile {
+  white-space: nowrap;
+}
+
+.name-year {
+  white-space: nowrap;
 }
 
 .releases .best {
@@ -1711,47 +1737,134 @@ tr.arrived {
   margin: 0;
 }
 
-/* A table on a phone: each row a card, each cell a labelled line. */
+/* A `.stack` table on a phone: each row a card, each cell a line, labelled by its data-label. */
 @media (max-width: 40rem) {
-  .wants thead,
-  .releases thead,
-  .failed thead {
+  .stack,
+  .stack tbody {
+    display: block;
+  }
+
+  .stack thead {
     display: none;
   }
 
-  .wants tr,
-  .releases tr,
-  .failed tr {
+  .stack tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     padding: 0.5rem 0.6rem;
     border-bottom: 1px solid var(--line);
   }
 
-  .wants td,
-  .releases td,
-  .failed td {
+  .stack tr:last-child {
+    border-bottom: none;
+  }
+
+  .stack td {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     min-width: 0;
-    gap: 0.5rem;
+    width: auto;
+    gap: 0 0.5rem;
     padding: 0.1rem 0;
     border: none;
+    text-align: left;
+    white-space: normal;
   }
 
-  .wants td:empty,
-  .releases td:empty,
-  .failed td:empty {
+  .stack td:empty {
     display: none;
   }
 
-  .wants td[data-label]::before,
-  .releases td[data-label]::before {
+  .stack td > * {
+    min-width: 0;
+  }
+
+  .stack td.num {
+    text-align: left;
+  }
+
+  .stack td > code.release {
+    flex: 1 1 12rem;
+  }
+
+  .stack td[data-label]::before {
     content: attr(data-label);
     flex: 0 0 5.5rem;
     color: var(--muted);
     font-size: 0.85rem;
+  }
+
+  .story .stack tr,
+  .job .stack tr {
+    padding: 0.4rem 0;
+  }
+
+  .story-steps .step-word,
+  .story-steps .when {
+    width: auto;
+  }
+
+  .episodes,
+  .episodes tbody {
+    display: block;
+  }
+
+  .episodes tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.15rem 0.6rem;
+    padding: 0.45rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .episodes td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .episodes td:empty {
+    display: none;
+  }
+
+  .episodes .name {
+    white-space: normal;
+  }
+
+  .episodes .when,
+  .episodes .files-cell {
+    grid-column: 2;
+  }
+
+  .job-head {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .job-name {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .job-when {
+    margin-left: auto;
+  }
+
+  .warning-line {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .warning-line > a:first-child {
+    flex-basis: 100%;
+    white-space: normal;
+  }
+
+  .warning-line .dismiss {
+    margin-left: auto;
   }
 
   .wants td.progress {
