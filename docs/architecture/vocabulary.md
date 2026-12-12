@@ -354,6 +354,8 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit`, `takeover.rate_limit` | How often Bowerbird may call one Indexer, TMDB, or a Takeover source: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
+| Shadow run | | | Running Bowerbird in shadow mode on a real library beside Sonarr and Radarr, to judge its choices before it fetches anything. The procedure: docs/shadow-run.md. |
+| Cutover | | | Handing fetching over from Sonarr and Radarr to Bowerbird: one item at a time by a Live Want, then all at once by turning shadow mode off. The procedure: docs/shadow-run.md. |
 | Live Want | `Want::live` | `live`, `want_live` | A Want marked to run for real while shadow mode is on: its Jobs grab and place. Set or cleared with `want_live` (`want_changed`). Meaningless with shadow mode off. |
 | Would take | `WouldTake`, `Want::would_take` | `would_take` | What a shadowed Job's Decide chose for the Parts it holds: Release name, Tier, Quality, when. Kept on each Part until a file is recorded for it, its Want ends or goes live, or the process starts with shadow mode off; while shadow mode applies it stands for the Part's file. |
 | Client category | | `qbittorrent.category` | The label a Download client files Bowerbird's Downloads under, so they list apart from the rest. Not a Newznab Category. |

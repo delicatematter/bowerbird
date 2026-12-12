@@ -2282,8 +2282,8 @@ export type TitleLookupInput = {
 
 export type TitleRefreshInput = {
   /**
-   * Refresh this matched Title. Without it, every matched show that is followed or has
-   * a Want.
+   * Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
+   * Without it, every matched show that is followed or has a Want.
    */
   title_id?: string | null;
   /**

@@ -1,0 +1,26 @@
+# settings.yaml for a shadow run beside Sonarr, Radarr, Prowlarr, qBittorrent and Jellyfin.
+# Every secret is a reference: {env: NAME} or {file: PATH}, read at start.
+# `bowerbird settings-effective` shows what loaded and from where.
+paths:
+  data_dir: /data            # Bowerbird's own volume: database, cache, Backups, Config
+serve:
+  listen: 0.0.0.0:7979
+  mcp_allowed_hosts: [bowerbird:7979]   # Hosts other than loopback and auth.public_url's an agent reaches MCP by
+auth:
+  public_url: http://bowerbird.lan:7979
+tmdb:
+  api_key: {env: TMDB_API_KEY}
+takeover:
+  radarr: {url: 'http://radarr:7878', api_key: {env: RADARR_API_KEY}}
+  sonarr: {url: 'http://sonarr:8989', api_key: {env: SONARR_API_KEY}}
+qbittorrent:
+  url: http://qbittorrent:8080
+  login:
+    username: {env: QBITTORRENT_USERNAME}
+    password: {file: /run/secrets/qbittorrent-password}
+  category: bowerbird        # not Sonarr's or Radarr's: each lists only its own
+  path_mappings:
+    - {client: /downloads, local: /torrents}   # qBittorrent's path, then Bowerbird's
+engine:
+  shadow: true               # the default; written out so nobody wonders
+  delete_removed_files: false   # the default; answering `remove` keeps files on disk

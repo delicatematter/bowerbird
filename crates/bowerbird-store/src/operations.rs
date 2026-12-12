@@ -546,7 +546,8 @@ impl Operation for WarningAnswerOp {
         keep (asked again after wants.ask_after_days) or cancel (cancels the Want). \
         file_gone takes want (its Parts are wanted again, by the Title's Want or a new one with \
         the Title's Profile or profile_id) or remove (the Title leaves the Library, unless \
-        other files of it are on disk).";
+        other files of it are on disk; its files are deleted only with \
+        engine.delete_removed_files on). videos_beside takes keep, which only closes it.";
     type Input = WarningAnswerInput;
     type Output = Warning;
 

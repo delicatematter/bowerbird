@@ -28,9 +28,9 @@ pub struct BackupCreate {
 impl Operation for BackupCreate {
     const NAME: &'static str = "backup_create";
     const DESCRIPTION: &'static str = "Write a Backup now: a consistent copy of the database \
-        and of the Config directory, in its own folder under backups.dir. Safe while Jobs \
-        run. Settings and the secrets they reference are not in it. Restoring is by hand \
-        with Bowerbird stopped; check the copy first with the CLI's backup-check.";
+        and of the Config directory, in its own folder under backups.dir, named as the \
+        output's name. Safe while Jobs run. Settings and the secrets they reference are not \
+        in it. Restoring is by hand with Bowerbird stopped; check the copy first with the CLI's backup-check.";
     type Input = NoInput;
     type Output = Created;
 

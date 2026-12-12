@@ -6,6 +6,7 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 - Architecture notes: [`docs/architecture/`](docs/architecture/README.md)
 - Backing up and restoring: [`docs/restore.md`](docs/restore.md)
 - Metrics and example alerts: [`docs/metrics.md`](docs/metrics.md)
+- Shadow run and cutover from Sonarr and Radarr: [`docs/shadow-run.md`](docs/shadow-run.md)
 
 ## Hard rules
 

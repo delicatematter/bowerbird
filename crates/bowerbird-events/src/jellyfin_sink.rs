@@ -29,6 +29,7 @@ use crate::sink_runner::{self, BATCH, POLL, Sent};
 pub struct JellyfinSink {
     /// Jellyfin's base URL, e.g. `http://jellyfin:8096`.
     pub url: String,
+    /// A key from Jellyfin's Dashboard > API Keys, e.g. `{env: JELLYFIN_API_KEY}`.
     pub api_key: Secret,
     /// Where Jellyfin sees Bowerbird's files when it mounts them at another path. The
     /// first match wins; a path under none is sent as Bowerbird sees it.

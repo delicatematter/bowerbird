@@ -322,8 +322,8 @@ impl WantMatch {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleRefreshInput {
-    /// Refresh this matched Title. Without it, every matched show that is followed or has
-    /// a Want.
+    /// Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
+    /// Without it, every matched show that is followed or has a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// For a Title a library scan adopted that has no metadata yet, the one to match it

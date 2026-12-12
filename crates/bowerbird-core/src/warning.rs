@@ -39,7 +39,8 @@ text_enum! {
 
 text_enum! {
     pub enum WarningAnswer ("warning answer") {
-        /// Leave things as they are; a `still_wanted` asks again after the same wait.
+        /// Leave things as they are; a `still_wanted` asks again after the same wait, a
+        /// `videos_beside` just closes.
         Keep = "keep",
         /// Cancel the Want.
         Cancel = "cancel",

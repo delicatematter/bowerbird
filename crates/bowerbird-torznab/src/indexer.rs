@@ -15,6 +15,8 @@ pub struct Indexer {
     /// The Torznab endpoint without the final `api`: Prowlarr's `http://prowlarr:9696/1/`,
     /// Jackett's `http://jackett:9117/api/v2.0/indexers/<name>/results/torznab/`.
     pub url: String,
+    /// Prowlarr's API key (Settings > General), e.g. `{env: PROWLARR_API_KEY}`. Unset for
+    /// an Indexer that needs none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<Secret>,
     /// The Indexer's own category numbers to Newznab ones, e.g. `100001: 2040`. Applied to
