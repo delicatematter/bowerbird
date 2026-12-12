@@ -27,6 +27,7 @@ const WRITES: &[(&str, &str)] = &[
     ("tag_remove", "event tag_removed"),
     ("refusal_clear", "event refusal_cleared"),
     ("warning_answer", "event warning_answered"),
+    ("warning_dismiss", "event warning_dismissed"),
     (
         "library_scan",
         "event library_scanned when it changed something, warning_raised when it refused a Root; nudge scan",

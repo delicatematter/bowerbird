@@ -125,7 +125,7 @@ function Unrecognised() {
     if (value) next.set(name, value);
     else next.delete(name);
     const search = next.toString();
-    navigate(search ? `/disk?${search}` : "/disk");
+    navigate(search ? `/settings/disk?${search}` : "/settings/disk");
   }
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -174,7 +174,7 @@ function Unrecognised() {
         <p className="muted">
           None here.{" "}
           {(root || reason) && (
-            <Link to="/disk">Show every file</Link>
+            <Link to="/settings/disk">Show every file</Link>
           )}
         </p>
       ) : (
@@ -189,7 +189,7 @@ function Unrecognised() {
           ))}
         </ul>
       )}
-      <Pager path="/disk" param="files" page={page} pages={pages} />
+      <Pager path="/settings/disk" param="files" page={page} pages={pages} />
     </div>
   );
 }
@@ -208,7 +208,7 @@ function Picks() {
       if (pages <= 1) next.delete("page");
       else next.set("page", String(pages));
       const search = next.toString();
-      navigate(search ? `/disk?${search}` : "/disk");
+      navigate(search ? `/settings/disk?${search}` : "/settings/disk");
     }
   }, [loaded.status, page, pages]);
   if (loaded.status === "loading") return <Loading />;
@@ -239,7 +239,7 @@ function Picks() {
               <PickRow key={attempt.title_id} attempt={attempt} />
             ))}
           </ul>
-          <Pager path="/disk" page={page} pages={pages} />
+          <Pager path="/settings/disk" page={page} pages={pages} />
         </div>
       )}
     </>

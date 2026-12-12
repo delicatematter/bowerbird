@@ -27,7 +27,18 @@ const BASE = opts.url.replace(/\/$/, "");
 const TABS = Number(opts.tabs);
 const ROUNDS = Number(opts.rounds);
 const LIMIT = Number(opts["limit-ms"]);
-const PAGES = ["/", "/wants", "/profiles", "/activity", "/disk", "/warnings", "/config", "/account"];
+// Each page links to the next: the header to Settings, Settings to every page under it.
+const PAGES = [
+  "/",
+  "/wants",
+  "/activity",
+  "/settings",
+  "/settings/disk",
+  "/settings/warnings",
+  "/settings/profiles",
+  "/settings/config",
+  "/settings/account",
+];
 const LIVE = "/api/v1/live";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -63,6 +63,13 @@ pub fn register(
         .register(WarningList {
             store: store.clone(),
         })?
+        .register(WarningGet {
+            store: store.clone(),
+        })?
+        .register(WarningDismiss {
+            store: store.clone(),
+            bus: bus.clone(),
+        })?
         .register(WarningAnswerOp {
             store: store.clone(),
             bus: bus.clone(),
@@ -522,6 +529,12 @@ pub struct WarningListInput {
     /// Only this Want's Warnings.
     #[serde(default)]
     pub want_id: Option<WantId>,
+    /// true: only dismissed ones; false: only those not dismissed. Default: both.
+    #[serde(default)]
+    pub dismissed: Option<bool>,
+    /// Newest first instead of oldest first.
+    #[serde(default)]
+    pub newest_first: bool,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -541,7 +554,8 @@ pub struct WarningList {
 impl Operation for WarningList {
     const NAME: &'static str = "warning_list";
     const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
-        look at and decide on, with the answers each takes.";
+        look at and decide on, with the answers each takes. A dismissed one is still open; \
+        `dismissed` filters on it.";
     const READ_ONLY: bool = true;
     type Input = WarningListInput;
     type Output = WarningListOutput;
@@ -554,17 +568,81 @@ impl Operation for WarningList {
         let (warnings, total) = self
             .store
             .call(move |connection| {
-                warning::list_page(
-                    connection,
-                    input.want_id.as_ref(),
-                    input.offset.get(),
-                    input.limit.get(),
-                )
+                let filter = warning::WarningFilter {
+                    want_id: input.want_id.as_ref(),
+                    dismissed: input.dismissed,
+                    newest_first: input.newest_first,
+                };
+                warning::list_page(connection, filter, input.offset.get(), input.limit.get())
             })
             .await?;
         Ok(WarningListOutput {
             page: Page::new(warnings, total, input.offset),
         })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WarningGetInput {
+    /// From warning_list.
+    pub warning_id: WarningId,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WarningDismissInput {
+    /// From warning_list.
+    pub warning_id: WarningId,
+}
+
+pub struct WarningGet {
+    store: Store,
+}
+
+impl Operation for WarningGet {
+    const NAME: &'static str = "warning_get";
+    const DESCRIPTION: &'static str = "One open Warning. Not found once it is answered or closed.";
+    const READ_ONLY: bool = true;
+    type Input = WarningGetInput;
+    type Output = Warning;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WarningGetInput,
+    ) -> Result<Warning, OperationError> {
+        Ok(self
+            .store
+            .call(move |connection| warning::get(connection, &input.warning_id))
+            .await?)
+    }
+}
+
+pub struct WarningDismiss {
+    store: Store,
+    bus: EventBus,
+}
+
+impl Operation for WarningDismiss {
+    const NAME: &'static str = "warning_dismiss";
+    const DESCRIPTION: &'static str = "Dismiss a Warning: it leaves the top of the Library but \
+        stays open and can still be answered. Records who and when. Raising it again (its \
+        condition back, or another of its kind about the same Title or Root) clears this.";
+    type Input = WarningDismissInput;
+    type Output = Warning;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: WarningDismissInput,
+    ) -> Result<Warning, OperationError> {
+        let bus = self.bus.clone();
+        let by = context.caller.to_string();
+        Ok(self
+            .store
+            .call(move |connection| warning::dismiss(connection, &bus, &input.warning_id, &by))
+            .await?)
     }
 }
 

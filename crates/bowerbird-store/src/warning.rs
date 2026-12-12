@@ -1,11 +1,16 @@
 //! Warning rows: open ones only. Answering deletes the row; the event log keeps it.
+//!
+//! Raised again: a new Warning of the same kind about the same Title or Root while one is
+//! open (more files of a Title gone), or a raiser that finds its own Warning still open
+//! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
+//! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
 
 use std::collections::BTreeSet;
 
 use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning, WarningAnswer,
-    WarningKind, date,
+    Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
+    WarningAnswer, WarningKind, date,
 };
 use rusqlite::{Connection, OptionalExtension, Row};
 
@@ -26,7 +31,17 @@ pub struct NewWarning {
 }
 
 /// Logs `warning_raised` in the caller's transaction; publish the Event after commit.
+/// Open Warnings of the same kind about the same Title or Root are raised again with it.
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
+    connection.execute(
+        "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
+         WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND dismissed_at IS NOT NULL",
+        (
+            new.kind.as_str(),
+            new.title_id.as_ref().map(TitleId::as_str),
+            new.root_id.as_ref().map(RootId::as_str),
+        ),
+    )?;
     let id = WarningId::generate();
     connection.execute(
         "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message)
@@ -54,23 +69,39 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
-/// Oldest first, and how many match across every page.
+/// Which open Warnings `list_page` reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WarningFilter<'a> {
+    pub want_id: Option<&'a WantId>,
+    /// Only dismissed ones, or only those not dismissed; `None` for both.
+    pub dismissed: Option<bool>,
+    pub newest_first: bool,
+}
+
+/// Oldest first unless `newest_first`, and how many match across every page.
 pub fn list_page(
     connection: &Connection,
-    want_id: Option<&WantId>,
+    filter: WarningFilter<'_>,
     offset: u32,
     limit: u32,
 ) -> Result<(Vec<Warning>, u32), StoreError> {
+    const WHERE: &str = "WHERE (?1 IS NULL OR want_id = ?1)
+        AND (?2 IS NULL OR (dismissed_at IS NOT NULL) = ?2)";
+    let matches = (filter.want_id, filter.dismissed);
     let total = connection.query_row(
-        "SELECT count(*) FROM warning WHERE ?1 IS NULL OR want_id = ?1",
-        [want_id],
+        &format!("SELECT count(*) FROM warning {WHERE}"),
+        matches,
         |row| row.get(0),
     )?;
-    let mut statement = connection.prepare(
-        "SELECT id FROM warning WHERE ?1 IS NULL OR want_id = ?1 ORDER BY id LIMIT ?2 OFFSET ?3",
-    )?;
+    // Ids are generated in time order: by when it was first raised.
+    let order = if filter.newest_first { "DESC" } else { "ASC" };
+    let mut statement = connection.prepare(&format!(
+        "SELECT id FROM warning {WHERE} ORDER BY id {order} LIMIT ?3 OFFSET ?4"
+    ))?;
     let ids = statement
-        .query_map((want_id, limit, offset), |row| row.get::<_, WarningId>(0))?
+        .query_map((matches.0, matches.1, limit, offset), |row| {
+            row.get::<_, WarningId>(0)
+        })?
         .collect::<Result<Vec<_>, _>>()?;
     let warnings = ids
         .iter()
@@ -82,8 +113,9 @@ pub fn list_page(
 pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreError> {
     let row = connection
         .query_row(
-            "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at FROM warning
-             WHERE id = ?1",
+            "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at,
+                 dismissed_by, dismissed_at
+             FROM warning WHERE id = ?1",
             [id],
             WarningRow::read,
         )
@@ -106,6 +138,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         message: row.message,
         answers: row.kind.answers().to_vec(),
         raised_at: row.raised_at,
+        dismissed: row.dismissed,
     })
 }
 
@@ -117,6 +150,7 @@ struct WarningRow {
     part_ids: Vec<PartId>,
     message: String,
     raised_at: String,
+    dismissed: Option<Dismissal>,
 }
 
 impl WarningRow {
@@ -131,8 +165,59 @@ impl WarningRow {
             part_ids: serde_json::from_str(&part_ids).map_err(|e| want::invalid(4, e))?,
             message: row.get(5)?,
             raised_at: row.get(6)?,
+            dismissed: match (row.get(7)?, row.get(8)?) {
+                (Some(by), Some(at)) => Some(Dismissal { by, at }),
+                _ => None,
+            },
         })
     }
+}
+
+/// Hides the Warning from the top of the Library, recording who and when; it stays open.
+/// Dismissing one already dismissed changes nothing and logs nothing.
+pub fn dismiss(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WarningId,
+    by: &str,
+) -> Result<Warning, StoreError> {
+    let transaction = connection.transaction()?;
+    let before = get(&transaction, id)?;
+    if before.dismissed.is_some() {
+        return Ok(before);
+    }
+    transaction.execute(
+        "UPDATE warning SET dismissed_by = ?2,
+             dismissed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ?1",
+        (id, by),
+    )?;
+    let warning = get(&transaction, id)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::WarningDismissed {
+            by: by.to_owned(),
+            warning: warning.clone(),
+        },
+    )?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(warning)
+}
+
+/// The condition an open Warning is about came back: a dismissed one shows again, logging
+/// `warning_raised` in the caller's transaction. `None` when it was not dismissed.
+pub fn again(connection: &Connection, id: &WarningId) -> Result<Option<LoggedEvent>, StoreError> {
+    let changed = connection.execute(
+        "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
+         WHERE id = ?1 AND dismissed_at IS NOT NULL",
+        [id],
+    )?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    let warning = get(connection, id)?;
+    event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
 }
 
 /// Closes a Warning nobody answered because what it asked about settled itself; logs

@@ -87,7 +87,10 @@ CREATE TABLE warning (
     -- A JSON array of part ids.
     part_ids TEXT NOT NULL,
     message TEXT NOT NULL,
-    raised_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    raised_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    -- Set together by warning_dismiss; cleared when it is raised again.
+    dismissed_by TEXT,
+    dismissed_at TEXT
 ) STRICT;
 
 CREATE INDEX warning_title_id ON warning (title_id);

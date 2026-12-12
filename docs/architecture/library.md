@@ -98,8 +98,8 @@
 
 ### A refused scan is a Warning about the Root, kept until a scan succeeds
 **Chose:** a refusal raises one `scan_refused` Warning naming the Root, not a Title, and no answer: a scan of the Root that succeeds closes it, and a new cause replaces it. `root_list` gives the latest refusal (`ScanRefusal`) from memory, beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
-**Over:** a Warning per refused scan; an answer that dismisses it; a table of refusals; leaving refusals client-side.
-**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A dismissed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the open Warning stands until the startup scan refuses again.
+**Over:** a Warning per refused scan; an answer that closes it; a table of refusals; leaving refusals client-side.
+**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A closed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the open Warning stands until the startup scan refuses again.
 **Revisit if:** a Warning about something other than a Title or a Root is needed; then the Warning should name what it is about generically.
 
 ### A scan answers with counts and the first 20 of each list

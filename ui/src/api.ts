@@ -36,11 +36,13 @@ export async function listOperations(): Promise<OperationSpec[]> {
   return parse(await fetch(OPERATIONS));
 }
 
-export async function call<T>(name: string, args: object = {}): Promise<T> {
+/** `signal` drops a call whose answer is no longer wanted, as a search typed past. */
+export async function call<T>(name: string, args: object = {}, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`${OPERATIONS}/${encodeURIComponent(name)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(args),
+    signal,
   });
   return parse(response);
 }

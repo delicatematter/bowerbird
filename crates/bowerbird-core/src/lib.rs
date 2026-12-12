@@ -58,4 +58,4 @@ pub use want::{
     Announced, FileNumbering, PartChange, PartNumber, Scope, Selection, Want, WantProgress,
     WouldTake,
 };
-pub use warning::{Warning, WarningAnswer, WarningKind};
+pub use warning::{Dismissal, Warning, WarningAnswer, WarningKind};

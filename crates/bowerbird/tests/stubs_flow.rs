@@ -1286,6 +1286,104 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
     );
 }
 
+/// #337: dismissing hides a Warning from the top of the Library without answering it; it
+/// survives a restart, and the Warning raised again shows again.
+#[tokio::test]
+async fn a_dismissed_warning_stays_open_and_shows_again_when_raised_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let season = bowerbird.dir.join("shows/Fargo/Season 01");
+    std::fs::create_dir_all(&season).unwrap();
+    let first = season.join("Fargo.S01E01.1080p.mkv");
+    let second = season.join("Fargo.S01E02.1080p.mkv");
+    for episode in [&first, &second] {
+        std::fs::write(episode, b"video").unwrap();
+    }
+    bowerbird.call("library_scan", json!({})).await;
+    std::fs::remove_file(&first).unwrap();
+    let gone = json!({"confirm_gone": true});
+    bowerbird.call("library_scan", gone.clone()).await;
+    let shown = || bowerbird.call("warning_list", json!({"dismissed": false}));
+    let warnings = shown().await;
+    assert_eq!(warnings["total"], 1, "{warnings:#}");
+    let id = warnings["items"][0]["id"].clone();
+
+    let dismissed = bowerbird
+        .call("warning_dismiss", json!({"warning_id": id}))
+        .await;
+    let by = dismissed["dismissed"]["by"].clone();
+    assert!(
+        by.as_str().is_some_and(|by| !by.is_empty()),
+        "{dismissed:#}"
+    );
+    assert_eq!(shown().await["items"], json!([]));
+    let hidden = bowerbird
+        .call("warning_list", json!({"dismissed": true}))
+        .await;
+    assert_eq!(hidden["items"][0]["id"], id, "still open: {hidden:#}");
+
+    drop(bowerbird);
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let kept = bowerbird
+        .call("warning_get", json!({"warning_id": id}))
+        .await;
+    assert_eq!(kept["dismissed"]["by"], by, "{kept:#}");
+
+    // The season's other episode goes too: the show's Warning is raised again.
+    std::fs::remove_file(&second).unwrap();
+    bowerbird.call("library_scan", gone).await;
+    let warnings = bowerbird
+        .call(
+            "warning_list",
+            json!({"dismissed": false, "newest_first": true}),
+        )
+        .await;
+    let ids: Vec<&Value> = warnings["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["id"])
+        .collect();
+    assert_eq!(ids.len(), 2, "{warnings:#}");
+    assert_eq!(ids[1], &id, "newest first, the dismissed one back");
+
+    bowerbird
+        .call("warning_dismiss", json!({"warning_id": id}))
+        .await;
+    bowerbird
+        .call(
+            "warning_answer",
+            json!({"warning_id": id, "answer": "want", "profile_id": "1080p"}),
+        )
+        .await;
+    let open = bowerbird.call("warning_list", json!({})).await;
+    assert!(
+        open["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|w| w["id"] != id),
+        "answered while dismissed: {open:#}"
+    );
+}
+
+/// #338: the search bar finds what Bowerbird holds by name, wanted or in the Library.
+#[tokio::test]
+async fn title_list_finds_a_wanted_title_by_part_of_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let listed = bowerbird.call("title_list", json!({"name": "dun"})).await;
+    assert_eq!(
+        listed["items"][0]["title"]["id"], want["title"]["id"],
+        "{listed:#}"
+    );
+    assert_eq!(listed["items"][0]["want_count"], 1, "{listed:#}");
+    let none = bowerbird.call("title_list", json!({"name": "zzz"})).await;
+    assert_eq!(none["total"], 0, "{none:#}");
+}
+
 /// #181: a film held in 1080p is replaced once its Profile prefers
 /// 4K and a 4K release is out, and the 4K file then stays.
 #[tokio::test]

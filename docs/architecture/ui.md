@@ -52,7 +52,25 @@
 **Because:** CI's `cargo test` already catches a forgotten regeneration, the UI build needs no binary, and no npm dependency joins the lockfile. The generator handles only what schemars emits, and owning it keeps the output readable: one name per `$defs` entry, which is the Rust type's.
 **Revisit if:** the schemas start using keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
-### The add form previews Tags and Root through `title_lookup`
+### Four top-level pages; the rest under Settings
+**Chose:** Library, Wants, Activity and Settings in the header; every other page at `/settings/<page>`. The old addresses redirect with `history.replaceState`, so Back skips them.
+**Over:** a sidebar or nested router; dropping the old addresses.
+**Because:** the project's call (#337): the header holds what people use daily. Bookmarks and links in issues keep working.
+**Revisit if:** a page under Settings becomes a daily one.
+
+### Dismissing a Warning is a write, logged as an Event
+**Chose:** `warning_dismiss` records who and when on the Warning and logs `warning_dismissed`; the Library's lines read `warning_list` with `dismissed: false, newest_first: true`. Raising the Warning again clears it.
+**Over:** a Nudge, or hiding it per browser.
+**Because:** every other Warning change is an Event, and `warningsChanged` already re-reads on `warning_*`; an Event also leaves who dismissed it in Activity. Per browser would show it again on the next device.
+**Revisit if:** dismissals become frequent enough to crowd Activity.
+
+### The search bar asks `title_search` twice, film and show
+**Chose:** two kind-specific `title_search` calls, `film` and `show`, at once.
+**Over:** a kind-less search in the metadata crate; a kind toggle beside the field.
+**Because:** one field must find both without a choice first; the source's calls are cached and rate-limited server-side, so two per pause cost little.
+**Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
+
+### The search panel's expander previews Tags and Root through `title_lookup`
 **Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Placement script on an unsaved Title, whose fresh id is never stored.
 **Over:** adding first and showing them on the Want page; a separate preview operation.
 **Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The script reads only Kind, name, year and Tags, so an unsaved Title answers the same as a stored one without files.

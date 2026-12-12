@@ -178,7 +178,7 @@ function TitleName({ title }: { title: Title }) {
 /** A Warning names a Title, or for a refused scan the place on disk. */
 function WarningAbout({ warning }: { warning: Warning }) {
   if (warning.title) return <TitleName title={warning.title} />;
-  return <Link to="/disk">{warning.root_id}</Link>;
+  return <Link to="/settings/disk">{warning.root_id}</Link>;
 }
 
 function Steps({ job }: { job: JobSummary }) {
@@ -273,6 +273,8 @@ function describe(event: LoggedEvent) {
       return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <WarningAbout warning={event.warning} /></>;
     case "warning_closed":
       return <>Settled by itself for <WarningAbout warning={event.warning} />: {event.warning.message}</>;
+    case "warning_dismissed":
+      return <>Dismissed, not answered, for <WarningAbout warning={event.warning} />: {event.warning.message}</>;
     case "release_chosen":
       return (
         <>

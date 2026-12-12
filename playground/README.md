@@ -4,7 +4,7 @@ Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Rad
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
-open http://localhost:7979   # sign in, add a Want
+open http://localhost:7979   # sign in; type a name in the search bar (/) and want it
 BOWERBIRD_TOKEN=bbt_playground-test-token bowerbird want-add --server http://localhost:7979 ...
 docker compose down -v       # stop and forget everything
 ```
@@ -56,6 +56,12 @@ The Radarr Stub holds The Matrix and Fight Club as on disk, Toy Story and Up as 
 1. Copy The Matrix into the Library as in step 1 above (`The Matrix (1999)`) and wait for the scan.
 2. `takeover` with `plan: true` and `profiles: {"HD-1080p": "1080p", "Ultra-HD": "4k-preferred"}`, `default_profile: "any"`: The Matrix gets a Profile, the missing films and the shows get Wants, Forrest Gump and Stranger Things are skipped. Fight Club is on disk only in Radarr's eyes, so it gets a Want too.
 3. Without `plan`, it does so; the Wants are searched at the usual pace. A second run reports everything `unchanged`.
+
+## The UI
+
+Four pages in the header: Library, Wants, Activity and Settings. Everything else is under Settings (`/settings/disk`, `/settings/warnings`, `/settings/profiles`, `/settings/config`, `/settings/account`). Open Warnings show as lines at the top of the Library; one opens at `/settings/warnings/<id>`, where it is answered, and × dismisses it. The search bar (`/` from any page) lists what Bowerbird holds and the TMDB Stub's films and shows; `+ Want` wants one with the default Profile, ▾ chooses the Profile and, for a show, its kind and episodes.
+
+`node ui/scripts/flows.mjs --url http://localhost:7979 --library <the media Root's folder> --shots <dir>` checks this in headless Chrome: four pages, every old address redirecting, a Warning raised on disk appearing in two browsers without a reload and dismissed from both by one, and the search bar wanting Dune (1984) once in two clicks. Run it on a fresh playground: it wants Dune (1984).
 
 ## Pages never wait on Loading
 

@@ -14,6 +14,12 @@ export function navigate(to: string) {
   window.scrollTo(0, 0);
 }
 
+/** Swaps this history entry's address for `to`: an old address, so Back skips it. */
+export function redirect(to: string) {
+  history.replaceState(history.state, "", to);
+  window.dispatchEvent(new Event(CHANGE));
+}
+
 /** The path and query string, e.g. `/wants?state=stuck`; a new query alone re-renders too. */
 export function useLocation(): { path: string; query: URLSearchParams } {
   const [href, setHref] = useState(location.pathname + location.search);

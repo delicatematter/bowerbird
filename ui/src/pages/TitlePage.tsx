@@ -15,6 +15,7 @@ import {
 } from "../common";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate } from "../router";
+import { SearchLink } from "../search";
 import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -93,7 +94,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
   if (title.removed) {
     return (
       <Empty title={`${title.name} is not in the library`}>
-        It was removed. <Link to="/add">Add it</Link> again to bring it back.
+        It was removed. <SearchLink>Search for it</SearchLink> and want it again to bring it back.
       </Empty>
     );
   }

@@ -23,7 +23,18 @@ const { values: opts } = parseArgs({
   },
 });
 const BASE = opts.url.replace(/\/$/, "");
-const PAGES = ["/", "/wants", "/profiles", "/activity", "/disk", "/warnings", "/config", "/account", ...opts.page];
+const PAGES = [
+  "/",
+  "/wants",
+  "/activity",
+  "/settings",
+  "/settings/disk",
+  "/settings/warnings",
+  "/settings/profiles",
+  "/settings/config",
+  "/settings/account",
+  ...opts.page,
+];
 const LIMIT = Number(opts["limit-ms"]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -174,7 +185,7 @@ async function main() {
     for (const path of PAGES) {
       // Twice: the first visit is cold, the second reads what the page cached.
       const cold = await go(tab, path);
-      await go(tab, "/account");
+      await go(tab, "/settings/account");
       const warm = await go(tab, path);
       if (cold.ms > LIMIT) over++;
       console.log(

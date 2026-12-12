@@ -13,6 +13,7 @@ import {
 } from "../common";
 import { liveDownload, useNow } from "../live";
 import { Link, useLocation } from "../router";
+import { SearchLink } from "../search";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
 import {
   WANT_STATE_LABEL,
@@ -76,7 +77,7 @@ export function Wants() {
         (loaded.value.total === 0 ? (
           <Empty title="Nothing is wanted right now">
             <p>
-              Everything asked for is in the <Link to="/">library</Link>. <Link to="/add">Add a film or show</Link>.
+              Everything asked for is in the <Link to="/">library</Link>. <SearchLink>Search for a film or show</SearchLink> to want it.
             </p>
           </Empty>
         ) : (

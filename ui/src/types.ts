@@ -131,6 +131,14 @@ export type DecidedBy = "only" | "parts" | "tier" | "revision" | "seeders" | "in
 /** Where a Placement puts the file. Never replaced: a file there makes the Placement fail. */
 export type DestinationPath = string;
 
+/** Who hid a Warning from the top of the Library, and when. Not an answer. */
+export type Dismissal = {
+  /** RFC 3339, UTC. */
+  at: string;
+  /** The Caller, as `Caller` displays. */
+  by: string;
+};
+
 /**
  * Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.
  * Each of its Indexer's secret values stands as a Secret marker; only [`Access::fill`]
@@ -492,6 +500,11 @@ export type LoggedEvent = {
   warning: Warning;
 } | {
   name: "warning_closed";
+  warning: Warning;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "warning_dismissed";
   warning: Warning;
 } | {
   /** The Caller who applied it, as `Caller` displays; empty on rows logged before it. */
@@ -1602,6 +1615,8 @@ export type WantProgress = {
 export type Warning = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  dismissed?: Dismissal | null;
   id: WarningId;
   kind: WarningKind;
   message: string;
@@ -2420,6 +2435,48 @@ export type WantSetOutput = {
 export type WarningAnswerOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  dismissed?: Dismissal | null;
+  id: WarningId;
+  kind: WarningKind;
+  message: string;
+  /** The Parts it is about; empty for the whole Title. */
+  parts: Part[];
+  /** RFC 3339, UTC. */
+  raised_at: string;
+  /** The Root a `scan_refused` is about. */
+  root_id?: RootId | null;
+  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  title?: Title | null;
+  /** The Want it asks about, if any; answering may change it. */
+  want_id: WantId | null;
+};
+
+export type WarningDismissOutput = {
+  /** What `warning_answer` takes for this kind. */
+  answers: WarningAnswer[];
+  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  dismissed?: Dismissal | null;
+  id: WarningId;
+  kind: WarningKind;
+  message: string;
+  /** The Parts it is about; empty for the whole Title. */
+  parts: Part[];
+  /** RFC 3339, UTC. */
+  raised_at: string;
+  /** The Root a `scan_refused` is about. */
+  root_id?: RootId | null;
+  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  title?: Title | null;
+  /** The Want it asks about, if any; answering may change it. */
+  want_id: WantId | null;
+};
+
+export type WarningGetOutput = {
+  /** What `warning_answer` takes for this kind. */
+  answers: WarningAnswer[];
+  /** Hidden from the top of the Library, still open; raising it again clears this. */
+  dismissed?: Dismissal | null;
   id: WarningId;
   kind: WarningKind;
   message: string;
@@ -2923,9 +2980,23 @@ export type WarningAnswerInput = {
   warning_id: WarningId;
 };
 
+export type WarningDismissInput = {
+  /** From warning_list. */
+  warning_id: WarningId;
+};
+
+export type WarningGetInput = {
+  /** From warning_list. */
+  warning_id: WarningId;
+};
+
 export type WarningListInput = {
+  /** true: only dismissed ones; false: only those not dismissed. Default: both. */
+  dismissed?: boolean | null;
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** Newest first instead of oldest first. */
+  newest_first?: boolean;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only this Want's Warnings. */

@@ -16,7 +16,9 @@ import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, TitleListOutput, TitleSummary } from "../types";
+import { SearchLink } from "../search";
 import { useOnDiskWaiting } from "./OnDisk";
+import { WarningLines } from "./Warnings";
 import { PART_STATE_LABEL, downloadsLabel, helpLabel, inLibraryWords, notOutWords } from "../words";
 
 const PAGE = 60;
@@ -156,6 +158,7 @@ export function Library() {
           </span>
         )}
       </div>
+      <WarningLines />
       <UnmatchedPanel />
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="Show">
@@ -184,8 +187,8 @@ export function Library() {
           <Empty title="The library is empty">
             <img className="empty-mascot" src={mascot} alt="" />
             <p>
-              <Link to="/disk">Scan what is on disk</Link> to take in the films and shows already there, or{" "}
-              <Link to="/add">add a film or show</Link>.
+              <Link to="/settings/disk">Scan what is on disk</Link> to take in the films and shows already there, or{" "}
+              <SearchLink>search for a film or show</SearchLink> to want it.
             </p>
           </Empty>
         )
@@ -286,7 +289,7 @@ function UnmatchedPanel() {
   ].filter(Boolean);
   return (
     <p className="notice">
-      {words.join("; ")}. <Link to="/disk">Say what they are</Link>
+      {words.join("; ")}. <Link to="/settings/disk">Say what they are</Link>
     </p>
   );
 }

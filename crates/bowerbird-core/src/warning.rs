@@ -27,6 +27,18 @@ pub struct Warning {
     pub answers: Vec<WarningAnswer>,
     /// RFC 3339, UTC.
     pub raised_at: String,
+    /// Hidden from the top of the Library, still open; raising it again clears this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed: Option<Dismissal>,
+}
+
+/// Who hid a Warning from the top of the Library, and when. Not an answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Dismissal {
+    /// The Caller, as `Caller` displays.
+    pub by: String,
+    /// RFC 3339, UTC.
+    pub at: String,
 }
 
 text_enum! {

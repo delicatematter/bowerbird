@@ -87,6 +87,12 @@ pub enum Event {
     WarningClosed {
         warning: Warning,
     },
+    /// Hidden from the top of the Library; still open and answerable.
+    WarningDismissed {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        warning: Warning,
+    },
     ConfigApplied {
         /// The Caller who applied it, as `Caller` displays; empty on rows logged before it.
         #[serde(default)]
@@ -295,6 +301,7 @@ impl Event {
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
             Self::WarningClosed { .. } => "warning_closed",
+            Self::WarningDismissed { .. } => "warning_dismissed",
             Self::ConfigApplied { .. } => "config_applied",
             Self::ReleaseChosen { .. } => "release_chosen",
             Self::ReleaseGrabbed { .. } => "release_grabbed",

@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import logo from "../../assets/brand/logo.svg";
-import { SIGNED_OUT, call } from "./api";
+import { SIGNED_OUT } from "./api";
 import { session, signOut, type SessionState } from "./auth";
 import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
 import { startLive, useLiveDown } from "./live";
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
-import { AddWant } from "./pages/AddWant";
 import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
 import { OnDisk, useOnDiskWaiting } from "./pages/OnDisk";
@@ -15,9 +14,11 @@ import { ChooseName, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { Warnings, warningsChanged } from "./pages/Warnings";
-import { Link, navigate, useLocation } from "./router";
-import type { User, WarningListOutput } from "./types";
+import { MOVED, Settings, SettingsNav } from "./pages/Settings";
+import { WarningPage, Warnings } from "./pages/Warnings";
+import { Link, navigate, redirect, useLocation } from "./router";
+import { SearchBar, focusSearch } from "./search";
+import type { User } from "./types";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -45,6 +46,12 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
   useEffect(startLive, []);
   const down = useLiveDown();
+  const moved = movedTo(path);
+  useEffect(() => {
+    if (moved === undefined) return;
+    redirect(moved + location.search);
+    if (path === "/add") focusSearch();
+  }, [moved]);
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
   return (
     <>
@@ -60,31 +67,17 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Link to="/wants" className={on("/wants")}>
             Wants
           </Link>
-          <Link to="/profiles" className={on("/profiles")}>
-            Profiles
-          </Link>
           <Link to="/activity" className={on("/activity")}>
             Activity
           </Link>
-          <Link to="/disk" className={on("/disk")}>
-            On disk
+          <Link to="/settings" className={on("/settings")}>
+            Settings
             <OnDiskCount />
           </Link>
-          <Link to="/warnings" className={on("/warnings")}>
-            Warnings
-            <WarningCount />
-          </Link>
-          <Link to="/config" className={path === "/config" ? "on" : undefined}>
-            Config
-          </Link>
         </nav>
-        <Link to="/add" className="add-want">
-          Add
-        </Link>
+        <SearchBar />
         <span className="account">
-          <Link to="/account" className={path === "/account" ? "on" : undefined}>
-            {user.display_name}
-          </Link>
+          <Link to="/settings/account">{user.display_name}</Link>
           <SignOut onDone={onChanged} />
         </span>
       </header>
@@ -94,10 +87,23 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
         </p>
       )}
       <main>
-        {path === "/account" ? <Account user={user} onChanged={onChanged} /> : <Page path={path} />}
+        {path.startsWith("/settings/") && <SettingsNav path={path} />}
+        {moved !== undefined ? null : path === "/settings/account" ? (
+          <Account user={user} onChanged={onChanged} />
+        ) : (
+          <Page path={path} />
+        )}
       </main>
     </>
   );
+}
+
+/** Where an old address lives now: under Settings, or for Add the search bar. */
+function movedTo(path: string): string | undefined {
+  if (path === "/add") return "/";
+  const top = `/${path.split("/")[1] ?? ""}`;
+  const to = MOVED[top];
+  return to === undefined ? undefined : to + path.slice(top.length);
 }
 
 function SignOut({ onDone }: { onDone: () => void }) {
@@ -128,11 +134,6 @@ function Waiting({ count, what }: { count: number; what: string }) {
   );
 }
 
-function WarningCount() {
-  const loaded = useLoad("warning_list", () => call<WarningListOutput>("warning_list", { limit: 1 }), warningsChanged);
-  return <Waiting count={loaded.status === "ready" ? loaded.value.total : 0} what="to answer" />;
-}
-
 function OnDiskCount() {
   const { files, picks, notFound } = useOnDiskWaiting();
   return <Waiting count={files + picks + notFound} what="on disk to say what they are" />;
@@ -141,12 +142,14 @@ function OnDiskCount() {
 function Page({ path }: { path: string }) {
   if (path === "/") return <Library />;
   if (path === "/wants") return <Wants />;
-  if (path === "/add") return <AddWant />;
   if (path === "/activity") return <Activity />;
-  if (path === "/config") return <Config />;
-  if (path === "/profiles") return <Profiles />;
-  if (path === "/warnings") return <Warnings />;
-  if (path === "/disk") return <OnDisk />;
+  if (path === "/settings") return <Settings />;
+  if (path === "/settings/config") return <Config />;
+  if (path === "/settings/profiles") return <Profiles />;
+  if (path === "/settings/warnings") return <Warnings />;
+  if (path === "/settings/disk") return <OnDisk />;
+  const warning = /^\/settings\/warnings\/(warning_[0-9A-Za-z]+)$/.exec(path);
+  if (warning?.[1]) return <WarningPage key={warning[1]} warningId={warning[1]} />;
   const title = /^\/titles\/(title_[0-9A-Za-z]+)$/.exec(path);
   if (title?.[1]) return <TitlePage key={title[1]} titleId={title[1]} />;
   const want = /^\/wants\/(want_[0-9A-Za-z]+)$/.exec(path);

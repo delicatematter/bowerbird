@@ -3165,8 +3165,8 @@ impl Engine {
             .store
             .call(move |c| {
                 let open = warning::of_title(c, &title_id, WarningKind::VideosBeside)?;
-                if open.iter().any(|w| w.message == new.message) {
-                    return Ok(None);
+                if let Some(same) = open.iter().find(|w| w.message == new.message) {
+                    return warning::again(c, &same.id);
                 }
                 warning::raise(c, &new).map(Some)
             })

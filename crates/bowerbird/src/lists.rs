@@ -38,6 +38,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("token_list", "one User's, or a household's"),
     ("user_list", "a household"),
     ("want_get", "one Want"),
+    ("warning_get", "one Warning"),
 ];
 
 /// Top-level output fields that hold a list or a map.

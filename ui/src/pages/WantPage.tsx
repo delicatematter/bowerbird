@@ -265,7 +265,7 @@ export function ProfileChooser(props: {
         )}
       </div>
       <p className="muted">
-        {note} <Link to="/profiles">What each Profile looks for</Link>
+        {note} <Link to="/settings/profiles">What each Profile looks for</Link>
       </p>
       {action.error && <ErrorBox error={action.error} />}
     </>
