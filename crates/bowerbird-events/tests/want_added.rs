@@ -70,7 +70,8 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     bowerbird_events::register(&mut registry, &store).unwrap();
     let registry = Arc::new(registry);
-    let events = Events::new(webhooks_receiver, sinks, store, bus, http);
+    let (_jellyfin, jellyfin) = watch::channel(Arc::new(BTreeMap::new()));
+    let events = Events::new(webhooks_receiver, sinks, jellyfin, store, bus, http);
     events.start_sinks().await.unwrap();
     let webhooks_url = listen(events.router(Arc::clone(&registry))).await.unwrap();
     let webhook: Webhook = serde_json::from_value(json!({

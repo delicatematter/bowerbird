@@ -223,6 +223,12 @@ macro_rules! config_id {
                 Self(id.0)
             }
         }
+
+        impl From<$name> for ConfigItemId {
+            fn from(id: $name) -> Self {
+                Self(id.0)
+            }
+        }
     )+};
 }
 
@@ -323,6 +329,7 @@ config_id! {
     RootId,
     WebhookId,
     WebhookSinkId,
+    JellyfinSinkId,
 }
 
 #[cfg(test)]

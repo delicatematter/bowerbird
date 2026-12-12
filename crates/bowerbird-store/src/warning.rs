@@ -212,6 +212,7 @@ pub fn answer(
                     &Event::TitleRemoved {
                         title,
                         files_deleted: false,
+                        files: Vec::new(),
                     },
                 )?);
             }

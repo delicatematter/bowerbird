@@ -6,7 +6,7 @@ use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
-/// Stand-ins for TMDB, a Torznab Indexer and qBittorrent, one port each.
+/// Stand-ins for TMDB, a Torznab Indexer, qBittorrent and Jellyfin, one port each.
 #[derive(Debug, Parser)]
 #[command(version)]
 struct Args {
@@ -19,6 +19,8 @@ struct Args {
     torznab_port: u16,
     #[arg(long, env = "BOWERBIRD_STUBS_QBITTORRENT_PORT", default_value_t = 7982)]
     qbittorrent_port: u16,
+    #[arg(long, env = "BOWERBIRD_STUBS_JELLYFIN_PORT", default_value_t = 7985)]
+    jellyfin_port: u16,
     /// Where a download lands when Bowerbird sends no save path.
     #[arg(long, env = "BOWERBIRD_STUBS_DOWNLOADS")]
     downloads: Option<PathBuf>,
@@ -64,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
         tmdb_port: args.tmdb_port,
         torznab_port: args.torznab_port,
         qbittorrent_port: args.qbittorrent_port,
+        jellyfin_port: args.jellyfin_port,
         qbittorrent: QbittorrentStubSettings {
             downloads,
             min_duration,
@@ -76,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
         tmdb = %stubs.tmdb_url(),
         torznab = %stubs.torznab_url(),
         qbittorrent = %stubs.qbittorrent_url(),
+        jellyfin = %stubs.jellyfin_url(),
         "stubs ready"
     );
     shutdown().await;

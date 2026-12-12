@@ -6,6 +6,7 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 use crate::catalogue::{Catalogue, add_days};
+use crate::jellyfin::JellyfinStub;
 use crate::qbittorrent::{QbittorrentStub, QbittorrentStubSettings};
 use crate::torznab::FeedClock;
 
@@ -16,6 +17,7 @@ pub struct StubSettings {
     pub tmdb_port: u16,
     pub torznab_port: u16,
     pub qbittorrent_port: u16,
+    pub jellyfin_port: u16,
     pub qbittorrent: QbittorrentStubSettings,
     /// How often the Torznab stub's Feed gains a Release.
     pub feed_every: Duration,
@@ -26,6 +28,7 @@ pub struct Stubs {
     pub tmdb: SocketAddr,
     pub torznab: SocketAddr,
     pub qbittorrent: SocketAddr,
+    pub jellyfin: SocketAddr,
     feed_clock: FeedClock,
 }
 
@@ -38,7 +41,7 @@ pub struct BindError {
 }
 
 impl Stubs {
-    /// Binds all three and serves them on the current runtime until it stops.
+    /// Binds every stub and serves them on the current runtime until it stops.
     pub async fn start(settings: StubSettings) -> Result<Self, BindError> {
         let days = jiff::Timestamp::now().as_second().div_euclid(86_400);
         let today = add_days(jiff::civil::Date::constant(1970, 1, 1), days);
@@ -65,6 +68,12 @@ impl Stubs {
                 qbittorrent.router(),
             )
             .await?,
+            jellyfin: serve(
+                "jellyfin",
+                (host, settings.jellyfin_port).into(),
+                JellyfinStub::default().router(),
+            )
+            .await?,
             feed_clock,
         })
     }
@@ -88,6 +97,11 @@ impl Stubs {
     /// What `qbittorrent.url` points at.
     pub fn qbittorrent_url(&self) -> String {
         format!("http://{}", self.qbittorrent)
+    }
+
+    /// A Jellyfin sink's `url`.
+    pub fn jellyfin_url(&self) -> String {
+        format!("http://{}", self.jellyfin)
     }
 }
 

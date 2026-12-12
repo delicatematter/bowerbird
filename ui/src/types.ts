@@ -377,6 +377,8 @@ export type LoggedEvent = {
   tag: Tag;
   title: Title;
 } | {
+  /** The files deleted, absolute; empty when none were. */
+  files: string[];
   /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
   files_deleted: boolean;
   name: "title_removed";
@@ -417,6 +419,8 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade. */
   want_id: string | null;
 } | {
+  /** The files placed, absolute, as Bowerbird sees them. */
+  files: string[];
   job_id: string;
   name: "release_placed";
   parts: Part[];
@@ -496,6 +500,12 @@ export type LoggedEvent = {
 } | {
   indexer_id: string;
   name: "indexer_failing";
+  reason: string;
+} | {
+  id: ConfigItemId;
+  /** The Sink's Config kind, e.g. `jellyfin_sink`. */
+  kind: string;
+  name: "sink_failing";
   reason: string;
 });
 
@@ -914,6 +924,29 @@ export type Selection = AllWord | Chosen;
 
 /** Whether a show may still announce episodes. */
 export type ShowStatus = "continuing" | "ended";
+
+/** A Sink `serve` runs, and how its sending goes. */
+export type SinkStatus = {
+  /** The last Event it is done with. */
+  cursor: string | null;
+  /** RFC 3339, UTC. */
+  failed_at: string | null;
+  /**
+   * Why it cannot send; none while it can. A webhook sink skips the Event it failed
+   * on, a Jellyfin sink tries again with growing waits.
+   */
+  failing: string | null;
+  /**
+   * Why the last announce refreshed Jellyfin's whole library instead of the folders
+   * that changed.
+   */
+  fallback: string | null;
+  id: ConfigItemId;
+  /** The Sink's Config kind, e.g. `jellyfin_sink`. */
+  kind: string;
+  /** RFC 3339, UTC: the last send that worked. */
+  sent_at: string | null;
+};
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
@@ -1350,6 +1383,10 @@ export type SettingsEffectiveOutput = {
 };
 
 export type SettingsSchemaOutput = Record<string, unknown>;
+
+export type SinkListOutput = {
+  sinks: SinkStatus[];
+};
 
 export type SystemInfoOutput = {
   /**
@@ -1874,6 +1911,8 @@ export type ScriptCheckInput = {
 export type SettingsEffectiveInput = Record<string, never>;
 
 export type SettingsSchemaInput = Record<string, never>;
+
+export type SinkListInput = Record<string, never>;
 
 export type SystemInfoInput = Record<string, never>;
 

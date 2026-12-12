@@ -22,7 +22,7 @@
 **Because:** adding a webhook should not flood it with history. Renaming a Sink therefore skips what the old name had not sent.
 
 ### Webhooks and webhook sinks are Config
-**Chose:** Config kinds `webhook` and `webhook_sink`, owned by `bowerbird-events`, picked up live by `serve`.
+**Chose:** Config kinds `webhook`, `webhook_sink` and `jellyfin_sink`, owned by `bowerbird-events`, picked up live by `serve`.
 **Over:** the `events` settings section.
 **Because:** agents add and change them, so they belong with plan and apply and need no restart. That holds for applies through `--server`; an in-process `config-apply` updates only its own process, so a running `serve` keeps the old ones until it restarts, as with the Library. A removed Sink's cursor is forgotten, so re-adding the id starts at the newest Event. A Secret resolves as the item loads, so an unset variable is a plan error on `secret`; but a CLI plan resolves in the CLI's environment, not the server's. Validation cannot see the registry, so a Webhook naming an unknown Operation loads and its requests answer `not_found`.
 **Revisit if:** agents keep applying Webhooks with a mistyped `operation`.
@@ -38,3 +38,29 @@
 **Over:** sending bus messages straight to the browser; logging progress as Events.
 **Because:** the log has an order and the bus does not quite (publishers race after commit), so resuming from the log misses nothing. Replaying a scan's worth of Events costs the browser more than re-reading its pages. Progress every poll per Download would swamp the log and every Sink; nothing needs it after the fact.
 **Revisit if:** something must react to progress after a restart, or Nudges need an order.
+
+### Jellyfin hears of folders, batched, and is retried until it hears
+**Chose:** a Jellyfin sink has its own runner: it collects the folders of placed and deleted files for `batch_seconds`, sends them in one `POST /Library/Media/Updated`, keeps calls `batch_seconds` apart, and on failure keeps the batch and the cursor and tries again after 5 s, doubling to 10 min.
+**Over:** the webhook runner, which sends each Event and skips it after its tries.
+**Because:** a season pack is one Event per Job but ten files; one call per folder is what Jellyfin rescans anyway. A refresh is safe to repeat and a skipped one leaves Jellyfin stale until something else touches the folder. More than 100 folders at once (after a long outage) is one full refresh instead.
+**Revisit if:** a replaced file lands in another folder than the one it replaces: only the new folder is announced.
+
+### A full refresh only when the folder call is refused
+**Chose:** a 4xx on `/Library/Media/Updated` that is not about the key or load falls back to `POST /Library/Refresh`, and `sink_list` shows why as `fallback`.
+**Over:** always a full refresh, or failing.
+**Because:** a full refresh rescans every library, slow on a large one, so it is the last resort; but Jellyfin answering at all means it can still be told. A wrong key would be refused by both, so it is a failure.
+
+### Events carry absolute file paths
+**Chose:** `release_placed` and `title_removed` list the files, absolute, as the engine resolved them from the Root.
+**Over:** the Sink reading media file rows and the Library's Roots.
+**Because:** Events are snapshots; a Root moved or a row replaced since would announce the wrong place. A receiver that mounts the Library elsewhere maps the paths (`path_mappings`).
+
+### A Sink's failure is one Event per reason
+**Chose:** `sink_failing` is logged when a Sink starts failing or its reason changes; `sink_list` shows the reason until a send works, which only nudges.
+**Over:** an Event per failed try, or log lines alone.
+**Because:** a receiver down for a day must not flood the log and every other Sink, yet the person needs to see it without reading logs. Same rule as `indexer_failing`.
+
+### Webhook sink headers are Secrets only
+**Chose:** every `headers` value is a reference (`{env}` or `{file}`); Config withholds any value under `headers` that is not.
+**Over:** plain values, with Secrets allowed.
+**Because:** headers are where keys go, and a plain `Authorization` value cannot be told from a harmless one, so it would be shown back in plans and lists.

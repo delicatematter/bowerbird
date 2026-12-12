@@ -179,7 +179,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Verify | `verify` | `verify` | Check each matched video's container before Place: readable, long enough for its Kind (shorter is a sample), and its resolution, which replaces the Release's claim on the media file's Quality. |
 | Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, in no Tier of the Profile once Verify reads its resolution). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
-| Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
+| Stub | `Stubs`, `StubSettings`, `QbittorrentStubSettings`, `JellyfinCall` | | A dumb HTTP stand-in for an outside service (TMDB, a Torznab Indexer, qBittorrent, Jellyfin) that Bowerbird's real clients talk to. Its own crate and binary, `bowerbird-stubs`, not part of the product. Not a Fake, which replaces the client itself. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
 
 ## Crossing the plugin points
@@ -289,12 +289,14 @@ What the Parser reads from a Release name.
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
-| Sink cursor | | `sink_cursor` | The last Event a Sink is done with, delivered or skipped. |
-| Nudge | `Nudge` | `nudge` | A hint on the Event bus that something changed without an Event: a Download's progress, a Job started or moved, a Feed read, a Title's metadata read again, a Root's scan started or ended (`scan`). Never logged; lost when nobody listens. |
+| Sink cursor | `SinkName` | `sink_cursor` | The last Event a Sink is done with, delivered or skipped; the table also holds the Sink's state for `sink_list`. Keyed `<config kind>/<id>` (`SinkName`); outside the table a Sink is named by `kind` and `id`, as in `ConfigChange`. |
+| Sink failing | `Event::SinkFailing`, `SinkStatus` | `sink_failing`, `sink_list`, `failing`, `failed_at`, `fallback` | A Sink could not send: logged once per reason, and shown by `sink_list` as `failing` until a send works. `fallback` is why a Jellyfin sink last refreshed the whole library instead of the folders that changed. |
+| Nudge | `Nudge` | `nudge` | A hint on the Event bus that something changed without an Event: a Download's progress, a Job started or moved, a Feed read, a Title's metadata read again, a Root's scan started or ended (`scan`), a Sink's state. Never logged; lost when nobody listens. |
 | Live stream | `LIVE_PATH`, `LiveMessage` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events in log order with their ids, Nudges, and `reload` when the browser should re-read its pages instead of catching up. |
 | Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
 | Events | `Events` | | What `serve` runs beside the registry: the Sinks, inbound Webhooks and the Live stream. Not a list of Events. |
-| Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink` | A Sink that POSTs Events to a URL. Defined in config. |
+| Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink`, `headers` | A Sink that POSTs Events to a URL, with optional `headers` whose values are Secrets. Defined in config. |
+| Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink`, `batch_seconds` | Announce to Jellyfin: the folders whose files were placed or deleted, batched over `batch_seconds`. Defined in config. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, a Tier or Cutoff, a Processor or the Placement script. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |
 | Host function | | `host_function` | A Rust function the Script host hands to Scripts: their only way to reach outside. |
@@ -308,7 +310,7 @@ What the Parser reads from a Release name.
 | Origin | `Origin` | `origin` | Where a setting's value came from: default, file, environment or flag. |
 | Store | `Store`, `StoreSettings` | `store` | The one SQLite file holding state and the event log. Crate `bowerbird-store`. |
 | Migrations | `Migrations` | `migrations` | One area's tables, as embedded SQL migrations applied in order. |
-| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, the Library, Webhooks, Webhook sinks), changed only by plan and apply: Bowerbird writes the files, agents never touch them (INVARIANTS.md 19). Read-only in the UI. Crate `bowerbird-config`. |
+| Config | `Config`, `ConfigSettings` | `config` | The declarative files agents manage (Indexers, Profiles, the Library, Webhooks, Webhook sinks, Jellyfin sinks), changed only by plan and apply: Bowerbird writes the files, agents never touch them (INVARIANTS.md 19). Read-only in the UI. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`, with its folder and schema. Owned by the crate that uses it. Not a media Kind. `config_list` returns each with its items. |
 | Config item | `Item`, `ConfigItemId` | `item`, `id`, `text` | One file in a Config kind's folder; its id is the file name without `.yaml`. Read as data (`item`) and as the file (`text`). |
 | Kind receiver | `KindReceiver` | | A kind's valid items by id, replaced on every apply. |
@@ -329,4 +331,4 @@ What the Parser reads from a Release name.
 | Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
 | Client category | | `qbittorrent.category` | The label a Download client files Bowerbird's Downloads under, so they list apart from the rest. Not a Newznab Category. |
-| Path mapping | `PathMapping` | `path_mappings` | A prefix swap from a Download client's paths to the same place as Bowerbird sees it. |
+| Path mapping | `PathMapping` | `path_mappings`, `local` | A prefix swap between Bowerbird's paths (`local`) and the same place as an outside service sees it: a Download client's (`client`) or Jellyfin's (`jellyfin`). The first match wins. |

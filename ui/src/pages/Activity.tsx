@@ -356,6 +356,12 @@ function describe(event: LoggedEvent) {
           Indexer <b>{event.indexer_id}</b> needs attention: {event.reason}. Its downloads wait
         </>
       );
+    case "sink_failing":
+      return (
+        <>
+          <b>{event.kind}/{event.id}</b> cannot send: {event.reason}
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

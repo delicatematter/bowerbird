@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use bowerbird_engine::AfterPlacing;
-use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
+use bowerbird_stubs::{JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs};
 use serde_json::{Value, json};
 
 /// The engine polls each second, so a Want needs a few polls from add to placed.
@@ -34,6 +34,7 @@ struct Bowerbird {
     url: String,
     http: reqwest::Client,
     dir: PathBuf,
+    jellyfin: String,
 }
 
 impl Drop for Bowerbird {
@@ -67,6 +68,7 @@ impl Bowerbird {
             tmdb_port: 0,
             torznab_port: 0,
             qbittorrent_port: 0,
+            jellyfin_port: 0,
             qbittorrent: QbittorrentStubSettings {
                 downloads: dir.join("downloads"),
                 min_duration: takes.start,
@@ -87,6 +89,7 @@ impl Bowerbird {
             std::fs::write(path, body).unwrap();
         };
         write("tmdb_key", "any-key\n");
+        write("jellyfin_key", "any-key\n");
         write("seed_token", SEED_TOKEN);
         let data = dir.display();
         write(
@@ -120,6 +123,13 @@ indexers: {{feed_interval_minutes: 0.01{comb}}}
         };
         write("config/indexers/stubs.yaml", &indexer);
         write(
+            "config/jellyfin_sinks/jellyfin.yaml",
+            &format!(
+                "url: '{}'\napi_key: {{file: '{data}/jellyfin_key'}}\nbatch_seconds: 1\n",
+                stubs.jellyfin_url()
+            ),
+        );
+        write(
             "config/library/library.yaml",
             &format!(
                 "roots:
@@ -143,6 +153,7 @@ placement_script: |
             url: format!("http://127.0.0.1:{port}"),
             http: reqwest::Client::new(),
             dir: dir.to_owned(),
+            jellyfin: stubs.jellyfin_url(),
         };
         let started = Instant::now();
         while bowerbird
@@ -240,6 +251,27 @@ placement_script: |
             .iter()
             .map(|file| file["path"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    /// What the Jellyfin Stub was told, once it has `count` calls.
+    async fn jellyfin_calls(&self, count: usize) -> Vec<Value> {
+        let started = Instant::now();
+        loop {
+            let calls: Vec<Value> = self
+                .http
+                .get(format!("{}{JELLYFIN_CALLS_PATH}", self.jellyfin))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if calls.len() >= count {
+                return calls;
+            }
+            assert!(started.elapsed() < PLACED_WITHIN, "{calls:#?}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// A `tools/call` over MCP's HTTP transport: the tool's structured output.
@@ -421,6 +453,47 @@ async fn a_film_want_is_placed_from_the_stubs() {
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
     assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
+}
+
+/// Announce: Jellyfin hears of a placed film's folder in one call, and of a whole season
+/// pack in one more.
+#[tokio::test]
+async fn jellyfin_is_told_once_per_film_and_once_per_season_pack() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let film = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", film).await;
+    bowerbird.placed(&want["id"]).await;
+    let calls = bowerbird.jellyfin_calls(1).await;
+    let folder = dir.path().join("films").join("Dune (2021)");
+    assert_eq!(
+        calls[0],
+        json!({"path": "/Library/Media/Updated", "body": {"Updates": [
+            {"Path": folder.to_str().unwrap(), "UpdateType": "Created"}
+        ]}}),
+        "{calls:#?}"
+    );
+
+    let pack = json!({"kind": "series", "name": "Breaking Bad",
+                      "scope": {"selection": {"seasons": [1]}, "future": false},
+                      "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", pack).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    assert_eq!(placed["parts"].as_array().unwrap().len(), 7, "{placed:#}");
+    let calls = bowerbird.jellyfin_calls(2).await;
+    let updates = calls[1]["body"]["Updates"].as_array().unwrap();
+    assert_eq!(updates.len(), 1, "one folder for the pack: {calls:#?}");
+    let shows = dir.path().join("shows");
+    assert!(
+        updates[0]["Path"]
+            .as_str()
+            .unwrap()
+            .starts_with(shows.to_str().unwrap()),
+        "{calls:#?}"
+    );
+    // Longer than the batch window: nothing more comes.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(bowerbird.jellyfin_calls(0).await.len(), 2);
 }
 
 /// Two films named Dune: by name alone the Want waits for a pick, never the first hit.

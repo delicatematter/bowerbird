@@ -1,6 +1,6 @@
 # Playground
 
-Bowerbird against the Stubs: TMDB, a Torznab Indexer and qBittorrent stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
+Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent and Jellyfin stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
@@ -19,15 +19,16 @@ Sign in as `test@playground.invalid` with password `playground`, or send the Tok
 | 7980 | `TMDB_PORT` | TMDB Stub | `tmdb.url: http://127.0.0.1:7980/3`, any `tmdb.api_key` |
 | 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
 | 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
+| 7985 | `JELLYFIN_PORT` | Jellyfin Stub | Jellyfin sink `url: http://127.0.0.1:7985`, any `api_key` |
 
-The variables move only the ports published on the host; inside, the containers keep 7979 to 7982, so the settings stay as they are. A second playground beside the first needs its own ports and project name:
+The variables move only the ports published on the host; inside, the containers keep theirs, so the settings stay as they are. A second playground beside the first needs its own ports and project name:
 
 ```sh
 COMPOSE_PROJECT_NAME=bowerbird-playground-2 BOWERBIRD_PORT=17979 TMDB_PORT=17980 \
-  TORZNAB_PORT=17981 QBITTORRENT_PORT=17982 docker compose up --build
+  TORZNAB_PORT=17981 QBITTORRENT_PORT=17982 JELLYFIN_PORT=17985 docker compose up --build
 ```
 
-A native run (below) also uses 7979 to 7982; move the playground's ports with the variables above.
+A native run (below) also uses these ports; move the playground's ports with the variables above.
 
 A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 6 shows; two films are called Dune (1984 and 2021), so a search by title has to tell them apart; Attack on Titan is anime, its Releases numbered across seasons (`- 28`); Severance's third season is half aired, so its later episodes stay `unreleased`. Alien arrives as a stored RAR set to unpack; Arrival is encrypted, so each of its Releases is refused until it needs help. The best Release of Gladiator stalls, of Pulp Fiction loses its seeders a third of the way, of Inception errors, of Interstellar holds only a sample, and of Whiplash qBittorrent will not add: Bowerbird refuses each and places the next, and Activity says so. A placed film stays in the stub client to seed; `downloads.after_placing: remove` in `settings.yaml` removes it once placed. The Library has two Roots: a stand-up special such as Bo Burnham: Inside goes to `library/standup` by the Placement script in `config/library/library.yaml`, everything else to `library/media`. Config is mounted read-only: edit the files in `config/` and restart.
 
@@ -41,13 +42,17 @@ The Library is the `library` volume; `docker compose cp` puts files in it and a 
 
 `root_list` shows the filesystem under each Root and which placement methods worked there.
 
+## Jellyfin
+
+`config/jellyfin_sinks/jellyfin.yaml` points a Jellyfin sink at the Stub. A placed film makes one call naming its folder within `batch_seconds`, and so does a season pack. `curl localhost:7985/debug/calls` lists what the Stub was told; `sink_list` shows whether the sink is failing.
+
 ## Without Docker
 
 From the repository root, in two shells:
 
 ```sh
 cargo run -p bowerbird-stubs -- --download-min-seconds 5 --download-max-seconds 20
-TMDB_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
+TMDB_API_KEY=any JELLYFIN_API_KEY=any PLAYGROUND_PASSWORD=playground PLAYGROUND_TOKEN=bbt_playground-test-token \
   cargo run -p bowerbird -- --settings playground/settings.yaml \
   --set config.dir=$PWD/playground/config serve
 ```

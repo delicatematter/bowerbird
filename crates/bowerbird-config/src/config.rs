@@ -489,8 +489,7 @@ trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
     fn schema(&self) -> Value;
     fn check(&self, item: &Value) -> Vec<ValidationError>;
-    /// Lowercase.
-    fn secret_keys(&self) -> &BTreeSet<String>;
+    fn secret_keys(&self) -> &SecretKeys;
     fn publish(&self, files: &[File]);
 }
 
@@ -499,7 +498,7 @@ type Validate<K> = Box<dyn Fn(&K) -> Vec<ValidationError> + Send + Sync>;
 struct TypedKind<K: ConfigKind> {
     sender: watch::Sender<Arc<BTreeMap<K::Id, K>>>,
     validate: Validate<K>,
-    secret_keys: BTreeSet<String>,
+    secret_keys: SecretKeys,
 }
 
 fn schema_for<K: JsonSchema>() -> Value {
@@ -544,7 +543,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         self.parse(item).err().unwrap_or_default()
     }
 
-    fn secret_keys(&self) -> &BTreeSet<String> {
+    fn secret_keys(&self) -> &SecretKeys {
         &self.secret_keys
     }
 
@@ -614,21 +613,42 @@ fn item(any: &dyn AnyKind, file: File) -> Item {
     }
 }
 
-/// Every property name, at any depth, whose schema is a Secret's. Taken from the schema
-/// because parsing stops at its first error, which can hide a Secret's refusal.
-fn secret_keys(schema: &Value) -> BTreeSet<String> {
-    let mut keys = BTreeSet::new();
+/// Property names, lowercase, whose values are Secrets.
+#[derive(Debug, Default)]
+struct SecretKeys {
+    /// The value is a Secret.
+    values: BTreeSet<String>,
+    /// The value maps any name to a Secret, as a webhook sink's `headers`.
+    maps: BTreeSet<String>,
+}
+
+impl SecretKeys {
+    fn contains(&self, key: &str) -> bool {
+        self.values.contains(key) || self.maps.contains(key)
+    }
+}
+
+/// Every property name, at any depth, whose schema is a Secret's or a map of them. Taken
+/// from the schema because parsing stops at its first error, which can hide a Secret's
+/// refusal.
+fn secret_keys(schema: &Value) -> SecretKeys {
+    let mut keys = SecretKeys::default();
     collect_secret_keys(schema, &mut keys);
     keys
 }
 
-fn collect_secret_keys(schema: &Value, keys: &mut BTreeSet<String>) {
+fn collect_secret_keys(schema: &Value, keys: &mut SecretKeys) {
     match schema {
         Value::Object(object) => {
             if let Some(Value::Object(properties)) = object.get("properties") {
                 for (key, property) in properties {
                     if is_secret_schema(property) {
-                        keys.insert(key.to_lowercase());
+                        keys.values.insert(key.to_lowercase());
+                    } else if property
+                        .get("additionalProperties")
+                        .is_some_and(is_secret_schema)
+                    {
+                        keys.maps.insert(key.to_lowercase());
                     }
                 }
             }
@@ -663,12 +683,22 @@ fn is_secret_schema(schema: &Value) -> bool {
 
 /// Replaces each value under a secret key that is not a reference and says whether there
 /// was one, so the caller holds back the text too. Case-blind, to catch a mistyped `API_KEY`.
-fn withhold_secrets(keys: &BTreeSet<String>, value: &mut Value) -> bool {
+fn withhold_secrets(keys: &SecretKeys, value: &mut Value) -> bool {
     let mut withheld = false;
     match value {
         Value::Object(object) => {
             for (key, value) in object.iter_mut() {
-                if keys.contains(&key.to_lowercase()) && !is_reference(value) {
+                let key = key.to_lowercase();
+                if keys.maps.contains(&key)
+                    && let Value::Object(map) = value
+                {
+                    for value in map.values_mut() {
+                        if !is_reference(value) {
+                            *value = Value::String(WITHHELD.to_owned());
+                            withheld = true;
+                        }
+                    }
+                } else if keys.contains(&key) && !is_reference(value) {
                     *value = Value::String(WITHHELD.to_owned());
                     withheld = true;
                 } else {
@@ -702,7 +732,7 @@ fn is_reference(value: &Value) -> bool {
 
 /// Whether text that does not parse has a line keyed by a secret key; its value cannot be
 /// told from a reference then, so the text is held back.
-fn names_secret(keys: &BTreeSet<String>, text: &str) -> bool {
+fn names_secret(keys: &SecretKeys, text: &str) -> bool {
     text.lines().any(|line| {
         let line = line.trim_start().trim_start_matches(['-', ' ', '"', '\'']);
         line.split_once(':').is_some_and(|(key, _)| {
@@ -846,6 +876,8 @@ mod tests {
         path: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<Secret>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        headers: BTreeMap<String, Secret>,
     }
 
     impl ConfigKind for Library {
@@ -1105,6 +1137,27 @@ mod tests {
                 assert!(!shown.contains(value), "{value} shown: {shown}");
             }
         }
+    }
+
+    #[test]
+    fn a_secret_value_in_a_map_of_secrets_is_withheld() {
+        let dir = TempDir::new().unwrap();
+        let (config, _) = config(&dir);
+        write(&dir, "old", "path: /old\nheaders:\n  X-Key: hunter1\n");
+        let plan = config
+            .plan(vec![change(
+                "films",
+                Some(json!({"path": "/f", "headers": {
+                    "Authorization": "Bearer hunter2",
+                    "X-Ref": {"env": "SOME_KEY"},
+                }})),
+            )])
+            .unwrap();
+        let shown = serde_json::to_string(&plan).unwrap();
+        assert!(!shown.contains("hunter2"), "{shown}");
+        assert!(shown.contains("SOME_KEY"), "a reference is shown: {shown}");
+        let got = serde_json::to_string(&config.get("library", "old").unwrap()).unwrap();
+        assert!(!got.contains("hunter1"), "{got}");
     }
 
     #[test]

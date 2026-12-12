@@ -1,8 +1,10 @@
+use std::path::PathBuf;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::ConfigChange;
-use crate::id::{IndexerId, JobId, ReleaseId, RootId, WantId};
+use crate::id::{ConfigItemId, IndexerId, JobId, ReleaseId, RootId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
 use crate::refusal_cause::RefusalCause;
@@ -66,6 +68,9 @@ pub enum Event {
         title: Title,
         /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
         files_deleted: bool,
+        /// The files deleted, absolute; empty when none were.
+        #[serde(default)]
+        files: Vec<PathBuf>,
     },
     WarningRaised {
         warning: Warning,
@@ -116,6 +121,9 @@ pub enum Event {
         parts: Vec<Part>,
         release_id: Option<ReleaseId>,
         release_name: Option<String>,
+        /// The files placed, absolute, as Bowerbird sees them.
+        #[serde(default)]
+        files: Vec<PathBuf>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
     /// or held no video for them. Decide skips it for them from now on.
@@ -207,6 +215,14 @@ pub enum Event {
         indexer_id: IndexerId,
         reason: String,
     },
+    /// A Sink cannot send: logged once per reason until it sends again. `sink_list` shows
+    /// its state.
+    SinkFailing {
+        /// The Sink's Config kind, e.g. `jellyfin_sink`.
+        kind: String,
+        id: ConfigItemId,
+        reason: String,
+    },
 }
 
 impl Event {
@@ -241,6 +257,7 @@ impl Event {
             Self::LibraryIgnored { .. } => "library_ignored",
             Self::FeedGap { .. } => "feed_gap",
             Self::IndexerFailing { .. } => "indexer_failing",
+            Self::SinkFailing { .. } => "sink_failing",
         }
     }
 }

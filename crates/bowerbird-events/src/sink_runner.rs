@@ -6,20 +6,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::id::EventId;
-use bowerbird_core::{EventBus, LoggedEvent};
+use bowerbird_core::{Event, EventBus, LoggedEvent, Nudge};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::OptionalExtension;
 
-use crate::sink::Sink;
+use crate::sink::{Sink, SinkName};
 
 pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations {
     area: "events",
     steps: &[include_str!("../migrations/0001_sink_cursor.sql")],
 };
 
-const BATCH: u32 = 100;
+pub(crate) const BATCH: u32 = 100;
 /// Catches Events another process wrote; this one's bus never hears of them.
-const POLL: Duration = Duration::from_secs(10);
+pub(crate) const POLL: Duration = Duration::from_secs(10);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
 
 pub(crate) async fn run(
@@ -29,7 +29,7 @@ pub(crate) async fn run(
     mut cursor: Option<EventId>,
     attempts: u32,
 ) {
-    let name = sink.name().to_owned();
+    let name = sink.name().clone();
     let mut wake = bus.subscribe();
     loop {
         // Drops wake-ups for Events the read below already covers.
@@ -56,20 +56,23 @@ pub(crate) async fn run(
             continue;
         }
         for event in batch {
-            deliver(sink.as_ref(), &event, attempts).await;
+            let sent = match deliver(sink.as_ref(), &event, attempts).await {
+                Ok(()) => Some(Sent::default()),
+                Err(reason) => {
+                    failing(&store, &bus, &name, reason).await;
+                    None
+                }
+            };
             cursor = Some(event.id.clone());
-            if let Err(error) = save(&store, &name, &event.id).await {
-                // The next save covers this one; at worst a restart resends.
-                tracing::warn!(sink = %name, %error, "saving the sink cursor");
-            }
+            save(&store, &bus, &name, &event.id, sent).await;
         }
     }
 }
 
 /// A Sink seen for the first time starts at the newest Event, not at the whole history.
 /// `None`: before the first Event.
-pub(crate) async fn cursor(store: &Store, id: &str) -> Result<Option<EventId>, StoreError> {
-    let id = id.to_owned();
+pub(crate) async fn cursor(store: &Store, sink: &SinkName) -> Result<Option<EventId>, StoreError> {
+    let id = sink.to_string();
     store
         .call(move |connection| {
             let saved: Option<Option<EventId>> = connection
@@ -94,8 +97,8 @@ pub(crate) async fn cursor(store: &Store, id: &str) -> Result<Option<EventId>, S
 
 /// So a Sink added again under the same id starts at the newest Event, not where the old
 /// one stopped.
-pub(crate) async fn forget(store: &Store, id: &str) -> Result<(), StoreError> {
-    let id = id.to_owned();
+pub(crate) async fn forget(store: &Store, sink: &SinkName) -> Result<(), StoreError> {
+    let id = sink.to_string();
     store
         .call(move |connection| {
             connection.execute("DELETE FROM sink_cursor WHERE sink = ?1", [&id])?;
@@ -104,42 +107,125 @@ pub(crate) async fn forget(store: &Store, id: &str) -> Result<(), StoreError> {
         .await
 }
 
-async fn save(store: &Store, id: &str, cursor: &EventId) -> Result<(), StoreError> {
-    let id = id.to_owned();
-    let cursor = cursor.clone();
-    store
+/// A send that worked.
+#[derive(Debug, Default)]
+pub(crate) struct Sent {
+    /// Why it refreshed the whole library instead of what changed.
+    pub fallback: Option<String>,
+}
+
+/// Moves the Sink's cursor; with `sent`, also clears its failure. A failed write is only
+/// logged: the next save covers it, and at worst a restart resends.
+pub(crate) async fn save(
+    store: &Store,
+    bus: &EventBus,
+    sink: &SinkName,
+    cursor: &EventId,
+    sent: Option<Sent>,
+) {
+    let (id, cursor) = (sink.to_string(), cursor.clone());
+    let changed = store
         .call(move |connection| {
+            let Some(sent) = sent else {
+                connection.execute(
+                    "UPDATE sink_cursor SET event_id = ?2 WHERE sink = ?1",
+                    (&id, &cursor),
+                )?;
+                return Ok(false);
+            };
+            let changed: bool = connection
+                .query_row(
+                    "SELECT failing IS NOT NULL OR fallback IS NOT ?2 FROM sink_cursor
+                     WHERE sink = ?1",
+                    (&id, &sent.fallback),
+                    |row| row.get(0),
+                )
+                .optional()?
+                .unwrap_or(false);
             connection.execute(
-                "UPDATE sink_cursor SET event_id = ?2 WHERE sink = ?1",
-                (&id, &cursor),
+                "UPDATE sink_cursor SET event_id = ?2, failing = NULL, failed_at = NULL,
+                     fallback = ?3, sent_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE sink = ?1",
+                (&id, &cursor, &sent.fallback),
             )?;
-            Ok(())
+            Ok(changed)
         })
-        .await
+        .await;
+    match changed {
+        Ok(true) => bus.nudge(Nudge::Sink {
+            kind: sink.kind.to_owned(),
+            id: sink.id.clone(),
+        }),
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%sink, %error, "saving the sink cursor"),
+    }
+}
+
+/// Marks the Sink failing. `sink_failing` is logged only for a new reason, so a receiver
+/// down for a day is one Event, not one per try.
+pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reason: String) {
+    let (key, name) = (sink.to_string(), sink.clone());
+    let logged = store
+        .call(move |connection| {
+            let transaction = connection.transaction()?;
+            let before: Option<String> = transaction
+                .query_row(
+                    "SELECT failing FROM sink_cursor WHERE sink = ?1",
+                    [&key],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if before.as_deref() == Some(reason.as_str()) {
+                return Ok(None);
+            }
+            transaction.execute(
+                "UPDATE sink_cursor SET failing = ?2,
+                     failed_at = coalesce(failed_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                 WHERE sink = ?1",
+                (&key, &reason),
+            )?;
+            let event = Event::SinkFailing {
+                kind: name.kind.to_owned(),
+                id: name.id,
+                reason,
+            };
+            let logged = event_log::append(&transaction, &event)?;
+            transaction.commit()?;
+            Ok(Some(logged))
+        })
+        .await;
+    match logged {
+        Ok(Some(logged)) => bus.publish(logged),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%sink, %error, "recording a sink failure"),
+    }
 }
 
 /// Gives up after `attempts`, or at once on a permanent failure: one bad Event must not
-/// hold back every later one.
-async fn deliver(sink: &dyn Sink, event: &LoggedEvent, attempts: u32) {
+/// hold back every later one. `Err` is why it gave up.
+async fn deliver(sink: &dyn Sink, event: &LoggedEvent, attempts: u32) -> Result<(), String> {
     let mut backoff = Duration::from_secs(1);
-    for attempt in 1..=attempts.max(1) {
+    let mut attempt = 1;
+    loop {
         let error = match sink.send(event).await {
-            Ok(()) => return,
+            Ok(()) => return Ok(()),
             Err(error) => error,
         };
         if error.is_permanent() || attempt >= attempts {
             tracing::error!(
-                sink = sink.name(),
+                sink = %sink.name(),
                 event_id = %event.id,
                 event = event.event.name(),
                 attempt,
                 %error,
                 "Event not delivered; skipping it"
             );
-            return;
+            return Err(error.to_string());
         }
-        tracing::warn!(sink = sink.name(), event_id = %event.id, attempt, %error, "retrying");
+        tracing::warn!(sink = %sink.name(), event_id = %event.id, attempt, %error, "retrying");
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(MAX_BACKOFF);
+        attempt += 1;
     }
 }

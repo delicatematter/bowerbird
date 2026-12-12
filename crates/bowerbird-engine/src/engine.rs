@@ -1675,6 +1675,12 @@ impl Engine {
                 })
                 .collect();
             if !placed.is_empty() {
+                let files = self.absolute(
+                    transition
+                        .media_files
+                        .iter()
+                        .map(|file| (&file.root_id, file.path.as_str())),
+                );
                 transition.events.insert(
                     0,
                     Event::ReleasePlaced {
@@ -1684,6 +1690,7 @@ impl Engine {
                         parts: placed,
                         release_id: job.release_id.clone(),
                         release_name: release_name.map(str::to_owned),
+                        files,
                     },
                 );
             }
@@ -2175,6 +2182,7 @@ impl Engine {
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
+        let engine = self.clone();
         let (title, files, logged) = self
             .inner
             .store
@@ -2209,9 +2217,15 @@ impl Engine {
                     }
                 }
                 let title = want::title(&transaction, &title_id)?;
+                let deleted = if delete {
+                    engine.absolute(files.iter().map(|file| (&file.root_id, file.path.as_str())))
+                } else {
+                    Vec::new()
+                };
                 let event = Event::TitleRemoved {
                     title: title.clone(),
                     files_deleted: delete,
+                    files: deleted,
                 };
                 logged.push(bowerbird_store::event_log::append(&transaction, &event)?);
                 transaction.commit()?;
@@ -2232,6 +2246,24 @@ impl Engine {
             }
         }
         Ok(removal)
+    }
+
+    /// Where the files are on disk, once each, for an Event. A file whose Root is no
+    /// longer in Config is left out.
+    fn absolute<'a>(&self, files: impl Iterator<Item = (&'a RootId, &'a str)>) -> Vec<PathBuf> {
+        let Some(library) = self.inner.placement.library() else {
+            return Vec::new();
+        };
+        let mut absolute = Vec::new();
+        for (root_id, path) in files {
+            if let Some(root) = library.root(root_id) {
+                let path = root.path.join(path);
+                if !absolute.contains(&path) {
+                    absolute.push(path);
+                }
+            }
+        }
+        absolute
     }
 
     /// The row already says replaced or gone; a file left behind is logged, not retried.

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::event::Event;
-use crate::id::{EventId, IndexerId, JobId, RootId, TitleId};
+use crate::id::{ConfigItemId, EventId, IndexerId, JobId, RootId, TitleId};
 use crate::plugin::DownloadProgress;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
@@ -32,6 +32,9 @@ pub enum Nudge {
     /// A Library scan of the Root started, or ended (`library_scanned` follows unless it
     /// refused the Root).
     Scan { root_id: RootId, running: bool },
+    /// A Sink's state in `sink_list` changed without a `sink_failing`: it sent again, or
+    /// fell back to a full refresh.
+    Sink { kind: String, id: ConfigItemId },
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

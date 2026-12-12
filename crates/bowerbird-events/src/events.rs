@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::Router;
 use bowerbird_config::KindReceiver;
-use bowerbird_core::id::WebhookSinkId;
-use bowerbird_core::{EventBus, Registry};
+use bowerbird_core::id::{ConfigItemId, EventId};
+use bowerbird_core::{ConfigKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_store::{Store, StoreError};
 use tokio::task::AbortHandle;
 
+use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
 use crate::live::Live;
-use crate::sink::Sink;
+use crate::sink::{Sink, SinkName};
 use crate::sink_runner;
 use crate::webhook::{self, Webhook};
 use crate::webhook_sink::{Poster, WebhookSink};
@@ -19,6 +21,7 @@ use crate::webhook_sink::{Poster, WebhookSink};
 pub struct Events {
     webhooks: KindReceiver<Webhook>,
     webhook_sinks: KindReceiver<WebhookSink>,
+    jellyfin_sinks: KindReceiver<JellyfinSink>,
     runner: Runner,
     live: Live,
 }
@@ -27,6 +30,7 @@ impl Events {
     pub fn new(
         webhooks: KindReceiver<Webhook>,
         webhook_sinks: KindReceiver<WebhookSink>,
+        jellyfin_sinks: KindReceiver<JellyfinSink>,
         store: Store,
         bus: EventBus,
         http: HttpClient,
@@ -34,6 +38,7 @@ impl Events {
         Self {
             webhooks,
             webhook_sinks,
+            jellyfin_sinks,
             live: Live::new(store.clone(), bus.clone()),
             runner: Runner { store, bus, http },
         }
@@ -43,21 +48,32 @@ impl Events {
     /// CLI command exits before a delivery could finish, and `serve` sends its Events from
     /// the log. Returns once every Sink has its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
-        let mut sinks = self.webhook_sinks.clone();
-        let mut running = BTreeMap::new();
-        let wanted = Arc::clone(&sinks.borrow_and_update());
-        self.runner.reconcile(&mut running, &wanted).await?;
         let runner = self.runner.clone();
-        tokio::spawn(async move {
-            while sinks.changed().await.is_ok() {
-                let wanted = Arc::clone(&sinks.borrow_and_update());
-                if let Err(error) = runner.reconcile(&mut running, &wanted).await {
-                    // The next apply retries whatever did not start.
-                    tracing::error!(%error, "starting webhook sinks");
-                }
-            }
-        });
-        Ok(())
+        self.runner
+            .watch(self.webhook_sinks.clone(), move |name, sink, cursor| {
+                let poster: Arc<dyn Sink> =
+                    Arc::new(Poster::new(name.clone(), sink.clone(), runner.http.clone()));
+                sink_runner::run(
+                    runner.store.clone(),
+                    runner.bus.clone(),
+                    poster,
+                    cursor,
+                    sink.attempts,
+                )
+            })
+            .await?;
+        let runner = self.runner.clone();
+        self.runner
+            .watch(self.jellyfin_sinks.clone(), move |name, sink, cursor| {
+                jellyfin_sink::run(
+                    runner.store.clone(),
+                    runner.bus.clone(),
+                    name,
+                    Jellyfin::new(sink.clone(), runner.http.clone()),
+                    cursor,
+                )
+            })
+            .await
     }
 
     pub fn router(&self, registry: Arc<Registry>) -> Router {
@@ -76,8 +92,8 @@ impl Events {
     }
 }
 
-struct Running {
-    sink: WebhookSink,
+struct Running<K> {
+    sink: K,
     task: AbortHandle,
 }
 
@@ -89,13 +105,44 @@ struct Runner {
 }
 
 impl Runner {
+    /// Starts the kind's Sinks now and follows every apply after.
+    async fn watch<K, F, R>(&self, mut sinks: KindReceiver<K>, start: R) -> Result<(), StoreError>
+    where
+        K: ConfigKind + PartialEq + Clone,
+        K::Id: Into<ConfigItemId>,
+        F: Future<Output = ()> + Send + 'static,
+        R: Fn(SinkName, &K, Option<EventId>) -> F + Send + Sync + 'static,
+    {
+        let mut running = BTreeMap::new();
+        let wanted = Arc::clone(&sinks.borrow_and_update());
+        self.reconcile(&mut running, &wanted, &start).await?;
+        let runner = self.clone();
+        tokio::spawn(async move {
+            while sinks.changed().await.is_ok() {
+                let wanted = Arc::clone(&sinks.borrow_and_update());
+                if let Err(error) = runner.reconcile(&mut running, &wanted, &start).await {
+                    // The next apply retries whatever did not start.
+                    tracing::error!(%error, kind = K::KEY, "starting sinks");
+                }
+            }
+        });
+        Ok(())
+    }
+
     /// Stops Sinks that were removed or changed, then starts what is missing. An aborted
     /// delivery is sent again from the saved cursor: at least once still holds.
-    async fn reconcile(
+    async fn reconcile<K, F, R>(
         &self,
-        running: &mut BTreeMap<WebhookSinkId, Running>,
-        wanted: &BTreeMap<WebhookSinkId, WebhookSink>,
-    ) -> Result<(), StoreError> {
+        running: &mut BTreeMap<K::Id, Running<K>>,
+        wanted: &BTreeMap<K::Id, K>,
+        start: &R,
+    ) -> Result<(), StoreError>
+    where
+        K: ConfigKind + PartialEq + Clone,
+        K::Id: Into<ConfigItemId>,
+        F: Future<Output = ()> + Send + 'static,
+        R: Fn(SinkName, &K, Option<EventId>) -> F,
+    {
         running.retain(|id, run| {
             let unchanged = wanted.get(id) == Some(&run.sink);
             if !unchanged {
@@ -112,23 +159,16 @@ impl Runner {
         for id in removed {
             // `abort` does not cancel a save already queued on the store thread, which can
             // bring the cursor back. Rare, and it only matters if the id is added again.
-            sink_runner::forget(&self.store, id.as_str()).await?;
+            sink_runner::forget(&self.store, &SinkName::of::<K>(&id)).await?;
             running.remove(&id);
         }
         for (id, sink) in wanted {
             if running.contains_key(id) {
                 continue;
             }
-            let cursor = sink_runner::cursor(&self.store, id.as_str()).await?;
-            let poster: Arc<dyn Sink> =
-                Arc::new(Poster::new(id.clone(), sink.clone(), self.http.clone()));
-            let task = tokio::spawn(sink_runner::run(
-                self.store.clone(),
-                self.bus.clone(),
-                poster,
-                cursor,
-                sink.attempts,
-            ));
+            let name = SinkName::of::<K>(id);
+            let cursor = sink_runner::cursor(&self.store, &name).await?;
+            let task = tokio::spawn(start(name, sink, cursor));
             running.insert(
                 id.clone(),
                 Running {
@@ -143,6 +183,7 @@ impl Runner {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_core::id::WebhookSinkId;
     use bowerbird_http::HttpSettings;
     use bowerbird_store::StoreSettings;
     use serde_json::json;
@@ -194,17 +235,24 @@ mod tests {
             http: HttpClient::new(&HttpSettings::default()).unwrap(),
         };
         let mut running = BTreeMap::new();
+        let start = |_, _: &WebhookSink, _| std::future::pending::<()>();
 
         let before = sinks(
             &secret,
             &[("a", "http://a.invalid"), ("b", "http://b.invalid")],
         );
-        runner.reconcile(&mut running, &before).await.unwrap();
-        assert_eq!(cursors(&store).await, ["a", "b"]);
+        runner
+            .reconcile(&mut running, &before, &start)
+            .await
+            .unwrap();
+        assert_eq!(cursors(&store).await, ["webhook_sink/a", "webhook_sink/b"]);
 
         let after = sinks(&secret, &[("b", "http://b2.invalid")]);
-        runner.reconcile(&mut running, &after).await.unwrap();
-        assert_eq!(cursors(&store).await, ["b"]);
+        runner
+            .reconcile(&mut running, &after, &start)
+            .await
+            .unwrap();
+        assert_eq!(cursors(&store).await, ["webhook_sink/b"]);
         assert_eq!(
             running.keys().collect::<Vec<_>>(),
             after.keys().collect::<Vec<_>>()
