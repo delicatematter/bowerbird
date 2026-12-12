@@ -129,10 +129,10 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** TMDB's multi-search is wired into `MetadataSource`; then one call.
 
 ### The add dialog previews the Root through `title_lookup`
-**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Placement script on an unsaved Title, whose fresh id is never stored. The dialog shows the Root only when the Library has more than one.
+**Chose:** `title_lookup` runs the Classifier on the fetched metadata and the Root choice on an unsaved Title, whose fresh id is never stored. The dialog shows the Root only when the Library has more than one, as a choice among its holders when more than one Root holds one of its Tags; `want_add` gets `root_id` only when the person changed it.
 **Over:** adding first and showing them on the Want page; a separate preview operation.
-**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The script reads only Kind, name, year and Tags, so an unsaved Title answers the same as a stored one without files.
-**Revisit if:** the Placement script reads something only a stored Title has.
+**Because:** a person or agent should see where something lands before asking for it, and lookup already fetches the facts the Classifier reads. The choice reads only the Tags, so an unsaved Title answers the same as a stored one without files or a pick. Sending the Root only when changed keeps a later Tag edit able to move a Title that has no files yet.
+**Revisit if:** the Root choice reads something only a stored Title has.
 
 ### Removing states its consequence from a plan
 **Chose:** `title_remove` with `plan: true` returns the file count and whether removing deletes them; the page asks with those words.

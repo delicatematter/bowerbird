@@ -1,20 +1,14 @@
 # Placement
 
-### The Placement script is a switch body, not an entry function
-**Chose:** Config `placement_script` holds the body (`if tags.contains("standup") { "standup" } else if ...`); Bowerbird wraps it in `fn place(facts)` with `tags`, `kind`, `year` and `title` as variables, on the first line so error positions match.
-**Over:** making the person write `fn place(title) { ... }`, as Rules do.
-**Because:** a person should read the rule in a minute (issue #180). The host's one-entry-function contract (script.md) still holds. Rhai reserves `default`, so the default Root is what evaluating to nothing gives.
-**Revisit if:** the script needs helper functions.
-
-### No match is quiet; a failure warns and still places
-**Chose:** the script naming nothing sends a Title to the default Root silently; an error, a limit, a non-string or an unknown Root also sends it there, with a warning in the log and Event `placement_defaulted`.
-**Over:** warning on no match too, or failing the placement.
-**Because:** falling through to the default is the switch's `else` (#159 5.7), not a fault. A bad script must never cost a download, but someone has to hear about it. A Title with no year has `year` as unit, so `year < 2000` throws and defaults it; guard with `year != ()`.
-**Revisit if:** people want to know about every default placement.
+### A Root says which Tag it holds; no script
+**Chose:** `holds: <Tag>` on each Root. A new Title goes to the Root holding one of its Tags, a narrower Tag before `film` or `show`, then by Root name; none holds one, the default Root. A Root holding the Tag another already holds is refused at plan. The person adding a Want may pick another of the holders (`title.picked_root_id`).
+**Over:** a Rhai Placement script over Tags, Kind and year, written by hand; or setup writing that script from fields, which pages would have to parse back to show them.
+**Because:** a Tag per media path is what people say when they set one up (shows here, films there, stand-up there, #483), and every Title carries `film` or `show` from the Classifier. One field cannot fail at placement, so nothing needs a defaulting warning.
+**Revisit if:** a placement needs a condition no single Tag says, such as a year.
 
 ### A Title stays in the Root it is in
-**Chose:** a Title with a live file in a Root gets its next files there, whatever the script says now.
-**Over:** running the script for every file.
+**Chose:** a Title with a live file in a Root gets its next files there, whatever its Tags, the Roots' `holds` or a pick say now.
+**Over:** choosing again for every file.
 **Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (#159 8.11).
 **Revisit if:** people want a re-placement operation that moves a Title.
 

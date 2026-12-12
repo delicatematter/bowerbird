@@ -7,7 +7,7 @@ use bowerbird_core::{
     RegistryError, date,
 };
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_library::PlacementScript;
+use bowerbird_library::RootChooser;
 use bowerbird_rules::Profiles;
 use bowerbird_store::{Store, event_log};
 use futures::StreamExt;
@@ -41,7 +41,7 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     default_profile: &ProfileId,
-    placement: &PlacementScript,
+    placement: &RootChooser,
 ) -> Result<(), RegistryError> {
     for source in [ImportSource::Radarr, ImportSource::Sonarr] {
         http.set_rate_limit(
@@ -71,7 +71,7 @@ struct Shared {
     bus: EventBus,
     profiles: Profiles,
     default_profile: ProfileId,
-    placement: PlacementScript,
+    placement: RootChooser,
     state: Mutex<ImportState>,
 }
 

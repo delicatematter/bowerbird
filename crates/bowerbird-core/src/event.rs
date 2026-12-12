@@ -181,12 +181,6 @@ pub enum Event {
         title: Title,
         part: Part,
     },
-    /// The Placement script named no known Root for the Title, so it went to the default.
-    PlacementDefaulted {
-        title: Title,
-        root_id: RootId,
-        reason: String,
-    },
     /// A scan of one Root finished. One per Root, never one per file: a first scan adopts
     /// hundreds of films at once.
     LibraryScanned {
@@ -313,7 +307,6 @@ impl Event {
             Self::PartNeedsHelp { .. } => "part_needs_help",
             Self::RefusalCleared { .. } => "refusal_cleared",
             Self::PartAvailable { .. } => "part_available",
-            Self::PlacementDefaulted { .. } => "placement_defaulted",
             Self::LibraryScanned { .. } => "library_scanned",
             Self::LibraryAdopted { .. } => "library_adopted",
             Self::LibraryIgnored { .. } => "library_ignored",
@@ -360,7 +353,6 @@ impl Event {
             | Self::ReleaseRefused { .. }
             | Self::PartNeedsHelp { .. }
             | Self::PartAvailable { .. }
-            | Self::PlacementDefaulted { .. }
             | Self::LibraryScanned { .. }
             | Self::FeedGap { .. }
             | Self::SinkFailing { .. }

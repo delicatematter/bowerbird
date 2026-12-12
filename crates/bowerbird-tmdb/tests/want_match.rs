@@ -83,6 +83,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &store,
         &bus,
         &profiles,
+        &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
@@ -176,8 +177,7 @@ async fn without_a_key_it_says_what_to_set() {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::PlacementScript {
-    let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
+fn no_placement() -> bowerbird_library::RootChooser {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::PlacementScript::new(&scripts, libraries)
+    bowerbird_library::RootChooser::new(libraries)
 }

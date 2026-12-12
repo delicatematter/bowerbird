@@ -8,7 +8,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Nudge, Operation, OperationError, Part,
     Registry, RegistryError, Tag, Title, Want, WantState,
 };
-use bowerbird_library::{PlacementScript, RootChoice};
+use bowerbird_library::{RootChoice, RootChooser, TitleRoots, media_file};
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -31,7 +31,7 @@ pub fn register(
     source: &Arc<dyn MetadataSource>,
     store: &Store,
     bus: &EventBus,
-    placement: &PlacementScript,
+    placement: &RootChooser,
     caches: &Caches,
 ) -> Result<(), RegisterError> {
     let searched = searched_cache(caches)?;
@@ -227,7 +227,7 @@ pub struct TitleLookupOutput {
     pub title: TitleMetadata,
     /// What the Classifier makes of it.
     pub tags: Vec<Tag>,
-    /// Where the Placement script would put it. Absent without a Library.
+    /// Where its files would go, and every Root that could hold it. Absent without a Library.
     pub placement: Option<RootChoice>,
     pub known: Option<Known>,
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
@@ -240,14 +240,14 @@ pub struct TitleLookupOutput {
 pub struct TitleLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
-    placement: PlacementScript,
+    placement: RootChooser,
 }
 
 impl Operation for TitleLookup {
     const NAME: &'static str = "title_lookup";
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
-        the Root the Placement script would put it in, and a Kind its show type suggests. \
+        the Root its files would go to, and a Kind its show type suggests. \
         The preview before want_add.";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
@@ -265,7 +265,7 @@ impl Operation for TitleLookup {
         let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
             .into_iter()
             .collect();
-        // Never stored: the script reads only Kind, name, year and Tags.
+        // Never stored: the Root choice reads only its Tags.
         let unsaved = Title {
             id: TitleId::generate(),
             kind: title.kind,
@@ -282,13 +282,9 @@ impl Operation for TitleLookup {
             tags: tags.clone(),
             show_type: title.facts.show_type,
         };
-        let script = self.placement.clone();
-        let placement = tokio::task::spawn_blocking(move || script.choose(&unsaved, None))
-            .await
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let metadata = title.clone();
         let caller = context.caller.to_string();
-        let (known, last_profile_id) = self
+        let (known, last_profile_id, stored) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -297,9 +293,21 @@ impl Operation for TitleLookup {
                 }];
                 with_states(connection, &mut found)?;
                 let [Found { known, .. }] = found;
-                Ok((known, want::last_profile(connection, &caller)?))
+                // A Title Bowerbird has goes where its files and its pick say.
+                let stored = match &known {
+                    Some(known) => Some((
+                        want::title(connection, &known.title_id)?,
+                        media_file::roots_of_title(connection, &known.title_id)?,
+                    )),
+                    None => None,
+                };
+                Ok((known, want::last_profile(connection, &caller)?, stored))
             })
             .await?;
+        let placement = match &stored {
+            Some((title, placed)) => self.placement.choose(title, placed),
+            None => self.placement.choose(&unsaved, &TitleRoots::default()),
+        };
         let suggested_kind = title
             .facts
             .show_type

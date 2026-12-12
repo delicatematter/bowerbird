@@ -81,6 +81,16 @@ const nameOf = (path: string) =>
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+/** Any Tag will do; these are the two every Title carries one of. */
+function HoldsTags() {
+  return (
+    <datalist id="holds-tags">
+      <option value="film" />
+      <option value="show" />
+    </datalist>
+  );
+}
+
 function Paths({ onNext }: { onNext: () => void }) {
   // No Library yet answers not_found: no Root either.
   const roots = useLoad(
@@ -95,6 +105,7 @@ function Paths({ onNext }: { onNext: () => void }) {
   const [path, setPath] = useState("");
   const [name, setName] = useState<string>();
   const [filesystem, setFilesystem] = useState("");
+  const [holds, setHolds] = useState("");
   const [isDefault, setDefault] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<OperationError>();
@@ -105,16 +116,17 @@ function Paths({ onNext }: { onNext: () => void }) {
   const field = fieldOf(error);
   const under = (key: string) => field !== undefined && (field[0] === key || field[0].startsWith(`${key}.`));
   const beside = (key: string) => (under(key) ? <span className="field-error">{field?.[1]}</span> : null);
-  const besideAny = ["path", "root_id", "storage"].some(under);
+  const besideAny = ["path", "root_id", "holds", "storage"].some(under);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     const storage = filesystem ? { filesystem } : undefined;
-    call("root_add", { root_id: rootId, path, storage, default: isDefault })
+    call("root_add", { root_id: rootId, path, holds: holds.trim() || undefined, storage, default: isDefault })
       .then(() => {
         setPath("");
         setName(undefined);
+        setHolds("");
         setDefault(false);
       })
       .catch((e: unknown) => setError(toOperationError(e)))
@@ -133,6 +145,7 @@ function Paths({ onNext }: { onNext: () => void }) {
                 <td>
                   <code>{root.path}</code>
                 </td>
+                <td>{root.holds ?? <span className="muted">—</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -148,6 +161,12 @@ function Paths({ onNext }: { onNext: () => void }) {
           Name
           <input required value={rootId} onChange={(e) => setName(e.target.value)} />
           {beside("root_id")}
+        </label>
+        <label>
+          Holds
+          <input list="holds-tags" value={holds} onChange={(e) => setHolds(e.target.value)} />
+          <HoldsTags />
+          {beside("holds")}
         </label>
         <label>
           Storage

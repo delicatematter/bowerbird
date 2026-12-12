@@ -6,7 +6,7 @@ Bowerbird from this checkout beside a real qBittorrent. qBittorrent is the image
 mkdir -p ~/.config/bowerbird-local/{config,data,secrets,qbittorrent} ~/Downloads/library/{downloads,movies,series,standup}
 cp local/settings.example.yaml ~/.config/bowerbird-local/settings.yaml
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose -f local/compose.yaml up -d --build   # start
-open http://127.0.0.1:7979   # first visit: create the account; Media paths /library/movies, /library/series, /library/standup
+open http://127.0.0.1:7979   # first visit: create the account; Media paths /library/movies holds film, /library/series holds show, /library/standup holds standup
 docker compose -f local/compose.yaml down   # stop
 docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{data,qbittorrent}   # wipe
 ```

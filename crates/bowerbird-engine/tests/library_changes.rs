@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use bowerbird_core::id::RootId;
 use bowerbird_core::{Event, Nudge};
-use bowerbird_library::PlacementScript;
+use bowerbird_library::RootChooser;
 use bowerbird_store::event_log;
-use common::{World, library, scripts};
+use common::{World, library};
 use tokio::sync::watch;
 
 /// Starts the worker over a Library of films, adds shows, and answers the first Root scan
@@ -19,7 +19,7 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<RootId
     let shows = ("shows", world.path("shows"));
     std::fs::create_dir_all(&shows.1).unwrap();
     let (config, receiver) = watch::channel(library(std::slice::from_ref(&films)));
-    let placement = PlacementScript::new(&scripts(), receiver);
+    let placement = RootChooser::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), placement);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();

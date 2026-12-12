@@ -83,7 +83,7 @@ const keyOf = (pick: Pick) =>
 type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
 
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
-export async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{ want: Want }> {
+export async function addWant(pick: Pick, profileId?: string, scope?: Scope, rootId?: string): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
     name: pick.name,
@@ -91,6 +91,7 @@ export async function addWant(pick: Pick, profileId?: string, scope?: Scope): Pr
     ids: idsOf(pick) ?? {},
     scope: isShow(pick.kind) ? scope : undefined,
     profile_id: profileId,
+    root_id: rootId,
   });
   const ids = idsOf(pick);
   if (ids == null || want.matched) return { want };
@@ -215,11 +216,11 @@ export function SearchBar() {
     setOpen(true);
     input.current?.focus();
   };
-  const add = (pick: Pick, profileId: string, scope?: Scope) => {
+  const add = (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => {
     const key = keyOf(pick);
     if (added[key]?.status === "adding" || added[key]?.status === "added") return;
     setAdded((now) => ({ ...now, [key]: { status: "adding" } }));
-    addWant(pick, profileId, scope).then(
+    addWant(pick, profileId, scope, rootId).then(
       (done) => {
         setAdded((now) => ({ ...now, [key]: { status: "added", ...done } }));
         closeDialog();
@@ -451,14 +452,14 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
  * episodes (`scope` when opened from a season or episode), and the Root when there is more
- * than one. Enter adds, Escape cancels.
+ * than one, picked from those holding one of its Tags. Enter adds, Escape cancels.
  */
 export function AddDialog(props: {
   pick: Pick;
   scope?: Scope;
   /** Opened from a Title already in the Library: its own Profile, which `want_add` would otherwise replace. */
   profileId?: string;
-  onAdd: (pick: Pick, profileId: string, scope?: Scope) => void;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope, rootId?: string) => void;
   onClose: () => void;
   adding: boolean;
 }) {
@@ -483,6 +484,8 @@ export function AddDialog(props: {
   );
   const [profile, setProfile] = useState<string | undefined>(props.profileId);
   const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
+  // Sent only when changed: left alone, the Root follows the Title's Tags.
+  const [root, setRoot] = useState<string>();
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const episodes: Episode[] = (looked?.title.parts ?? []).flatMap((part) =>
     part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],
@@ -527,7 +530,7 @@ export function AddDialog(props: {
         }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined);
+          if (ready && chosen) onAdd(pick, chosen, show ? scope : undefined, root);
         }}
       >
         <div className="dialog-head">
@@ -546,8 +549,22 @@ export function AddDialog(props: {
           <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
           {manyRoots && looked?.placement && (
             <>
-              <dt>Root</dt>
-              <dd>{looked.placement.root_id}</dd>
+              <dt>
+                <label htmlFor="add-root">Root</label>
+              </dt>
+              <dd>
+                {looked.placement.reason !== "already_there" && looked.placement.holders.length > 1 ? (
+                  <select id="add-root" value={root ?? looked.placement.root_id} onChange={(e) => setRoot(e.target.value)}>
+                    {looked.placement.holders.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  looked.placement.root_id
+                )}
+              </dd>
             </>
           )}
         </dl>

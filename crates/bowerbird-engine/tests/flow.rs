@@ -1535,6 +1535,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.store,
             &h.bus,
             &h.plugins.profiles,
+            h.placement.config(),
             bowerbird_store::WantView { shadow: false },
             &ProfileId::new("hd"),
         )

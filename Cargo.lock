@@ -569,7 +569,6 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-parser",
- "bowerbird-script",
  "bowerbird-store",
  "metrics",
  "regex",
@@ -849,7 +848,6 @@ dependencies = [
  "bowerbird-metadata",
  "bowerbird-parser",
  "bowerbird-rules",
- "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
  "futures",

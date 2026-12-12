@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::film_matcher::{Identified, Unmatchable};
 use crate::library_scan::Unmatched;
 use crate::naming::ExistingFolder;
+use crate::root_choice::TitleRoots;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "library",
@@ -607,12 +608,13 @@ pub fn root_is_new(connection: &Connection, root_id: &RootId) -> Result<bool, St
     )?)
 }
 
-/// The Root holding the Title's newest live file, where its next ones go too.
-pub fn root_of_title(
+/// The Root holding the Title's newest live file, where its next ones go too, and the one
+/// picked for it.
+pub fn roots_of_title(
     connection: &Connection,
     title_id: &TitleId,
-) -> Result<Option<RootId>, StoreError> {
-    Ok(connection
+) -> Result<TitleRoots, StoreError> {
+    let current = connection
         .query_row(
             "SELECT media_file.root_id FROM media_file JOIN part ON part.id = media_file.part_id
              WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
@@ -621,7 +623,9 @@ pub fn root_of_title(
             |row| row.get::<_, String>(0),
         )
         .optional()?
-        .map(RootId::new))
+        .map(RootId::new);
+    let picked = want::picked_root(connection, title_id)?;
+    Ok(TitleRoots { current, picked })
 }
 
 /// Where the Title's live files in `root_id` already are, for the Part's next file: its

@@ -21,7 +21,7 @@ use bowerbird_core::{
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
 use bowerbird_library::{
     FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaFile,
-    NewMediaFile, PlacementScript, RootChoice, gauges, media_file, naming, root_storage,
+    NewMediaFile, RootChoice, RootChooser, TitleRoots, gauges, media_file, naming, root_storage,
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
@@ -71,7 +71,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
-    pub(crate) placement: PlacementScript,
+    pub(crate) placement: RootChooser,
     scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
@@ -210,7 +210,7 @@ impl Engine {
         store: Store,
         bus: EventBus,
         plugins: Plugins,
-        placement: PlacementScript,
+        placement: RootChooser,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
@@ -2699,7 +2699,7 @@ impl Engine {
         };
         steps.push(NewStepResult::new(
             Stage::Place,
-            "placement script",
+            "root choice",
             StepOutcome::Ok,
             format!(
                 "{} · {} · {}",
@@ -3120,56 +3120,23 @@ impl Engine {
 }
 
 impl Engine {
-    /// The Library and the Root the Title's files go to. A Placement script that fails or
-    /// names no Root there is sends them to the default, says so in the log and appends
-    /// `placement_defaulted`: a bad script must never stop a placement.
+    /// The Library and the Root the Title's files go to.
     async fn choose_root(&self, title: &Title) -> Option<(Library, RootChoice)> {
         let id = title.id.clone();
-        let current = match self
+        let placed = match self
             .inner
             .store
-            .call(move |connection| media_file::root_of_title(connection, &id))
+            .call(move |connection| media_file::roots_of_title(connection, &id))
             .await
         {
-            Ok(current) => current,
+            Ok(placed) => placed,
             Err(error) => {
                 tracing::warn!(%error, title_id = %title.id, "reading where a Title's files are");
-                None
+                TitleRoots::default()
             }
         };
-        let placement = self.inner.placement.clone();
-        let owned = title.clone();
-        let chosen = tokio::task::spawn_blocking(move || {
-            let library = placement.library()?;
-            let choice = placement.choose(&owned, current.as_ref())?;
-            Some((library, choice))
-        })
-        .await;
-        let (library, choice) = match chosen {
-            Ok(chosen) => chosen?,
-            Err(error) => {
-                tracing::error!(%error, title_id = %title.id, "the Placement script panicked");
-                return None;
-            }
-        };
-        if let Some(reason) = &choice.defaulted {
-            tracing::warn!(title_id = %title.id, root_id = %choice.root_id, %reason,
-                "placement script defaulted to the default Root");
-            let event = Event::PlacementDefaulted {
-                title: title.clone(),
-                root_id: choice.root_id.clone(),
-                reason: reason.clone(),
-            };
-            match self
-                .inner
-                .store
-                .call(move |connection| bowerbird_store::event_log::append(connection, &event))
-                .await
-            {
-                Ok(logged) => self.inner.bus.publish(logged),
-                Err(error) => tracing::warn!(%error, "appending placement_defaulted"),
-            }
-        }
+        let library = self.inner.placement.library()?;
+        let choice = bowerbird_library::root_choice::choose(&library, title, &placed);
         Some((library, choice))
     }
 

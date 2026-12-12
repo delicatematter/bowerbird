@@ -761,11 +761,6 @@ export type LoggedEvent = {
   part: Part;
   title: Title;
 } | {
-  name: "placement_defaulted";
-  reason: string;
-  root_id: RootId;
-  title: Title;
-} | {
   adopted: number;
   /** Media files found missing from disk and marked gone. */
   gone: number;
@@ -1267,16 +1262,15 @@ export type Revision = {
 
 /** Where a Title's files go, and why. */
 export type RootChoice = {
-  /** The Title's files are already in this Root, so it stays here whatever the script says. */
-  already_there: boolean;
   /**
-   * Set when the script failed or named no Root there is: the Title went to the default
-   * Root instead, and this says what went wrong.
+   * Every Root that holds one of the Title's Tags, in the order they are chosen: one
+   * holding a narrower Tag before one holding `film` or `show`, then by name. A person
+   * may pick any of them at want_add.
    */
-  defaulted?: string | null;
+  holders: RootId[];
   /** The Root's absolute path. */
   path: string;
-  reason: string;
+  reason: RootReason;
   root_id: RootId;
 };
 
@@ -1293,6 +1287,8 @@ export type RootProbe = {
   /** RFC 3339, UTC. */
   probed_at: string;
 };
+
+export type RootReason = "already_there" | "picked" | "holds" | "default";
 
 /** What a scan found in one Root: counts, and the first few of each list. */
 export type RootScan = {
@@ -1329,6 +1325,7 @@ export type RootStatus = {
    * Empty while the probe found the Root read-only: nothing can be placed there.
    */
   effective_methods: PlacementMethod[];
+  holds?: Tag | null;
   /** This process's last scan of the path, else the last logged one. Absent until scanned. */
   last_scan?: LastScan | null;
   path: string;
@@ -2320,7 +2317,6 @@ export type PlaceFileOutput = {
 
 export type PlacementExplainOutput = {
   choice: RootChoice;
-  /** With the Tags the Placement script sees. */
   title: Title;
 };
 
@@ -2618,7 +2614,7 @@ export type TitleLookupOutput = {
   known: Known | null;
   /** The Profile of the Want the caller added last: offer it first. */
   last_profile_id: ProfileId | null;
-  /** Where the Placement script would put it. Absent without a Library. */
+  /** Where its files would go, and every Root that could hold it. Absent without a Library. */
   placement: RootChoice | null;
   /**
    * The Kind its show type points to when that is not the `kind` asked: `daily_show`
@@ -3279,6 +3275,11 @@ export type ReleaseParseInput = {
 export type RootAddInput = {
   /** Make it the default Root. The first Root is the default anyway. */
   default?: boolean;
+  /**
+   * The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
+   * `standup`. Left out, it holds nothing in particular.
+   */
+  holds?: Tag | null;
   /** Absolute; the folder must exist and Bowerbird must be able to read it. */
   path: string;
   /** The Root's name: lowercase letters, digits, `.`, `_` or `-`, e.g. `media`. */
@@ -3502,6 +3503,12 @@ export type WantAddInput = {
    * names it.
    */
   profile_id?: ProfileId | null;
+  /**
+   * The Root its files go to: any Root, usually one of title_lookup's `placement.holders`. Default: the one
+   * holding its narrowest Tag, else the default Root. Files already in a Root keep it
+   * there.
+   */
+  root_id?: RootId | null;
   /**
    * Which Parts to get. Default: all, and Parts announced later too. A film takes
    * only "all".

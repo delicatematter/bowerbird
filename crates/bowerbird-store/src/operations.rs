@@ -1,8 +1,8 @@
-use bowerbird_core::id::{ProfileId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Limit, Offset, Operation, OperationError,
-    Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want, WantDetail, Warning,
-    WarningAnswer, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, Offset,
+    Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want,
+    WantDetail, Warning, WarningAnswer, date,
 };
 use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
@@ -16,6 +16,7 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
+    libraries: &KindReceiver<Library>,
     view: WantView,
     default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
@@ -25,6 +26,7 @@ pub fn register(
             bus: bus.clone(),
             profiles: profiles.clone(),
             default_profile: default_profile.clone(),
+            libraries: libraries.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -90,6 +92,11 @@ pub struct WantAddInput {
     /// names it.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
+    /// The Root its files go to: any Root, usually one of title_lookup's `placement.holders`. Default: the one
+    /// holding its narrowest Tag, else the default Root. Files already in a Root keep it
+    /// there.
+    #[serde(default)]
+    pub root_id: Option<RootId>,
 }
 
 pub struct WantAdd {
@@ -97,6 +104,7 @@ pub struct WantAdd {
     bus: EventBus,
     profiles: Profiles,
     default_profile: ProfileId,
+    libraries: KindReceiver<Library>,
 }
 
 impl Operation for WantAdd {
@@ -104,8 +112,8 @@ impl Operation for WantAdd {
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
         asks for is in the Library, then goes; the Title keeps its Profile, and a show with \
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
-        before) is reused; one with an open Want has that Want changed instead. Where its \
-        files go is the Placement script's choice, not the caller's. It answers at once: \
+        before) is reused; one with an open Want has that Want changed instead. Its files go \
+        to the Root holding its narrowest Tag unless root_id names another. It answers at once: \
         a Title not matched yet carries only what was given, and gets its year, ids and \
         Parts with want_matched seconds later.";
     type Input = WantAddInput;
@@ -126,6 +134,19 @@ impl Operation for WantAdd {
             .profile_id
             .unwrap_or_else(|| self.default_profile.clone());
         check_profile(&self.profiles, &profile_id)?;
+        if let Some(root_id) = &input.root_id {
+            let roots: Vec<RootId> = Library::of(&self.libraries.borrow())
+                .map(|library| library.roots.keys().cloned().collect())
+                .unwrap_or_default();
+            if !roots.contains(root_id) {
+                let known: Vec<&str> = roots.iter().map(RootId::as_str).collect();
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("root_id: no Root {root_id}; known: {}", known.join(", ")),
+                ));
+            }
+        }
+        let root_id = input.root_id;
         let new = want::NewWant {
             kind: input.kind,
             name: input.name,
@@ -140,7 +161,7 @@ impl Operation for WantAdd {
             .store
             .call(move |connection| {
                 let profile_id = new.profile_id.clone();
-                let want = want::add(connection, &bus, new)?;
+                let want = want::add_picked(connection, &bus, new, root_id.as_ref())?;
                 // The Want is already added and published; failing here would report it as not.
                 if let Err(error) = want::set_last_profile(connection, &caller, &profile_id) {
                     tracing::warn!(%error, "could not remember the last-used Profile");

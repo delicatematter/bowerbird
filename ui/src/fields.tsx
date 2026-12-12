@@ -213,7 +213,7 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
         {changed && <ChangedMark />}
       </span>
       <div className="field-value">
-        <Input field={field} value={value} disabled={disabled} label={field.key} onChange={(v) => access.write(field.key, v)} />
+        <Input field={field} value={value} disabled={disabled} label={field.key} errorOf={access.errorOf} onChange={(v) => access.write(field.key, v)} />
         {simple(field) && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
@@ -330,9 +330,16 @@ function unitOf(key: string): string | undefined {
   return match[1] === "percent" ? "%" : match[1];
 }
 
-/** The input for one value; `label` names it for a screen reader. */
-function Input(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
-  const { field, value, disabled, label, onChange } = props;
+/** The input for one value; `label` names it for a screen reader and is its key, which `errorOf` takes for a map entry's fields. */
+function Input(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  errorOf?: Access["errorOf"];
+  onChange: (value: unknown) => void;
+}) {
+  const { field, value, disabled, label, errorOf, onChange } = props;
   switch (field.shape) {
     case "text": {
       const text = typeof value === "string" ? value : "";
@@ -370,9 +377,9 @@ function Input(props: { field: Field; value: unknown; disabled: boolean; label: 
     case "list":
       return <ListInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
     case "map":
-      return <MapInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+      return <MapInput field={field} value={value} disabled={disabled} label={label} errorOf={errorOf} onChange={onChange} />;
     case "group":
-      return <ItemEditor field={field} value={value} disabled={disabled} onChange={onChange} />;
+      return <ItemEditor field={field} value={value} disabled={disabled} label={label} errorOf={errorOf} onChange={onChange} />;
     default:
       return <AnyInput value={value} disabled={disabled} label={label} onChange={onChange} />;
   }
@@ -502,7 +509,14 @@ function ListInput(props: { field: Field; value: unknown; disabled: boolean; lab
   );
 }
 
-function MapInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+function MapInput(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  errorOf?: Access["errorOf"];
+  onChange: (value: unknown) => void;
+}) {
   const map = props.value !== null && typeof props.value === "object" && !Array.isArray(props.value) ? (props.value as Record<string, unknown>) : {};
   const [adding, setAdding] = useState("");
   const item = props.field.item;
@@ -521,7 +535,7 @@ function MapInput(props: { field: Field; value: unknown; disabled: boolean; labe
       {entries.map(([key, value], index) => (
         <div key={index} className="map-row">
           <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
-          <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} onChange={(v) => props.onChange({ ...map, [key]: v })} />
+          <Input field={item} value={value} disabled={props.disabled} label={`${props.label}.${key}`} errorOf={props.errorOf} onChange={(v) => props.onChange({ ...map, [key]: v })} />
           <RemoveButton
             label={`${props.label}.${key}`}
             disabled={props.disabled}
@@ -540,11 +554,18 @@ function MapInput(props: { field: Field; value: unknown; disabled: boolean; labe
 }
 
 /** A group inside a list row or a map entry: its keys under it, saved with the whole. */
-function ItemEditor(props: { field: Field; value: unknown; disabled: boolean; onChange: (value: unknown) => void }) {
+function ItemEditor(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  errorOf?: Access["errorOf"];
+  onChange: (value: unknown) => void;
+}) {
   const access: Access = {
     read: (key) => ({ value: at(props.value, key), original: at(props.value, key) }),
     write: (key, v) => props.onChange(withAt(props.value, key, v)),
-    errorOf: () => undefined,
+    errorOf: (key) => props.errorOf?.(`${props.label}.${key}`),
     disabled: props.disabled,
   };
   return (

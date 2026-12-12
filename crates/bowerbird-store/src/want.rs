@@ -49,9 +49,25 @@ pub fn add(
     bus: &EventBus,
     input: NewWant,
 ) -> Result<Want, StoreError> {
+    add_picked(connection, bus, input, None)
+}
+
+/// [`add`], with the Root its files go to when a person picked one.
+pub fn add_picked(
+    connection: &mut Connection,
+    bus: &EventBus,
+    input: NewWant,
+    root_id: Option<&RootId>,
+) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
     let (id, logged) = add_in(&transaction, input, None)?;
     let want = snapshot(&transaction, &id, &logged)?;
+    if let Some(root_id) = root_id {
+        transaction.execute(
+            "UPDATE title SET picked_root_id = ?2 WHERE id = ?1",
+            (&want.title.id, root_id.as_str()),
+        )?;
+    }
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
@@ -84,6 +100,22 @@ pub fn last_profile(
         )
         .optional()?
         .map(ProfileId::new))
+}
+
+/// The Root picked for the Title at want_add.
+pub fn picked_root(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Option<RootId>, StoreError> {
+    Ok(connection
+        .query_row(
+            "SELECT picked_root_id FROM title WHERE id = ?1",
+            [title_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten()
+        .map(RootId::new))
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
@@ -252,7 +284,8 @@ pub fn match_title(
         let own = want.title.id;
         transaction.execute(
             "UPDATE title SET (profile_id, follow, removed_at, never_upgrade) =
-                 (SELECT profile_id, follow, NULL, 0 FROM title WHERE id = ?2)
+                 (SELECT profile_id, follow, NULL, 0 FROM title WHERE id = ?2),
+                 picked_root_id = COALESCE((SELECT picked_root_id FROM title WHERE id = ?2), picked_root_id)
              WHERE id = ?1",
             (&same, &own),
         )?;

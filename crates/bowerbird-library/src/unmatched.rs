@@ -20,7 +20,7 @@ use crate::episode_matcher::EpisodeMatcher;
 use crate::film_matcher::is_video;
 use crate::library_scan::{no_library, no_root};
 use crate::media_file::{self, Adopted, LibraryPath, NewMediaFile};
-use crate::placement_script::PlacementScript;
+use crate::root_choice::RootChooser;
 
 /// The Root's ignored paths; a folder covers everything under it.
 pub(crate) struct Ignored(HashSet<String>);
@@ -65,7 +65,7 @@ fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
 }
 
 fn root_path(
-    placement: &PlacementScript,
+    placement: &RootChooser,
     root_id: &RootId,
 ) -> Result<std::path::PathBuf, OperationError> {
     let library = placement.library().ok_or_else(no_library)?;
@@ -105,7 +105,7 @@ pub struct LibraryAdoptOutput {
 pub struct LibraryAdopt {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) placement: PlacementScript,
+    pub(crate) placement: RootChooser,
 }
 
 impl Operation for LibraryAdopt {
@@ -319,7 +319,7 @@ pub struct LibraryIgnoreOutput {}
 pub struct LibraryIgnore {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) placement: PlacementScript,
+    pub(crate) placement: RootChooser,
 }
 
 impl Operation for LibraryIgnore {

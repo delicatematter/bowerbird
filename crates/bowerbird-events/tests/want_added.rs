@@ -66,6 +66,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         &store,
         &bus,
         &profiles,
+        &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )

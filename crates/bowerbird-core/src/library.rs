@@ -7,22 +7,17 @@ use serde::{Deserialize, Serialize};
 use crate::config::{ConfigKind, ValidationError};
 use crate::id::{ConfigItemId, LibraryId, ProfileId, RootId};
 use crate::storage::Storage;
+use crate::tag::Tag;
 use crate::text_enum;
 
-/// The one Library: the Roots it spans, the Placement script that picks one for a Title,
-/// and how placed files are named. Its file is `config/library/library.yaml`; an item
+/// The one Library: the Roots it spans, what each holds, and how placed files are named. Its file is `config/library/library.yaml`; an item
 /// under any other id is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
     pub roots: BTreeMap<RootId, Root>,
-    /// Where a Title goes when the Placement script names no Root, an unknown one, or fails.
+    /// Where a Title goes when no Root holds one of its Tags.
     pub default_root: RootId,
-    /// The Placement script: Rhai that sees `tags` (an array of words), `kind`, `year` and
-    /// `title`, and evaluates to a Root's name, or to nothing for the default, e.g.
-    /// `if tags.contains("standup") { "standup" } else if kind != "film" { "shows" }`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub placement_script: String,
     #[serde(default)]
     pub naming: NamingScheme,
     /// The most of a Root's media files, in percent, one `library_scan` may find missing
@@ -53,6 +48,10 @@ pub struct Root {
     pub path: PathBuf,
     #[serde(default)]
     pub storage: Storage,
+    /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
+    /// `standup`. Unset, it holds nothing in particular.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Tag>,
 }
 
 fn default_max_gone_percent() -> u8 {
@@ -107,6 +106,20 @@ impl ConfigKind for Library {
                     format!("{field}.path"),
                     "must be absolute",
                 ));
+            }
+        }
+        // Two Roots holding one Tag would leave a Title's place to their names' order.
+        let mut holders: BTreeMap<&Tag, &RootId> = BTreeMap::new();
+        for (id, root) in &self.roots {
+            let Some(tag) = &root.holds else { continue };
+            match holders.get(tag) {
+                Some(first) => errors.push(ValidationError::new(
+                    format!("roots.{id}.holds"),
+                    format!("taken by {first}"),
+                )),
+                None => {
+                    holders.insert(tag, id);
+                }
             }
         }
         if !self.roots.is_empty() && !self.roots.contains_key(&self.default_root) {
@@ -247,10 +260,10 @@ mod tests {
                 Root {
                     path: "/films".into(),
                     storage: Storage::default(),
+                    holds: Tag::new("film"),
                 },
             )]),
             default_root: RootId::new("films"),
-            placement_script: String::new(),
             naming: NamingScheme {
                 folder: folder.into(),
                 file: file.into(),
@@ -272,13 +285,29 @@ mod tests {
             Root {
                 path: "standup".into(),
                 storage: Storage::default(),
+                holds: None,
             },
         );
-        let fields: Vec<String> = bad.validate().into_iter().map(|e| e.field).collect();
+        bad.roots.insert(
+            RootId::new("movies"),
+            Root {
+                path: "/movies".into(),
+                storage: Storage::default(),
+                holds: Tag::new("film"),
+            },
+        );
+        let errors = bad.validate();
+        let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
         assert_eq!(
             fields,
-            ["roots.Standup", "roots.Standup.path", "default_root"]
+            [
+                "roots.Standup",
+                "roots.Standup.path",
+                "roots.movies.holds",
+                "default_root"
+            ]
         );
+        assert_eq!(errors[2].message, "taken by films");
     }
 
     #[test]

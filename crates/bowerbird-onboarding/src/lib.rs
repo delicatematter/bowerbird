@@ -7,7 +7,7 @@ use bowerbird_config::{Change, Config, ConfigError};
 use bowerbird_core::id::{ConfigItemId, RootId};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Library, NoInput, Operation,
-    OperationError, Registry, RegistryError, Storage,
+    OperationError, Registry, RegistryError, Storage, Tag,
 };
 use bowerbird_store::{Migrations, Store, StoreError, event_log};
 use schemars::JsonSchema;
@@ -159,6 +159,10 @@ pub struct RootAddInput {
     /// How the folder behaves; left out, a probe decides.
     #[serde(default)]
     pub storage: Option<Storage>,
+    /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
+    /// `standup`. Left out, it holds nothing in particular.
+    #[serde(default)]
+    pub holds: Option<Tag>,
     /// Make it the default Root. The first Root is the default anyway.
     #[serde(default)]
     pub default: bool,
@@ -177,9 +181,10 @@ impl Operation for RootAdd {
     const NAME: &'static str = "root_add";
     const DESCRIPTION: &'static str = "Add a media path to the Library as a Root, creating the \
         Library's Config item with it as the default when there is none. Refused unless the \
-        folder exists, Bowerbird can read it, and it overlaps no other Root and none of \
-        Bowerbird's own folders. Nothing on disk changes; library_scan reads it. Other \
-        changes to Roots go through config_plan and config_apply on kind library.";
+        folder exists, Bowerbird can read it, it overlaps no other Root and none of \
+        Bowerbird's own folders, and no other Root holds the same Tag. New Titles carrying \
+        that Tag go there. Nothing on disk changes; library_scan reads it. Other changes \
+        to Roots go through config_plan and config_apply on kind library.";
     type Input = RootAddInput;
     type Output = RootAddOutput;
 
@@ -192,6 +197,7 @@ impl Operation for RootAdd {
             root_id,
             path,
             storage,
+            holds,
             default,
         } = input;
         let invalid = |message: String| OperationError::new(ErrorKind::InvalidInput, message);
@@ -221,10 +227,26 @@ impl Operation for RootAdd {
                 format!("root_id: a Root named {root_id} exists"),
             ));
         }
+        // Validation names whichever of the two comes later by name; here it is the new one.
+        if let Some(holds) = &holds {
+            let taken = roots.iter().find(|(_, root)| {
+                root.get("holds")
+                    .and_then(Value::as_str)
+                    .and_then(Tag::new)
+                    .as_ref()
+                    == Some(holds)
+            });
+            if let Some((other, _)) = taken {
+                return Err(invalid(format!("holds: taken by {other}")));
+            }
+        }
         let mut root = json!({ "path": path });
         if let Some(storage) = storage {
             root["storage"] = serde_json::to_value(storage)
                 .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+        }
+        if let Some(holds) = holds {
+            root["holds"] = json!(holds);
         }
         let first = roots.is_empty();
         roots.insert(root_id.to_string(), root);

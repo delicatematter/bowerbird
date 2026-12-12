@@ -371,12 +371,6 @@ function describe(event: LoggedEvent, who: (by: string | null | undefined) => Re
           {who(event.by)} ignored <code>{event.path}</code> in <b>{event.root_id}</b>
         </>
       );
-    case "placement_defaulted":
-      return (
-        <>
-          <TitleName title={event.title} /> to <b>{event.root_id}</b> (default): {event.reason}
-        </>
-      );
     case "config_applied":
       return (
         <>

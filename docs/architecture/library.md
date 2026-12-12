@@ -55,9 +55,9 @@
 **Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, a Sink needs the adopted paths, or a quiet scan's time must survive a restart.
 
 ### One Library item holds the Roots
-**Chose:** one Config item, `config/library/library.yaml`, with a map of Roots, `default_root`, the Placement script, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
-**Over:** a Config kind per Root, with the script and the default elsewhere.
-**Because:** which Root is the default and whether the script's names exist are checks across Roots; inside one item they are plain validation, and one file reads as the whole Library.
+**Chose:** one Config item, `config/library/library.yaml`, with a map of Roots (each with the Tag it holds), `default_root`, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
+**Over:** a Config kind per Root, with the default elsewhere.
+**Because:** which Root is the default and that no two hold one Tag are checks across Roots; inside one item they are plain validation, and one file reads as the whole Library.
 **Revisit if:** Roots need per-Root settings that make the one file unwieldy.
 
 ### Tags remember who set them
@@ -70,7 +70,7 @@
 **Chose:** `tag::classify(kind, year, &TitleFacts)`, called by the store at insert (Kind and decade only), match and refresh.
 **Over:** a plugin point, or a script.
 **Because:** the store writes Titles and cannot depend on the library crate; the rules are a table over metadata words, tested in one place.
-**Revisit if:** people want their own Tag rules; then a script over `TitleFacts`, like the Placement script.
+**Revisit if:** people want their own Tag rules; then a script over `TitleFacts`.
 
 ### What a scan could not match is a table
 **Chose:** a `library_unmatched` table each scan replaces for its Root, in the transaction that appends `library_scanned`; the Event keeps only the count.

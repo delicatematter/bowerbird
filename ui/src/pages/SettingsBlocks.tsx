@@ -340,6 +340,8 @@ function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scann
         <dd>
           <code>{root.path}</code>
         </dd>
+        <dt>Holds</dt>
+        <dd>{root.holds ?? <span className="muted">—</span>}</dd>
         <dt>Filesystem</dt>
         <dd>
           {probe?.found ? (

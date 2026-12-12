@@ -26,8 +26,8 @@ use crate::film_matcher::{
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Joined, LibraryPath, Piece, Pieces,
 };
-use crate::placement_script::PlacementScript;
 use crate::recognise;
+use crate::root_choice::RootChooser;
 use crate::scan_refusal::{self, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
 
@@ -107,7 +107,7 @@ pub struct Unmatched {
 pub struct LibraryScan {
     store: Store,
     bus: EventBus,
-    placement: PlacementScript,
+    placement: RootChooser,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
     /// Each Root's refusal as last logged, so the timer does not log it every interval.
@@ -165,7 +165,7 @@ impl LibraryScan {
     pub fn new(
         store: Store,
         bus: EventBus,
-        placement: PlacementScript,
+        placement: RootChooser,
         reader: Arc<dyn ContainerReader>,
     ) -> Self {
         Self {
@@ -2111,12 +2111,12 @@ mod tests {
                     let root = bowerbird_core::Root {
                         path: path.clone(),
                         storage: Default::default(),
+                        holds: None,
                     };
                     (RootId::new(*id), root)
                 })
                 .collect(),
             default_root: RootId::new(roots[0].0),
-            placement_script: String::new(),
             naming: Default::default(),
             max_gone_percent: 10,
             auto_import: true,
@@ -2124,9 +2124,8 @@ mod tests {
             adopted_follow: false,
         };
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
-        let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let placement = PlacementScript::new(&scripts, receiver);
+        let placement = RootChooser::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),

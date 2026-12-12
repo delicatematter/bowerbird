@@ -1,5 +1,5 @@
 //! The Library: the Matcher, the naming scheme for placed files, media files, the
-//! Placement script, `library_scan`, which adopts what is already in the Roots, and the
+//! Root choice, `library_scan`, which adopts what is already in the Roots, and the
 //! Title and Tag operations.
 
 mod episode_matcher;
@@ -11,8 +11,8 @@ pub mod media_file;
 pub mod naming;
 mod operations;
 mod own_folders;
-mod placement_script;
 mod recognise;
+pub mod root_choice;
 pub mod root_storage;
 mod scan_refusal;
 mod unmatched;
@@ -30,7 +30,7 @@ pub use operations::{
     TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,
 };
 pub use own_folders::OwnFolders;
-pub use placement_script::{PlacementScript, RootChoice, validate_library};
+pub use root_choice::{RootChoice, RootChooser, RootReason, TitleRoots, validate_library};
 pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,

@@ -108,6 +108,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         &store,
         &bus,
         &profiles,
+        &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
@@ -206,8 +207,7 @@ async fn want_parts(registry: &Registry, want: &Value) -> Value {
 }
 
 /// Without a Library, title_lookup places nothing.
-fn no_placement() -> bowerbird_library::PlacementScript {
-    let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
+fn no_placement() -> bowerbird_library::RootChooser {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::PlacementScript::new(&scripts, libraries)
+    bowerbird_library::RootChooser::new(libraries)
 }

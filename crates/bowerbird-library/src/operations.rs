@@ -6,9 +6,8 @@ use std::sync::Arc;
 use bowerbird_core::id::{RootId, TitleId};
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page,
-    Registry, RegistryError, Resolution, Tag, TagOrigin, Title, Want, Warning, WarningKind,
-    WouldTake,
+    CallContext, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page, Registry,
+    RegistryError, Resolution, Tag, TagOrigin, Title, Want, Warning, WarningKind, WouldTake,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
@@ -19,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file::{self, MediaFile};
-use crate::placement_script::{PlacementScript, RootChoice};
+use crate::root_choice::{RootChoice, RootChooser};
 use crate::root_storage::RootList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 
@@ -27,7 +26,7 @@ pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
-    placement: &PlacementScript,
+    placement: &RootChooser,
     reader: Arc<dyn ContainerReader>,
     shadow: bool,
 ) -> Result<(), RegistryError> {
@@ -326,8 +325,8 @@ pub struct TagAdd(SetTag);
 impl Operation for TagAdd {
     const NAME: &'static str = "tag_add";
     const DESCRIPTION: &'static str = "Add a Tag to a Title. It stays through every refresh, \
-        and the Placement script sees it from the next placement on; files already placed do \
-        not move.";
+        and a Root holding it is chosen from the Title's next placement on; files already \
+        placed do not move, and the Title stays in the Root they are in.";
     type Input = TagInput;
     type Output = Title;
 
@@ -358,21 +357,20 @@ pub struct PlacementExplainInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PlacementExplainOutput {
-    /// With the Tags the Placement script sees.
     pub title: Title,
     pub choice: RootChoice,
 }
 
 pub struct PlacementExplain {
     store: Store,
-    placement: PlacementScript,
+    placement: RootChooser,
 }
 
 impl Operation for PlacementExplain {
     const NAME: &'static str = "placement_explain";
     const DESCRIPTION: &'static str = "Say which Root a Title's files go to and why: the Root \
-        its files are already in, else what the Placement script makes of its Tags, else the \
-        default Root. Changes nothing.";
+        its files are already in, else the one picked at want_add, else the one holding \
+        its narrowest Tag, else the default Root. Changes nothing.";
     const READ_ONLY: bool = true;
     type Input = PlacementExplainInput;
     type Output = PlacementExplainOutput;
@@ -382,22 +380,18 @@ impl Operation for PlacementExplain {
         _: CallContext,
         input: PlacementExplainInput,
     ) -> Result<PlacementExplainOutput, OperationError> {
-        let (title, current) = self
+        let (title, placed) = self
             .store
             .call(move |connection| {
                 let title = want::title(connection, &input.title_id)?;
-                let current = media_file::root_of_title(connection, &title.id)?;
-                Ok((title, current))
+                let placed = media_file::roots_of_title(connection, &title.id)?;
+                Ok((title, placed))
             })
             .await?;
-        let placement = self.placement.clone();
-        let (title, choice) = tokio::task::spawn_blocking(move || {
-            let choice = placement.choose(&title, current.as_ref());
-            (title, choice)
-        })
-        .await
-        .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
-        let choice = choice.ok_or_else(no_library)?;
+        let choice = self
+            .placement
+            .choose(&title, &placed)
+            .ok_or_else(no_library)?;
         Ok(PlacementExplainOutput { title, choice })
     }
 }

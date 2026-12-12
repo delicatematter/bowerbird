@@ -104,10 +104,9 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
             engine_settings.workspace_dir.clone(),
         );
     let mut config = bowerbird_config::Config::new(config_settings, store.clone(), bus.clone());
-    let libraries =
-        config.kind_validated(bowerbird_library::validate_library(&scripts, &own_folders))?;
+    let libraries = config.kind_validated(bowerbird_library::validate_library(&own_folders))?;
     let placement =
-        bowerbird_library::PlacementScript::new(&scripts, libraries).with_own_folders(own_folders);
+        bowerbird_library::RootChooser::new(libraries.clone()).with_own_folders(own_folders);
     bowerbird_metadata::register(
         &mut registry,
         &metadata_source,
@@ -141,6 +140,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &store,
         &bus,
         &profiles,
+        &libraries,
         bowerbird_store::WantView { shadow },
         &wants.default_profile,
     )?;

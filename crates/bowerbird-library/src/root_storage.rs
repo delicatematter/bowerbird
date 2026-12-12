@@ -6,14 +6,14 @@ use std::path::PathBuf;
 
 use bowerbird_core::id::RootId;
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
-use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, Storage};
+use bowerbird_core::{CallContext, ErrorKind, NoInput, Operation, OperationError, Storage, Tag};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::library_scan::no_library;
-use crate::placement_script::PlacementScript;
+use crate::root_choice::RootChooser;
 use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Root's last probe.
@@ -117,6 +117,8 @@ impl From<crate::gauges::Scanned> for LastScan {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RootStatus {
     pub path: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Tag>,
     /// As Config gives it; unset fields mean the probe decides.
     pub storage: Storage,
     /// Absent until the worker of a running `serve` has probed this path.
@@ -138,7 +140,7 @@ pub struct RootStatus {
 
 pub struct RootList {
     pub(crate) store: Store,
-    pub(crate) placement: PlacementScript,
+    pub(crate) placement: RootChooser,
 }
 
 impl Operation for RootList {
@@ -198,6 +200,7 @@ impl Operation for RootList {
                 id,
                 RootStatus {
                     path: root.path.clone(),
+                    holds: root.holds.clone(),
                     storage: root.storage.clone(),
                     effective_methods: if read_only {
                         Vec::new()

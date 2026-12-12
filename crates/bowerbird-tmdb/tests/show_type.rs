@@ -42,19 +42,19 @@ async fn surface() -> Surface {
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
+    let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
     bowerbird_store::register(
         &mut registry,
         &store,
         &bus,
         &bowerbird_rules::Profiles::builtin(),
+        &libraries,
         bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(Tmdb::new(settings, http, &caches).unwrap());
-    let scripts = Arc::new(bowerbird_script::ScriptHost::new(Default::default()));
-    let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
+    let placement = bowerbird_library::RootChooser::new(libraries);
     bowerbird_metadata::register(&mut registry, &source, &store, &bus, &placement, &caches)
         .unwrap();
     Surface {

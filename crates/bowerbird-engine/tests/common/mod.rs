@@ -21,7 +21,7 @@ use bowerbird_core::{
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
 };
-use bowerbird_library::PlacementScript;
+use bowerbird_library::RootChooser;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
@@ -37,7 +37,7 @@ pub struct World {
     pub bus: EventBus,
     pub client: Arc<FakeDownloadClient>,
     pub placer: Arc<FakePlacer>,
-    pub placement: PlacementScript,
+    pub placement: RootChooser,
     pub indexer_settings: IndexerSettings,
 }
 
@@ -111,7 +111,7 @@ impl World {
         &self,
         settings: EngineSettings,
         plugins: Plugins,
-        placement: PlacementScript,
+        placement: RootChooser,
     ) -> Engine {
         Engine::new(
             settings,
@@ -164,9 +164,9 @@ impl World {
     }
 }
 
-/// A Library of `roots`, the first the default, with no Placement script.
-pub fn placement(roots: &[(&str, PathBuf)]) -> PlacementScript {
-    PlacementScript::new(&scripts(), watch::channel(library(roots)).1)
+/// A Library of `roots`, the first the default, none holding a Tag.
+pub fn placement(roots: &[(&str, PathBuf)]) -> RootChooser {
+    RootChooser::new(watch::channel(library(roots)).1)
 }
 
 /// The Config items of [`placement`]'s Library.
@@ -178,12 +178,12 @@ pub fn library(roots: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
                 let root = Root {
                     path: path.clone(),
                     storage: Storage::default(),
+                    holds: None,
                 };
                 (RootId::new(*id), root)
             })
             .collect(),
         default_root: RootId::new(roots[0].0),
-        placement_script: String::new(),
         naming: Default::default(),
         max_gone_percent: 10,
         auto_import: true,

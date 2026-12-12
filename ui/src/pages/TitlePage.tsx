@@ -38,6 +38,7 @@ import type {
 } from "../types";
 import {
   JOB_STATE_LABEL,
+  ROOT_REASON_WORDS,
   UNCHECKED_LABEL,
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
@@ -177,9 +178,9 @@ export function TitlePage({ titleId }: { titleId: string }) {
           scope={asking.scope}
           profileId={title.profile_id ?? undefined}
           adding={adding.pending}
-          onAdd={(chosen, profileId, scope) =>
+          onAdd={(chosen, profileId, scope, rootId) =>
             adding.run(
-              () => addWant(chosen, profileId, scope),
+              () => addWant(chosen, profileId, scope, rootId),
               () => setAsking(undefined),
             )
           }
@@ -338,7 +339,7 @@ function TagEditor({ title }: { title: Title }) {
       : [],
   );
   // The kind badge says it already; removed, it would stay gone through every refresh
-  // and the Placement script would lose it.
+  // and the Root holding it would lose the Title.
   const known = origins.status === "ready";
   const fixed = KIND_TAGS[title.kind].filter((tag) => !known || derived.has(tag));
   const remove = (tag: string) => {
@@ -389,10 +390,10 @@ function Placement({ title }: { title: Title }) {
           <dd>
             <code>{loaded.value.choice.path}</code>
           </dd>
-          {!loaded.value.choice.already_there && (
+          {loaded.value.choice.reason !== "already_there" && (
             <>
               <dt>Not there yet</dt>
-              <dd>{loaded.value.choice.reason}</dd>
+              <dd>{ROOT_REASON_WORDS[loaded.value.choice.reason]}</dd>
             </>
           )}
         </dl>

@@ -19,6 +19,8 @@ CREATE TABLE title (
     profile_id TEXT,
     -- No Profile on purpose: a scan's adopted_profile passes it by.
     never_upgrade INTEGER NOT NULL DEFAULT 0 CHECK (never_upgrade = 0 OR profile_id IS NULL),
+    -- The Root a person picked at want_add; files already in a Root win over it.
+    picked_root_id TEXT,
     -- A show whose newly announced episodes get a Want by themselves.
     follow INTEGER NOT NULL DEFAULT 0,
     -- Taken out of the Library; a scan does not take its files in again.

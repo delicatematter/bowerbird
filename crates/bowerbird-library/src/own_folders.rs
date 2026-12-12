@@ -205,12 +205,12 @@ mod tests {
                         Root {
                             path: path.clone(),
                             storage: Storage::default(),
+                            holds: None,
                         },
                     )
                 })
                 .collect(),
             default_root: RootId::new(roots[0].0),
-            placement_script: String::new(),
             naming: Default::default(),
             max_gone_percent: 10,
             auto_import: true,

@@ -36,6 +36,12 @@ impl Tag {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// `film` or `show`: the Classifier gives every Title one of them, so any other Tag is
+    /// narrower.
+    pub fn is_broad(&self) -> bool {
+        matches!(self.0.as_str(), "film" | "show")
+    }
 }
 
 impl fmt::Display for Tag {
