@@ -264,7 +264,7 @@ What the Parser reads from a Release name.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
+| User | `User`, `UserId`, `Email` | `user`, `user_id`, `email`, `user_add`, `user_list`, `user_set`, `user_remove` | Someone who signs in, by password, OIDC or both. A user is their email, lowercased; there are no roles. |
 | Display name | | `display_name` | What the UI calls a User, chosen at their first sign-in and changed with `user_set`. |
 | Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in adds its User from the verified email. |
 | Setup | | `/auth/setup` | Creating the first User on a fresh Bowerbird with no OIDC. Until then nothing else works over HTTP. |
