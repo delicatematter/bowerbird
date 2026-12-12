@@ -47,7 +47,7 @@ A change that moves one of these behaviours updates its row.
 | 4.4 | | `a_release_holds_the_parts_it_names` | skipped Parts allowed in a pack |
 | 4.5 | `decide::fill`, `PackParts` (`bowerbird-engine/src/decide.rs`) | `five_singles_beat_the_pack`; `a_pack_with_two_missing_fills_them_and_keeps_the_rest`; `a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest` | more than one missing made one or more |
 | 4.6 | `job::collect`, `CompiledProfile::choose_after_seconds` | `it_collects_until_choose_after_hours_from_the_first_better_release`; `a_want_added_after_the_release_chooses_at_once`; `a_restart_while_collecting_chooses_on_time` (`bowerbird-engine/tests/choosing.rs`) | |
-| 5.1 | | `a_torrent_held_outside_the_category_is_not_claimed` | category check removed |
+| 5.1 | | `a_torrent_already_held_is_claimed_only_in_the_category` | category check removed |
 | 5.2 | | `a_download_stalls_after_its_limit_without_progress`; `a_link_that_answers_4xx_refuses_the_release`; the rest: local run (#456) | |
 | 5.3 | `live::run` (`bowerbird-events/src/live.rs`) | `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order` | Events no longer wake the stream |
 | 5.4 | `verify::verify` (`bowerbird-engine/src/verify.rs`), `Unpack` | `verify_table`; `an_avi_sample_is_refused_like_a_matroska_one`; `a_disc_image_is_placed_only_when_the_setting_allows` | sample length check removed |

@@ -102,9 +102,9 @@
 **Revisit if:** two instances must accept each other's Sessions.
 
 ### Revocation is a query on every request
-**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password reset, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows. Expiry runs on real time, not the Playground clock.
+**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password reset, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
 **Over:** a copy in memory; a not-before time.
-**Because:** the CLI's `user-set` runs in another process, and the store is the one place both see at once. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds. A fast Playground clock would sign people out within hours.
+**Because:** the CLI's `user-set` runs in another process, and the store is the one place both see at once. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds.
 **Revisit if:** the query shows in request latency.
 
 ### OIDC finishes in the page that started it
