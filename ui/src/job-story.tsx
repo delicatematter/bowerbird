@@ -11,10 +11,12 @@ import {
   releasesWords,
   seedersWords,
   stepWords,
+  timeLabel,
 } from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
+type Collecting = Extract<StepDetail, { name: "collecting" }>;
 
 /** One Release however many Indexers offered it: Decide judges each sighting alike. */
 type Offered = { name: string; indexers: string[]; step: StepResult; judged: Judged };
@@ -59,6 +61,7 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
+  const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as Collecting | undefined;
   const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
   const accepted = offered.filter((o) => o.step.outcome === "accepted" && o !== picked);
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
@@ -77,6 +80,16 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
           </dd>
         </>
       )}
+      {collecting && (
+        <>
+          <dt>Collecting</dt>
+          <dd>
+            {releasesWords(collecting.releases)} better than what is held so far; the best,{" "}
+            <code className="release">{collecting.best}</code>, is {collecting.level_name}. It chooses among what it
+            has collected at {timeLabel(collecting.choose_at)}.
+          </dd>
+        </>
+      )}
       {picked && chosen && (
         <>
           <dt>Picked</dt>
@@ -84,7 +97,8 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
             <code className="release">{picked.name}</code>
             <span className="muted"> from {listWords(picked.indexers)}</span>
             <p>
-              In Tier {chosen.tier} of {chosen.tiers} of its Profile, “{chosen.tier_name}”
+              At level {chosen.level} of {chosen.levels} of its Profile, {chosen.level_name.replace(/^level \d+, /, "")}
+              {chosen.on_target ? ", on target" : ", off target"}
               {picked.judged.revision > 1 && `, a PROPER or REPACK`}
               {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}
               {`, ${seedersWords(picked.judged.seeders)}`}.{" "}
@@ -261,7 +275,8 @@ function Releases({ offered, why }: { offered: Offered[]; why?: boolean }) {
           <span className="muted">
             {" "}
             from {listWords(o.indexers)}
-            {o.judged.tier_name && ` · Tier ${o.judged.tier}, “${o.judged.tier_name}”`}
+            {o.judged.level_name && ` · ${o.judged.level_name}${o.judged.on_target ? ", on target" : ""}`}
+            {o.judged.per_hour && ` · ${o.judged.per_hour}`}
             {why && o.judged.ruled_out !== "rules" && ` · ${o.step.reason}`}
             {why &&
               o.judged.ruled_out === "rules" &&

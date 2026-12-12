@@ -2,49 +2,67 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::ProfileId;
+use bowerbird_core::words;
 use bowerbird_core::{
-    Audio, Codec, Hdr, Lacked, Modifier, Profile, Quality, Resolution, Source, ValidationError,
+    Audio, Codec, Hdr, Level, LevelResolution, Modifier, Profile, Quality, Resolution, Source,
+    ValidationError,
 };
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::expression::{self, FUNCTION};
+use crate::running::Measured;
 
-/// Runtime errors already logged, so a broken Tier says so once rather than per Release.
+/// Runtime errors already logged, so a broken `except` says so once rather than per Release.
 pub(crate) type Logged = Arc<Mutex<HashSet<String>>>;
 
-/// A Profile with its Tiers and Cutoff compiled, ready to judge a Quality.
+const BYTES_PER_GB: f64 = 1e9;
+
+/// A Profile with its numbers resolved and `except` compiled, ready to judge a Quality.
 pub struct CompiledProfile {
     id: ProfileId,
-    tiers: Vec<Compiled>,
-    cutoff: Option<Compiled>,
+    levels: Vec<Level>,
+    tolerance_percent: f64,
+    choose_after_hours: f64,
+    except: Option<(String, Script)>,
     host: Arc<ScriptHost>,
     logged: Logged,
 }
 
-struct Compiled {
-    name: String,
-    matches: String,
-    script: Script,
+/// The Level a release or file meets, and how it sits against the Level's target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fit {
+    /// Best being 0.
+    pub level: usize,
+    pub on_target: bool,
+    /// From the target in bytes per hour; `None` when the Level has no target.
+    pub distance: Option<u64>,
+    pub bytes_per_hour: Option<u64>,
 }
 
-/// One Tier's or the Cutoff's answer for one Quality.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct Evaluated {
-    pub name: String,
-    pub matches: String,
-    pub matched: bool,
-    /// In words, without the expression: `matches`, `does not match`, or why it failed.
-    pub why: String,
-    /// The first part of a `&&` expression that was false, when there is more than one.
-    pub false_part: Option<String>,
-}
-
-/// Every Tier's answer, best first, and the Cutoff's.
-pub struct Explained {
-    pub tiers: Vec<Evaluated>,
-    pub cutoff: Option<Evaluated>,
+/// Why a release or file meets no Level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Unmet {
+    /// A cam, telesync, telecine or workprint: always refused.
+    PreRelease(Source),
+    /// The Profile's `except` is true for it.
+    Except,
+    /// No Level has its resolution.
+    NoLevel(Option<Resolution>),
+    /// Over the max of the nearest Level of its resolution, best being 0.
+    Over {
+        level: usize,
+        max: f64,
+    },
+    Under {
+        level: usize,
+        min: f64,
+    },
+    /// Its size is unknown, and every Level of its resolution has a range.
+    Unsized {
+        level: usize,
+    },
 }
 
 /// Whether a Release replaces the file on disk, and why.
@@ -57,7 +75,7 @@ pub struct Upgrade {
 impl Upgrade {
     /// Decide and `release_explain` word a refusal the same way.
     pub fn refusal(&self) -> Option<String> {
-        (!self.is_upgrade).then(|| format!("not an upgrade: {}", self.reason))
+        (!self.is_upgrade).then(|| format!("not better: {}", self.reason))
     }
 
     fn yes(reason: String) -> Self {
@@ -75,7 +93,19 @@ impl Upgrade {
     }
 }
 
-/// For `Config::kind_validated`: a Profile whose expressions do not compile, or fail on a
+/// One Level's answer for one release, for `profile_check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct LevelCheck {
+    /// 1 is best.
+    pub level: usize,
+    pub resolution: LevelResolution,
+    pub met: bool,
+    pub on_target: bool,
+    /// In words, with the numbers for the running time given.
+    pub why: String,
+}
+
+/// For `Config::kind_validated`: a Profile whose `except` does not compile, or fails on a
 /// fully known Quality, is refused at plan time.
 pub fn validate_profile(
     scripts: &Arc<ScriptHost>,
@@ -101,6 +131,16 @@ fn sample() -> Quality {
     }
 }
 
+/// Cams and the like: always refused, and a file of one is below every Level.
+pub fn pre_release(quality: &Quality) -> Option<Source> {
+    quality.source.filter(|source| {
+        matches!(
+            source,
+            Source::Cam | Source::Telesync | Source::Telecine | Source::Workprint
+        )
+    })
+}
+
 impl CompiledProfile {
     pub fn new(
         id: &ProfileId,
@@ -110,44 +150,34 @@ impl CompiledProfile {
         Self::with_log(id, profile, host, &Logged::default())
     }
 
-    /// `logged` is shared, so a Tier failing the same way across lookups logs once.
+    /// `logged` is shared, so `except` failing the same way across lookups logs once.
     pub(crate) fn with_log(
         id: &ProfileId,
         profile: &Profile,
         host: &Arc<ScriptHost>,
         logged: &Logged,
     ) -> Result<Self, Vec<ValidationError>> {
-        let mut errors = Vec::new();
-        let mut compile = |field: String, name: &str, matches: &str| match compile(host, matches) {
-            Ok(script) => Some(Compiled {
-                name: name.to_owned(),
-                matches: matches.to_owned(),
-                script,
-            }),
-            Err(error) => {
-                errors.push(ValidationError::new(field, format!("{name}: {error}")));
-                None
-            }
+        use bowerbird_core::ConfigKind as _;
+        let mut errors = profile.validate();
+        let except = match profile.except.as_deref() {
+            Some(except) if !except.trim().is_empty() => match compile(host, except) {
+                Ok(script) => Some((except.to_owned(), script)),
+                Err(error) => {
+                    errors.push(ValidationError::new("except", error.to_string()));
+                    None
+                }
+            },
+            _ => None,
         };
-        let tiers: Vec<Option<Compiled>> = profile
-            .tiers
-            .iter()
-            .enumerate()
-            .map(|(index, tier)| {
-                compile(format!("tiers.{index}.matches"), &tier.name, &tier.matches)
-            })
-            .collect();
-        let cutoff = profile
-            .cutoff
-            .as_deref()
-            .map(|cutoff| compile("cutoff".to_owned(), "Cutoff", cutoff));
         if !errors.is_empty() {
             return Err(errors);
         }
         Ok(Self {
             id: id.clone(),
-            tiers: tiers.into_iter().flatten().collect(),
-            cutoff: cutoff.flatten(),
+            levels: profile.levels.clone(),
+            tolerance_percent: profile.tolerance_percent(),
+            choose_after_hours: profile.choose_after_hours(),
+            except,
             host: Arc::clone(host),
             logged: Arc::clone(logged),
         })
@@ -157,235 +187,325 @@ impl CompiledProfile {
         &self.id
     }
 
-    pub fn tier_count(&self) -> usize {
-        self.tiers.len()
+    pub fn level_count(&self) -> usize {
+        self.levels.len()
     }
 
-    pub fn tier_name(&self, index: usize) -> &str {
-        self.tiers.get(index).map_or("", |tier| tier.name.as_str())
-    }
-
-    /// The index of the first Tier the Quality matches, best being 0.
-    pub fn tier(&self, quality: &Quality) -> Option<usize> {
-        self.tiers.iter().position(|tier| self.run(tier, quality))
-    }
-
-    pub fn cutoff_met(&self, quality: &Quality) -> bool {
-        self.cutoff
-            .as_ref()
-            .is_some_and(|cutoff| self.run(cutoff, quality))
-    }
-
-    /// Whether a better file is still looked for. Never for a file of partly unknown
-    /// quality or in no Tier: it may be a remux a scan took in under a plain name, and an
-    /// upgrade deletes it.
-    pub fn wants_upgrade(&self, on_disk: &Quality) -> bool {
-        !partly_unknown(on_disk)
-            && self.tier(on_disk).is_some_and(|tier| tier > 0)
-            && !self.cutoff_met(on_disk)
-    }
-
-    /// Only a higher Tier replaces a file: two Releases in one Tier are near-identical.
-    pub fn upgrade(&self, on_disk: &Quality, candidate: &Quality) -> Upgrade {
-        if partly_unknown(on_disk) {
-            return Upgrade::no(format!(
-                "the file on disk ({on_disk}) is of partly unknown quality; it is kept"
-            ));
-        }
-        if self.cutoff_met(on_disk) {
-            return Upgrade::no(format!(
-                "the file on disk ({on_disk}) is good enough to stop upgrading"
-            ));
-        }
-        let Some(new) = self.tier(candidate) else {
-            return Upgrade::no(format!("{candidate} is in no Tier"));
-        };
-        let new_name = self.tier_name(new);
-        match self.tier(on_disk) {
-            None => Upgrade::no(format!(
-                "the file on disk ({on_disk}) is in no Tier; it is kept"
-            )),
-            Some(old) if new < old => Upgrade::yes(format!(
-                "{new_name} is above {} on disk",
-                self.tier_name(old)
-            )),
-            Some(old) if new == old => Upgrade::no(format!(
-                "{new_name}, the same Tier as on disk: near-identical"
-            )),
-            Some(old) => Upgrade::no(format!(
-                "{new_name} is below {} on disk",
-                self.tier_name(old)
-            )),
+    /// `level 1, 2160p`.
+    pub fn level_name(&self, index: usize) -> String {
+        match self.levels.get(index) {
+            Some(level) => format!("level {}, {}", index + 1, level.resolution),
+            None => format!("level {}", index + 1),
         }
     }
 
-    /// One warning per Tier that takes Releases of clearly different resolutions, since the
-    /// tie-break then prefers the smaller file among them. Judged on a fixed grid of usual
-    /// qualities, each landing in the first Tier it matches, as a Release would.
-    pub fn mixed_resolutions(&self) -> Vec<String> {
-        let mut landed: Vec<Vec<Resolution>> = vec![Vec::new(); self.tiers.len()];
-        for quality in grid() {
-            if let (Some(tier), Some(resolution)) = (self.tier(&quality), quality.resolution)
-                && let Some(seen) = landed.get_mut(tier)
-                && !seen.iter().any(|r| same_class(*r, resolution))
-            {
-                seen.push(resolution);
+    /// Seconds after a better release's publish time at which to choose.
+    pub fn choose_after_seconds(&self) -> i64 {
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "validated finite and not negative; saturates"
+        )]
+        let seconds = (self.choose_after_hours * 3600.0).round() as i64;
+        seconds
+    }
+
+    /// The first Level the release or file meets, or why it meets none.
+    pub fn fit(&self, quality: &Quality, measured: Measured) -> Result<Fit, Unmet> {
+        if let Some(source) = pre_release(quality) {
+            return Err(Unmet::PreRelease(source));
+        }
+        if self.excepted(quality) {
+            return Err(Unmet::Except);
+        }
+        let bytes_per_hour = measured.bytes_per_hour();
+        let mut nearest: Option<(f64, Unmet)> = None;
+        for (index, level) in self.levels.iter().enumerate() {
+            if !level.resolution.takes(quality.resolution, quality.source) {
+                continue;
+            }
+            let (min, max) = level.range();
+            let Some(per_hour) = measured.gb_per_hour() else {
+                if min.is_none() && max.is_none() {
+                    return Ok(self.fitted(index, None));
+                }
+                nearest.get_or_insert((f64::INFINITY, Unmet::Unsized { level: index }));
+                continue;
+            };
+            let over = max.filter(|max| per_hour > *max + EPSILON);
+            let under = min.filter(|min| per_hour < *min - EPSILON);
+            let missed = match (over, under) {
+                (Some(max), _) => Some((per_hour - max, Unmet::Over { level: index, max })),
+                (None, Some(min)) => Some((min - per_hour, Unmet::Under { level: index, min })),
+                (None, None) => None,
+            };
+            match missed {
+                None => return Ok(self.fitted(index, bytes_per_hour)),
+                Some((by, unmet)) => {
+                    if nearest.is_none_or(|(least, _)| by < least) {
+                        nearest = Some((by, unmet));
+                    }
+                }
             }
         }
-        landed
-            .into_iter()
-            .enumerate()
-            .filter(|(_, seen)| seen.len() > 1)
-            .map(|(tier, mut seen)| {
-                seen.sort();
-                let names: Vec<&str> = seen.iter().map(|r| r.as_str()).collect();
-                format!(
-                    "Tier {} takes {}: among them the smaller file wins, whatever its resolution",
-                    self.tier_name(tier),
-                    names.join(", ")
+        Err(nearest.map_or(Unmet::NoLevel(quality.resolution), |(_, unmet)| unmet))
+    }
+
+    fn fitted(&self, index: usize, bytes_per_hour: Option<u64>) -> Fit {
+        let target = self.levels[index].target_gb_per_hour;
+        let (on_target, distance) = match (target, bytes_per_hour) {
+            (Some(target), Some(bytes)) => {
+                let distance = bytes.abs_diff(self::bytes(target));
+                #[allow(clippy::cast_precision_loss, reason = "bytes per hour fit an f64")]
+                let off = distance as f64 / BYTES_PER_GB;
+                (
+                    off <= target * self.tolerance_percent / 100.0 + EPSILON,
+                    Some(distance),
                 )
+            }
+            _ => (false, None),
+        };
+        Fit {
+            level: index,
+            on_target,
+            distance,
+            bytes_per_hour,
+        }
+    }
+
+    /// Whether a better release is still looked for. Never for a file that meets no Level:
+    /// a scan may have taken a remux in under a plain name, and replacing deletes it.
+    pub fn wants_better(&self, on_disk: &Quality, measured: Measured) -> bool {
+        if pre_release(on_disk).is_some() {
+            return true;
+        }
+        match self.fit(on_disk, measured) {
+            Ok(fit) => fit.level > 0 || (!fit.on_target && self.can_be_on_target(fit.level)),
+            Err(_) => false,
+        }
+    }
+
+    fn can_be_on_target(&self, level: usize) -> bool {
+        self.levels
+            .get(level)
+            .is_some_and(|l| l.can_be_on_target(self.tolerance_percent))
+    }
+
+    /// Better is a higher Level, or the same Level and on target while the file is not.
+    pub fn upgrade(&self, on_disk: &Quality, measured: Measured, candidate: &Fit) -> Upgrade {
+        let new_name = self.level_name(candidate.level);
+        if let Some(source) = pre_release(on_disk) {
+            return Upgrade::yes(format!("{new_name} replaces a {source}"));
+        }
+        let held = match self.fit(on_disk, measured) {
+            Ok(held) => held,
+            Err(unmet) => {
+                return Upgrade::no(format!(
+                    "the file on disk ({on_disk}) meets no Level of {}, so it is kept: {}",
+                    self.id,
+                    self.unmet_words(unmet, measured)
+                ));
+            }
+        };
+        let old_name = self.level_name(held.level);
+        let per_hour = |fit: &Fit| fit.bytes_per_hour.map(words::per_hour).unwrap_or_default();
+        if candidate.level < held.level {
+            Upgrade::yes(format!("{new_name} is above {old_name} on disk"))
+        } else if candidate.level > held.level {
+            Upgrade::no(format!("{new_name} is below {old_name} on disk"))
+        } else if held.distance.is_none() || !self.can_be_on_target(held.level) {
+            Upgrade::no(format!(
+                "{new_name}, as on disk, and nothing in it can be on target"
+            ))
+        } else if held.on_target {
+            Upgrade::no(format!(
+                "{new_name}, as on disk, and the file is on target ({})",
+                per_hour(&held)
+            ))
+        } else if candidate.on_target {
+            Upgrade::yes(format!(
+                "on target at {} where the file on disk is not ({})",
+                per_hour(candidate),
+                per_hour(&held)
+            ))
+        } else {
+            Upgrade::no(format!(
+                "{new_name}, as on disk, and neither is on target ({} against {} on disk)",
+                per_hour(candidate),
+                per_hour(&held)
+            ))
+        }
+    }
+
+    /// Read after the Quality: `32.9 GB/h, over this Profile's 2160p max of 30 GB/h (60 GB
+    /// for 2 h)`.
+    pub fn unmet_words(&self, unmet: Unmet, measured: Measured) -> String {
+        let hours = measured.running.hours();
+        let running = measured.running.words();
+        let size = measured
+            .bytes_per_hour()
+            .map(|bytes| format!("{}, ", words::per_hour(bytes)))
+            .unwrap_or_default();
+        let resolution = |level: usize| self.levels.get(level).map(|l| l.resolution);
+        match unmet {
+            Unmet::PreRelease(source) => format!("a {source}: always refused"),
+            Unmet::Except => "refused by this Profile's except".to_owned(),
+            Unmet::NoLevel(Some(resolution)) => format!("no level for {resolution}"),
+            Unmet::NoLevel(None) => "of unknown resolution, which no level takes".to_owned(),
+            Unmet::Over { level, max } => format!(
+                "{size}over this Profile's {} max of {} ({} for {running})",
+                resolution(level).map(|r| r.as_str()).unwrap_or_default(),
+                words::per_hour(bytes(max)),
+                words::size(bytes(max * hours))
+            ),
+            Unmet::Under { level, min } => format!(
+                "{size}under this Profile's {} min of {} ({} for {running})",
+                resolution(level).map(|r| r.as_str()).unwrap_or_default(),
+                words::per_hour(bytes(min)),
+                words::size(bytes(min * hours))
+            ),
+            Unmet::Unsized { level } => format!(
+                "of unknown size, and {} has a size range",
+                self.level_name(level)
+            ),
+        }
+    }
+
+    /// Every Level's answer, best first.
+    pub fn explain(&self, quality: &Quality, measured: Measured) -> Vec<LevelCheck> {
+        let fit = self.fit(quality, measured);
+        let hours = measured.running.hours();
+        let running = measured.running.words();
+        let per_hour = measured.gb_per_hour();
+        let refused = match fit {
+            Err(unmet @ (Unmet::PreRelease(_) | Unmet::Except)) => {
+                Some(self.unmet_words(unmet, measured))
+            }
+            _ => None,
+        };
+        self.levels
+            .iter()
+            .enumerate()
+            .map(|(index, level)| {
+                let met = fit.is_ok_and(|fit| fit.level == index);
+                let on_target = met && fit.is_ok_and(|fit| fit.on_target);
+                let (min, max) = level.range();
+                let why = if let Some(refused) = &refused {
+                    refused.clone()
+                } else if met {
+                    match (level.target_gb_per_hour, on_target) {
+                        (None, _) => "meets it; it has no target".to_owned(),
+                        (Some(target), true) => format!(
+                            "meets it, on target ({}, {} for {running})",
+                            words::per_hour(bytes(target)),
+                            words::size(bytes(target * hours))
+                        ),
+                        (Some(target), false) => format!(
+                            "meets it, off target ({}, {} for {running})",
+                            words::per_hour(bytes(target)),
+                            words::size(bytes(target * hours))
+                        ),
+                    }
+                } else if fit.is_ok_and(|fit| fit.level < index) {
+                    "a better level is met first".to_owned()
+                } else if !level.resolution.takes(quality.resolution, quality.source) {
+                    match quality.resolution {
+                        Some(resolution) => format!("{resolution} is not {}", level.resolution),
+                        None => format!("of unknown resolution, not {}", level.resolution),
+                    }
+                } else if let (None, true) = (per_hour, min.is_some() || max.is_some()) {
+                    "of unknown size, and it has a size range".to_owned()
+                } else if let (Some(size), Some(max)) = (per_hour, max)
+                    && size > max
+                {
+                    format!(
+                        "over its max of {} ({} for {running})",
+                        words::per_hour(bytes(max)),
+                        words::size(bytes(max * hours))
+                    )
+                } else if let (Some(size), Some(min)) = (per_hour, min)
+                    && size < min
+                {
+                    format!(
+                        "under its min of {} ({} for {running})",
+                        words::per_hour(bytes(min)),
+                        words::size(bytes(min * hours))
+                    )
+                } else {
+                    "not met".to_owned()
+                };
+                LevelCheck {
+                    level: index + 1,
+                    resolution: level.resolution,
+                    met,
+                    on_target,
+                    why,
+                }
             })
             .collect()
     }
 
-    /// Every Tier's answer, and the Cutoff's, saying for each false one which part was false.
-    pub fn explain(&self, quality: &Quality) -> Explained {
-        let tiers = self
-            .tiers
-            .iter()
-            .map(|t| self.evaluate(t, quality))
-            .collect();
-        let cutoff = self.cutoff.as_ref().map(|c| self.evaluate(c, quality));
-        Explained { tiers, cutoff }
-    }
-
-    /// For a Quality in no Tier, what the nearest Tier lacked: the Tier with the fewest
-    /// false parts, the better on a tie, and its first false part. `None` when it is in a
-    /// Tier, or no part of any Tier could be judged.
-    pub fn lacked(&self, quality: &Quality) -> Option<Lacked> {
-        if self.tier(quality).is_some() {
-            return None;
-        }
-        let mut nearest: Option<(usize, &Compiled, &str)> = None;
-        for tier in &self.tiers {
-            let false_parts: Vec<&str> = expression::conjuncts(&tier.matches)
-                .into_iter()
-                .filter(|part| {
-                    compile(&self.host, part)
-                        .and_then(|script| self.call(&script, quality))
-                        .is_ok_and(|matched| !matched)
-                })
-                .collect();
-            let Some(first) = false_parts.first() else {
-                continue;
+    /// One warning per Level that nothing can meet, as a Level before it takes all it would.
+    pub fn unreachable(&self) -> Vec<String> {
+        let covers = |a: &Level, b: &Level| {
+            let resolution = a.resolution == LevelResolution::Any || a.resolution == b.resolution;
+            let ((a_min, a_max), (b_min, b_max)) = (a.range(), b.range());
+            let low = match (a_min, b_min) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(a), Some(b)) => a <= b,
             };
-            if nearest.is_none_or(|(fewest, ..)| false_parts.len() < fewest) {
-                nearest = Some((false_parts.len(), tier, first));
-            }
-        }
-        let (_, tier, false_part) = nearest?;
-        Some(Lacked {
-            tier: tier.name.clone(),
-            false_part: false_part.to_owned(),
-            words: expression::lacked_words(false_part),
-        })
-    }
-
-    fn evaluate(&self, compiled: &Compiled, quality: &Quality) -> Evaluated {
-        let result = |matched: bool, why: String, false_part: Option<String>| Evaluated {
-            name: compiled.name.clone(),
-            matches: compiled.matches.clone(),
-            matched,
-            why,
-            false_part,
+            let high = match (a_max, b_max) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(a), Some(b)) => a >= b,
+            };
+            resolution && low && high
         };
-        match self.call(&compiled.script, quality) {
-            Ok(true) => result(true, "matches".to_owned(), None),
-            Err(error) => result(false, format!("could not be judged: {error}"), None),
-            Ok(false) => {
-                let parts = expression::conjuncts(&compiled.matches);
-                let false_part = parts.iter().find(|part| {
-                    compile(&self.host, part)
-                        .and_then(|script| self.call(&script, quality))
-                        .is_ok_and(|matched| !matched)
-                });
-                let false_part = false_part.filter(|_| parts.len() > 1);
-                let why = if false_part.is_some() {
-                    "does not match: this part is false"
-                } else {
-                    "does not match"
-                };
-                result(
-                    false,
-                    why.to_owned(),
-                    false_part.map(|part| (*part).to_owned()),
-                )
+        let mut warnings = Vec::new();
+        for (later, level) in self.levels.iter().enumerate() {
+            if let Some(earlier) = self.levels[..later].iter().position(|e| covers(e, level)) {
+                warnings.push(format!(
+                    "{} is never met: {} takes everything it would",
+                    self.level_name(later),
+                    self.level_name(earlier)
+                ));
             }
         }
+        warnings
     }
 
-    /// An error is a no, logged once per Profile, Tier and message.
-    fn run(&self, compiled: &Compiled, quality: &Quality) -> bool {
-        match self.call(&compiled.script, quality) {
-            Ok(matched) => matched,
+    /// An error is no refusal, logged once per Profile and message.
+    fn excepted(&self, quality: &Quality) -> bool {
+        let Some((_, script)) = &self.except else {
+            return false;
+        };
+        match self.host.call::<Quality, bool>(script, FUNCTION, quality) {
+            Ok(refused) => refused,
             Err(error) => {
-                let key = format!("{}/{}: {error}", self.id, compiled.name);
+                let key = format!("{}/except: {error}", self.id);
                 let first = self.logged.lock().is_ok_and(|mut seen| seen.insert(key));
                 if first {
-                    tracing::warn!(
-                        profile = %self.id,
-                        tier = compiled.name,
-                        %quality,
-                        "expression failed, so it does not match: {error}"
-                    );
+                    tracing::warn!(profile = %self.id, %quality,
+                        "except failed, so it refuses nothing: {error}");
                 }
                 false
             }
         }
     }
-
-    fn call(&self, script: &Script, quality: &Quality) -> Result<bool, ScriptError> {
-        self.host.call(script, FUNCTION, quality)
-    }
 }
 
-/// 480p and 576p are both DVD-sized; mixing them surprises nobody.
-fn same_class(a: Resolution, b: Resolution) -> bool {
-    let sd = |r| matches!(r, Resolution::P480 | Resolution::P576);
-    a == b || (sd(a) && sd(b))
-}
+/// Room for rounding, so a size exactly on a bound counts as within it.
+const EPSILON: f64 = 1e-9;
 
-/// Usual Release qualities at a usual size each. Pre-release sources (cam and the like) are
-/// left out: nobody minds which cam wins.
-fn grid() -> Vec<Quality> {
-    const GB: u64 = 1_000_000_000;
-    let release = |source, resolution, gb| Quality {
-        source: Some(source),
-        resolution: Some(resolution),
-        size: Some(gb * GB),
-        ..Quality::default()
-    };
-    let mut grid = vec![
-        release(Source::Dvd, Resolution::P480, 1),
-        release(Source::Dvd, Resolution::P576, 2),
-    ];
-    for (resolution, gb) in [
-        (Resolution::P480, 1),
-        (Resolution::P576, 2),
-        (Resolution::P720, 4),
-        (Resolution::P1080, 10),
-        (Resolution::P2160, 25),
-    ] {
-        for source in [Source::BluRay, Source::WebDl, Source::WebRip, Source::Tv] {
-            grid.push(release(source, resolution, gb));
-        }
-    }
-    grid
-}
-
-/// A name without a source or resolution says too little to judge a file worse.
-fn partly_unknown(quality: &Quality) -> bool {
-    quality.source.is_none() || quality.resolution.is_none()
+/// GB to bytes, for `words`.
+fn bytes(gb: f64) -> u64 {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a validated size, not negative; saturates"
+    )]
+    let bytes = (gb * BYTES_PER_GB).round() as u64;
+    bytes
 }
 
 /// Compiles and checks the expression against a sample Quality, so a typo is caught when
@@ -415,24 +535,45 @@ mod tests {
 
     use super::*;
     use crate::builtin_profiles;
+    use crate::running::Running;
+    use bowerbird_core::Kind;
 
     const GB: u64 = 1_000_000_000;
 
-    fn compiled(id: &str, profile: &Profile) -> Result<CompiledProfile, Vec<ValidationError>> {
+    fn compiled(profile: serde_json::Value) -> CompiledProfile {
+        let profile: Profile = serde_json::from_value(profile).unwrap();
         let host = Arc::new(ScriptHost::new(Default::default()));
-        CompiledProfile::new(&ProfileId::new(id), profile, &host)
+        CompiledProfile::new(&ProfileId::new("test"), &profile, &host).unwrap()
     }
 
-    fn builtin(id: &str) -> CompiledProfile {
-        compiled(id, &builtin_profiles()[&ProfileId::new(id)]).unwrap()
+    /// The Profile of choosing.md's examples.
+    fn four_k() -> CompiledProfile {
+        compiled(json!({ "levels": [
+            { "resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
+              "target_gb_per_hour": 20 },
+            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
+              "target_gb_per_hour": 5 },
+        ] }))
     }
 
-    fn quality(name: &str, gb: u64) -> Quality {
-        FilmParser.parse(name).quality.with_size(Some(gb * GB))
+    fn film(gb: u64) -> Measured {
+        Measured {
+            bytes: Some(gb * GB),
+            running: Running::known(120),
+        }
+    }
+
+    fn uhd() -> Quality {
+        FilmParser.parse("Dune.2021.2160p.WEB-DL-A").quality
+    }
+
+    fn hd() -> Quality {
+        FilmParser.parse("Dune.2021.1080p.WEB-DL-A").quality
     }
 
     #[test]
     fn builtin_profiles_compile() {
+        let host = Arc::new(ScriptHost::new(Default::default()));
         let profiles = builtin_profiles();
         assert_eq!(profiles.len(), 4, "4k-preferred, 4k-bluray, 1080p, any");
         for (id, profile) in &profiles {
@@ -441,295 +582,216 @@ mod tests {
                 profile.description.is_some(),
                 "{id} says in words what it takes"
             );
-            assert!(compiled(id.as_str(), profile).is_ok(), "{id}");
+            let compiled = CompiledProfile::new(id, profile, &host).unwrap();
+            assert_eq!(compiled.unreachable(), Vec::<String>::new(), "{id}");
         }
     }
 
     #[test]
-    fn a_release_falls_in_the_first_tier_it_matches() {
-        // Profile, name, size in GB, the Tier.
-        let cases = [
+    fn a_release_meets_the_first_level_of_its_resolution_and_size() {
+        let profile = four_k();
+        // Quality, GB for a two-hour film, the Level (0 best) or why none.
+        let cases: [(Quality, u64, Result<usize, Unmet>); 7] = [
+            (uhd(), 20, Ok(0)),
+            (uhd(), 60, Ok(0)),
             (
-                "4k-preferred",
-                "Dune.2021.2160p.UHD.BluRay.x265-A",
-                30,
-                Some("4K Blu-ray"),
+                uhd(),
+                61,
+                Err(Unmet::Over {
+                    level: 0,
+                    max: 30.0,
+                }),
             ),
             (
-                "4k-preferred",
-                "Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-A",
-                70,
-                Some("4K Blu-ray"),
+                uhd(),
+                19,
+                Err(Unmet::Under {
+                    level: 0,
+                    min: 10.0,
+                }),
+            ),
+            (hd(), 12, Ok(1)),
+            (
+                FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
+                3,
+                Err(Unmet::NoLevel(Some(Resolution::P720))),
             ),
             (
-                "4k-preferred",
-                "Dune.2021.2160p.WEB-DL.DDP5.1.H.265-A",
-                15,
-                Some("4K web"),
-            ),
-            (
-                "4k-preferred",
-                "Dune.2021.1080p.BluRay.x264-A",
-                12,
-                Some("1080p Blu-ray"),
-            ),
-            ("4k-preferred", "Dune.2021.720p.WEB-DL.x264-A", 3, None),
-            (
-                "4k-bluray",
-                "Dune.2021.2160p.UHD.BluRay.x265-A",
-                30,
-                Some("4K Blu-ray"),
-            ),
-            ("4k-bluray", "Dune.2021.2160p.UHD.BluRay.x265-A", 18, None),
-            (
-                "4k-bluray",
-                "Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-A",
-                70,
-                None,
-            ),
-            ("4k-bluray", "Dune.2021.2160p.WEB-DL.H.265-A", 30, None),
-            (
-                "1080p",
-                "Dune.2021.1080p.WEBRip.x264-A",
-                6,
-                Some("1080p web"),
-            ),
-            ("1080p", "Dune.2021.720p.HDTV.x264-A", 2, Some("720p TV")),
-            ("1080p", "Dune.2021.2160p.UHD.BluRay.x265-A", 30, None),
-            ("any", "Dune.2021.CAM.x264-A", 1, Some("Anything else")),
-            ("any", "Dune.2021.DVDRip.XviD-A", 1, Some("SD or DVD")),
-            ("any", "Dune.2021.480p.WEB-DL.x264-A", 1, Some("SD or DVD")),
-            ("any", "Dune.2021.576p.BluRay.x264-A", 1, Some("SD or DVD")),
-            ("any", "Dune.2021.480p.HDTV.x264-A", 1, Some("SD or DVD")),
-            ("any", "Dune.2021.720p.WEB-DL.x264-A", 3, Some("720p web")),
-            (
-                "any",
-                "Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-A",
-                70,
-                Some("2160p Blu-ray"),
+                FilmParser.parse("Dune.2021.2160p.HDCAM-A").quality,
+                40,
+                Err(Unmet::PreRelease(Source::Cam)),
             ),
         ];
-        for (profile, name, gb, expected) in cases {
-            let profile = builtin(profile);
-            let tier = profile
-                .tier(&quality(name, gb))
-                .map(|i| profile.tier_name(i));
-            assert_eq!(tier, expected, "{name} at {gb} GB");
+        for (quality, gb, expected) in cases {
+            let fit = profile.fit(&quality, film(gb)).map(|fit| fit.level);
+            assert_eq!(fit, expected, "{quality} at {gb} GB");
         }
     }
 
     #[test]
-    fn only_a_higher_tier_is_better() {
-        let profile = builtin("4k-preferred");
-        // On disk, the Release, whether it replaces the file.
+    fn sizes_are_per_hour_of_running_time() {
+        let profile = four_k();
+        let three_hours = Measured {
+            bytes: Some(90 * GB),
+            running: Running::known(180),
+        };
+        assert_eq!(profile.fit(&uhd(), three_hours).map(|f| f.level), Ok(0));
+        assert!(
+            profile.fit(&uhd(), film(90)).is_err(),
+            "45 GB/h for two hours"
+        );
+    }
+
+    #[test]
+    fn on_target_is_within_the_tolerance() {
+        let profile = four_k();
+        for (gb, on_target) in [(36, true), (44, true), (40, true), (35, false), (45, false)] {
+            let fit = profile.fit(&uhd(), film(gb)).unwrap();
+            assert_eq!(fit.on_target, on_target, "{gb} GB");
+        }
+    }
+
+    #[test]
+    fn better_is_a_higher_level_or_on_target_where_the_file_is_not() {
+        let profile = four_k();
+        // Held, offered, whether it replaces the file: choosing.md's held rows.
         let cases = [
-            (
-                "Dune.2021.1080p.WEB-DL.x264-A",
-                "Dune.2021.1080p.BluRay.x264-B",
-                true,
-            ),
-            (
-                "Dune.2021.1080p.BluRay.x264-A",
-                "Dune.2021.2160p.WEB-DL.H.265-B",
-                true,
-            ),
-            (
-                "Dune.2021.1080p.BluRay.x264-A",
-                "Dune.2021.1080p.BluRay.x264-B",
-                false,
-            ),
-            (
-                "Dune.2021.2160p.WEB-DL.H.265-A",
-                "Dune.2021.1080p.BluRay.x264-B",
-                false,
-            ),
-            (
-                "Dune.2021.2160p.UHD.BluRay.x265-A",
-                "Dune.2021.2160p.UHD.BluRay.REMUX-B",
-                false,
-            ),
-            (
-                "Dune.2021.720p.HDTV.x264-A",
-                "Dune.2021.1080p.WEB-DL.x264-B",
-                false,
-            ),
-            (
-                "Dune (2021) 2160p.mkv",
-                "Dune.2021.1080p.WEB-DL.x264-B",
-                false,
-            ),
-            (
-                "Dune (2021).mkv",
-                "Dune.2021.2160p.UHD.BluRay.x265-B",
-                false,
-            ),
+            ((uhd(), 42), (uhd(), 41), false),
+            ((uhd(), 26), (uhd(), 39), true),
+            ((uhd(), 26), (uhd(), 30), false),
+            ((hd(), 10), (uhd(), 30), true),
+            ((uhd(), 30), (hd(), 10), false),
+            ((uhd(), 40), (uhd(), 40), false),
         ];
-        for (disk, release, expected) in cases {
-            let upgrade = profile.upgrade(&quality(disk, 20), &quality(release, 20));
+        for ((held, held_gb), (offered, gb), expected) in cases {
+            let fit = profile.fit(&offered, film(gb)).unwrap();
+            let upgrade = profile.upgrade(&held, film(held_gb), &fit);
             assert_eq!(
                 upgrade.is_upgrade, expected,
-                "{disk} -> {release}: {upgrade:?}"
+                "{held_gb} -> {gb}: {upgrade:?}"
             );
         }
     }
 
     #[test]
-    fn a_near_identical_release_never_replaces_the_file() {
-        let profile = builtin("4k-preferred");
-        let disk = quality("Dune.2021.2160p.WEB-DL.H.265-A", 22);
-        let release = quality("Dune.2021.2160p.WEB-DL.H.265-B", 23);
-        let upgrade = profile.upgrade(&disk, &release);
-        assert_eq!(
-            upgrade.refusal().as_deref(),
-            Some("not an upgrade: 4K web, the same Tier as on disk: near-identical")
-        );
-    }
-
-    #[test]
-    fn upgrading_stops_at_the_cutoff_or_else_the_top_tier() {
-        let top = builtin("4k-preferred");
-        assert!(top.wants_upgrade(&quality("Dune.2021.2160p.WEB-DL.H.265-A", 15)));
-        assert!(!top.wants_upgrade(&quality("Dune.2021.2160p.UHD.BluRay.x265-A", 30)));
-        assert!(
-            !top.wants_upgrade(&quality("Dune (2021).mkv", 30)),
-            "unknown"
-        );
-
-        let profile: Profile = serde_json::from_value(json!({
-            "tiers": [
-                { "name": "big", "matches": "quality.resolution == \"2160p\" && quality.size > 45GB" },
-                { "name": "4K", "matches": "quality.resolution == \"2160p\"" },
-                { "name": "HD", "matches": "quality.resolution == \"1080p\"" },
-            ],
-            "cutoff": "quality.resolution == \"2160p\"",
-        }))
-        .unwrap();
-        let cut = compiled("cut", &profile).unwrap();
-        let hd = quality("Dune.2021.1080p.BluRay.x264-A", 12);
-        let uhd = quality("Dune.2021.2160p.UHD.BluRay.x265-A", 30);
-        assert!(cut.wants_upgrade(&hd));
-        assert!(
-            !cut.wants_upgrade(&uhd),
-            "the Cutoff is met below the top Tier"
-        );
-        let big = quality("Dune.2021.2160p.UHD.BluRay.REMUX-B", 60);
-        assert!(!cut.upgrade(&uhd, &big).is_upgrade);
-        assert!(cut.upgrade(&hd, &big).is_upgrade);
-        // #159 2.6: an HD Tier fits it, but without a source it may be a remux.
-        let sourceless = quality("Dune.2021.1080p.mkv", 30);
-        assert!(
-            !cut.upgrade(&sourceless, &big).is_upgrade,
-            "unknown quality"
-        );
-    }
-
-    #[test]
-    fn nothing_placed_under_any_is_replaced_but_a_cam() {
-        let any = builtin("any");
-        let uhd = quality("Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-B", 70);
-        for disk in [
-            "Dune.2021.720p.WEB-DL.x264-A",
-            "Dune.2021.DVDRip.XviD-A",
-            "Dune.2021.1080p.HDTV.x264-A",
-        ] {
-            let disk = quality(disk, 3);
-            assert!(!any.wants_upgrade(&disk), "{disk}");
-            assert!(!any.upgrade(&disk, &uhd).is_upgrade, "{disk}");
+    fn a_file_on_target_is_never_replaced_within_its_level() {
+        let profile = four_k();
+        for held_gb in 36..=44 {
+            assert!(!profile.wants_better(&uhd(), film(held_gb)), "{held_gb}");
+            for gb in 1..=200 {
+                if let Ok(fit) = profile.fit(&uhd(), film(gb)) {
+                    assert!(!profile.upgrade(&uhd(), film(held_gb), &fit).is_upgrade);
+                }
+            }
         }
-        let cam = quality("Dune.2021.720p.HDCAM.x264-A", 1);
-        assert!(any.upgrade(&cam, &uhd).is_upgrade);
     }
 
     #[test]
-    fn a_tier_of_mixed_resolutions_is_warned_about() {
-        for id in ["4k-preferred", "4k-bluray", "1080p", "any"] {
-            assert_eq!(
-                builtin(id).mixed_resolutions(),
-                Vec::<String>::new(),
-                "{id}"
-            );
+    fn nothing_outside_every_levels_range_meets_one() {
+        let profile = four_k();
+        for gb in 1..=200 {
+            for quality in [uhd(), hd()] {
+                let per_hour = gb as f64 / 2.0;
+                let in_range = match quality.resolution {
+                    Some(Resolution::P2160) => (10.0..=30.0).contains(&per_hour),
+                    _ => (2.5..=10.0).contains(&per_hour),
+                };
+                assert_eq!(profile.fit(&quality, film(gb)).is_ok(), in_range, "{gb}");
+            }
         }
-        let profile: Profile = serde_json::from_value(json!({
-            "tiers": [
-                { "name": "good", "matches": "quality.source in [\"blu_ray\", \"web_dl\"]" },
-                { "name": "SD", "matches": "quality.resolution in [\"480p\", \"576p\"]" },
-            ],
-        }))
-        .unwrap();
-        assert_eq!(
-            compiled("mixed", &profile).unwrap().mixed_resolutions(),
-            [
-                "Tier good takes 480p, 720p, 1080p, 2160p: among them the smaller \
-                 file wins, whatever its resolution"
-            ]
+    }
+
+    #[test]
+    fn a_level_without_a_target_has_no_on_target_zone() {
+        let any = compiled(json!({ "levels": [{ "resolution": "any" }] }));
+        let held = hd();
+        assert!(!any.wants_better(&held, film(10)));
+        let fit = any.fit(&uhd(), film(40)).unwrap();
+        assert!(!any.upgrade(&held, film(10), &fit).is_upgrade);
+        let unsized_ = Measured {
+            bytes: None,
+            running: Running::known(120),
+        };
+        assert!(any.fit(&uhd(), unsized_).is_ok(), "no range, so any size");
+        let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
+        assert!(any.wants_better(&cam, film(1)), "a cam is replaced");
+        assert!(any.upgrade(&cam, film(1), &fit).is_upgrade);
+    }
+
+    /// Its target is past its max, so a held file is never searched for again but a cam.
+    #[test]
+    fn the_builtin_any_stops_wanting_better_once_it_holds_a_file() {
+        let host = Arc::new(ScriptHost::new(Default::default()));
+        let id = ProfileId::new("any");
+        let any = CompiledProfile::new(&id, &builtin_profiles()[&id], &host).unwrap();
+        assert!(!any.wants_better(&hd(), film(10)), "1080p web at 5 GB/h");
+        let remux = FilmParser.parse("Dune.2021.2160p.BluRay.REMUX-A").quality;
+        let largest = any.fit(&remux, film(100)).unwrap();
+        assert!(!any.upgrade(&hd(), film(10), &largest).is_upgrade);
+        let cam = FilmParser.parse("Dune.2021.HDCAM-A").quality;
+        assert!(any.wants_better(&cam, film(2)));
+        let small = any.fit(&hd(), film(4)).unwrap();
+        assert!(
+            largest.distance < small.distance,
+            "the largest is closest (#311)"
         );
     }
 
     #[test]
-    fn errors_name_the_tier_and_a_failing_tier_does_not_match() {
-        let profile: Profile = serde_json::from_value(json!({
-            "tiers": [
-                { "name": "typo", "matches": "qualty.size > 1" },
-                { "name": "syntax", "matches": "quality.size >" },
-                { "name": "number", "matches": "quality.size" },
-            ],
-            "cutoff": "quality.size > 1GB",
-        }))
-        .unwrap();
-        let errors = compiled("bad", &profile).err().unwrap();
-        let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(
-            fields,
-            ["tiers.0.matches", "tiers.1.matches", "tiers.2.matches"]
-        );
-        assert!(errors[0].message.starts_with("typo: "), "{errors:?}");
+    fn except_refuses_and_a_failing_except_refuses_nothing() {
+        let profile = compiled(json!({ "levels": [{ "resolution": "any" }],
+            "except": r#"quality.hdr == "dolby_vision""# }));
+        let dv = FilmParser.parse("Dune.2021.2160p.WEB-DL.DV.HEVC-A").quality;
+        assert_eq!(profile.fit(&dv, film(20)), Err(Unmet::Except));
+        assert!(profile.fit(&uhd(), film(20)).is_ok());
 
-        let profile: Profile = serde_json::from_value(json!({
-            "tiers": [
-                { "name": "big", "matches": "quality.size > 22GB" },
-                { "name": "any", "matches": "true" },
-            ],
-        }))
+        let profile: Profile = serde_json::from_value(json!({ "levels": [{ "resolution": "any" }],
+                "except": "qualty.size > 1" }))
         .unwrap();
-        let profile = compiled("unknown size", &profile).unwrap();
-        let unsized_ = FilmParser.parse("Dune.2021.1080p.BluRay.x264-A").quality;
-        assert_eq!(profile.tier(&unsized_), Some(1), "no size, no match");
-    }
-
-    #[test]
-    fn what_the_nearest_tier_lacked_is_said_in_words_where_it_can_be() {
-        let profile = builtin("4k-bluray");
-        let remux = quality("Dune.2021.2160p.BluRay.REMUX.HEVC-A", 66);
-        let lacked = profile.lacked(&remux).unwrap();
-        assert_eq!(lacked.false_part, "quality.size < 55GB");
-        assert_eq!(lacked.words.as_deref(), Some("over this Profile's 55 GB"));
-        let starved = profile
-            .lacked(&quality("Dune.2021.2160p.BluRay.x265-A", 9))
+        let host = Arc::new(ScriptHost::new(Default::default()));
+        let errors = CompiledProfile::new(&ProfileId::new("bad"), &profile, &host)
+            .err()
             .unwrap();
-        assert_eq!(starved.words.as_deref(), Some("under this Profile's 22 GB"));
-        assert_eq!(
-            profile.lacked(&quality("Dune.2021.2160p.BluRay.x265-A", 30)),
-            None
-        );
-
-        // 720p web lacks only its resolution for the 1080p web Tier, two parts for the rest.
-        let hd = builtin("1080p");
-        let lacked = hd
-            .lacked(&quality("Dune.2021.2160p.WEB-DL.x265-A", 9))
-            .unwrap();
-        assert_eq!(lacked.tier, "1080p web");
-        assert_eq!(lacked.false_part, r#"quality.resolution == "1080p""#);
-        assert_eq!(lacked.words, None, "no words: the UI shows the expression");
+        assert_eq!(errors[0].field, "except");
     }
 
     #[test]
-    fn explain_names_the_false_part() {
-        let profile = builtin("4k-bluray");
-        let Explained { tiers, cutoff } =
-            profile.explain(&quality("Dune.2021.2160p.UHD.BluRay.x265-A", 60));
-        assert_eq!(tiers[0].why, "does not match: this part is false");
-        assert_eq!(tiers[0].false_part.as_deref(), Some("quality.size < 55GB"));
-        assert!(!tiers[0].matched);
-        assert_eq!(cutoff, None);
+    fn a_miss_says_why_with_the_numbers_for_the_title() {
+        let profile = four_k();
+        let measured = film(66);
+        let unmet = profile.fit(&uhd(), measured).unwrap_err();
+        assert_eq!(
+            profile.unmet_words(unmet, measured),
+            "33.0 GB/h, over this Profile's 2160p max of 30.0 GB/h (60.0 GB for 2 h)"
+        );
+        let assumed = Measured {
+            bytes: Some(GB),
+            running: Running::assumed_for(Kind::Show, 1),
+        };
+        let unmet = profile.fit(&hd(), assumed).unwrap_err();
+        assert_eq!(
+            profile.unmet_words(unmet, assumed),
+            "1.3 GB/h, under this Profile's 1080p min of 2.5 GB/h \
+             (1.9 GB for 45 min, running time assumed)"
+        );
+        let unmet = profile
+            .fit(
+                &FilmParser.parse("Dune.2021.720p.WEB-DL-A").quality,
+                measured,
+            )
+            .unwrap_err();
+        assert_eq!(profile.unmet_words(unmet, measured), "no level for 720p");
+    }
+
+    #[test]
+    fn a_level_behind_one_that_takes_all_it_would_is_warned_about() {
+        let profile = compiled(json!({ "levels": [
+            { "resolution": "any" },
+            { "resolution": "1080p", "target_gb_per_hour": 4 },
+        ] }));
+        assert_eq!(
+            profile.unreachable(),
+            ["level 2, 1080p is never met: level 1, any takes everything it would"]
+        );
     }
 }

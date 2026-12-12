@@ -20,6 +20,9 @@ CREATE TABLE job (
     -- Search judges only that, and a season pack is taken even for one missing episode.
     -- Kept after a choice: if that Release is refused, the Job ends rather than search wider.
     take TEXT,
+    -- When it chooses among what it collects (`collected_release`): set once something better
+    -- than what is held appeared.
+    choose_at TEXT,
     client_download_id TEXT,
     -- Set when the Job ends with files placed from a Download left in the client; cleared
     -- once Bowerbird removes it or the client no longer has it.
@@ -117,3 +120,23 @@ CREATE TABLE release_seen (
 ) STRICT;
 
 CREATE INDEX release_seen_seen_at ON release_seen (seen_at);
+
+-- Releases a collecting Job keeps for each of its Parts until it chooses (`job.choose_at`).
+-- Emptied when the Job chooses or ends, and swept of rows no collecting Job holds; at most
+-- 100 per Part.
+CREATE TABLE collected_release (
+    part_id TEXT NOT NULL REFERENCES part (id),
+    release_id TEXT NOT NULL,
+    -- The Release as JSON. Its link holds Secret markers, never a key.
+    release TEXT NOT NULL,
+    indexer_id TEXT NOT NULL,
+    -- Its publish time, else when it was first seen: choosing counts from the earliest.
+    published_at TEXT NOT NULL,
+    -- The Level it meets, 0 best, whether on target, and how far from the target in bytes
+    -- per hour: which 100 are kept.
+    level INTEGER NOT NULL,
+    on_target INTEGER NOT NULL,
+    distance INTEGER,
+    collected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (part_id, release_id)
+) STRICT;

@@ -125,6 +125,9 @@ pub struct PartMetadata {
     pub number: Option<u32>,
     pub name: Option<String>,
     pub release_dates: ReleaseDates,
+    /// What a Level's sizes per hour are measured against.
+    #[serde(default)]
+    pub running_minutes: Option<u32>,
 }
 
 /// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams

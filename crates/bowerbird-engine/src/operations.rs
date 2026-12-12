@@ -467,7 +467,7 @@ pub struct WouldTakeListOutput {
     pub page: Page<WouldTakeSummary>,
     /// What grabbing every one would have downloaded, by the Indexers' sizes.
     pub bytes: u64,
-    pub by_tier: BTreeMap<String, WouldTakeTotal>,
+    pub by_level: BTreeMap<String, WouldTakeTotal>,
     pub by_indexer: BTreeMap<IndexerId, WouldTakeTotal>,
 }
 
@@ -501,8 +501,8 @@ pub struct WouldTakeList {
 impl Operation for WouldTakeList {
     const NAME: &'static str = "would_take_list";
     const DESCRIPTION: &'static str = "List what shadow mode would have grabbed: every \
-        shadowed Job's choice (Release, Tier, Quality, Indexer, size, when), for Wants and \
-        upgrades alike, newest first, a page at a time, with totals by Tier and by Indexer \
+        shadowed Job's choice (Release, Level, Quality, Indexer, size, when), for Wants and \
+        upgrades alike, newest first, a page at a time, with totals by Level and by Indexer \
         and the bytes it would have downloaded. Give `since` to read one stretch of a shadow \
         run. Each choice is kept after its Part gets a file or its Want ends.";
     const READ_ONLY: bool = true;
@@ -560,13 +560,13 @@ impl Operation for WouldTakeList {
             shadow: self.shadow,
             page: Page::new(page, total, input.offset),
             bytes: 0,
-            by_tier: BTreeMap::new(),
+            by_level: BTreeMap::new(),
             by_indexer: BTreeMap::new(),
         };
         for group in totals {
             output.bytes += group.bytes;
             for total in [
-                output.by_tier.entry(group.tier).or_default(),
+                output.by_level.entry(group.level).or_default(),
                 output.by_indexer.entry(group.indexer_id).or_default(),
             ] {
                 total.jobs += group.jobs;

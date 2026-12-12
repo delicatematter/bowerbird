@@ -210,6 +210,7 @@ impl Operation for WantList {
                     )?;
                 }
                 want::with_missed(connection, &mut wants)?;
+                want::with_collecting(connection, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -292,6 +293,7 @@ impl Operation for WantGet {
                     view.comb_min_interval_seconds,
                 )?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
+                want::with_collecting(connection, std::slice::from_mut(&mut want))?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantGetOutput {
                     shadow,

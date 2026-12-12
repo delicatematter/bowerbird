@@ -231,7 +231,7 @@ async function sample() {
       line.events = Object.fromEntries(sql("SELECT name, count(*) AS n FROM event GROUP BY name").map((r) => [r.name, r.n]));
       line.warnings = Object.fromEntries(sql("SELECT kind, count(*) AS n FROM warning GROUP BY kind").map((r) => [r.kind, r.n]));
       const wouldTake = await call("would_take_list", { limit: 1 });
-      line.would_take = { total: wouldTake.total, bytes: wouldTake.bytes, by_tier: wouldTake.by_tier, by_indexer: wouldTake.by_indexer };
+      line.would_take = { total: wouldTake.total, bytes: wouldTake.bytes, by_level: wouldTake.by_level, by_indexer: wouldTake.by_indexer };
       line.wants = (await call("want_list", { limit: 1 })).total;
       line.backups = (await call("backup_list")).backups.map((b) => b.name);
       line.feed = (await call("feed_list")).feeds;

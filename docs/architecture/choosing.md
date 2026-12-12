@@ -2,7 +2,7 @@
 
 A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once something better than what is held appears, it waits `choose_after_hours` from that release's publish time and takes the highest level on offer, on target first, then closest to target.
 
-**Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built by [#335](https://github.com/delicatematter/bowerbird/issues/335). Until that lands the code still has Tiers and a Cutoff, described in [rules.md](rules.md).
+**Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built in [#335](https://github.com/delicatematter/bowerbird/issues/335). A Profile written the old way, with `tiers` or a `cutoff`, is refused with a message on how to write levels.
 
 ```yaml
 4k:
@@ -35,7 +35,7 @@ flowchart TD
 
 ## Examples
 
-These become the tests in #335. Level `{resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
+Each row is a test in `crates/bowerbird-engine/tests/choosing.rs`, through the Feed and through a search. Level `{resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
 
 | On offer when it chooses, or held | Taken | Why |
 |---|---|---|
@@ -65,6 +65,7 @@ Two levels may share a resolution. Wanting the disc copy but taking the web copy
 | `levels` | Profile | the levels, first is best | |
 | `choose_after_hours` | Profile | how long to collect before choosing; `0` takes the first release that meets a level | 1 |
 | `tolerance_percent` | Profile | how far from `target_gb_per_hour` still counts as on target | 10 |
+| `except` | Profile | a script condition over `quality`; a release it matches is refused at every level, for odd cases (no Dolby Vision, a codec) | nothing refused |
 
 Plain YAML, units in the key as elsewhere in config. A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
 
@@ -79,7 +80,7 @@ Numbers are from the [measured timings](https://github.com/delicatematter/bowerb
 | `choose_after_hours`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
 | Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
 | Tolerance, and at most one replacement within a level, to get on target | a product decision | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
-| Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (#159, as for Tiers in rules.md) | the 120 GB rows above |
+| Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (#159, rules.md) | the 120 GB rows above |
 | Closest by distance in GB, the larger at equal distance | a product decision | |
 
 ## Considered and dropped
@@ -100,6 +101,17 @@ Earlier versions: [the long first brainstorm](https://github.com/delicatematter/
 ## Left open
 
 - **The sample.** Two of four trackers answered (two were down), films came from one alone, whose re-uploads trail the scene by up to a day, and the Feed itself was not sampled. Only releases still listed were counted, and publish time is the tracker's upload time, not the scene's. Revisit the default `choose_after_hours` with more data; whether disc day needs its own wait was not shown.
-- **`except`.** An optional condition on the Profile for odd cases (no Dolby Vision, a codec), for agents; nobody needs it to read a Profile.
-- **Settled:** the default `choose_after_hours` of 1 for films and episodes alike; a Want added after release is chosen at once, since the publish time is long past; a proper or repack is preferred among equals when choosing but is never a reason to download again; season packs are unchanged (a full season wins, but not for one missing episode).
-- **Not in #329:** the order of the tie-breaks after distance (a proper or repack, seeders), and what a release of unknown running time is measured against. #335 decides and records them here.
+
+## Settled in #335
+
+
+
+| Settled | Why |
+|---|---|
+| `choose_after_hours` defaults to 1 for films and episodes alike | the evidence above; one number to read |
+| A Want added after release chooses at once | the clock runs from the publish time, which is long past |
+| After distance and size: a proper or repack, then seeders by magnitude, then the Indexer's priority, then the Release id | a proper fixes a broken release; seeders in magnitudes (10 against 12 is no difference) decide speed; the id makes the order the same every run. A proper is never a reason to download again: it changes no level and no target |
+| A running time comes from the metadata source, a film's and each episode's; a season pack's is the sum of its episodes. Unknown, a film is taken as 120 minutes and an episode as 45, and the reason says it was assumed | sizes are per hour, so a guess is needed; a typical length errs least, and saying so lets a person check |
+| A level with no target has no on-target zone: nothing within it replaces what it holds | there is no sweet spot to get closer to, so a replacement there would only download again |
+| Season packs are judged per episode: a pack is taken when the episodes it fills or betters number more than one, and replaces only those | a full season still wins for a missing season, but not for one missing episode; an episode already good enough is not downloaded again |
+| Nothing collected is kept past the choice, and at most 100 per Part, the best by level, on target and distance | a choice needs few, and a Feed that floods one title must not grow the store |

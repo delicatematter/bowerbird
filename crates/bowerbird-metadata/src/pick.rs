@@ -260,6 +260,7 @@ mod tests {
         show.kind = Kind::Show;
         show.parts = (0..=26)
             .map(|season| bowerbird_core::plugin::PartMetadata {
+                running_minutes: None,
                 season: Some(season),
                 number: Some(1),
                 ..Default::default()

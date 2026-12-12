@@ -36,12 +36,15 @@ export type Backup = {
 export type BackupName = string;
 
 /**
- * The Release that came closest: the right film, in the best Tier, else of the highest
- * resolution, then the largest.
+ * The Release that came closest: the right film, meeting the best Level, else of the
+ * highest resolution, then the largest.
  */
 export type BestMissed = {
-  /** When it fell in no Tier: what the nearest Tier wanted that it lacked. */
-  lacked: Lacked | null;
+  /**
+   * When it met no Level, why, read after its Quality, with the numbers for the Title in
+   * hand: `32.9 GB/h, over this Profile's 2160p max of 30 GB/h (60 GB for 2 h)`.
+   */
+  lacked: string | null;
   /** Size per Part. */
   quality: Quality;
   /** In words, as its `rule chain` step says it. */
@@ -109,6 +112,20 @@ export type ClientDownloadId = string;
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
+/** A Job collecting for some of a Want's Parts: what it has seen and when it chooses. */
+export type Collecting = {
+  /** The best of them now. */
+  best: string;
+  /** RFC 3339, UTC. */
+  choose_at: string;
+  job_id: JobId;
+  /** The Level it meets, 1 best. */
+  level: number;
+  on_target: boolean;
+  /** Releases kept so far, each better than what is held. */
+  releases: number;
+};
+
 export type ConfigAction = "create" | "update" | "delete";
 
 /** One item changed by a Config apply, with its new content (`None` once deleted). */
@@ -126,7 +143,7 @@ export type ConfigChange = {
 export type ConfigItemId = string;
 
 /** The first rung of the ranking on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "tier" | "revision" | "seeders" | "indexer" | "size" | "tie";
+export type DecidedBy = "only" | "parts" | "level" | "on_target" | "distance" | "size" | "revision" | "seeders" | "indexer" | "tie";
 
 /** Where a Placement puts the file. Never replaced: a file there makes the Placement fail. */
 export type DestinationPath = string;
@@ -175,34 +192,26 @@ export type Email = string;
 
 export type ErrorKind = "invalid_input" | "not_found" | "unauthenticated" | "forbidden" | "conflict" | "unavailable" | "internal";
 
-/** One Tier's or the Cutoff's answer for one Quality. */
-export type Evaluated = {
-  /** The first part of a `&&` expression that was false, when there is more than one. */
-  false_part: string | null;
-  matched: boolean;
-  matches: string;
-  name: string;
-  /** In words, without the expression: `matches`, `does not match`, or why it failed. */
-  why: string;
-};
-
 /** An Event's id, `event_` and 17 letters or digits. */
 export type EventId = string;
 
 /** What the whole chain says about one Release. */
 export type ExplainedRelease = {
+  /** The Level it meets, 1 being best; absent when the Profile refuses it. */
+  level: number | null;
   name: string;
+  on_target: boolean;
   parsed: ParsedRelease;
-  /** What the Tiers saw, size per Part included. */
+  /** `17.5 GB/h`; absent when the size is unknown. */
+  per_hour: string | null;
+  /** Size per Part included. */
   quality: Quality;
   /** 1-based. */
   rank: number;
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
-  /** The first Tier it matches; absent when the Profile refuses it. */
-  tier: string | null;
   /**
-   * Only with `on_disk_name`. A Release that is not an upgrade ranks with the refused, as
+   * Only with `on_disk_name`. A Release that is not better ranks with the refused, as
    * Decide would refuse it.
    */
   upgrade?: Upgrade | null;
@@ -320,6 +329,12 @@ export type ItemError = {
 };
 
 export type Job = {
+  /**
+   * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
+   * better than what is held appeared. A running Job in Search or Decide with this set
+   * is collecting.
+   */
+  choose_at: string | null;
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
@@ -359,6 +374,12 @@ export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancel
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
+  /**
+   * RFC 3339, UTC: when it chooses among the Releases it collects, set once something
+   * better than what is held appeared. A running Job in Search or Decide with this set
+   * is collecting.
+   */
+  choose_at: string | null;
   client_download_id: ClientDownloadId | null;
   /** The Download's latest progress while the Job is running and the client has it. */
   download: DownloadProgress | null;
@@ -410,21 +431,6 @@ export type Known = {
   want_id: WantId | null;
 };
 
-/**
- * The first false part of the nearest Tier's expression for a Release in no Tier: the
- * Tier whose expression had the fewest false parts, the better Tier on a tie.
- */
-export type Lacked = {
-  /** As written in the Profile, e.g. `quality.size < 55GB`. */
-  false_part: string;
-  tier: string;
-  /**
-   * For people, read after the Release's Quality: `over this Profile's 55 GB`. Absent
-   * when the part has no wording; the UI then shows `false_part`.
-   */
-  words: string | null;
-};
-
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
 
@@ -436,6 +442,52 @@ export type LastScan = {
   gone: number;
   known: number;
   unmatched: number;
+};
+
+/** One rung of a Profile. Sizes are GB per hour of running time. */
+export type Level = {
+  /** Left out: double `target_gb_per_hour`, or no limit without one. */
+  max_gb_per_hour?: number | null;
+  /** Left out: half of `target_gb_per_hour`, or no limit without one. */
+  min_gb_per_hour?: number | null;
+  resolution: LevelResolution;
+  /**
+   * The sweet spot. Left out: no preference on size, and nothing is ever on target.
+   * Past the range, the closest in range is best and nothing is ever on target.
+   */
+  target_gb_per_hour?: number | null;
+};
+
+/** One Level's answer for one release, for `profile_check`. */
+export type LevelCheck = {
+  /** 1 is best. */
+  level: number;
+  met: boolean;
+  on_target: boolean;
+  resolution: LevelResolution;
+  /** In words, with the numbers for the running time given. */
+  why: string;
+};
+
+/**
+ * `sd` is 480p and 576p, and a DVD of unknown resolution; `any` is every resolution,
+ * unknown included.
+ */
+export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
+
+/** One rung of a Profile. Sizes are GB per hour of running time. */
+export type LevelSummary = {
+  /** Left out: double `target_gb_per_hour`, or no limit without one. */
+  max_gb_per_hour?: number | null;
+  /** Left out: half of `target_gb_per_hour`, or no limit without one. */
+  min_gb_per_hour?: number | null;
+  resolution: LevelResolution;
+  /**
+   * The sweet spot. Left out: no preference on size, and nothing is ever on target.
+   * Past the range, the closest in range is best and nothing is ever on target.
+   */
+  target_gb_per_hour?: number | null;
+  two_hours: TwoHours;
 };
 
 /** A path in the Library, relative to its Root, with `/` between components. */
@@ -700,7 +752,7 @@ export type MediaFile = {
   root_id: RootId;
   /**
    * The container is one Bowerbird does not read. A placed one had only its size held
-   * to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+   * to the Profile's Levels; an adopted one, like every adopted file, was not checked.
    */
   unchecked: Unchecked | null;
 };
@@ -798,6 +850,8 @@ export type PartMetadata = {
   name: string | null;
   number: number | null;
   release_dates: ReleaseDates;
+  /** What a Level's sizes per hour are measured against. */
+  running_minutes: number | null;
   /** `None` for a film, as on `Part`. */
   season: number | null;
 };
@@ -828,22 +882,29 @@ export type PlannedChange = {
 };
 
 /**
- * What we look for: Tiers best first, and when upgrading stops. No id field: as a Config
- * item its id is the file name.
+ * What we look for: Levels best first, and how long to collect releases before choosing.
+ * No id field: as a Config item its id is the file name. See docs/architecture/choosing.md.
  */
 export type Profile = {
   /**
-   * An expression over the `quality` on disk; once true, upgrading stops. Absent:
-   * upgrading stops at the top Tier.
+   * How long after the publish time of the first better release to choose, collecting
+   * what else appears meanwhile. `0` takes the first that meets a Level. Default 1.
    */
-  cutoff?: string | null;
-  /** In words, for people: what it takes first and when it stops upgrading. */
+  choose_after_hours?: number | null;
+  /** In words, for people: what it takes first and when it stops replacing. */
   description?: string | null;
   /**
-   * Best first. A Release is acceptable when it matches one; its Tier is the first it
-   * matches, and only a higher Tier replaces a file on disk.
+   * A Rhai expression over `quality`; a release for which it is true is refused, e.g.
+   * `quality.hdr == "dolby_vision"`.
    */
-  tiers: Tier[];
+  except?: string | null;
+  /**
+   * Best first. A release meets the first Level whose resolution and size range it has;
+   * one that meets none is never taken.
+   */
+  levels?: Level[];
+  /** How far from `target_gb_per_hour`, in percent, still counts as on target. Default 10. */
+  tolerance_percent?: number | null;
 };
 
 /** A Profile's id: its Config item's name, or a built-in Profile's. */
@@ -852,13 +913,17 @@ export type ProfileId = string;
 export type ProfileOrigin = "builtin" | "config";
 
 export type ProfileSummary = {
-  cutoff: string | null;
-  /** In words: what it takes first and when it stops upgrading. */
+  /** With the default filled in. */
+  choose_after_hours: number;
+  /** In words: what it takes first and when it stops replacing. */
   description: string | null;
+  except: string | null;
   id: ProfileId;
+  /** Best first, as written, each with what it comes to for a two-hour film. */
+  levels: LevelSummary[];
   origin: ProfileOrigin;
-  /** Best first, each with its expression as written. */
-  tiers: Tier[];
+  /** With the default filled in. */
+  tolerance_percent: number;
 };
 
 export type QbittorrentDownload = {
@@ -873,7 +938,7 @@ export type QbittorrentDownload = {
 };
 
 /**
- * What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+ * What a Release or a media file has, as a Profile's Levels read it. `None` where the name
  * or the file does not say.
  */
 export type Quality = {
@@ -884,15 +949,15 @@ export type Quality = {
   resolution: Resolution | null;
   /**
    * Bytes per Part: the film, or one episode of a pack (its size over the Parts it
-   * holds), so one bound fits both. A name never gives it; Decide takes it from the
-   * Release and the Library from the file.
+   * holds). A name never gives it; Decide takes it from the Release and the Library from
+   * the file. Levels read it per hour of running time.
    */
   size: number | null;
   source: Source | null;
 };
 
 /**
- * What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+ * What a Release or a media file has, as a Profile's Levels read it. `None` where the name
  * or the file does not say.
  */
 export type QualityInput = {
@@ -903,8 +968,8 @@ export type QualityInput = {
   resolution?: Resolution | null;
   /**
    * Bytes per Part: the film, or one episode of a pack (its size over the Parts it
-   * holds), so one bound fits both. A name never gives it; Decide takes it from the
-   * Release and the Library from the file.
+   * holds). A name never gives it; Decide takes it from the Release and the Library from
+   * the file. Levels read it per hour of running time.
    */
   size?: number | null;
   source?: Source | null;
@@ -988,8 +1053,8 @@ export type ReleaseInput = {
   bytes?: number | null;
   name: string;
   /**
-   * How many episodes it holds, which its size is divided by. Absent: the episodes the
-   * name lists, or 1, so give it for a season pack.
+   * How many episodes it holds, whose running time its size is measured against. Absent:
+   * the episodes the name lists, or 1, so give it for a season pack.
    */
   part_count?: number | null;
   seeders?: number | null;
@@ -1100,7 +1165,20 @@ export type RuleDecision = {
 };
 
 /** Why Decide rejected a Release. */
-export type RuledOut = "parts" | "refused" | "rules" | "no_tier" | "not_upgrade" | "rule_failed" | "one_missing";
+export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "rule_failed" | "one_missing";
+
+/**
+ * The running time a size is measured against: a film's, or the sum of the episodes a
+ * release holds.
+ */
+export type Running = {
+  /**
+   * The metadata source did not give it for at least one Part, so a usual length
+   * stands in.
+   */
+  assumed: boolean;
+  minutes: number;
+};
 
 /** Why a scan refused a Root, changing nothing in it. */
 export type ScanRefusal = {
@@ -1258,9 +1336,16 @@ export type StepDetail = {
   releases: number;
 } | {
   indexer_id: IndexerId;
+  /** The Level it meets, 1 being best; absent when it meets none. */
+  level: number | null;
+  /** `level 1, 2160p`. */
+  level_name: string | null;
   name: "judged";
+  on_target: boolean;
   /** How many Parts it holds: more than one is a season pack or multi-episode file. */
   parts: number;
+  /** `17.5 GB/h`; absent when the size is unknown. */
+  per_hour: string | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
   /** Absent when accepted. */
@@ -1271,9 +1356,6 @@ export type StepDetail = {
   seeders: number | null;
   /** Bytes per Part it holds; absent when the Indexer did not say. */
   size: number | null;
-  /** The Profile's Tier it falls in, 1 being best; absent in none. */
-  tier: number | null;
-  tier_name: string | null;
 } | {
   /** Distinct names among the accepted, the chosen included. */
   acceptable: number;
@@ -1282,11 +1364,22 @@ export type StepDetail = {
   distinct: number;
   /** Every Release judged, each Indexer's sighting counted. */
   found: number;
+  /** 1 is best. */
+  level: number;
+  level_name: string;
+  /** Levels in the Profile. */
+  levels: number;
   name: "chosen";
-  tier: number;
-  tier_name: string;
-  /** Tiers in the Profile. */
-  tiers: number;
+  on_target: boolean;
+} | {
+  /** The best of them so far, and the Level it meets. */
+  best: string;
+  /** RFC 3339, UTC. */
+  choose_at: string;
+  level_name: string;
+  name: "collecting";
+  /** Distinct Releases that meet a Level and are better, collected so far. */
+  releases: number;
 } | {
   missed: Missed;
   name: "missed";
@@ -1387,15 +1480,6 @@ export type TakeoverItem = {
 
 /** A service whose monitored films or shows `takeover` reads. */
 export type TakeoverSource = "radarr" | "sonarr";
-
-export type Tier = {
-  /**
-   * A Rhai expression over `quality` that is true or false, e.g.
-   * `quality.source == "blu_ray" && quality.size > 22GB`.
-   */
-  matches: string;
-  name: string;
-};
 
 export type Title = {
   /**
@@ -1518,6 +1602,16 @@ export type Token = {
 /** A Token's id, `token_` and 17 letters or digits. */
 export type TokenId = string;
 
+/** A Level's numbers for a two-hour film, in GB; absent for no limit or no target. */
+export type TwoHours = {
+  max_gb: number | null;
+  min_gb: number | null;
+  on_target_max_gb: number | null;
+  /** The on-target range around `target_gb`. */
+  on_target_min_gb: number | null;
+  target_gb: number | null;
+};
+
 /** Why a media file's container is one Bowerbird does not read. */
 export type Unchecked = "disc" | "container";
 
@@ -1560,6 +1654,11 @@ export type Verdict = "accept" | "reject";
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+   * Only `want_list` and `want_get` fill it.
+   */
+  collecting: Collecting[];
   /**
    * The earliest the comb searches again for a missing Part: its last search plus
    * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
@@ -1653,12 +1752,12 @@ export type WouldTake = {
   /** RFC 3339, UTC. */
   decided_at: string;
   job_id: JobId;
+  /** The Profile's Level it met, in words: `level 1, 2160p`. */
+  level: string;
   part_ids: PartId[];
   /** Size per Part, as Decide judged it. */
   quality: Quality;
   release_name: string;
-  /** The Profile's Tier it fell in. */
-  tier: string;
 };
 
 /**
@@ -1672,14 +1771,14 @@ export type WouldTakeSummary = {
   decided_at: string;
   indexer_id: IndexerId;
   job_id: JobId;
+  /** The Profile's Level it met, in words: `level 1, 2160p`. */
+  level: string;
   part_ids: PartId[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
   /** Size per Part, as Decide judged it. */
   quality: Quality;
   release_name: string;
-  /** The Profile's Tier it fell in. */
-  tier: string;
   title: Title;
   /** None for an upgrade of what is on disk. */
   want_id: WantId | null;
@@ -1852,18 +1951,19 @@ export type PlacementExplainOutput = {
 };
 
 export type ProfileCheckOutput = {
-  /** Whether a file of this quality on disk stops upgrades. */
-  cutoff: Evaluated | null;
-  /** What the Tiers were given. */
+  /** When it meets no Level, why. */
+  lacked: string | null;
+  /** The Level it meets, 1 being best; absent when the Profile would refuse it. */
+  level: number | null;
+  /** Every Level, best first. */
+  levels: LevelCheck[];
+  on_target: boolean;
+  /** `17.5 GB/h`; absent when the size is unknown. */
+  per_hour: string | null;
+  /** What the Levels were given, size per Part. */
   quality: Quality;
-  /** The first Tier that matched; absent when the Profile would refuse it. */
-  tier: string | null;
-  /** Every Tier, best first. */
-  tiers: Evaluated[];
-  /**
-   * About the Profile, not this quality: each Tier that takes clearly different
-   * resolutions, among which the smaller file wins.
-   */
+  running: Running;
+  /** About the Profile, not this quality: a Level that a Level before it makes unreachable. */
   warnings: string[];
 };
 
@@ -2236,6 +2336,11 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
+   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+   * Only `want_list` and `want_get` fill it.
+   */
+  collecting: Collecting[];
+  /**
    * The earliest the comb searches again for a missing Part: its last search plus
    * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
    * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
@@ -2275,6 +2380,11 @@ export type WantAddOutput = {
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+   * Only `want_list` and `want_get` fill it.
+   */
+  collecting: Collecting[];
   /**
    * The earliest the comb searches again for a missing Part: its last search plus
    * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
@@ -2337,6 +2447,11 @@ export type WantLiveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /**
+   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+   * Only `want_list` and `want_get` fill it.
+   */
+  collecting: Collecting[];
+  /**
    * The earliest the comb searches again for a missing Part: its last search plus
    * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
    * missing but for a shadowed choice. Ignores the Feed fallback and the catch-up after a
@@ -2398,6 +2513,11 @@ export type WantSearchOutput = {
 export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
+  /**
+   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+   * Only `want_list` and `want_get` fill it.
+   */
+  collecting: Collecting[];
   /**
    * The earliest the comb searches again for a missing Part: its last search plus
    * `indexers.comb_min_interval_hours`, or now if never searched. Absent when no Part is
@@ -2505,7 +2625,7 @@ export type WarningListOutput = {
 
 export type WouldTakeListOutput = {
   by_indexer: Record<string, WouldTakeTotal>;
-  by_tier: Record<string, WouldTakeTotal>;
+  by_level: Record<string, WouldTakeTotal>;
   /** What grabbing every one would have downloaded, by the Indexers' sizes. */
   bytes: number;
   items: WouldTakeSummary[];
@@ -2679,7 +2799,7 @@ export type PlacementExplainInput = {
 };
 
 export type ProfileCheckInput = {
-  /** The release's size; with `parts`, the size per film or episode the Tiers see. */
+  /** The release's whole size. */
   bytes?: number | null;
   /** A Profile written out, to try before saving it. */
   draft?: Profile | null;
@@ -2691,8 +2811,10 @@ export type ProfileCheckInput = {
   parts?: number | null;
   /** A Profile in Config or a built-in one. Give this or `draft`. */
   profile?: ProfileId | null;
-  /** The quality to judge, as is; `name` and `bytes` are then ignored. */
+  /** The quality to judge, as is; `name` is then ignored. Its `size` is per Part. */
   quality?: QualityInput | null;
+  /** The running time of all it holds. Absent: 120 minutes a film, 45 an episode. */
+  running_minutes?: number | null;
 };
 
 export type ProfileListInput = Record<string, never>;
@@ -2714,17 +2836,22 @@ export type RefusalListInput = {
 export type ReleaseExplainInput = {
   /** How to read the names; `film` when absent. */
   kind?: Kind | null;
-  /** The size of the file on disk, which a Tier or the Cutoff may judge. */
+  /** The size of the file on disk, which places it in a Level. */
   on_disk_bytes?: number | null;
   /**
    * The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
-   * Given, each Release says whether it is an upgrade over it.
+   * Given, each Release says whether it is better.
    */
   on_disk_name?: string | null;
   /** A Profile in Config, or a built-in one: `4k-preferred`, `4k-bluray`, `1080p`, `any`. */
   profile: ProfileId;
   /** The Releases to judge and rank. */
   releases: ReleaseInput[];
+  /**
+   * The running time of the film, or of one episode. Absent: 120 minutes a film, 45 an
+   * episode.
+   */
+  running_minutes?: number | null;
   /** The film or show the releases are wanted for. */
   title: string;
   /** The film's year, which a Release name must match. */

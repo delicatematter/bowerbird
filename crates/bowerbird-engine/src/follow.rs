@@ -4,17 +4,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::date;
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
-use crate::decide::{self, Wanted};
-use crate::engine::{Engine, decide_inputs, missing_or_below_cutoff};
+use crate::decide::{self, Judged, Wanted};
+use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read};
-use crate::job::StepOutcome;
+use crate::job::{self, Collect, Collected, JobRow, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -26,6 +27,16 @@ struct Target {
     wanted: Vec<PartId>,
     /// Its Jobs would be shadowed, so what they chose before stands for a file.
     shadowed: bool,
+    /// The Job collecting for `wanted`: what the Feed brings joins its collection.
+    collecting: Option<JobId>,
+}
+
+/// What a Target's Profile accepted from a Feed.
+struct Accepted {
+    /// The Parts the best holds.
+    held: Vec<PartId>,
+    judged: Vec<Judged>,
+    choose_after: i64,
 }
 
 /// Every Target by each of its names as `comparable` writes them, so a poll looks each
@@ -163,7 +174,7 @@ impl Engine {
         let seen: Vec<ReleaseId> = unseen.iter().map(|r| r.id.clone()).collect();
         row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
         // Marked seen only once judged, so a failed judgement leaves them for the next poll.
-        row.matched = self.judge(unseen).await?;
+        row.matched = self.judge(unseen, now).await?;
         row.error = None;
         row.succeeded_at = Some(now);
         let mut gap_event = None;
@@ -208,8 +219,9 @@ impl Engine {
     }
 
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
-    /// Profile accepts; returns how many Releases went to a Job.
-    async fn judge(&self, releases: Vec<Release>) -> Result<u32, StoreError> {
+    /// Profile accepts, or hands them to the Job already collecting for those Parts; returns
+    /// how many Releases went to a Job.
+    async fn judge(&self, releases: Vec<Release>, now: i64) -> Result<u32, StoreError> {
         if releases.is_empty() {
             return Ok(0);
         }
@@ -224,10 +236,49 @@ impl Engine {
         for (index, releases) in found {
             let target = &targets.targets[index];
             let accepted = self.accepted(target, releases).await?;
-            let Some((held, offered)) = accepted else {
+            let Some(Accepted {
+                held,
+                judged,
+                choose_after,
+            }) = accepted
+            else {
                 continue;
             };
-            let ids: Vec<_> = offered.iter().map(|r| r.id.clone()).collect();
+            let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
+            if let Some(job_id) = &target.collecting {
+                let published = |judged: &Judged| {
+                    (judged.release.published_at.as_deref())
+                        .and_then(date::seconds)
+                        .unwrap_or(now)
+                };
+                let first = judged.iter().map(published).min().unwrap_or(now);
+                let collect = Collect {
+                    choose_at: first.saturating_add(choose_after),
+                    releases: judged
+                        .iter()
+                        .filter_map(|judged| {
+                            let fit = judged.fit?;
+                            Some(Collected {
+                                release: judged.release.clone(),
+                                published_at: published(judged),
+                                level: fit.level,
+                                on_target: fit.on_target,
+                                distance: fit.distance,
+                            })
+                        })
+                        .collect(),
+                };
+                let (job_id, parts) = (job_id.clone(), target.wanted.clone());
+                self.inner
+                    .store
+                    .call(move |c| job::collect(c, &job_id, &parts, &collect))
+                    .await?;
+                tracing::info!(title_id = %target.title.id, title = %target.title.name,
+                    "a Feed offered something to a collecting Job");
+                matched.extend(ids);
+                continue;
+            }
+            let offered = judged.into_iter().map(|judged| judged.release).collect();
             let start = vec![(target.title.id.clone(), held)];
             if self.start_jobs(start, offered).await? > 0 {
                 tracing::info!(title_id = %target.title.id, title = %target.title.name,
@@ -244,10 +295,10 @@ impl Engine {
         &self,
         target: &Target,
         releases: Vec<Release>,
-    ) -> Result<Option<(Vec<PartId>, Vec<Release>)>, StoreError> {
+    ) -> Result<Option<Accepted>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let profile_id = target.profile_id.clone();
-        // Compiling trial-runs each Tier expression, so it stays off the runtime too.
+        // Compiling trial-runs `except`, so it stays off the runtime too.
         let compiled = tokio::task::spawn_blocking(move || profiles.compiled(&profile_id)).await?;
         let profile = match compiled {
             Ok(profile) => profile,
@@ -257,9 +308,10 @@ impl Engine {
                 return Ok(None);
             }
         };
+        let choose_after = profile.choose_after_seconds();
         let parts = target.parts.clone();
         let shadowed = target.shadowed;
-        let (on_disk, sharing, refused, would_take) = self
+        let inputs = self
             .inner
             .store
             .call(move |c| decide_inputs(c, &parts, shadowed))
@@ -268,16 +320,17 @@ impl Engine {
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
         let priorities = decide::priorities(self.inner.plugins.indexers.as_ref());
-        // Tier expressions are CPU-bound up to their wall-time limit.
+        // `except` is CPU-bound up to its wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &title,
                 job_parts: &wanted,
                 parts: &parts,
-                on_disk: &on_disk,
-                sharing: &sharing,
-                refused: &refused,
-                would_take: &would_take,
+                on_disk: &inputs.on_disk,
+                sharing: &inputs.sharing,
+                refused: &inputs.refused,
+                would_take: &inputs.would_take,
+                running: &inputs.running,
                 by_hand: false,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
@@ -303,24 +356,33 @@ impl Engine {
             return Ok(None);
         };
         let held = judged[best].held.clone();
-        let offered = judged
+        let judged = judged
             .into_iter()
             .filter(|judged| judged.outcome == StepOutcome::Accepted)
-            .map(|judged| judged.release)
             .collect();
-        Ok(Some((held, offered)))
+        Ok(Some(Accepted {
+            held,
+            judged,
+            choose_after,
+        }))
     }
 
-    /// Every Title with missing Parts or files below their Profile's cutoff.
+    /// Every Title with missing Parts or files its Profile wants better than, and every
+    /// collecting Job, whose Parts the others leave out.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         let shadow = self.inner.settings.shadow;
         self.inner
             .store
             .call(move |c| {
-                let wanted = missing_or_below_cutoff(c, &profiles, shadow)?;
+                let collecting = job::collecting(c)?;
+                let wanted = missing_or_wanting_better(c, &profiles, shadow)?;
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
+                    let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);
+                    if collecting.iter().any(held) {
+                        continue;
+                    }
                     let title_id = part.part.title_id.clone();
                     if let Some((_, target)) = by_title.iter_mut().find(|(id, _)| *id == title_id) {
                         target.wanted.push(part.part.id);
@@ -333,15 +395,30 @@ impl Engine {
                         parts: want::parts(c, &title_id)?,
                         wanted: vec![part.part.id],
                         shadowed: shadow && !live,
+                        collecting: None,
                     };
                     by_title.push((title_id, target));
                 }
-                Ok(by_title.into_iter().map(|(_, target)| target).collect())
+                let mut targets: Vec<Target> =
+                    by_title.into_iter().map(|(_, target)| target).collect();
+                for row in collecting {
+                    let title = want::title(c, &row.job.title_id)?;
+                    let Some(profile_id) = title.profile_id.clone() else {
+                        continue;
+                    };
+                    targets.push(Target {
+                        profile_id,
+                        parts: want::parts(c, &title.id)?,
+                        title,
+                        wanted: row.job.part_ids,
+                        shadowed: row.job.shadow,
+                        collecting: Some(row.job.id),
+                    });
+                }
+                Ok(targets)
             })
             .await
     }
-
-    /// Every Indexer's Feed, as the worker last left it.
     pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
         let indexers = self.inner.plugins.indexers.indexers();
         let rows = self.inner.store.call(|c| feed::all(c)).await?;

@@ -18,11 +18,17 @@
 **Because:** the Activity page groups Releases and says why one won; parsing reasons would tie it to their wording, and the UI types are generated from the schema.
 **Revisit if:** Fetch, Process or Place need grouping too.
 
-### Among equals: seeders, the Indexer, the smaller file, the Release id
-**Chose:** after Parts held, Tier and Revision, `bowerbird_rules::Rank` takes more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then fewer bytes per Part, then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
+### Among equals: the Revision, seeders, the Indexer, the Release id
+**Chose:** after Parts held, Level, on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
 **Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
-**Because:** a healthy torrent finishes, and near-identical quality is not worth the bytes (#159 2.5). Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order and the size still matter. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
-**Revisit if:** people want a size sweet spot per Tier rather than the smaller file.
+**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
+**Revisit if:** seeders should outrank closeness to the target.
+
+### Something better is collected, then chosen
+**Chose:** a Job whose Decide finds something better than what is held, and whose choosing time is ahead, stays at Decide with `job.choose_at`, the first better Release's publish time plus `choose_after_hours`, and keeps every acceptable Release in `collected_release`. It searches no more; the Feed hands it what else appears for its Parts and moves `choose_at` earlier, never later. At `choose_at` the worker chooses from what was collected, and the rows go. A Job asked for one Release by name, or whose time is past, chooses at once.
+**Over:** keeping the choosing time in memory; searching again at `choose_at`.
+**Because:** a restart must not lose a pending choice, and a second search costs Indexer calls for what the Feed already brought. At most 100 rows per Part, the best by Level, on target and distance, and a sweep each tick of rows no collecting Job holds, keep the table small.
+**Revisit if:** a Feed that misses releases leaves a collecting Job with less than a search would find.
 
 ### An Indexer's order is a `priority` number, not its file name
 **Chose:** an optional `priority` on the Indexer kind, lower first, unset after every set one.
@@ -43,15 +49,15 @@
 **Revisit if:** proving upgrades for real one Title at a time is wanted.
 
 ### A shadowed choice stands for the file
-**Chose:** a shadowed Decide keeps its choice on each Part it holds (`part.would_take`). While shadow mode applies to the Part, Decide treats that Quality as the Part's file, `search_due` skips the Part, and the comb and the Feed take it only while the choice is below the cutoff.
+**Chose:** a shadowed Decide keeps its choice on each Part it holds (`part.would_take`). While shadow mode applies to the Part, Decide treats that Quality as the Part's file, `search_due` skips the Part, and the comb and the Feed take it only while the Profile still wants better than the choice.
 **Over:** searching shadowed Parts as missing.
 **Because:** a missing Part is combed daily and every Feed match starts a Job, so a shadow run left for weeks would pile up a shadowed Job per Part per day, all naming the same Release. Treating the choice as placed gives the Job volume the live run would have, and a new shadowed Job only when something better shows up.
 **Revisit if:** a shadow run needs to show how often the same Release is found.
 
 ### A shadowed choice is kept twice: on the Part, and on the Job until retention prunes it
-**Chose:** the Job keeps its own copy of its choice (`job.would_take`), which `would_take_list` reads, with totals by Tier and by Indexer summed in SQL. The Part's copy stays what Decide and `title_get` read.
+**Chose:** the Job keeps its own copy of its choice (`job.would_take`), which `would_take_list` reads, with totals by Level and by Indexer summed in SQL. The Part's copy stays what Decide and `title_get` read.
 **Over:** reading a whole run from the Parts, or from each shadowed Job's step results.
-**Because:** a Part's choice is replaced by a better one and cleared when a file is placed or its Want ends, so a day's run would lose what it chose first; the step results hold no Tier. Retention still prunes an ended Job past its cutoff, so a run longer than that loses its earliest choices. Each Job counts once in `bytes`: a live run would have downloaded the first choice and then the upgrade.
+**Because:** a Part's choice is replaced by a better one and cleared when a file is placed or its Want ends, so a day's run would lose what it chose first; the step results hold no Level. Retention still prunes an ended Job past its cutoff, so a run longer than that loses its earliest choices. Each Job counts once in `bytes`: a live run would have downloaded the first choice and then the upgrade.
 **Revisit if:** the job table grows large enough that a run's totals need an index on `updated_at`.
 
 ### A search that finds nothing again folds into the last Job
@@ -117,7 +123,7 @@
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
-**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file in no Tier, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (#159 8.9).
+**Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
 
 ### Cancel at a Step boundary, and remove what only the Job used
@@ -127,7 +133,7 @@
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
 
 ### A Job takes every Part its Release holds
-**Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Tier, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
+**Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Level and closeness to its target, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
 **Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
 **Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Root, path, Part) gets in a rescan's way.

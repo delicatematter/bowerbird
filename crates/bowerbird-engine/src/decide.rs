@@ -1,16 +1,18 @@
-//! The Decide stage: parse each Release, find the Parts it holds, place it in a Tier of the
-//! Profile, run the rule chain, pick the best. A Release that holds a Part with a media
-//! file on disk is accepted only as an upgrade over that file.
+//! The Decide stage: parse each Release, find the Parts it holds, find the Level of the
+//! Profile it meets, run the rule chain, pick the best. A Release that holds a Part with a
+//! media file on disk is accepted only when it is better than that file.
 
 use std::collections::HashMap;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{
-    AbsoluteNumbers, BestMissed, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
+    AbsoluteNumbers, BestMissed, Kind, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
     Release, Title,
 };
-use bowerbird_rules::{ChainDecision, CompiledProfile, DecidedBy, Rank, RuleChain};
+use bowerbird_rules::{
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, RuleChain, Running, Unmet,
+};
 
 use crate::job::{RuledOut, StepOutcome};
 use crate::plugins::Indexers;
@@ -28,25 +30,29 @@ pub(crate) struct Judged {
     /// `None` when a Rule failed or the Release holds none of the Job's Parts.
     pub decision: Option<ChainDecision>,
     /// The Parts it would bring, which the Job keeps if it wins; empty when refused before
-    /// the rule chain. A season pack's are the episodes it fills and those it upgrades.
+    /// the rule chain. A season pack's are the episodes it fills and those it betters.
     pub held: Vec<PartId>,
-    /// The Profile's Tier it falls in, best being 0.
-    pub tier: Option<usize>,
+    /// The Level it meets.
+    pub fit: Option<Fit>,
+    /// Why it meets no Level, read after its Quality; `None` when it meets one or was
+    /// refused before the Profile judged it.
+    pub lacked: Option<String>,
     /// From the name: 2 and up for a PROPER or REPACK.
     pub revision: u8,
     /// Size per Part it holds.
     pub quality: Quality,
+    /// Its whole size against the running time of every Part it holds.
+    pub measured: Measured,
 }
 
 impl Judged {
     fn rank(&self, priorities: &IndexerPriorities) -> Rank {
         Rank {
             parts: self.held.len(),
-            tier: self.tier,
+            fit: self.fit,
             revision: self.revision,
             seeders: self.release.seeders,
             indexer_priority: priorities.get(&self.release.indexer_id).copied(),
-            size: self.quality.size,
             release_id: self.release.id.clone(),
         }
     }
@@ -65,24 +71,46 @@ impl Judged {
     }
 }
 
+/// A Part's file, or what a shadowed Job chose that stands for it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Held {
+    /// Size per Part.
+    pub quality: Quality,
+    pub measured: Measured,
+}
+
 /// What a Job decides for: its Title and Parts, and every Part of the Title, which a
 /// Release may hold too.
 pub(crate) struct Wanted<'a> {
     pub title: &'a Title,
     pub job_parts: &'a [PartId],
     pub parts: &'a [Part],
-    /// The Quality of the newest live media file of each `available` Part.
-    pub on_disk: &'a HashMap<PartId, Quality>,
+    /// The newest live media file of each `available` Part.
+    pub on_disk: &'a HashMap<PartId, Held>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
     /// Releases given up on for a Part: one refused for any Part it holds is rejected.
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
-    /// While shadow mode applies, the Quality of what a shadowed Job chose for a Part. It
-    /// stands in for the Part's file, so the same choice is never decided twice.
-    pub would_take: &'a HashMap<PartId, Quality>,
+    /// While shadow mode applies, what a shadowed Job chose for a Part. It stands in for
+    /// the Part's file, so the same choice is never decided twice.
+    pub would_take: &'a HashMap<PartId, Held>,
+    /// Each Part's running time, where the metadata source gave one.
+    pub running: &'a HashMap<PartId, u32>,
     /// A person named the Release (`want_search` with `release_name`): a season pack is
     /// taken even for one missing episode.
     pub by_hand: bool,
+}
+
+impl Wanted<'_> {
+    /// The running time of `parts` together, each unknown one assumed.
+    pub fn running_of(&self, parts: &[PartId]) -> Running {
+        running_of(self.title.kind, self.running, parts)
+    }
+}
+
+/// The running time of `parts` together, each unknown one assumed for its Kind.
+pub(crate) fn running_of(kind: Kind, running: &HashMap<PartId, u32>, parts: &[PartId]) -> Running {
+    Running::of(kind, parts.iter().map(|part| running.get(part).copied()))
 }
 
 /// Each Indexer's `priority`, where it set one.
@@ -200,7 +228,7 @@ pub(crate) fn missed(
                         .rejections()
                         .any(|rejection| rejection.rule == "title_match")
                 }),
-                candidate.tier.map(std::cmp::Reverse),
+                candidate.fit.map(|fit| std::cmp::Reverse(fit.level)),
                 candidate.quality.resolution,
                 candidate.quality.size,
             )
@@ -211,9 +239,7 @@ pub(crate) fn missed(
             ruled_out: candidate.ruled_out.unwrap_or(RuledOut::Rules),
             rule: candidate.rule(),
             reason: candidate.reason.clone(),
-            lacked: (candidate.ruled_out == Some(RuledOut::NoTier))
-                .then(|| profile.lacked(&candidate.quality))
-                .flatten(),
+            lacked: candidate.lacked.clone(),
         });
     Missed {
         job_id: job_id.clone(),
@@ -243,8 +269,8 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
             }
             .to_owned()
         }
-        [only] if only.ruled_out == RuledOut::NoTier => {
-            format!("{releases}, none in a Tier of {profile}")
+        [only] if only.ruled_out == RuledOut::NoLevel => {
+            format!("{releases}, none meeting a level of {profile}")
         }
         [only] => format!(
             "{releases}, {}{}",
@@ -264,7 +290,7 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
     };
     if let Some(best) = &missed.best {
         words.push_str(&format!("; the best was {}", best.quality));
-        if let Some(lacked) = best.lacked.as_ref().and_then(|l| l.words.as_ref()) {
+        if let Some(lacked) = &best.lacked {
             words.push_str(&format!(", {lacked}"));
         }
     }
@@ -289,7 +315,7 @@ fn cause_words(ruled_out: RuledOut, rule: Option<&str>, profile: &ProfileId) -> 
     match ruled_out {
         RuledOut::Parts => "for other episodes".to_owned(),
         RuledOut::Refused => "given up on before".to_owned(),
-        RuledOut::NoTier => format!("in no Tier of {profile}"),
+        RuledOut::NoLevel => format!("meeting no level of {profile}"),
         RuledOut::NotUpgrade => "no better than the file already there".to_owned(),
         RuledOut::RuleFailed => "could not be judged".to_owned(),
         RuledOut::OneMissing => "for a season with one episode missing".to_owned(),
@@ -304,6 +330,15 @@ fn cause_words(ruled_out: RuledOut, rule: Option<&str>, profile: &ProfileId) -> 
     }
 }
 
+/// `level 1, 2160p, on target`.
+pub(crate) fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
+    let mut words = profile.level_name(fit.level);
+    if fit.on_target {
+        words.push_str(", on target");
+    }
+    words
+}
+
 fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,
@@ -312,144 +347,151 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
+    let refused = |release: Release, reason: String, ruled_out, held, quality, measured| Judged {
+        release,
+        outcome: StepOutcome::Rejected,
+        reason,
+        ruled_out: Some(ruled_out),
+        decision: None,
+        held,
+        fit: None,
+        lacked: None,
+        revision: parsed.revision.version,
+        quality,
+        measured,
+    };
     let mut held = match held(&parsed, wanted.job_parts, wanted.parts) {
         Ok(held) => held,
         Err(reason) => {
-            return Judged {
-                release,
-                outcome: StepOutcome::Rejected,
-                reason,
-                ruled_out: Some(RuledOut::Parts),
-                decision: None,
-                held: Vec::new(),
-                tier: None,
-                revision: parsed.revision.version,
-                quality: parsed.quality,
+            let measured = Measured {
+                bytes: release.bytes,
+                running: wanted.running_of(wanted.job_parts),
             };
+            return refused(
+                release,
+                reason,
+                RuledOut::Parts,
+                Vec::new(),
+                parsed.quality,
+                measured,
+            );
         }
     };
     let parts = held.len().max(1) as u64;
     let quality = parsed
         .quality
         .with_size(release.bytes.map(|bytes| bytes / parts));
+    let measured = Measured {
+        bytes: release.bytes,
+        running: wanted.running_of(&held),
+    };
     let refusal = held.iter().find_map(|part_id| {
         let refused = wanted.refused.get(part_id)?;
         refused.iter().find(|refused| refused.is(&release.name))
     });
     if let Some(refusal) = refusal {
-        return Judged {
-            reason: format!("given up on before: {}", refusal.reason),
-            release,
-            outcome: StepOutcome::Rejected,
-            ruled_out: Some(RuledOut::Refused),
-            decision: None,
-            held,
-            tier: None,
-            revision: parsed.revision.version,
-            quality,
-        };
+        let reason = format!("given up on before: {}", refusal.reason);
+        return refused(release, reason, RuledOut::Refused, held, quality, measured);
     }
-    let tier = profile.tier(&quality);
+    let fit = profile.fit(&quality, measured);
     let candidate = Candidate {
         release: &release,
         parsed: &parsed,
         title: wanted.title,
     };
     let revision = parsed.revision.version;
-    let (outcome, reason, ruled_out, decision) = match chain.decide(&candidate) {
-        Ok(decision) if tier.is_none() => (
-            StepOutcome::Rejected,
-            format!("in no Tier of {}: {quality}", profile.id()),
-            Some(RuledOut::NoTier),
-            Some(decision),
-        ),
-        Ok(decision) if decision.verdict == Verdict::Accept => {
-            let mut reason = tier.map_or("", |tier| profile.tier_name(tier)).to_owned();
-            if revision > 1 {
-                reason.push_str(&format!(", revision {revision}"));
-            }
-            let pack = parsed
-                .is_season_pack()
-                .then(|| PackParts::of(wanted, &held));
-            if let Some(pack) = &pack
-                && !pack.missing.is_empty()
-            {
-                let filled = (pack.fills_season() || wanted.by_hand)
-                    .then(|| fill(profile, wanted, &held, pack, &quality));
-                let (outcome, reason, ruled_out) = match filled {
-                    Some((taking, why)) => {
-                        held = taking;
-                        (StepOutcome::Accepted, format!("{reason}, {why}"), None)
-                    }
-                    None => (
-                        StepOutcome::Rejected,
-                        format!(
-                            "a full season, and only {} is missing: its own Release is waited for",
-                            labels(wanted, &pack.missing)
-                        ),
-                        Some(RuledOut::OneMissing),
-                    ),
-                };
-                return Judged {
-                    release,
-                    outcome,
-                    reason,
-                    ruled_out,
-                    decision: Some(decision),
-                    held,
-                    tier,
-                    revision,
-                    quality,
-                };
-            }
-            if let Some(pack) = pack {
-                held = pack.with_file;
-            }
-            match upgrades(profile, wanted, &held, &quality) {
-                Err(refusal) => (
-                    StepOutcome::Rejected,
-                    refusal,
-                    Some(RuledOut::NotUpgrade),
-                    Some(decision),
-                ),
-                Ok(None) => (StepOutcome::Accepted, reason, None, Some(decision)),
-                Ok(Some(upgrade)) => (
-                    StepOutcome::Accepted,
-                    format!("{reason}, upgrade: {upgrade}"),
-                    None,
-                    Some(decision),
-                ),
-            }
-        }
-        Ok(decision) => {
-            let reasons: Vec<String> = decision
-                .rejections()
-                .map(|r| r.decision.reason.clone())
-                .collect();
-            (
-                StepOutcome::Rejected,
-                reasons.join("; "),
-                Some(RuledOut::Rules),
-                Some(decision),
-            )
-        }
-        Err(error) => (
-            StepOutcome::Failed,
-            format!("a Rule failed: {error}"),
-            Some(RuledOut::RuleFailed),
-            None,
-        ),
-    };
-    Judged {
-        release,
+    let judged = |outcome, reason, ruled_out, decision, held| Judged {
+        release: release.clone(),
         outcome,
         reason,
         ruled_out,
         decision,
         held,
-        tier,
+        fit: fit.ok(),
+        lacked: fit
+            .err()
+            .map(|unmet: Unmet| profile.unmet_words(unmet, measured)),
         revision,
         quality,
+        measured,
+    };
+    let decision = match chain.decide(&candidate) {
+        Err(error) => {
+            return judged(
+                StepOutcome::Failed,
+                format!("a Rule failed: {error}"),
+                Some(RuledOut::RuleFailed),
+                None,
+                held,
+            );
+        }
+        Ok(decision) => decision,
+    };
+    let fit = match fit {
+        Err(unmet) => {
+            let reason = format!(
+                "meets no level of {}: {quality}, {}",
+                profile.id(),
+                profile.unmet_words(unmet, measured)
+            );
+            return judged(
+                StepOutcome::Rejected,
+                reason,
+                Some(RuledOut::NoLevel),
+                Some(decision),
+                held,
+            );
+        }
+        Ok(fit) => fit,
+    };
+    if decision.verdict != Verdict::Accept {
+        let reasons: Vec<String> = decision
+            .rejections()
+            .map(|r| r.decision.reason.clone())
+            .collect();
+        return judged(
+            StepOutcome::Rejected,
+            reasons.join("; "),
+            Some(RuledOut::Rules),
+            Some(decision),
+            held,
+        );
+    }
+    let mut reason = fit_words(profile, &fit);
+    if revision > 1 {
+        reason.push_str(&format!(", revision {revision}"));
+    }
+    if parsed.is_season_pack() {
+        let pack = PackParts::of(wanted, &held);
+        let (outcome, why, ruled_out, taking) = pack.judge(profile, wanted, &held, &fit);
+        let reason = match outcome {
+            StepOutcome::Accepted => format!("{reason}, {why}"),
+            _ => why,
+        };
+        return judged(outcome, reason, ruled_out, Some(decision), taking);
+    }
+    match upgrades(profile, wanted, &held, &fit) {
+        Err(refusal) => judged(
+            StepOutcome::Rejected,
+            refusal,
+            Some(RuledOut::NotUpgrade),
+            Some(decision),
+            std::mem::take(&mut held),
+        ),
+        Ok(None) => judged(
+            StepOutcome::Accepted,
+            reason,
+            None,
+            Some(decision),
+            std::mem::take(&mut held),
+        ),
+        Ok(Some(upgrade)) => judged(
+            StepOutcome::Accepted,
+            format!("{reason}, better: {upgrade}"),
+            None,
+            Some(decision),
+            std::mem::take(&mut held),
+        ),
     }
 }
 
@@ -458,8 +500,8 @@ fn judge(
 struct PackParts {
     missing: Vec<PartId>,
     with_file: Vec<PartId>,
-    /// Missing Parts another Job is still searching for: they count toward "more than one
-    /// missing", as that Job has found nothing, but stay with it, as one Part has one Job.
+    /// Missing Parts another Job is still searching for: they count toward "more than one",
+    /// as that Job has found nothing, but stay with it, as one Part has one Job.
     searched_elsewhere: usize,
 }
 
@@ -482,9 +524,71 @@ impl PackParts {
         pack
     }
 
-    /// More than one episode is missing, so a full season wins.
-    fn fills_season(&self) -> bool {
-        self.missing.len() + self.searched_elsewhere > 1
+    /// Judged per episode: a pack is taken when the episodes it would fill or better
+    /// number more than one, and it brings only those; the rest keep their files.
+    fn judge(
+        &self,
+        profile: &CompiledProfile,
+        wanted: &Wanted<'_>,
+        held: &[PartId],
+        fit: &Fit,
+    ) -> (StepOutcome, String, Option<RuledOut>, Vec<PartId>) {
+        let mut better = Vec::new();
+        let mut why_better = Vec::new();
+        let mut first_refusal = None;
+        for part_id in &self.with_file {
+            match upgrade(profile, wanted, held, part_id, fit) {
+                Ok(Some(reason)) => {
+                    better.push(part_id.clone());
+                    why_better.push(reason);
+                }
+                Ok(None) => {}
+                Err(refusal) => {
+                    first_refusal.get_or_insert(refusal);
+                }
+            }
+        }
+        let count = self.missing.len() + self.searched_elsewhere + better.len();
+        let mut taking: Vec<PartId> = self.missing.iter().chain(&better).cloned().collect();
+        taking.sort_unstable();
+        if taking.is_empty() {
+            let reason = first_refusal.unwrap_or_else(|| "nothing it holds is wanted".into());
+            return (
+                StepOutcome::Rejected,
+                reason,
+                Some(RuledOut::NotUpgrade),
+                Vec::new(),
+            );
+        }
+        if count < 2 && !wanted.by_hand {
+            let reason = if better.is_empty() {
+                format!(
+                    "a full season, and only {} is missing: its own Release is waited for",
+                    labels(wanted, &taking)
+                )
+            } else {
+                format!(
+                    "a full season that would only bring {}: its own Release is waited for",
+                    labels(wanted, &taking)
+                )
+            };
+            return (
+                StepOutcome::Rejected,
+                reason,
+                Some(RuledOut::OneMissing),
+                Vec::new(),
+            );
+        }
+        let mut why = Vec::new();
+        if !self.missing.is_empty() {
+            why.push(format!("fills {}", labels(wanted, &self.missing)));
+        }
+        why.extend(
+            why_better
+                .into_iter()
+                .map(|reason| format!("better: {reason}")),
+        );
+        (StepOutcome::Accepted, why.join("; "), None, taking)
     }
 }
 
@@ -495,27 +599,6 @@ fn elsewhere(part: &Part, job_parts: &[PartId]) -> bool {
             part.state,
             PartState::Searching | PartState::Downloading | PartState::Processing
         )
-}
-
-/// A full season wins, so a pack takes every missing episode; of those with a file it
-/// takes only what it upgrades, and the rest keep theirs. Returns the Parts and why.
-fn fill(
-    profile: &CompiledProfile,
-    wanted: &Wanted<'_>,
-    held: &[PartId],
-    pack: &PackParts,
-    quality: &Quality,
-) -> (Vec<PartId>, String) {
-    let mut taking = pack.missing.clone();
-    let mut why = vec![format!("fills {}", labels(wanted, &pack.missing))];
-    for part_id in &pack.with_file {
-        if let Ok(Some(reason)) = upgrade(profile, wanted, held, part_id, quality) {
-            taking.push(part_id.clone());
-            why.push(format!("upgrade: {reason}"));
-        }
-    }
-    taking.sort_unstable();
-    (taking, why.join("; "))
 }
 
 /// "S10E04 and S10E05".
@@ -530,31 +613,32 @@ fn labels(wanted: &Wanted<'_>, part_ids: &[PartId]) -> String {
     }
 }
 
-/// Why each held Part with a file is upgraded, `None` when none has one, or the refusal
-/// for the first that would not be: a pack must better every file it replaces, and must
-/// hold every Part a multi-episode file it replaces holds, or the others lose their file.
+/// Why each held Part with a file is bettered, `None` when none has one, or the refusal
+/// for the first that would not be: a Release must better every file it replaces, and
+/// must hold every Part a multi-episode file it replaces holds, or the others lose their
+/// file.
 fn upgrades(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
-    quality: &Quality,
+    fit: &Fit,
 ) -> Result<Option<String>, String> {
     let mut reasons = Vec::new();
     for part_id in held {
-        if let Some(reason) = upgrade(profile, wanted, held, part_id, quality)? {
+        if let Some(reason) = upgrade(profile, wanted, held, part_id, fit)? {
             reasons.push(reason);
         }
     }
     Ok((!reasons.is_empty()).then(|| reasons.join("; ")))
 }
 
-/// Why the Part's file is upgraded, `None` when it has none, or why it is not.
+/// Why the Part's file is bettered, `None` when it has none, or why it is not.
 fn upgrade(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     held: &[PartId],
     part_id: &PartId,
-    quality: &Quality,
+    fit: &Fit,
 ) -> Result<Option<String>, String> {
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let shadowed = wanted.would_take.get(part_id);
@@ -577,7 +661,7 @@ fn upgrade(
         let other = find(other).map_or_else(|| format!("part {other}"), label);
         return Err(named(format!("its file also holds {other}")));
     }
-    let upgrade = profile.upgrade(on_disk, quality);
+    let upgrade = profile.upgrade(&on_disk.quality, on_disk.measured, fit);
     if let Some(refusal) = upgrade.refusal() {
         return Err(named(refusal));
     }
@@ -679,9 +763,11 @@ mod tests {
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
     use bowerbird_parser::{FilmParser, ShowParser};
     use bowerbird_script::ScriptHost;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
+
+    const GB: u64 = 1_000_000_000;
 
     fn part_id(n: i64) -> PartId {
         format!("part_{n:017}").parse().unwrap()
@@ -707,6 +793,13 @@ mod tests {
         }
     }
 
+    fn sized(name: &str, gb: u64) -> Release {
+        Release {
+            bytes: Some(gb * GB),
+            ..release(name)
+        }
+    }
+
     fn title() -> Title {
         Title {
             id: TitleId::generate(),
@@ -726,40 +819,69 @@ mod tests {
         }
     }
 
-    /// Tiers best first, as `(name, expression)`.
-    fn profile(tiers: &[(&str, &str)]) -> CompiledProfile {
-        let tiers: Vec<serde_json::Value> = tiers
-            .iter()
-            .map(|(name, matches)| json!({ "name": name, "matches": matches }))
-            .collect();
-        let profile: Profile = serde_json::from_value(json!({ "tiers": tiers })).unwrap();
+    fn profile(levels: Value) -> CompiledProfile {
+        let profile: Profile = serde_json::from_value(json!({ "levels": levels })).unwrap();
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         CompiledProfile::new(&ProfileId::new("test"), &profile, &scripts).unwrap()
     }
 
-    const BY_RESOLUTION: &[(&str, &str)] = &[
-        ("1080p", r#"quality.resolution == "1080p""#),
-        ("720p", r#"quality.resolution == "720p""#),
-    ];
-
-    fn run(tiers: &[(&str, &str)], names: &[&str]) -> (Vec<Judged>, Option<usize>) {
-        run_refused(tiers, names, &HashMap::new())
+    fn builtin(id: &str) -> CompiledProfile {
+        let id = ProfileId::new(id);
+        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
+        let scripts = Arc::new(ScriptHost::new(Default::default()));
+        CompiledProfile::new(&id, &builtin, &scripts).unwrap()
     }
 
-    /// As `run`, with the film's Refusals.
-    fn run_refused(
-        tiers: &[(&str, &str)],
-        names: &[&str],
-        refused: &HashMap<PartId, Vec<Refused>>,
-    ) -> (Vec<Judged>, Option<usize>) {
+    /// 1080p then 720p, any size.
+    fn by_resolution() -> CompiledProfile {
+        profile(json!([{ "resolution": "1080p" }, { "resolution": "720p" }]))
+    }
+
+    /// choosing.md's: 2160p 10 to 30 GB/h around 20, 1080p 2.5 to 10 around 5.
+    fn four_k() -> CompiledProfile {
+        profile(json!([
+            { "resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
+              "target_gb_per_hour": 20 },
+            { "resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
+              "target_gb_per_hour": 5 },
+        ]))
+    }
+
+    fn on_disk(name: &str, gb: u64) -> HashMap<PartId, Held> {
+        let quality = FilmParser.parse(name).quality.with_size(Some(gb * GB));
+        let measured = Measured {
+            bytes: Some(gb * GB),
+            running: Running::known(120),
+        };
+        HashMap::from([(part_id(1), Held { quality, measured })])
+    }
+
+    fn run(profile: &CompiledProfile, names: &[&str]) -> (Vec<Judged>, Option<usize>) {
         let releases = names.iter().map(|name| release(name)).collect();
-        run_film(&profile(tiers), &HashMap::new(), refused, releases)
+        run_film(profile, &HashMap::new(), &HashMap::new(), releases)
     }
 
+    /// A two-hour film.
     fn run_film(
         profile: &CompiledProfile,
-        on_disk: &HashMap<PartId, Quality>,
+        on_disk: &HashMap<PartId, Held>,
         refused: &HashMap<PartId, Vec<Refused>>,
+        releases: Vec<Release>,
+    ) -> (Vec<Judged>, Option<usize>) {
+        run_with(
+            profile,
+            on_disk,
+            refused,
+            &IndexerPriorities::new(),
+            releases,
+        )
+    }
+
+    fn run_with(
+        profile: &CompiledProfile,
+        on_disk: &HashMap<PartId, Held>,
+        refused: &HashMap<PartId, Vec<Refused>>,
+        priorities: &IndexerPriorities,
         releases: Vec<Release>,
     ) -> (Vec<Judged>, Option<usize>) {
         let state = if on_disk.is_empty() {
@@ -768,6 +890,7 @@ mod tests {
             PartState::Available
         };
         let film = part(1, None, None, state);
+        let running = HashMap::from([(film.id.clone(), 120)]);
         let wanted = Wanted {
             title: &title(),
             job_parts: std::slice::from_ref(&film.id),
@@ -776,6 +899,7 @@ mod tests {
             sharing: &HashMap::new(),
             refused,
             would_take: &HashMap::new(),
+            running: &running,
             by_hand: false,
         };
         decide(
@@ -783,42 +907,14 @@ mod tests {
             profile,
             &RuleChain::new(),
             &wanted,
-            &IndexerPriorities::new(),
-            releases,
-        )
-    }
-
-    /// Releases for the film on `BY_RESOLUTION`, nothing on disk.
-    fn run_ranked(
-        priorities: &IndexerPriorities,
-        releases: Vec<Release>,
-    ) -> (Vec<Judged>, Option<usize>) {
-        let film = part(1, None, None, PartState::Searching);
-        let wanted = Wanted {
-            title: &title(),
-            job_parts: std::slice::from_ref(&film.id),
-            parts: std::slice::from_ref(&film),
-            on_disk: &HashMap::new(),
-            sharing: &HashMap::new(),
-            refused: &HashMap::new(),
-            would_take: &HashMap::new(),
-            by_hand: false,
-        };
-        let profile = profile(BY_RESOLUTION);
-        decide(
-            &FilmParser,
-            &profile,
-            &RuleChain::new(),
-            &wanted,
             priorities,
             releases,
         )
     }
 
-    /// Season 4 of a show, both episodes the Job's; the best Release by `tiers` among `names`.
+    /// Season 4 of a show, both episodes the Job's; the best Release among `names`.
     fn run_show(
-        tiers: &[(&str, &str)],
-        on_disk: &HashMap<PartId, Quality>,
+        on_disk: &HashMap<PartId, Held>,
         sharing: &HashMap<PartId, Vec<PartId>>,
         names: &[&str],
     ) -> (Vec<Judged>, Option<usize>) {
@@ -848,11 +944,12 @@ mod tests {
             sharing,
             refused: &HashMap::new(),
             would_take: &HashMap::new(),
+            running: &HashMap::new(),
             by_hand: false,
         };
         decide(
             &ShowParser,
-            &profile(tiers),
+            &by_resolution(),
             &RuleChain::new(),
             &wanted,
             &IndexerPriorities::new(),
@@ -958,78 +1055,65 @@ mod tests {
     }
 
     #[test]
-    fn a_pack_beats_singles_only_when_the_profile_takes_it() {
-        let tiers = &[
-            ("1080p", r#"quality.resolution == "1080p""#),
-            (
-                "720p web",
-                r#"quality.resolution == "720p" && quality.source == "web_dl""#,
-            ),
-        ];
+    fn a_pack_beats_singles_of_a_higher_level() {
         let names = [
             "Show.S04E01.1080p.WEB-DL-A",
             "Show.S04.720p.WEB-DL-B",
             "Show.S04E02.1080p.WEB-DL-C",
         ];
-        let (judged, best) = run_show(tiers, &HashMap::new(), &HashMap::new(), &names);
-        assert_eq!(best, Some(1), "a lower Tier, but both episodes: {judged:?}");
+        let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
+        assert_eq!(
+            best,
+            Some(1),
+            "a lower Level, but both episodes: {judged:?}"
+        );
         assert_eq!(judged[1].held, [part_id(9), part_id(10)]);
 
-        let names = ["Show.S04.720p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
-        let (judged, best) = run_show(tiers, &HashMap::new(), &HashMap::new(), &names);
-        assert_eq!(best, Some(1), "the pack fails the Profile: {judged:?}");
+        let names = ["Show.S04.480p.HDTV-B", "Show.S04E02.1080p.WEB-DL-C"];
+        let (judged, best) = run_show(&HashMap::new(), &HashMap::new(), &names);
+        assert_eq!(best, Some(1), "the pack meets no Level: {judged:?}");
         assert_eq!(judged[1].held, [part_id(10)]);
     }
 
+    /// #335: a pack is judged per episode, taken when it brings more than one, and brings
+    /// only those.
     #[test]
-    fn a_pack_upgrades_only_if_it_betters_every_file() {
-        let file = |name: &str| ShowParser.parse(name).quality;
+    fn a_pack_brings_only_the_episodes_it_betters() {
+        let file = |name: &str| Held {
+            quality: ShowParser.parse(name).quality,
+            measured: Measured {
+                bytes: None,
+                running: Running::assumed_for(Kind::Show, 1),
+            },
+        };
         let both = |tag: &str| {
             HashMap::from([
                 (part_id(9), file(&format!("Show.S04E01.{tag}.WEB-DL-A"))),
                 (part_id(10), file(&format!("Show.S04E02.{tag}.WEB-DL-A"))),
             ])
         };
-        let (judged, best) = run_show(
-            BY_RESOLUTION,
-            &both("720p"),
-            &HashMap::new(),
-            &["Show.S04.1080p.WEB-DL-B"],
-        );
+        let (judged, best) = run_show(&both("720p"), &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
         assert_eq!(best, Some(0), "{judged:?}");
         assert!(
-            judged[0].reason.contains("upgrade: S04E01: "),
+            judged[0].reason.contains("better: S04E01: "),
             "{}",
             judged[0].reason
         );
 
+        // It betters one file only: one episode is no reason for a pack.
         let mixed = HashMap::from([
             (part_id(9), file("Show.S04E01.720p.WEB-DL-A")),
             (part_id(10), file("Show.S04E02.1080p.WEB-DL-A")),
         ]);
-        let (judged, best) = run_show(
-            BY_RESOLUTION,
-            &mixed,
-            &HashMap::new(),
-            &["Show.S04.1080p.WEB-DL-B"],
-        );
-        assert_eq!(best, None, "{judged:?}");
-        assert!(
-            judged[0].reason.starts_with("S04E02: not an upgrade: "),
-            "{}",
-            judged[0].reason
-        );
-
-        // Better than the one file, but only one episode missing: not taken (#325).
-        let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
-        let (judged, best) = run_show(
-            BY_RESOLUTION,
-            &one_720p,
-            &HashMap::new(),
-            &["Show.S04.1080p.WEB-DL-B"],
-        );
+        let (judged, best) = run_show(&mixed, &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
         assert_eq!(best, None, "{judged:?}");
         assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
+
+        // One missing and one bettered: two, so it is taken for both.
+        let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
+        let (judged, best) = run_show(&one_720p, &HashMap::new(), &["Show.S04.1080p.WEB-DL-B"]);
+        assert_eq!(best, Some(0), "{judged:?}");
+        assert_eq!(judged[0].held, [part_id(9), part_id(10)]);
 
         // One S04E01E02 file holds both: a single would delete S04E02's file with it.
         let both_720p = HashMap::from([
@@ -1044,7 +1128,7 @@ mod tests {
             "Show.S04E01.1080p.WEB-DL-B",
             "Show.S04E01E02.1080p.WEB-DL-C",
         ];
-        let (judged, best) = run_show(BY_RESOLUTION, &both_720p, &sharing, &names);
+        let (judged, best) = run_show(&both_720p, &sharing, &names);
         assert_eq!(best, Some(1), "{judged:?}");
         assert_eq!(judged[0].reason, "its file also holds S04E02");
     }
@@ -1067,9 +1151,9 @@ mod tests {
     }
 
     #[test]
-    fn the_highest_tier_wins_then_the_revision() {
+    fn the_highest_level_wins_then_the_revision() {
         let (judged, best) = run(
-            BY_RESOLUTION,
+            &by_resolution(),
             &[
                 "Dune.2021.720p.WEB-DL-A",
                 "Dune.2021.1080p.WEB-DL-B",
@@ -1081,16 +1165,13 @@ mod tests {
         );
         let best = best.unwrap();
         assert!([1, 2].contains(&best), "{judged:?}");
-        assert_eq!(judged[1].reason, "1080p");
+        assert_eq!(judged[1].reason, "level 1, 1080p");
         let by = decided_by(&judged, best, &IndexerPriorities::new());
         assert_eq!(by, (DecidedBy::Tie, 4), "nothing else sets B and C apart");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
-        assert!(
-            judged[3]
-                .reason
-                .starts_with("in no Tier of test: WEB-DL 2160p"),
-            "{}",
-            judged[3].reason
+        assert_eq!(
+            judged[3].reason,
+            "meets no level of test: WEB-DL 2160p, no level for 2160p"
         );
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
@@ -1098,33 +1179,80 @@ mod tests {
             Some(4),
             "every Rule runs after a reject"
         );
-        assert_eq!(judged[5].reason, "720p, revision 2");
+        assert_eq!(judged[5].reason, "level 2, 720p, revision 2");
     }
 
     #[test]
     fn what_decided_names_the_first_ranking_that_differs() {
-        let (judged, best) = run(
-            BY_RESOLUTION,
-            &["Dune.2021.720p.WEB-DL-A", "Dune.2021.REPACK.720p.WEB-DL-B"],
-        );
-        assert_eq!(best, Some(1), "{judged:?}");
+        let profile = four_k();
+        let pick = |releases: Vec<Release>| {
+            let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
+            let best = best.unwrap();
+            let (by, _) = decided_by(&judged, best, &IndexerPriorities::new());
+            (judged[best].release.name.clone(), by)
+        };
+        let a = "Dune.2021.2160p.WEB-DL-A";
+        let b = "Dune.2021.2160p.WEB-DL-B";
+        // choosing.md's rows: 35 and 45 GB, the larger at equal distance; 36 on target.
         assert_eq!(
-            decided_by(&judged, 1, &IndexerPriorities::new()),
-            (DecidedBy::Revision, 2)
-        );
-        let (judged, best) = run(
-            BY_RESOLUTION,
-            &["Dune.2021.720p.WEB-DL-A", "Dune.2021.1080p.WEB-DL-B"],
+            pick(vec![sized(a, 35), sized(b, 45)]),
+            (b.to_owned(), DecidedBy::Size)
         );
         assert_eq!(
-            decided_by(&judged, best.unwrap(), &IndexerPriorities::new()),
-            (DecidedBy::Tier, 2)
+            pick(vec![sized(a, 36), sized(b, 45)]),
+            (a.to_owned(), DecidedBy::OnTarget)
         );
-        let (judged, best) = run(BY_RESOLUTION, &["Dune.2021.720p.WEB-DL-A"]);
         assert_eq!(
-            decided_by(&judged, best.unwrap(), &IndexerPriorities::new()),
-            (DecidedBy::Only, 1)
+            pick(vec![sized(a, 26), sized(b, 56)]),
+            (a.to_owned(), DecidedBy::Distance)
         );
+        assert_eq!(
+            pick(vec![sized(a, 40), sized("Dune.2021.1080p.WEB-DL-C", 10)]),
+            (a.to_owned(), DecidedBy::Level)
+        );
+        assert_eq!(
+            pick(vec![
+                sized(a, 40),
+                sized("Dune.2021.REPACK.2160p.WEB-DL-B", 40)
+            ]),
+            (
+                "Dune.2021.REPACK.2160p.WEB-DL-B".to_owned(),
+                DecidedBy::Revision
+            )
+        );
+        assert_eq!(pick(vec![sized(a, 40)]), (a.to_owned(), DecidedBy::Only));
+    }
+
+    #[test]
+    fn nothing_outside_every_levels_range_is_taken() {
+        let profile = four_k();
+        // 120 GB is 60 GB/h for two hours: over the max, so it waits.
+        let (judged, best) = run_film(
+            &profile,
+            &HashMap::new(),
+            &HashMap::new(),
+            vec![sized("Dune.2021.2160p.WEB-DL-A", 120)],
+        );
+        assert_eq!(best, None, "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::NoLevel));
+        for gb in 1..=150 {
+            for resolution in ["2160p", "1080p", "720p"] {
+                let name = format!("Dune.2021.{resolution}.WEB-DL-A");
+                let (judged, best) = run_film(
+                    &profile,
+                    &HashMap::new(),
+                    &HashMap::new(),
+                    vec![sized(&name, gb)],
+                );
+                let per_hour = gb as f64 / 2.0;
+                let in_range = match resolution {
+                    "2160p" => (10.0..=30.0).contains(&per_hour),
+                    "1080p" => (2.5..=10.0).contains(&per_hour),
+                    _ => false,
+                };
+                assert_eq!(best.is_some(), in_range, "{name} at {gb} GB: {judged:?}");
+            }
+        }
     }
 
     #[test]
@@ -1142,124 +1270,102 @@ mod tests {
             });
             HashMap::from([(part_id(1), refused.collect())])
         };
-        let (_, best) = run_refused(BY_RESOLUTION, &names, &HashMap::new());
+        let releases = || names.iter().map(|name| release(name)).collect::<Vec<_>>();
+        let profile = by_resolution();
+        let (_, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases());
         assert!(matches!(best, Some(1 | 2)), "the two 1080p tie");
-        let (judged, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..2]));
+        let (judged, best) = run_film(
+            &profile,
+            &HashMap::new(),
+            &refused(&names[1..2]),
+            releases(),
+        );
         assert_eq!(best, Some(2), "{judged:?}");
         assert_eq!(
             judged[1].reason,
             "given up on before: stalled: no data for 20 minutes"
         );
-        let (_, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..]));
+        let (_, best) = run_film(&profile, &HashMap::new(), &refused(&names[1..]), releases());
         assert_eq!(best, Some(0), "the 720p is all that is left");
-        let (_, best) = run_refused(BY_RESOLUTION, &names, &refused(&names));
+        let (_, best) = run_film(&profile, &HashMap::new(), &refused(&names), releases());
         assert_eq!(best, None);
     }
 
-    #[test]
-    fn a_tier_that_fails_matches_nothing() {
-        let tiers = &[("big", "quality.size > 1GB")];
-        let (judged, best) = run(tiers, &["Dune.2021.1080p.WEB-DL-A"]);
-        assert_eq!(best, None, "no size, so no Tier: {judged:?}");
-        assert_eq!(judged[0].outcome, StepOutcome::Rejected);
-    }
-
-    /// #323: the best near miss says what it lacked, in words where it can be.
+    /// #323: the best near miss says what it lacked, with the numbers for the film.
     #[test]
     fn a_miss_says_what_the_best_release_lacked() {
-        let id = ProfileId::new("4k-bluray");
-        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let profile = CompiledProfile::new(&id, &builtin, &scripts).unwrap();
-        let sized = |name: &str, bytes: u64| Release {
-            bytes: Some(bytes),
-            ..release(name)
-        };
+        let profile = builtin("4k-bluray");
         let releases = vec![
-            sized(
-                "Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A",
-                65_800_000_000,
-            ),
-            sized("Dune.2021.1080p.WEB-DL-B", 8_000_000_000),
+            sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 66),
+            sized("Dune.2021.1080p.WEB-DL-B", 8),
         ];
         let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
         let words = missed_words(&miss);
         assert!(
-            words.ends_with("65.8 GB, over this Profile's 55 GB"),
+            words.ends_with(
+                "66.0 GB, 33.0 GB/h, over this Profile's 2160p max of 28.0 GB/h (56.0 GB for 2 h)"
+            ),
             "{words}"
         );
-
-        // Wordless: the expression is left for the UI's Details.
         let (judged, _) = run_film(
             &profile,
             &HashMap::new(),
             &HashMap::new(),
-            vec![sized("Dune.2021.1080p.WEB-DL-B", 30_000_000_000)],
+            vec![sized("Dune.2021.1080p.WEB-DL-B", 30)],
         );
         let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
-        let lacked = miss.best.and_then(|best| best.lacked).unwrap();
-        assert_eq!(lacked.false_part, r#"quality.resolution == "2160p""#);
-        assert_eq!(lacked.words, None);
+        assert_eq!(
+            miss.best.and_then(|best| best.lacked).as_deref(),
+            Some("no level for 1080p")
+        );
     }
 
-    /// #181: a film held in 1080p on `4k-preferred` is replaced
-    /// when a 4K release appears, and that 4K file is not replaced by another of a size.
+    /// choosing.md's held rows: only a higher Level, or on target where the file is not.
     #[test]
-    fn a_4k_release_replaces_1080p_and_a_near_identical_one_does_not() {
-        const GB: u64 = 1_000_000_000;
-        let id = ProfileId::new("4k-preferred");
-        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let profile = CompiledProfile::new(&id, &builtin, &scripts).unwrap();
-        let sized = |name: &str, gb: u64| Release {
-            bytes: Some(gb * GB),
-            ..release(name)
-        };
-        let on_disk = |name: &str, gb: u64| {
-            let quality = FilmParser.parse(name).quality.with_size(Some(gb * GB));
-            HashMap::from([(part_id(1), quality)])
-        };
-
-        let hd = on_disk("Dune (2021) [Bluray-1080p].mkv", 12);
-        assert!(profile.wants_upgrade(&hd[&part_id(1)]));
-        let releases = vec![
-            sized("Dune.2021.1080p.BluRay.REMUX-A", 30),
-            sized("Dune.2021.2160p.UHD.BluRay.x265-B", 22),
+    fn better_is_a_higher_level_or_on_target_once() {
+        let profile = four_k();
+        let uhd = "Dune.2021.2160p.WEB-DL-A";
+        // Held, offered, whether it is taken.
+        let cases = [
+            (
+                on_disk(uhd, 42),
+                sized("Dune.2021.2160p.WEB-DL-B", 41),
+                false,
+            ),
+            (
+                on_disk(uhd, 26),
+                sized("Dune.2021.2160p.WEB-DL-B", 39),
+                true,
+            ),
+            (
+                on_disk(uhd, 26),
+                sized("Dune.2021.2160p.WEB-DL-B", 30),
+                false,
+            ),
+            (
+                on_disk("Dune.2021.1080p.WEB-DL-A", 10),
+                sized("Dune.2021.2160p.WEB-DL-B", 30),
+                true,
+            ),
         ];
-        let (judged, best) = run_film(&profile, &hd, &HashMap::new(), releases);
-        assert_eq!(best, Some(1), "{judged:?}");
-        assert!(
-            judged[1]
-                .reason
-                .contains("upgrade: 4K Blu-ray is above 1080p Blu-ray"),
-            "{}",
-            judged[1].reason
+        for (on_disk, offered, taken) in cases {
+            let name = offered.name.clone();
+            let (judged, best) = run_film(&profile, &on_disk, &HashMap::new(), vec![offered]);
+            assert_eq!(best.is_some(), taken, "{name}: {judged:?}");
+            if !taken {
+                assert_eq!(judged[0].ruled_out, Some(RuledOut::NotUpgrade));
+            }
+        }
+        // A scan took this in under a plain name and size: no Level, so nothing replaces it.
+        let plain = on_disk("Dune (2021).mkv", 60);
+        let (judged, best) = run_film(
+            &profile,
+            &plain,
+            &HashMap::new(),
+            vec![sized("Dune.2021.2160p.WEB-DL-B", 40)],
         );
-        assert!(
-            judged[0].reason.contains("near-identical"),
-            "{}",
-            judged[0].reason
-        );
-
-        let uhd = on_disk("Dune (2021) [Bluray-2160p].mkv", 22);
-        assert!(!profile.wants_upgrade(&uhd[&part_id(1)]), "the top Tier");
-        let releases = vec![sized("Dune.2021.2160p.UHD.BluRay.x265-C", 23)];
-        let (judged, best) = run_film(&profile, &uhd, &HashMap::new(), releases);
-        assert_eq!(best, None, "{judged:?}");
-        assert!(
-            judged[0].reason.contains("near-identical"),
-            "{}",
-            judged[0].reason
-        );
-
-        // A scan took this in under a plain name: no source, so in no Tier. It may be a
-        // remux, so nothing replaces it.
-        let plain = on_disk("Dune (2021) 2160p.mkv", 60);
-        assert!(!profile.wants_upgrade(&plain[&part_id(1)]));
-        let releases = vec![sized("Dune.2021.1080p.WEB-DL.x264-D", 8)];
-        let (judged, best) = run_film(&profile, &plain, &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
         assert!(
             judged[0].reason.contains("it is kept"),
@@ -1268,71 +1374,52 @@ mod tests {
         );
     }
 
-    fn offered(indexer: &str, name: &str, seeders: Option<u32>, gb: Option<u64>) -> Release {
-        let indexer_id = IndexerId::new(indexer);
-        Release {
-            id: ReleaseId::of(&indexer_id, name),
-            indexer_id,
-            seeders,
-            bytes: gb.map(|gb| gb * 1_000_000_000),
-            ..release(name)
-        }
-    }
-
     #[test]
-    fn among_equals_seeders_then_the_indexer_then_the_smaller_file_decide() {
+    fn among_equals_a_proper_then_seeders_then_the_indexer_decide() {
         let priorities = IndexerPriorities::from([(IndexerId::new("first"), 1)]);
-        let a = "Dune.2021.1080p.WEB-DL-A";
-        let b = "Dune.2021.1080p.WEB-DL-B";
-        // Two equal Releases but for the given; the one that wins and why.
+        let offered = |indexer: &str, name: &str, seeders| {
+            let indexer_id = IndexerId::new(indexer);
+            Release {
+                id: ReleaseId::of(&indexer_id, name),
+                indexer_id,
+                seeders,
+                bytes: Some(40 * GB),
+                ..release(name)
+            }
+        };
+        let a = "Dune.2021.2160p.WEB-DL-A";
+        let b = "Dune.2021.2160p.WEB-DL-B";
         type Case = (Release, Release, usize, DecidedBy);
         let cases: Vec<Case> = vec![
             (
-                offered("x", a, Some(40), Some(10)),
-                offered("x", b, Some(400), Some(10)),
+                offered("x", a, Some(40)),
+                offered("x", b, Some(400)),
                 1,
                 DecidedBy::Seeders,
             ),
             (
-                offered("x", a, None, Some(10)),
-                offered("x", b, Some(1), Some(10)),
-                1,
-                DecidedBy::Seeders,
-            ),
-            (
-                offered("x", a, Some(400), Some(12)),
-                offered("first", b, Some(410), Some(12)),
+                offered("x", a, Some(400)),
+                offered("first", b, Some(410)),
                 1,
                 DecidedBy::Indexer,
             ),
             (
-                offered("first", a, Some(400), Some(12)),
-                offered("x", b, Some(4000), Some(8)),
-                1,
-                DecidedBy::Seeders,
-            ),
-            (
-                offered("x", a, Some(51), Some(12)),
-                offered("x", b, Some(50), Some(8)),
-                1,
-                DecidedBy::Size,
-            ),
-            (
-                offered("x", a, Some(50), Some(8)),
-                offered("x", b, Some(50), None),
-                0,
-                DecidedBy::Size,
-            ),
-            (
-                offered("x", a, Some(500), Some(10)),
-                offered("x", "Dune.2021.REPACK.1080p.WEB-DL-B", Some(5), Some(20)),
+                offered("x", a, Some(5000)),
+                offered("x", "Dune.2021.REPACK.2160p.WEB-DL-B", Some(5)),
                 1,
                 DecidedBy::Revision,
             ),
         ];
+        let profile = four_k();
         for (first, second, winner, by) in cases {
             let names = [first.name.clone(), second.name.clone()];
-            let (judged, best) = run_ranked(&priorities, vec![first, second]);
+            let (judged, best) = run_with(
+                &profile,
+                &HashMap::new(),
+                &HashMap::new(),
+                &priorities,
+                vec![first, second],
+            );
             assert_eq!(best, Some(winner), "{names:?}: {judged:?}");
             assert_eq!(
                 decided_by(&judged, winner, &priorities),
@@ -1342,17 +1429,42 @@ mod tests {
         }
     }
 
+    /// A PROPER is never by itself a reason to download again.
+    #[test]
+    fn a_proper_of_what_is_held_is_not_better() {
+        let profile = four_k();
+        let (judged, best) = run_film(
+            &profile,
+            &on_disk("Dune.2021.2160p.WEB-DL-A", 40),
+            &HashMap::new(),
+            vec![sized("Dune.2021.PROPER.2160p.WEB-DL-A", 40)],
+        );
+        assert_eq!(best, None, "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::NotUpgrade));
+    }
+
     #[test]
     fn the_same_releases_in_any_order_give_the_same_pick() {
+        let offered = |indexer: &str, name: &str, seeders: Option<u32>, gb: u64| {
+            let indexer_id = IndexerId::new(indexer);
+            Release {
+                id: ReleaseId::of(&indexer_id, name),
+                indexer_id,
+                seeders,
+                bytes: Some(gb * GB),
+                ..release(name)
+            }
+        };
         let releases = vec![
-            offered("x", "Dune.2021.1080p.WEB-DL-A", Some(50), Some(10)),
-            offered("y", "Dune.2021.1080p.WEB-DL-B", Some(60), Some(10)),
-            offered("x", "Dune.2021.1080p.WEB-DL-C", Some(70), Some(10)),
-            offered("y", "Dune.2021.1080p.BluRay-D", None, None),
-            offered("x", "Dune.2021.720p.WEB-DL-E", Some(900), Some(4)),
+            offered("x", "Dune.2021.2160p.WEB-DL-A", Some(50), 40),
+            offered("y", "Dune.2021.2160p.WEB-DL-B", Some(60), 40),
+            offered("x", "Dune.2021.2160p.WEB-DL-C", Some(70), 40),
+            offered("y", "Dune.2021.2160p.BluRay-D", None, 55),
+            offered("x", "Dune.2021.1080p.WEB-DL-E", Some(900), 10),
         ];
+        let profile = four_k();
         let pick = |releases: Vec<Release>| {
-            let (judged, best) = run_ranked(&IndexerPriorities::new(), releases);
+            let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
             let best = best.unwrap();
             let by = decided_by(&judged, best, &IndexerPriorities::new()).0;
             (judged[best].release.name.clone(), by)
@@ -1370,35 +1482,5 @@ mod tests {
             rotated.reverse();
             assert_eq!(pick(rotated.clone()), expected);
         }
-    }
-
-    /// #159 2.6: only a better Tier replaces a placed file. Seeders, the Indexer, the
-    /// size and a REPACK only choose among Releases.
-    #[test]
-    fn a_release_that_wins_only_below_the_tier_is_no_upgrade() {
-        let profile = profile(BY_RESOLUTION);
-        let on_disk = HashMap::from([(
-            part_id(1),
-            FilmParser
-                .parse("Dune.2021.1080p.WEB-DL-OLD")
-                .quality
-                .with_size(Some(20_000_000_000)),
-        )]);
-        let releases = vec![
-            offered("x", "Dune.2021.REPACK.1080p.WEB-DL-A", Some(5000), Some(2)),
-            offered("y", "Dune.2021.1080p.BluRay-B", Some(5000), Some(2)),
-        ];
-        let (judged, best) = run_film(&profile, &on_disk, &HashMap::new(), releases);
-        assert_eq!(best, None, "{judged:?}");
-        for judged in &judged {
-            assert_eq!(judged.ruled_out, Some(RuledOut::NotUpgrade), "{judged:?}");
-        }
-        let releases = vec![offered("x", "Dune.2021.1080p.WEB-DL-C", Some(1), Some(20))];
-        let on_720p = HashMap::from([(
-            part_id(1),
-            FilmParser.parse("Dune.2021.720p.WEB-DL-OLD").quality,
-        )]);
-        let (_, best) = run_film(&profile, &on_720p, &HashMap::new(), releases);
-        assert_eq!(best, Some(0), "a better Tier is");
     }
 }

@@ -1,11 +1,13 @@
 //! How acceptable Releases are ordered: the one ranking Decide, `release_explain` and a
-//! shadowed choice share. Only the Tier decides whether a Release replaces a file
-//! (`CompiledProfile::upgrade`); every rung below it only picks among Releases.
+//! shadowed choice share. Only `CompiledProfile::upgrade` decides whether a Release replaces
+//! a file; every rung here only picks among Releases.
 
 use std::cmp::{Ordering, Reverse};
 
 use bowerbird_core::id::ReleaseId;
 use bowerbird_core::text_enum;
+
+use crate::compiled_profile::Fit;
 
 text_enum! {
     /// The first rung of the ranking on which the chosen Release beat the next best.
@@ -14,16 +16,20 @@ text_enum! {
         Only = "only",
         /// It holds more Parts: a season pack over single episodes.
         Parts = "parts",
-        /// A better Tier of the Profile.
-        Tier = "tier",
+        /// A better Level of the Profile.
+        Level = "level",
+        /// On target where the other is not.
+        OnTarget = "on_target",
+        /// Closer to the Level's target.
+        Distance = "distance",
+        /// As close to the target, and larger.
+        Size = "size",
         /// A PROPER or REPACK over the first release.
         Revision = "revision",
         /// More seeders, by order of magnitude.
         Seeders = "seeders",
         /// From the Indexer with the lower `priority`.
         Indexer = "indexer",
-        /// The smaller file.
-        Size = "size",
         /// Equal on every rung: the lower Release id, so the same Releases give the same pick.
         Tie = "tie",
     }
@@ -34,16 +40,14 @@ text_enum! {
 pub struct Rank {
     /// Parts it holds, so a pack beats the singles it covers.
     pub parts: usize,
-    /// The Profile's Tier, best being 0.
-    pub tier: Option<usize>,
+    /// The Level it meets.
+    pub fit: Option<Fit>,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
     /// `None` when the Indexer did not say.
     pub seeders: Option<u32>,
     /// Its Indexer's `priority`: lower first, unset after every set one.
     pub indexer_priority: Option<u32>,
-    /// Bytes per Part held.
-    pub size: Option<u64>,
     /// The last tie-break, so the same Releases always give the same pick.
     pub release_id: ReleaseId,
 }
@@ -56,9 +60,17 @@ impl Rank {
     }
 
     fn first_difference(&self, other: &Rank) -> Option<(Ordering, DecidedBy)> {
+        let (mine, theirs) = (self.fit.as_ref(), other.fit.as_ref());
         let rungs = [
             (self.parts.cmp(&other.parts), DecidedBy::Parts),
-            (tier(self).cmp(&tier(other)), DecidedBy::Tier),
+            (level(mine).cmp(&level(theirs)), DecidedBy::Level),
+            (on_target(mine).cmp(&on_target(theirs)), DecidedBy::OnTarget),
+            (
+                lower_first(mine.and_then(|f| f.distance))
+                    .cmp(&lower_first(theirs.and_then(|f| f.distance))),
+                DecidedBy::Distance,
+            ),
+            (larger(mine).cmp(&larger(theirs)), DecidedBy::Size),
             (self.revision.cmp(&other.revision), DecidedBy::Revision),
             (
                 seeders(self.seeders).cmp(&seeders(other.seeders)),
@@ -67,10 +79,6 @@ impl Rank {
             (
                 lower_first(self.indexer_priority).cmp(&lower_first(other.indexer_priority)),
                 DecidedBy::Indexer,
-            ),
-            (
-                lower_first(self.size).cmp(&lower_first(other.size)),
-                DecidedBy::Size,
             ),
             (
                 Reverse(self.release_id.as_str()).cmp(&Reverse(other.release_id.as_str())),
@@ -94,8 +102,18 @@ impl PartialOrd for Rank {
     }
 }
 
-fn tier(rank: &Rank) -> Reverse<usize> {
-    Reverse(rank.tier.unwrap_or(usize::MAX))
+fn level(fit: Option<&Fit>) -> Reverse<usize> {
+    Reverse(fit.map_or(usize::MAX, |fit| fit.level))
+}
+
+fn on_target(fit: Option<&Fit>) -> bool {
+    fit.is_some_and(|fit| fit.on_target)
+}
+
+/// Only against a target: without one, size is no preference.
+fn larger(fit: Option<&Fit>) -> Option<u64> {
+    fit.filter(|fit| fit.distance.is_some())
+        .and_then(|fit| fit.bytes_per_hour)
 }
 
 /// Seeders by order of magnitude, so near-equal counts decide nothing: none, unknown, 1 to
@@ -123,16 +141,26 @@ mod tests {
 
     use super::*;
 
+    const GB: u64 = 1_000_000_000;
+
     fn rank(name: &str) -> Rank {
         Rank {
             parts: 1,
-            tier: Some(1),
+            fit: Some(Fit {
+                level: 1,
+                on_target: false,
+                distance: Some(5 * GB),
+                bytes_per_hour: Some(15 * GB),
+            }),
             revision: 1,
             seeders: Some(50),
             indexer_priority: None,
-            size: Some(10),
             release_id: ReleaseId::of(&IndexerId::new("a"), name),
         }
+    }
+
+    fn fit(rank: &mut Rank) -> &mut Fit {
+        rank.fit.as_mut().unwrap()
     }
 
     #[test]
@@ -143,11 +171,13 @@ mod tests {
         type Change = fn(&mut Rank);
         let cases: &[(Change, DecidedBy)] = &[
             (|r| r.parts = 2, DecidedBy::Parts),
-            (|r| r.tier = Some(0), DecidedBy::Tier),
+            (|r| fit(r).level = 0, DecidedBy::Level),
+            (|r| fit(r).on_target = true, DecidedBy::OnTarget),
+            (|r| fit(r).distance = Some(GB), DecidedBy::Distance),
+            (|r| fit(r).bytes_per_hour = Some(25 * GB), DecidedBy::Size),
             (|r| r.revision = 2, DecidedBy::Revision),
             (|r| r.seeders = Some(100), DecidedBy::Seeders),
             (|r| r.indexer_priority = Some(1), DecidedBy::Indexer),
-            (|r| r.size = Some(9), DecidedBy::Size),
         ];
         for (index, (better, by)) in cases.iter().enumerate() {
             let mut winner = base.clone();
@@ -162,6 +192,20 @@ mod tests {
                 assert_eq!(outweighs.decided_by(&winner), *above_by);
             }
         }
+    }
+
+    #[test]
+    fn without_a_target_size_decides_nothing() {
+        let without = |bytes| Rank {
+            fit: Some(Fit {
+                level: 0,
+                on_target: false,
+                distance: None,
+                bytes_per_hour: Some(bytes),
+            }),
+            ..rank("x")
+        };
+        assert_eq!(without(GB).decided_by(&without(9 * GB)), DecidedBy::Tie);
     }
 
     #[test]
@@ -184,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn unset_priority_and_unknown_size_come_last() {
+    fn unset_priority_comes_last() {
         let first = Rank {
             indexer_priority: Some(9),
             ..rank("x")
@@ -192,12 +236,6 @@ mod tests {
         let unset = rank("y");
         assert_eq!(first.decided_by(&unset), DecidedBy::Indexer);
         assert!(first > unset);
-        let sized = rank("x");
-        let unknown = Rank {
-            size: None,
-            ..rank("y")
-        };
-        assert!(sized > unknown);
     }
 
     #[test]

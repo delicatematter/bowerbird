@@ -173,6 +173,9 @@ pub struct Episode {
     pub name: Option<String>,
     #[serde(default)]
     pub air_date: Option<String>,
+    /// Minutes.
+    #[serde(default)]
+    pub runtime: Option<u32>,
 }
 
 /// `GET /movie/{id}?append_to_response=release_dates,external_ids`.
@@ -192,6 +195,9 @@ pub struct Movie {
     pub poster_path: Option<String>,
     #[serde(default)]
     pub overview: Option<String>,
+    /// Minutes.
+    #[serde(default)]
+    pub runtime: Option<u32>,
     #[serde(default)]
     pub release_dates: Option<Countries>,
     #[serde(default)]
@@ -290,12 +296,13 @@ impl Movie {
         let others = self.alternative_titles.unwrap_or_default().names();
         let original_name = original(&self.title, self.original_title.as_deref());
         let aliases = aliases(&self.title, self.original_title.into_iter().chain(others));
+        let running_minutes = self.runtime.filter(|m| *m > 0);
         let countries = self
             .production_countries
             .into_iter()
             .map(|country| country.iso_3166_1)
             .collect();
-        TitleMetadata {
+        let mut metadata = TitleMetadata {
             facts: self.about.into_facts(self.production_companies, countries),
             original_name,
             overview: non_empty(self.overview),
@@ -310,7 +317,11 @@ impl Movie {
                 dates,
                 poster(self.poster_path),
             )
+        };
+        if let Some(film) = metadata.parts.first_mut() {
+            film.running_minutes = running_minutes;
         }
+        metadata
     }
 }
 
@@ -351,6 +362,7 @@ impl Show {
                     air: non_empty(episode.air_date).as_deref().and_then(date),
                     ..ReleaseDates::default()
                 },
+                running_minutes: episode.runtime.filter(|m| *m > 0),
             })
             .collect();
         parts.sort_by_key(|part| (part.season, part.number));

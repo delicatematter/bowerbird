@@ -41,6 +41,7 @@ fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata {
+            running_minutes: None,
             release_dates: ReleaseDates {
                 cinema: Some(format!("{year}-06-01")),
                 ..ReleaseDates::default()

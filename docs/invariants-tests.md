@@ -28,20 +28,20 @@ A change that moves one of these behaviours updates its row.
 | 1.9 | `SearchBar` (`ui/src/search.tsx`) | `title_list_finds_a_wanted_title_by_part_of_its_name`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 1.10 | `want::IN_LIBRARY` in `want::titles` (#340) | `titles_filter_page_and_count`; `a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded`; `ui/scripts/flows.mjs` (playground, not CI) | Partly: CI does not run the UI |
 | 2.1 | | `film_cases`; `show_cases`; `codecs`; `hdr_and_audio` | |
-| 2.2 | `CompiledProfile::tier` (`bowerbird-rules/src/compiled_profile.rs`) | `tiers_need_a_unique_name_and_an_expression`; `upgrading_stops_at_the_cutoff_or_else_the_top_tier`; `a_release_falls_in_the_first_tier_it_matches` | last matching Tier taken |
-| 2.3 | | `only_a_higher_tier_is_better`; `a_tier_that_fails_matches_nothing` | also 2.2, 2.6 |
-| 2.4 | | `a_release_falls_in_the_first_tier_it_matches`; `sizes_are_rewritten_outside_strings` | |
-| 2.5 | | `a_near_identical_release_never_replaces_the_file` | also 2.6 |
-| 2.6 | `CompiledProfile::upgrade`; the Profile lives on the Title (`want_set`) | `upgrading_stops_at_the_cutoff_or_else_the_top_tier` (case added); `a_near_identical_release_never_replaces_the_file`; `nothing_placed_under_any_is_replaced_but_a_cam`; `a_4k_release_replaces_1080p_and_a_near_identical_one_does_not`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | same Tier counted as an upgrade; unknown-quality guard in `upgrade` removed (survived before the added case) |
+| 2.2 | `CompiledProfile::fit` (`bowerbird-rules/src/compiled_profile.rs`); `Profile::validate` (`bowerbird-core/src/profile.rs`) | `a_release_meets_the_first_level_of_its_resolution_and_size`; `sizes_are_per_hour_of_running_time`; `levels_need_sane_numbers`; `the_old_form_is_refused_with_a_way_out` | last meeting Level taken |
+| 2.3 | `CompiledProfile::upgrade` | `better_is_a_higher_level_or_on_target_where_the_file_is_not`; `better_is_a_higher_level_or_on_target_once`; `a_higher_level_replaces_a_lower_once_choosing_time_passed` (`bowerbird-engine/tests/choosing.rs`) | lower Level better; same Level better when the file is on target |
+| 2.4 | `CompiledProfile::fit`, the on-target test | `nothing_outside_every_levels_range_meets_one`; `on_target_is_within_the_tolerance`; `the_edge_of_the_tolerance_is_on_target` and every examples row of choosing.md (`bowerbird-engine/tests/choosing.rs`) | tolerance `<=` made `<` |
+| 2.5 | | `a_file_on_target_is_never_replaced_within_its_level`; `closer_but_still_off_target_replaces_nothing`; `a_proper_of_what_is_held_is_not_better` | also 2.3 |
+| 2.6 | `CompiledProfile::upgrade`, `wants_better`; the Profile lives on the Title (`want_set`) | `a_file_on_target_is_never_replaced_within_its_level`; `a_level_without_a_target_has_no_on_target_zone`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | also 2.3 |
 | 2.7 | | `builtin_profiles_compile` | |
 | 3.1 | `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `schedule.rs` comb | `pages_back_to_the_cursor`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `without_a_feed_missing_parts_are_searched_daily`; `with_a_feed_the_comb_searches_slowly_oldest_first` | cursor never reached |
 | 3.2 | | `never_searched_is_due_at_once_and_running_is_not_due`; `the_comb_runs_at_its_rate_and_hurries_after_a_gap` | |
-| 3.3 | | `upgrades_climb_the_tiers_and_retire_the_old_file`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | Partly: no test that the comb takes upgrades in turn |
+| 3.3 | | `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it` | Partly: no test that the comb takes upgrades in turn |
 | 3.4 | | `a_season_s_missing_episodes_are_one_search` | season grouping off |
 | 3.5 | | `a_want_goes_from_pending_to_fulfilled` (`Engine::search`, what `want_search` runs) | |
-| 4.1 | | `one_reject_rejects_and_every_rule_runs`; `ranks_by_tier_and_says_why_each_lost` | |
+| 4.1 | | `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost` | |
 | 4.2 | | `a_release_matches_by_name_alias_or_id` | |
-| 4.3 | `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `schedule.rs` season grouping | `each_rung_decides_only_when_those_above_are_equal`; `among_equals_seeders_then_the_indexer_then_the_smaller_file_decide`; `a_pack_beats_singles_only_when_the_profile_takes_it`; `a_season_s_missing_episodes_are_one_search` | Parts rung made equal |
+| 4.3 | `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `schedule.rs` season grouping | `each_rung_decides_only_when_those_above_are_equal`; `among_equals_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search` | Parts rung made equal |
 | 4.4 | | `a_release_holds_the_parts_it_names` | skipped Parts allowed in a pack |
 | 4.5 | `decide::fill`, `PackParts` (`bowerbird-engine/src/decide.rs`) | `five_singles_beat_the_pack`; `a_pack_with_two_missing_fills_them_and_keeps_the_rest`; `a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest`; `a_season_pack_is_not_taken_for_one_missing_episode` | more than one missing made one or more |
 | 5.1 | | `a_torrent_held_outside_the_category_is_not_claimed` | category check removed |
@@ -58,7 +58,7 @@ A change that moves one of these behaviours updates its row.
 | 6.3 | | `shows_refresh_once_per_interval_never_refreshed_first` | |
 | 6.4 | | `a_followed_show_gets_a_want_for_a_new_episode`; `a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones` | |
 | 7.1 | | `a_part_needs_help_after_max_failures_in_a_row` | needs help at once |
-| 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `upgrades_climb_the_tiers_and_retire_the_old_file` | |
+| 7.2 | | `an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; `a_restart_while_collecting_chooses_on_time` | |
 | 7.3 | | `nothing_acceptable_sends_the_part_back_to_missing` | |
 | 7.4 | | rate limiter tests; `an_indexer_answering_429_is_left_alone_for_its_retry_after`; `a_restart_resumes_a_download` | also invariant 4 |
 | 7.5 | `warning::ask_still_wanted` (`bowerbird-store/src/warning.rs`); Decide sends the Part back to missing | `a_want_long_out_with_nothing_found_asks_if_still_wanted` (case added); `a_still_wanted_warning_closes_when_it_no_longer_applies`; `nothing_acceptable_sends_the_part_back_to_missing`; `a_month_of_finding_nothing_keeps_one_job_per_part` | out-date compared to today, not the cutoff (survived before the added case) |

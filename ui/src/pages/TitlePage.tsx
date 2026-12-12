@@ -206,7 +206,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
         )}
         <ProfileChooser
           current={title.never_upgrade ? null : (title.profile_id ?? "")}
-          note="Changing it may start upgrades: a release in a better Tier replaces the file once it is in place."
+          note="Changing it may start upgrades: a release at a higher level, or on target where the file is not, replaces the file once it is in place."
           onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
           onNever={() => call<Title>("title_set", { title_id: title.id, never_upgrade: true })}
         />
@@ -481,7 +481,7 @@ function WouldTakePanel({ chosen, parts, show }: { chosen: WouldTake[]; parts: P
                 {show && which && <b>{which} · </b>}
                 {qualityLabel(one.quality)}
                 {perEpisode}
-                {one.tier && ` · Tier ${one.tier}`}
+                {one.level && ` · ${one.level}`}
               </span>
               <span className="muted">Chosen {timeLabel(one.decided_at)}</span>
             </li>

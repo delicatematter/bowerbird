@@ -2531,6 +2531,7 @@ mod tests {
 
     fn episode(season: u32, number: u32, air: &str) -> PartMetadata {
         PartMetadata {
+            running_minutes: None,
             season: Some(season),
             number: Some(number),
             name: None,

@@ -72,7 +72,7 @@ Examples below are MCP tool calls: the operation and its arguments.
 | 10 | Apply it. Wants are searched at the worker's pace; a second run reports `unchanged`. | `takeover {"profiles": {…}, "default_profile": "any"}` |
 | 11 | Take a first Backup. | `backup_create` |
 
-What a Takeover does item by item is in [takeover.md](architecture/takeover.md). A Profile on a file whose name carries no quality (`Heat (1995).mkv`) upgrades nothing: Decide never replaces a file in no Tier ([rules.md](architecture/rules.md)).
+What a Takeover does item by item is in [takeover.md](architecture/takeover.md). A Profile on a file whose name carries no quality (`Heat (1995).mkv`) upgrades nothing: Decide never replaces a file that meets no Level ([rules.md](architecture/rules.md)).
 
 ## Watching
 
@@ -82,7 +82,7 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 | | `title_get` for one film or show (its page in the UI) | `would_take` says what it would take for each Part, an upgrade too. |
 | | `match_attempt_list`, Warnings page, `/metrics` `bowerbird_adopted_titles` | `needs_pick` answered, `unmatched` small and explained. |
 | | `/metrics` `bowerbird_library_scan_files{outcome}` | `gone` 0; `adopted` plus `known` close to the files on disk. |
-| After a day | `would_take_list {"since": "<yesterday>"}` | The day's totals: Tiers you expect, no Indexer doing all the work, `bytes` your disk and connection would take. |
+| After a day | `would_take_list {"since": "<yesterday>"}` | The day's totals: Levels you expect, no Indexer doing all the work, `bytes` your disk and connection would take. |
 | | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. An Indexer that was down shows in `feed_list` `error` and `bowerbird_feed_poll_failing` only, with no Warning; Jobs started then fail "unavailable" and wait for the comb, about a day. |
 | | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. Shadowed Jobs then level off: a Part whose shadowed choice meets its Profile is not combed again, so after the first days only new episodes and better Releases add any. Both counters restart with the process. |
 | | `warning_list` | Only `file_gone` for files you really deleted. A `scan_refused` means a Root looked unmounted or lost too many files, and nothing in it changed: the On disk page says what to do. |

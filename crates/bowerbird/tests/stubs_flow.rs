@@ -368,6 +368,15 @@ placement_script: |
         body
     }
 
+    /// Replaces the built-in `1080p` with one that chooses at once and leaves size out:
+    /// a stub Feed publishes as it is polled, and the files a test writes are tiny.
+    async fn plain_1080p(&self) {
+        let profile = json!({"levels": [{"resolution": "1080p"}, {"resolution": "720p"}],
+                             "choose_after_hours": 0});
+        self.config_apply(json!([{"kind": "profile", "id": "1080p", "item": profile}]))
+            .await;
+    }
+
     /// Previews `changes` with config_plan, then applies them with its base, as an agent
     /// does.
     async fn config_apply(&self, changes: Value) -> Value {
@@ -615,6 +624,17 @@ placement_script: |
 }
 
 /// The address in Bowerbird's `serving` log line.
+/// A listed Profile's Levels as config writes them, without the two-hour sizes.
+fn levels(listed: &Value, id: &str) -> Vec<Value> {
+    let profiles = listed["profiles"].as_array().unwrap();
+    let profile = profiles.iter().find(|p| p["id"] == id).unwrap();
+    let mut levels = profile["levels"].as_array().unwrap().clone();
+    for level in &mut levels {
+        level.as_object_mut().unwrap().remove("two_hours");
+    }
+    levels
+}
+
 fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
     if logged["fields"]["message"] != "serving" {
@@ -939,12 +959,16 @@ async fn a_want_that_took_nothing_says_why() {
         .sum();
     assert_eq!(counted, releases, "each Release in one group: {missed:#}");
     assert!(
-        causes.iter().any(|cause| cause["ruled_out"] == "no_tier"),
+        causes.iter().any(|cause| cause["ruled_out"] == "no_level"),
         "{missed:#}"
     );
     let best = &missed["best"];
     assert_eq!(best["quality"]["resolution"], "2160p", "{missed:#}");
     assert_eq!(best["quality"]["modifier"], "remux", "{missed:#}");
+    assert_eq!(
+        best["lacked"], "32.9 GB/h, over this Profile's 2160p max of 28.0 GB/h (56.0 GB for 2 h)",
+        "the numbers for this title: {missed:#}"
+    );
 
     let listed = bowerbird.call("want_list", json!({})).await;
     assert_eq!(listed["items"][0]["missed"][0], missed, "{listed:#}");
@@ -968,18 +992,20 @@ async fn a_want_that_took_nothing_says_why() {
     );
     assert!(!reason.contains("blu_ray"), "no enum names: {reason}");
 
-    // Each Tier says in words why it did or did not take that Release.
+    // Each Level says in words why it did or did not take that Release.
     let checked = bowerbird
         .call(
             "profile_check",
             json!({"profile": "4k-bluray", "name": best["release_name"],
-                   "bytes": best["quality"]["size"]}),
+                   "bytes": best["quality"]["size"], "running_minutes": 120}),
         )
         .await;
-    for tier in checked["tiers"].as_array().unwrap() {
-        let why = tier["why"].as_str().unwrap();
+    assert_eq!(checked["level"], Value::Null, "{checked:#}");
+    assert_eq!(checked["lacked"], best["lacked"], "{checked:#}");
+    for level in checked["levels"].as_array().unwrap() {
+        assert_eq!(level["met"], false, "{checked:#}");
         assert!(
-            why == "matches" || why.starts_with("does not match"),
+            level["why"].as_str().unwrap().contains("over"),
             "{checked:#}"
         );
     }
@@ -1416,16 +1442,11 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
         false,
     )
     .await;
-    let listed = bowerbird.call("profile_list", json!({})).await;
-    let builtin = |id: &str| {
-        let profiles = listed["profiles"].as_array().unwrap();
-        let profile = profiles.iter().find(|p| p["id"] == id).unwrap();
-        json!({ "tiers": profile["tiers"] })
-    };
     let apply = |profile: Value| {
         bowerbird.config_apply(json!([{"kind": "profile", "id": "mine", "item": profile}]))
     };
-    apply(builtin("1080p")).await;
+    // Sizes left out of 1080p: the stub's downloads are tiny files.
+    apply(json!({"levels": [{"resolution": "1080p"}]})).await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "mine"});
     let want = bowerbird.call("want_add", add).await;
@@ -1434,14 +1455,24 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
     let hd = ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"];
     assert_eq!(bowerbird.media_files(title_id).await, hd);
 
-    apply(builtin("4k-preferred")).await;
+    // Aimed at a remux, so the one on offer is on target.
+    apply(json!({"levels": [
+        {"resolution": "2160p", "target_gb_per_hour": 32},
+        {"resolution": "1080p"},
+    ]}))
+    .await;
     let checked = bowerbird
         .call(
             "profile_check",
-            json!({"profile": "mine", "name": "Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC-BOWER"}),
+            json!({"profile": "mine", "name": "Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC-BOWER",
+                   "bytes": 65_820_000_000_u64}),
         )
         .await;
-    assert_eq!(checked["tier"], "4K Blu-ray", "{checked:#}");
+    assert_eq!(
+        (&checked["level"], &checked["on_target"]),
+        (&json!(1), &json!(true)),
+        "{checked:#}"
+    );
     let files = bowerbird.upgraded(title_id, "2160p").await;
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
     assert!(!bowerbird.dir.join("films").join(hd[0]).exists(), "retired");
@@ -1452,7 +1483,7 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
     assert_eq!(
         jobs().await["items"].as_array().unwrap().len(),
         upgraded,
-        "the top Tier: nothing better is searched for"
+        "nothing better is searched for once 4K is held"
     );
 }
 
@@ -1610,7 +1641,7 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
     assert!(bowerbird.dir.join("films").join(path).is_file());
 }
 
-/// #159 9.6: an agent adds an Indexer, changes a Profile's Tiers and the Placement script
+/// #159 9.6: an agent adds an Indexer, changes a Profile's Levels and the Placement script
 /// through operations alone; the files follow and the running process uses them at once.
 #[tokio::test]
 async fn an_agent_changes_config_through_operations_alone() {
@@ -1650,24 +1681,30 @@ async fn an_agent_changes_config_through_operations_alone() {
         "{searched:#}"
     );
 
+    // The old form is refused, saying how to write levels.
+    let old = json!([{"kind": "profile", "id": "hd",
+                      "item": {"tiers": [{"name": "HD", "matches": "true"}]}}]);
+    let plan = bowerbird.call("config_plan", json!({"changes": old})).await;
+    assert_eq!(plan["errors"][0]["field"], "tiers", "{plan:#}");
+    assert!(
+        plan["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("write `levels:` best first"),
+        "{plan:#}"
+    );
+
     let listed = bowerbird.call("profile_list", json!({})).await;
-    let tiers = |id: &str| {
-        let profiles = listed["profiles"].as_array().unwrap();
-        profiles.iter().find(|p| p["id"] == id).unwrap()["tiers"].clone()
-    };
-    let profile = |id: &str| json!([{"kind": "profile", "id": "hd", "item": {"tiers": tiers(id)}}]);
+    let levels_of = |id: &str| json!(levels(&listed, id));
+    let profile =
+        |id: &str| json!([{"kind": "profile", "id": "hd", "item": {"levels": levels_of(id)}}]);
     bowerbird.config_apply(profile("1080p")).await;
     let applied = bowerbird.config_apply(profile("4k-preferred")).await;
     assert_eq!(applied["changes"][0]["action"], "update", "{applied:#}");
     let now = bowerbird.call("profile_list", json!({})).await;
-    let hd = now["profiles"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["id"] == "hd");
-    assert_eq!(hd.unwrap()["tiers"], tiers("4k-preferred"));
+    assert_eq!(json!(levels(&now, "hd")), levels_of("4k-preferred"));
     let written = std::fs::read_to_string(dir.path().join("config/profiles/hd.yaml")).unwrap();
-    assert!(written.contains("tiers:"), "{written}");
+    assert!(written.contains("levels:"), "{written}");
 
     let library = bowerbird
         .call("config_get", json!({"kind": "library", "id": "library"}))
@@ -2164,6 +2201,7 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
         false,
     )
     .await;
+    bowerbird.plain_1080p().await;
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
@@ -2221,6 +2259,7 @@ async fn a_season_pack_is_not_taken_for_one_missing_episode() {
         false,
     )
     .await;
+    bowerbird.plain_1080p().await;
     let add = json!({"kind": "show", "name": "Game of Thrones",
                      "scope": {"selection": {"seasons": [8]}, "future": false},
                      "profile_id": "1080p"});
@@ -2568,7 +2607,7 @@ async fn in_shadow_mode_a_live_want_is_placed_and_the_rest_only_decide() {
             .is_some_and(|name| name.contains("Godfather")),
         "{would_take:#}"
     );
-    assert_ne!(would_take["tier"], "", "{would_take:#}");
+    assert_ne!(would_take["level"], "", "{would_take:#}");
     let in_client = bowerbird.in_client().await;
     assert!(
         in_client.iter().all(|name| !name.contains("Godfather")),
@@ -2794,6 +2833,7 @@ async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_pr
         false,
     )
     .await;
+    bowerbird.plain_1080p().await;
     let folder = bowerbird.dir.join("films").join("Dune (2021)");
     std::fs::create_dir_all(&folder).unwrap();
     let pieces = [
@@ -2874,6 +2914,7 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
         true,
     )
     .await;
+    bowerbird.plain_1080p().await;
     let film = bowerbird_stubs::mkv::tiny(Duration::from_secs(9480), 1280, 720);
     std::fs::write(
         bowerbird
@@ -2940,13 +2981,13 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
         .map(|one| one["bytes"].as_u64().unwrap())
         .sum();
     assert_eq!(run["bytes"], bytes, "{run:#}");
-    let per_tier: u64 = run["by_tier"]
+    let per_level: u64 = run["by_level"]
         .as_object()
         .unwrap()
         .values()
         .map(|total| total["jobs"].as_u64().unwrap())
         .sum();
-    assert_eq!(per_tier, 2, "{run:#}");
+    assert_eq!(per_level, 2, "{run:#}");
     let indexers = run["by_indexer"].as_object().unwrap();
     assert_eq!(indexers.len(), 1, "{run:#}");
     let dune = bowerbird

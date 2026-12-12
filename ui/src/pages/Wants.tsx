@@ -56,7 +56,7 @@ export function Wants() {
       return id !== undefined && ![...downloads.values()].flat().some((d) => d.client_download_id === id);
     },
   );
-  // An id alone ("1080p") says little; its Tiers say what it is.
+  // An id alone ("1080p") says little; its description says what it is.
   const choices = useChoices();
   const profileWordsById = new Map<string, string>();
   if (choices.status === "ready") {

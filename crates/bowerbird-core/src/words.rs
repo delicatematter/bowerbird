@@ -41,6 +41,11 @@ pub fn size(bytes: u64) -> String {
     in_unit(bytes, unit(bytes))
 }
 
+/// A size per hour of running time: `17.5 GB/h`, `525.0 MB/h`.
+pub fn per_hour(bytes_per_hour: u64) -> String {
+    format!("{}/h", size(bytes_per_hour))
+}
+
 /// Two sizes in the unit of the larger, so they compare at a glance: `0.7 GB` and
 /// `65.8 GB`, not `658.2 MB` and `65.8 GB`.
 pub fn sizes(a: u64, b: u64) -> (String, String) {

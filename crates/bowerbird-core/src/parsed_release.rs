@@ -54,7 +54,7 @@ impl ParsedRelease {
     }
 }
 
-/// What a Release or a media file has, as a Profile's Tiers read it. `None` where the name
+/// What a Release or a media file has, as a Profile's Levels read it. `None` where the name
 /// or the file does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -69,8 +69,8 @@ pub struct Quality {
     #[serde(default)]
     pub audio: Option<Audio>,
     /// Bytes per Part: the film, or one episode of a pack (its size over the Parts it
-    /// holds), so one bound fits both. A name never gives it; Decide takes it from the
-    /// Release and the Library from the file.
+    /// holds). A name never gives it; Decide takes it from the Release and the Library from
+    /// the file. Levels read it per hour of running time.
     #[serde(default)]
     pub size: Option<u64>,
 }

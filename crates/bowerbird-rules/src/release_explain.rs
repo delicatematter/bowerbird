@@ -7,10 +7,11 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::compiled_profile::{CompiledProfile, Upgrade};
+use crate::compiled_profile::{CompiledProfile, Fit, Upgrade};
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
 use crate::rule_chain::{ChainDecision, RuleChain};
+use crate::running::{Measured, Running};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,13 +26,17 @@ pub struct ReleaseExplainInput {
     /// How to read the names; `film` when absent.
     #[serde(default)]
     pub kind: Option<Kind>,
+    /// The running time of the film, or of one episode. Absent: 120 minutes a film, 45 an
+    /// episode.
+    #[serde(default)]
+    pub running_minutes: Option<u32>,
     /// The Releases to judge and rank.
     pub releases: Vec<ReleaseInput>,
     /// The name of the file already in the Library, e.g. `Alien (1979) [WEBDL-720p].mkv`.
-    /// Given, each Release says whether it is an upgrade over it.
+    /// Given, each Release says whether it is better.
     #[serde(default)]
     pub on_disk_name: Option<String>,
-    /// The size of the file on disk, which a Tier or the Cutoff may judge.
+    /// The size of the file on disk, which places it in a Level.
     #[serde(default)]
     pub on_disk_bytes: Option<u64>,
 }
@@ -45,8 +50,8 @@ pub struct ReleaseInput {
     pub bytes: Option<u64>,
     #[serde(default)]
     pub seeders: Option<u32>,
-    /// How many episodes it holds, which its size is divided by. Absent: the episodes the
-    /// name lists, or 1, so give it for a season pack.
+    /// How many episodes it holds, whose running time its size is measured against. Absent:
+    /// the episodes the name lists, or 1, so give it for a season pack.
     #[serde(default)]
     pub part_count: Option<u32>,
 }
@@ -66,19 +71,25 @@ pub struct ExplainedRelease {
     pub name: String,
     /// Why it won, or why it lost.
     pub why: String,
-    /// The first Tier it matches; absent when the Profile refuses it.
-    pub tier: Option<String>,
-    /// What the Tiers saw, size per Part included.
+    /// The Level it meets, 1 being best; absent when the Profile refuses it.
+    pub level: Option<usize>,
+    pub on_target: bool,
+    /// `17.5 GB/h`; absent when the size is unknown.
+    pub per_hour: Option<String>,
+    /// Size per Part included.
     pub quality: Quality,
     #[serde(flatten)]
     pub decision: ChainDecision,
-    /// Only with `on_disk_name`. A Release that is not an upgrade ranks with the refused, as
+    /// Only with `on_disk_name`. A Release that is not better ranks with the refused, as
     /// Decide would refuse it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upgrade: Option<Upgrade>,
     pub parsed: ParsedRelease,
+    /// Why it meets no Level.
     #[serde(skip)]
-    tier_index: Option<usize>,
+    lacked: Option<String>,
+    #[serde(skip)]
+    level_name: String,
     #[serde(skip)]
     ranked: Rank,
 }
@@ -96,8 +107,9 @@ impl ReleaseExplain {
 impl Operation for ReleaseExplain {
     const NAME: &'static str = "release_explain";
     const DESCRIPTION: &'static str = "Rank release names for a film or show against a Profile: \
-        the Tier each falls in, every Rule's verdict and reason, and why each release lost. \
-        Given the name of the file on disk, also whether each release is an upgrade over it.";
+        the Level each meets and whether it is on target, every Rule's verdict and reason, and \
+        why each release lost. Given the name of the file on disk, also whether each release is \
+        better than it.";
     const READ_ONLY: bool = true;
     type Input = ReleaseExplainInput;
     type Output = ReleaseExplainOutput;
@@ -108,7 +120,7 @@ impl Operation for ReleaseExplain {
         input: ReleaseExplainInput,
     ) -> Result<ReleaseExplainOutput, OperationError> {
         let compiled = self.profiles.compiled(&input.profile)?;
-        // Expressions are CPU-bound up to their wall-time limit.
+        // `except` is CPU-bound up to its wall-time limit.
         tokio::task::spawn_blocking(move || {
             let releases = explain(&compiled, &input)?;
             Ok(ReleaseExplainOutput {
@@ -128,6 +140,12 @@ fn explain(
     let kind = input.kind.unwrap_or(Kind::Film);
     let parser = bowerbird_parser::for_kind(kind);
     let chain = RuleChain::new();
+    let running = |parts: usize| {
+        Running::of(
+            kind,
+            std::iter::repeat_n(input.running_minutes, parts.max(1)),
+        )
+    };
     // Not stored: the Title exists only for this explanation.
     let title = Title {
         id: TitleId::generate(),
@@ -145,10 +163,14 @@ fn explain(
         tags: Vec::new(),
         show_type: None,
     };
-    let on_disk = input
-        .on_disk_name
-        .as_deref()
-        .map(|name| parser.parse(name).quality.with_size(input.on_disk_bytes));
+    let on_disk = input.on_disk_name.as_deref().map(|name| {
+        let quality = parser.parse(name).quality.with_size(input.on_disk_bytes);
+        let measured = Measured {
+            bytes: input.on_disk_bytes,
+            running: running(1),
+        };
+        (quality, measured)
+    });
     let mut explained = Vec::with_capacity(input.releases.len());
     for given in &input.releases {
         let release = Release {
@@ -170,18 +192,21 @@ fn explain(
         let part_count = given
             .part_count
             .map_or(named, |count| count as usize)
-            .max(1) as u64;
+            .max(1);
         let quality = parsed
             .quality
-            .with_size(release.bytes.map(|bytes| bytes / part_count));
-        let tier_index = profile.tier(&quality);
+            .with_size(release.bytes.map(|bytes| bytes / part_count as u64));
+        let measured = Measured {
+            bytes: release.bytes,
+            running: running(part_count),
+        };
+        let fit = profile.fit(&quality, measured);
         let ranked = Rank {
-            parts: part_count as usize,
-            tier: tier_index,
+            parts: part_count,
+            fit: fit.ok(),
             revision: parsed.revision.version,
             seeders: release.seeders,
             indexer_priority: None,
-            size: quality.size,
             release_id: release.id.clone(),
         };
         let decision = chain.decide(&Candidate {
@@ -191,17 +216,26 @@ fn explain(
         })?;
         let upgrade = on_disk
             .as_ref()
-            .map(|on_disk| profile.upgrade(on_disk, &quality));
+            .zip(fit.ok())
+            .map(|((on_disk, held), fit)| profile.upgrade(on_disk, *held, &fit));
         explained.push(ExplainedRelease {
             rank: 0,
             name: release.name,
             why: String::new(),
-            tier: tier_index.map(|index| profile.tier_name(index).to_owned()),
+            level: fit.ok().map(|fit| fit.level + 1),
+            on_target: fit.is_ok_and(|fit| fit.on_target),
+            per_hour: measured
+                .bytes_per_hour()
+                .map(bowerbird_core::words::per_hour),
             quality,
             decision,
             upgrade,
             parsed,
-            tier_index,
+            lacked: fit.err().map(|unmet| profile.unmet_words(unmet, measured)),
+            level_name: fit
+                .ok()
+                .map(|fit| fit_words(profile, &fit))
+                .unwrap_or_default(),
             ranked,
         });
     }
@@ -209,9 +243,18 @@ fn explain(
     Ok(explained)
 }
 
+/// `level 1, 2160p, on target`.
+fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
+    let mut words = profile.level_name(fit.level);
+    if fit.on_target {
+        words.push_str(", on target");
+    }
+    words
+}
+
 impl ExplainedRelease {
     fn takeable(&self) -> bool {
-        self.tier_index.is_some()
+        self.ranked.fit.is_some()
             && self.decision.verdict == Verdict::Accept
             && self.upgrade.as_ref().is_none_or(|u| u.is_upgrade)
     }
@@ -224,16 +267,19 @@ fn rank(releases: &mut [ExplainedRelease]) {
             .cmp(&a.takeable())
             .then_with(|| b.ranked.cmp(&a.ranked))
     });
-    // Tier and revision are already in `why`.
+    // Level, on target and revision are already in `why`.
     let won_on = match releases {
         [best, next, ..] if best.takeable() && next.takeable() => {
             match best.ranked.decided_by(&next.ranked) {
                 DecidedBy::Parts => ", holds more Parts",
+                DecidedBy::Distance => ", closer to the target",
+                DecidedBy::Size => ", as close to the target and larger",
                 DecidedBy::Seeders => ", more seeders",
                 DecidedBy::Indexer => ", from the Indexer with the lower priority",
-                DecidedBy::Size => ", the smaller file",
                 DecidedBy::Tie => ", equal on every count: the lower Release id",
-                DecidedBy::Only | DecidedBy::Tier | DecidedBy::Revision => "",
+                DecidedBy::Only | DecidedBy::Level | DecidedBy::OnTarget | DecidedBy::Revision => {
+                    ""
+                }
             }
         }
         _ => "",
@@ -244,10 +290,10 @@ fn rank(releases: &mut [ExplainedRelease]) {
             0 | 1 => String::new(),
             version => format!(", revision {version}"),
         };
-        let tier = release.tier.as_deref().unwrap_or_default();
+        let level = &release.level_name;
         let refusal = release.upgrade.as_ref().and_then(Upgrade::refusal);
-        release.why = if release.tier_index.is_none() {
-            format!("in no Tier: {}", release.quality)
+        release.why = if let Some(lacked) = &release.lacked {
+            format!("meets no level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release
                 .decision
@@ -258,9 +304,9 @@ fn rank(releases: &mut [ExplainedRelease]) {
         } else if let Some(refusal) = refusal {
             refusal
         } else if index == 0 {
-            format!("best: {tier}{revision}{won_on}")
+            format!("best: {level}{revision}{won_on}")
         } else {
-            format!("{tier}{revision}")
+            format!("{level}{revision}")
         };
     }
 }
@@ -276,26 +322,32 @@ mod tests {
 
     const GB: u64 = 1_000_000_000;
 
-    fn run_over(
-        profile: &str,
-        names: &[(&str, u64)],
-        on_disk: Option<(&str, u64)>,
-    ) -> Vec<ExplainedRelease> {
+    fn compiled(profile: &str) -> (ProfileId, CompiledProfile) {
         let id = ProfileId::new(profile);
         let profile = builtin_profiles().remove(&id).unwrap();
         let scripts = Arc::new(ScriptHost::new(Default::default()));
         let compiled = CompiledProfile::new(&id, &profile, &scripts).unwrap();
+        (id, compiled)
+    }
+
+    fn run_over(
+        profile: &str,
+        names: &[(&str, u64, u32)],
+        on_disk: Option<(&str, u64)>,
+    ) -> Vec<ExplainedRelease> {
+        let (id, compiled) = compiled(profile);
         let input = ReleaseExplainInput {
             profile: id,
             title: "Alien".to_owned(),
             year: Some(1979),
             kind: None,
+            running_minutes: Some(120),
             releases: names
                 .iter()
-                .map(|(name, bytes)| ReleaseInput {
+                .map(|(name, bytes, seeders)| ReleaseInput {
                     name: (*name).to_owned(),
                     bytes: Some(*bytes),
-                    seeders: Some(50),
+                    seeders: Some(*seeders),
                     part_count: None,
                 })
                 .collect(),
@@ -305,25 +357,24 @@ mod tests {
         explain(&compiled, &input).unwrap()
     }
 
-    fn run(profile: &str, names: &[&str]) -> Vec<ExplainedRelease> {
-        let names: Vec<(&str, u64)> = names.iter().map(|name| (*name, 20 * GB)).collect();
-        run_over(profile, &names, None)
+    fn names(ranked: &[ExplainedRelease]) -> Vec<&str> {
+        ranked.iter().map(|r| r.name.as_str()).collect()
     }
 
     #[test]
-    fn ranks_by_tier_and_says_why_each_lost() {
-        let ranked = run(
+    fn ranks_by_level_and_says_why_each_lost() {
+        let ranked = run_over(
             "4k-preferred",
             &[
-                "Alien.1979.1080p.BluRay.x264-GRP",
-                "Alien.1979.720p.WEB-DL.x264-GRP",
-                "Alien.1979.2160p.UHD.BluRay.x265-GRP",
-                "Aliens.1986.2160p.UHD.BluRay.x265-GRP",
+                ("Alien.1979.1080p.BluRay.x264-GRP", 10 * GB, 50),
+                ("Alien.1979.720p.WEB-DL.x264-GRP", 4 * GB, 50),
+                ("Alien.1979.2160p.UHD.BluRay.x265-GRP", 18 * GB, 50),
+                ("Aliens.1986.2160p.UHD.BluRay.x265-GRP", 18 * GB, 50),
             ],
+            None,
         );
-        let names: Vec<&str> = ranked.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(
-            names,
+            names(&ranked),
             [
                 "Alien.1979.2160p.UHD.BluRay.x265-GRP",
                 "Alien.1979.1080p.BluRay.x264-GRP",
@@ -332,46 +383,54 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[0].why, "best: 4K Blu-ray");
-        assert_eq!(ranked[1].why, "1080p Blu-ray");
+        assert_eq!(ranked[0].why, "best: level 1, 2160p, on target");
+        assert_eq!(ranked[1].why, "level 2, 1080p, on target");
         assert!(
             ranked[2].why.starts_with("turned down: names "),
             "{}",
             ranked[2].why
         );
-        assert!(
-            ranked[3].why.starts_with("in no Tier: WEB-DL 720p"),
-            "{}",
-            ranked[3].why
-        );
-    }
-
-    #[test]
-    fn within_a_tier_a_proper_outranks_the_first_release() {
-        let ranked = run(
-            "1080p",
-            &[
-                "Alien.1979.1080p.BluRay.x264-GRP",
-                "Alien.1979.PROPER.1080p.BluRay.x264-GRP",
-            ],
-        );
         assert_eq!(
-            ranked[0].name, "Alien.1979.PROPER.1080p.BluRay.x264-GRP",
-            "{ranked:#?}"
+            ranked[3].why,
+            "meets no level: WEB-DL 720p, H.264, 4.0 GB, no level for 720p"
         );
-        assert_eq!(ranked[1].why, "1080p Blu-ray");
     }
 
     #[test]
-    fn says_whether_each_release_is_an_upgrade_over_the_file_on_disk() {
+    fn closest_to_target_then_the_larger_then_a_proper() {
+        // 4k-preferred's 2160p target is 9 GB/h: 18 GB for two hours, on target 16.2 to 19.8.
+        let uhd = |group: &str| format!("Alien.1979.2160p.WEB-DL.x265-{group}");
+        let (a, b, c) = (uhd("A"), uhd("B"), uhd("C"));
+        let ranked = run_over(
+            "4k-preferred",
+            &[(&a, 14 * GB, 50), (&b, 30 * GB, 50), (&c, 22 * GB, 50)],
+            None,
+        );
+        assert_eq!(names(&ranked), [&c, &a, &b], "{ranked:#?}");
+        assert_eq!(
+            ranked[0].why,
+            "best: level 1, 2160p, as close to the target and larger"
+        );
+        let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
+        let ranked = run_over(
+            "4k-preferred",
+            &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)],
+            None,
+        );
+        assert_eq!(ranked[0].name, proper, "{ranked:#?}");
+        assert_eq!(ranked[0].why, "best: level 1, 2160p, on target, revision 2");
+    }
+
+    #[test]
+    fn says_whether_each_release_is_better_than_the_file_on_disk() {
         let ranked = run_over(
             "1080p",
             &[
-                ("Alien.1979.1080p.BluRay.x264-GRP", 12 * GB),
-                ("Alien.1979.1080p.WEBRip.x264-GRP", 8 * GB),
-                ("Alien.1979.720p.BluRay.x264-GRP", 6 * GB),
+                ("Alien.1979.1080p.BluRay.x264-GRP", 10 * GB, 50),
+                ("Alien.1979.1080p.WEBRip.x264-GRP", 12 * GB, 50),
+                ("Alien.1979.720p.BluRay.x264-GRP", 4 * GB, 50),
             ],
-            Some(("Alien (1979) [WEBDL-1080p].mkv", 7 * GB)),
+            Some(("Alien (1979) [WEBDL-1080p].mkv", 14 * GB)),
         );
         let upgrades: Vec<(&str, bool)> = ranked
             .iter()
@@ -388,57 +447,22 @@ mod tests {
         );
         assert_eq!(
             ranked[1].why,
-            "not an upgrade: 1080p web, the same Tier as on disk: near-identical"
+            "not better: level 1, 1080p, as on disk, and neither is on target \
+             (6.0 GB/h against 7.0 GB/h on disk)"
         );
     }
 
     #[test]
-    fn among_equals_more_seeders_then_the_smaller_file_then_the_release_id() {
-        let names = [
-            "Alien.1979.1080p.BluRay.x264-AAA",
-            "Alien.1979.1080p.BluRay.x264-BBB",
+    fn the_order_given_does_not_matter() {
+        let names_given = [
+            ("Alien.1979.1080p.BluRay.x264-AAA", 8 * GB, 50),
+            ("Alien.1979.1080p.BluRay.x264-BBB", 8 * GB, 50),
         ];
-        let with = |seeders: [u32; 2], gb: [u64; 2]| {
-            let id = ProfileId::new("1080p");
-            let profile = builtin_profiles().remove(&id).unwrap();
-            let scripts = Arc::new(ScriptHost::new(Default::default()));
-            let compiled = CompiledProfile::new(&id, &profile, &scripts).unwrap();
-            let releases = (0..2)
-                .map(|i| ReleaseInput {
-                    name: names[i].to_owned(),
-                    bytes: Some(gb[i] * GB),
-                    seeders: Some(seeders[i]),
-                    part_count: None,
-                })
-                .collect();
-            let input = ReleaseExplainInput {
-                profile: id,
-                title: "Alien".to_owned(),
-                year: Some(1979),
-                kind: None,
-                releases,
-                on_disk_name: None,
-                on_disk_bytes: None,
-            };
-            explain(&compiled, &input).unwrap()
-        };
-        let ranked = with([40, 400], [10, 12]);
-        assert_eq!(ranked[0].name, names[1], "{ranked:#?}");
-        assert_eq!(ranked[0].why, "best: 1080p Blu-ray, more seeders");
-        let ranked = with([400, 410], [10, 12]);
-        assert_eq!(ranked[0].name, names[0], "400 against 410 decides nothing");
-        assert_eq!(ranked[0].why, "best: 1080p Blu-ray, the smaller file");
-        let first = with([50, 50], [10, 10]);
+        let first = run_over("1080p", &names_given, None);
         assert!(first[0].why.ends_with("the lower Release id"), "{first:#?}");
-        let reversed = {
-            let mut ranked = with([50, 50], [10, 10]);
-            ranked.reverse();
-            rank(&mut ranked);
-            ranked
-        };
-        assert_eq!(
-            first[0].name, reversed[0].name,
-            "the order given does not matter"
-        );
+        let mut reversed = run_over("1080p", &names_given, None);
+        reversed.reverse();
+        rank(&mut reversed);
+        assert_eq!(first[0].name, reversed[0].name);
     }
 }

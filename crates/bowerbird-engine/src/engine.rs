@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, PartId, ProfileId, RootId, TitleId, WantId,
+    IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
@@ -24,19 +24,20 @@ use bowerbird_library::{
     PlacementScript, RootChoice, media_file, naming, root_storage,
 };
 use bowerbird_metadata::NoMatch;
-use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
+use bowerbird_rules::{CompiledProfile, Measured, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::warning::{self, NewWarning};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::{Mutex, Notify};
 
-use crate::decide::{self, Judged, Wanted};
+use crate::decide::{self, Held, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed;
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{
-    self, Job, JobRow, JobState, NewStepResult, Stage, StepDetail, StepOutcome, Transition,
+    self, Collect, Collected, Job, JobRow, JobState, NewStepResult, Stage, StepDetail, StepOutcome,
+    Transition,
 };
 use crate::match_attempt;
 use crate::placing;
@@ -400,6 +401,20 @@ impl Engine {
     /// Advances every running Job as far as it goes now. A failing Job is logged and
     /// left for the next tick; it never holds back the others.
     pub async fn tick(&self) -> Result<(), StoreError> {
+        self.tick_at(date::now_seconds()).await
+    }
+
+    /// [`Engine::tick`] at `now`, Unix seconds: when a collecting Job chooses is measured
+    /// against it.
+    pub async fn tick_at(&self, now: i64) -> Result<(), StoreError> {
+        if let Err(error) = self
+            .inner
+            .store
+            .call(|c| job::forget_stale_collected(c))
+            .await
+        {
+            tracing::error!(%error, "forgetting collected Releases");
+        }
         match self
             .inner
             .store
@@ -421,7 +436,7 @@ impl Engine {
         for mut job in running {
             loop {
                 let id = job.job.id.clone();
-                match self.advance(&job).await {
+                match self.advance(&job, now).await {
                     Ok(Advanced::Waiting) => break,
                     Ok(Advanced::Moved) => {}
                     Err(error) => {
@@ -916,7 +931,7 @@ impl Engine {
         Ok(())
     }
 
-    /// One search per comb spacing over what is missing or below its cutoff, oldest
+    /// One search per comb spacing over what is missing or wanting better, oldest
     /// searched first; faster while a gap is open.
     async fn comb(&self, now: i64) -> Result<(), StoreError> {
         let settings = &self.inner.indexer_settings;
@@ -935,7 +950,7 @@ impl Engine {
             .inner
             .store
             .call(move |c| {
-                let wanted = missing_or_below_cutoff(c, &profiles, shadow)?;
+                let wanted = missing_or_wanting_better(c, &profiles, shadow)?;
                 let parts: Vec<PartId> = wanted.iter().map(|w| w.part.id.clone()).collect();
                 let titles = kinds_and_parts(c, &wanted)?;
                 Ok((wanted, job::history(c, &parts)?, titles))
@@ -1121,7 +1136,7 @@ impl Engine {
         for part in &parts {
             match part.state {
                 PartState::Missing => missing.push(part.id.clone()),
-                PartState::Available => available.push(part.id.clone()),
+                PartState::Available => available.push(part.clone()),
                 _ => {}
             }
         }
@@ -1134,15 +1149,15 @@ impl Engine {
                 let Some(profile_id) = profile_id else {
                     return Ok(on_disk_by_part);
                 };
-                for part_id in available {
-                    let file = on_disk(connection, &part_id)?;
-                    on_disk_by_part.push((profile_id.clone(), file, part_id));
+                for part in available {
+                    let file = on_disk(connection, &part)?;
+                    on_disk_by_part.push((profile_id.clone(), file, part.id));
                 }
                 Ok(on_disk_by_part)
             })
             .await?;
         let mut groups = schedule::search_groups(title.kind, &parts, &missing);
-        for (below, part_id) in wanting_upgrade(&self.inner.plugins.profiles, on_disk)
+        for (below, part_id) in wanting_better(&self.inner.plugins.profiles, on_disk)
             .await
             .map_err(StoreError::from)?
         {
@@ -1166,7 +1181,7 @@ impl Engine {
         Ok(jobs)
     }
 
-    async fn advance(&self, running: &JobRow) -> Result<Advanced, StoreError> {
+    async fn advance(&self, running: &JobRow, now: i64) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
         let (title, parts) = self
@@ -1188,7 +1203,13 @@ impl Engine {
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
             (_, Stage::Search | Stage::Decide, _, _) => {
-                Some(self.search_and_decide(running, &title, &held, parts).await)
+                if running.choose_at.is_some_and(|at| at > now) {
+                    return Ok(Advanced::Waiting);
+                }
+                Some(
+                    self.search_and_decide(running, &title, &held, parts, now)
+                        .await,
+                )
             }
             (_, Stage::Fetch, Some(release), None) => self.fetch(job, &title, &held, release).await,
             (_, Stage::Fetch, release, Some(id)) => {
@@ -1244,82 +1265,66 @@ impl Engine {
     }
 
     /// Run again from the top after a restart: searching twice is harmless, and the step
-    /// results of a half-done run were never written.
+    /// results of a half-done run were never written. Once collecting, it searches no more:
+    /// at `choose_at` it chooses from what it collected.
     async fn search_and_decide(
         &self,
         running: &JobRow,
         title: &Title,
         held: &[Part],
         parts: Vec<Part>,
+        now: i64,
     ) -> Transition {
         let (job, offered, take) = (&running.job, &running.offered, running.take.clone());
         let plugins = &self.inner.plugins;
-        let mut query = search_query(title, held, &parts);
-        if take.is_some() {
-            // A named Release may be a season pack, which an episode's search can miss.
-            query.number = None;
-            query.absolute = None;
-        }
         let priorities = decide::priorities(plugins.indexers.as_ref());
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
-        let indexers = if offered.is_empty() {
-            plugins.indexers.indexers()
-        } else {
-            let mut from: Vec<String> = offered
-                .iter()
-                .map(|release| release.indexer_id.to_string())
-                .collect();
-            from.dedup();
-            let mut step = NewStepResult::new(
-                Stage::Search,
-                format!("feed {}", from.join(", ")),
-                StepOutcome::Ok,
-                format!("{} Releases from the Feed", offered.len()),
-            );
-            step.detail = Some(Box::new(StepDetail::Searched {
-                indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
-                releases: offered.len(),
-                feed: true,
-            }));
-            steps.push(step);
-            releases.extend(offered.iter().cloned());
-            BTreeMap::new()
-        };
-        for (id, indexer) in &indexers {
-            let step = format!("indexer {id}");
-            match indexer.search(&query).await {
-                Ok(found) => {
-                    let reason = format!("{} Releases", found.len());
-                    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
-                    step.detail = Some(Box::new(StepDetail::Searched {
-                        indexer_ids: vec![id.clone()],
-                        releases: found.len(),
-                        feed: false,
-                    }));
-                    steps.push(step);
-                    releases.extend(found);
-                }
-                Err(error) => {
-                    unsearched.push(id.clone());
-                    let mut step = NewStepResult::failed(Stage::Search, step, error);
-                    step.detail = Some(Box::new(StepDetail::Searched {
-                        indexer_ids: vec![id.clone()],
-                        releases: 0,
-                        feed: false,
-                    }));
-                    steps.push(step);
-                }
+        let choosing = running.choose_at.is_some();
+        let job_parts = job.part_ids.clone();
+        let collected = match self
+            .inner
+            .store
+            .call(move |c| job::collected(c, &job_parts))
+            .await
+        {
+            Ok(collected) => collected,
+            Err(error) => {
+                steps.push(NewStepResult::new(
+                    Stage::Search,
+                    "collected",
+                    StepOutcome::Failed,
+                    error.to_string(),
+                ));
+                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
-        }
-        if indexers.is_empty() && offered.is_empty() {
+        };
+        let first_seen: HashMap<ReleaseId, i64> = collected
+            .iter()
+            .map(|kept| (kept.release.id.clone(), kept.published_at))
+            .collect();
+        if choosing {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                "indexers",
-                StepOutcome::Failed,
-                "no Indexers configured",
+                "collected",
+                StepOutcome::Ok,
+                format!("{} collected", decide::releases_words(collected.len())),
             ));
+            releases.extend(collected.into_iter().map(|kept| kept.release));
+        } else {
+            self.gather(title, held, &parts, offered, take.as_deref(), &mut steps)
+                .await
+                .into_iter()
+                .for_each(|found| match found {
+                    Ok(release) => releases.push(release),
+                    Err(indexer_id) => unsearched.push(indexer_id),
+                });
+            for kept in collected {
+                if !releases.iter().any(|release| release.id == kept.release.id) {
+                    releases.push(kept.release);
+                }
+            }
         }
         let Some(profile_id) = &title.profile_id else {
             steps.push(NewStepResult::new(
@@ -1341,6 +1346,7 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        let choose_after = profile.choose_after_seconds();
         let shadowed = job.shadow;
         let read = self
             .inner
@@ -1350,7 +1356,7 @@ impl Engine {
                 move |c| decide_inputs(c, &parts, shadowed)
             })
             .await;
-        let (on_disk, sharing, refused, would_take) = match read {
+        let inputs = match read {
             Ok(read) => read,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1376,17 +1382,19 @@ impl Engine {
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
         let missed_job = job.id.clone();
         let all_parts = parts.clone();
-        // Tier expressions are CPU-bound up to their wall-time limit.
+        let by_hand = take.is_some();
+        // `except` is CPU-bound up to its wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
                 title: &decide_title,
                 job_parts: &job_parts,
                 parts: &parts,
-                on_disk: &on_disk,
-                sharing: &sharing,
-                refused: &refused,
-                would_take: &would_take,
-                by_hand: take.is_some(),
+                on_disk: &inputs.on_disk,
+                sharing: &inputs.sharing,
+                refused: &inputs.refused,
+                would_take: &inputs.would_take,
+                running: &inputs.running,
+                by_hand,
             };
             let (judged, best) = decide::decide(
                 parser,
@@ -1403,23 +1411,27 @@ impl Engine {
             let missed = best
                 .is_none()
                 .then(|| decide::missed(&judged, &missed_job, &job_parts, &profile, unsearched));
-            let chosen = best.map(|best| {
-                let tier = judged[best].tier.unwrap_or_default();
+            let chosen = best.and_then(|best| {
+                let fit = judged[best].fit?;
                 let (decided_by, acceptable) = decide::decided_by(&judged, best, &priorities);
-                StepDetail::Chosen {
+                Some(StepDetail::Chosen {
                     found,
                     distinct: decide::distinct(&judged),
                     acceptable,
-                    tier: tier + 1,
-                    tier_name: profile.tier_name(tier).to_owned(),
-                    tiers: profile.tier_count(),
+                    level: fit.level + 1,
+                    level_name: profile.level_name(fit.level),
+                    levels: profile.level_count(),
+                    on_target: fit.on_target,
                     decided_by,
-                }
+                })
             });
-            (judged, best, steps, chosen, missed)
+            let best_words = best
+                .and_then(|best| judged[best].fit)
+                .map(|fit| decide::fit_words(&profile, &fit));
+            (judged, best, steps, chosen, missed, best_words)
         })
         .await;
-        let (judged, best, judged_steps, chosen_detail, missed) = match decided {
+        let (judged, best, judged_steps, chosen_detail, missed, best_words) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1431,8 +1443,8 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        steps.extend(judged_steps);
         let (Some(best), Some(chosen_detail)) = (best, chosen_detail) else {
+            steps.extend(judged_steps);
             let Some(missed) = missed else {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             };
@@ -1447,19 +1459,80 @@ impl Engine {
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
         let chosen = &judged[best];
-        let (tier, distinct) = match &chosen_detail {
-            StepDetail::Chosen {
-                tier_name,
-                distinct,
-                ..
-            } => (tier_name.clone(), *distinct),
+        if !choosing && !by_hand {
+            let published = |judged: &Judged| {
+                (judged.release.published_at.as_deref())
+                    .and_then(date::seconds)
+                    .or_else(|| first_seen.get(&judged.release.id).copied())
+                    .unwrap_or(now)
+            };
+            let better: Vec<&Judged> = judged
+                .iter()
+                .filter(|judged| judged.outcome == StepOutcome::Accepted)
+                .collect();
+            let first = better.iter().map(|judged| published(judged)).min();
+            let choose_at = first.unwrap_or(now).saturating_add(choose_after);
+            if choose_at > now {
+                let collect = Collect {
+                    choose_at,
+                    releases: better
+                        .iter()
+                        .filter_map(|judged| {
+                            let fit = judged.fit?;
+                            Some(Collected {
+                                release: judged.release.clone(),
+                                published_at: published(judged),
+                                level: fit.level,
+                                on_target: fit.on_target,
+                                distance: fit.distance,
+                            })
+                        })
+                        .collect(),
+                };
+                let distinct = match &chosen_detail {
+                    StepDetail::Chosen { acceptable, .. } => *acceptable,
+                    _ => better.len(),
+                };
+                let level_name = best_words.unwrap_or_default();
+                let at = date::timestamp(choose_at);
+                let mut step = NewStepResult::new(
+                    Stage::Decide,
+                    "collect",
+                    StepOutcome::Ok,
+                    format!(
+                        "collecting: {} better so far, the best {level_name}; choosing at {at}",
+                        decide::releases_words(distinct)
+                    ),
+                );
+                step.release_name = Some(chosen.release.name.clone());
+                step.detail = Some(Box::new(StepDetail::Collecting {
+                    choose_at: at,
+                    releases: distinct,
+                    best: chosen.release.name.clone(),
+                    level_name,
+                }));
+                steps.push(step);
+                return Transition {
+                    collect: Some(collect),
+                    ..ended(
+                        Stage::Decide,
+                        JobState::Running,
+                        PartState::Searching,
+                        steps,
+                    )
+                };
+            }
+        }
+        steps.extend(judged_steps);
+        let (level, distinct) = match &chosen_detail {
+            StepDetail::Chosen { distinct, .. } => (best_words.unwrap_or_default(), *distinct),
             _ => (String::new(), 0),
         };
         let mut choose = NewStepResult::new(
             Stage::Decide,
             "choose",
             StepOutcome::Ok,
-            format!("best of {}: {tier}", decide::releases_words(distinct)),
+            format!("best of {}: {level}", decide::releases_words(distinct)),
         );
         choose.release_name = Some(chosen.release.name.clone());
         choose.detail = Some(Box::new(chosen_detail));
@@ -1474,7 +1547,7 @@ impl Engine {
                     job_id: job.id.clone(),
                     part_ids: chosen.held.clone(),
                     release_name: chosen.release.name.clone(),
-                    tier,
+                    level,
                     quality: chosen.quality,
                     // The store stamps it.
                     decided_at: String::new(),
@@ -1508,7 +1581,87 @@ impl Engine {
             refused: None,
             needs_help: Vec::new(),
             would_take: None,
+            collect: None,
         }
+    }
+
+    /// The Releases a Feed offered, or each Indexer's search: `Err` names an Indexer that
+    /// could not be searched. Records a Search step for each.
+    async fn gather(
+        &self,
+        title: &Title,
+        held: &[Part],
+        parts: &[Part],
+        offered: &[Release],
+        take: Option<&str>,
+        steps: &mut Vec<NewStepResult>,
+    ) -> Vec<Result<Release, IndexerId>> {
+        let plugins = &self.inner.plugins;
+        let mut query = search_query(title, held, parts);
+        if take.is_some() {
+            // A named Release may be a season pack, which an episode's search can miss.
+            query.number = None;
+            query.absolute = None;
+        }
+        let mut found = Vec::new();
+        let indexers = if offered.is_empty() {
+            plugins.indexers.indexers()
+        } else {
+            let mut from: Vec<String> = offered
+                .iter()
+                .map(|release| release.indexer_id.to_string())
+                .collect();
+            from.dedup();
+            let mut step = NewStepResult::new(
+                Stage::Search,
+                format!("feed {}", from.join(", ")),
+                StepOutcome::Ok,
+                format!("{} Releases from the Feed", offered.len()),
+            );
+            step.detail = Some(Box::new(StepDetail::Searched {
+                indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
+                releases: offered.len(),
+                feed: true,
+            }));
+            steps.push(step);
+            found.extend(offered.iter().cloned().map(Ok));
+            BTreeMap::new()
+        };
+        for (id, indexer) in &indexers {
+            let step = format!("indexer {id}");
+            match indexer.search(&query).await {
+                Ok(releases) => {
+                    let reason = format!("{} Releases", releases.len());
+                    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
+                    step.detail = Some(Box::new(StepDetail::Searched {
+                        indexer_ids: vec![id.clone()],
+                        releases: releases.len(),
+                        feed: false,
+                    }));
+                    steps.push(step);
+                    found.extend(releases.into_iter().map(Ok));
+                }
+                Err(error) => {
+                    found.push(Err(id.clone()));
+                    let mut step = NewStepResult::failed(Stage::Search, step, error);
+                    step.detail = Some(Box::new(StepDetail::Searched {
+                        indexer_ids: vec![id.clone()],
+                        releases: 0,
+                        feed: false,
+                    }));
+                    steps.push(step);
+                }
+            }
+        }
+        if indexers.is_empty() && offered.is_empty() {
+            steps.push(NewStepResult::new(
+                Stage::Search,
+                "indexers",
+                StepOutcome::Failed,
+                "no Indexers configured",
+            ));
+        }
+        found
     }
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
@@ -1651,6 +1804,7 @@ impl Engine {
                     refused: None,
                     needs_help: Vec::new(),
                     would_take: None,
+                    collect: None,
                 })
             }
             Err(error) if error.kind == ErrorKind::Unavailable => {
@@ -2377,6 +2531,13 @@ impl Engine {
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
         let parser = bowerbird_parser::for_kind(title.kind);
+        let running_id = title.id.clone();
+        let running = self
+            .inner
+            .store
+            .call(move |c| want::running_minutes(c, &running_id))
+            .await
+            .unwrap_or_default();
         let mut verified = Vec::with_capacity(videos.len());
         for (path, parts) in videos {
             let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
@@ -2394,26 +2555,35 @@ impl Engine {
                 Some(name) => parser.parse(name),
                 None => parser.parse(&path.file_name().unwrap_or_default().to_string_lossy()),
             };
-            // Per Part, as Decide judged it, so a Tier on size still holds.
+            // Per Part, as Decide judged it.
             let parts_in_file = parts.len().max(1) as u64;
-            let size = files
+            let bytes = files
                 .iter()
                 .find(|file| file.path == path)
-                .map(|file| file.bytes / parts_in_file);
-            let claimed = parsed.quality.with_size(size);
+                .map(|file| file.bytes);
+            let claimed = parsed
+                .quality
+                .with_size(bytes.map(|bytes| bytes / parts_in_file));
+            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+            let measured = Measured {
+                bytes,
+                running: decide::running_of(title.kind, &running, &part_ids),
+            };
             let mut unchecked_why = None;
             let checked = match plugins.container_reader.read(&path).await {
-                Ok(Some(container)) => verify::verify(title.kind, &container, claimed, profile)
-                    .map(|v| {
-                        parsed.quality = v.quality;
-                        v.reason
-                    })
-                    .map_err(|reason| (RefusalCause::Verify, reason)),
+                Ok(Some(container)) => {
+                    verify::verify(title.kind, &container, claimed, measured, profile)
+                        .map(|v| {
+                            parsed.quality = v.quality;
+                            v.reason
+                        })
+                        .map_err(|reason| (RefusalCause::Verify, reason))
+                }
                 Ok(None) => {
                     let why = unchecked(&path).unwrap_or(Unchecked::Container);
                     unchecked_why = Some(why);
                     if self.inner.settings.place_unchecked {
-                        verify::size_only(why, claimed, profile)
+                        verify::size_only(why, claimed, measured, profile)
                             .map_err(|reason| (RefusalCause::Verify, reason))
                     } else {
                         let reason = format!(
@@ -3243,14 +3413,15 @@ fn job_starts(
 }
 
 /// What Decide reads besides the Releases: each `available` Part's file, the Parts a
-/// multi-episode file shares, the Refusals of every Part, and for a shadowed Job what
-/// earlier shadowed Jobs chose.
-type DecideInputs = (
-    HashMap<PartId, Quality>,
-    HashMap<PartId, Vec<PartId>>,
-    HashMap<PartId, Vec<Refused>>,
-    HashMap<PartId, Quality>,
-);
+/// multi-episode file shares, the Refusals of every Part, for a shadowed Job what earlier
+/// shadowed Jobs chose, and each Part's running time.
+pub(crate) struct DecideInputs {
+    pub on_disk: HashMap<PartId, Held>,
+    pub sharing: HashMap<PartId, Vec<PartId>>,
+    pub refused: HashMap<PartId, Vec<Refused>>,
+    pub would_take: HashMap<PartId, Held>,
+    pub running: HashMap<PartId, u32>,
+}
 
 pub(crate) fn decide_inputs(
     connection: &rusqlite::Connection,
@@ -3259,6 +3430,17 @@ pub(crate) fn decide_inputs(
 ) -> Result<DecideInputs, StoreError> {
     let every_part: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
     let refused = refusal::refused(connection, &every_part)?;
+    let Some(first) = parts.first() else {
+        return Ok(DecideInputs {
+            on_disk: HashMap::new(),
+            sharing: HashMap::new(),
+            refused,
+            would_take: HashMap::new(),
+            running: HashMap::new(),
+        });
+    };
+    let kind = want::title(connection, &first.title_id)?.kind;
+    let running = want::running_minutes(connection, &first.title_id)?;
     let mut files = HashMap::new();
     let mut sharing = HashMap::new();
     let available = parts
@@ -3269,18 +3451,72 @@ pub(crate) fn decide_inputs(
             continue;
         };
         let others = media_file::sharing(connection, &file)?;
-        files.insert(part.id.clone(), quality_on_disk(&file, others.len()));
+        files.insert(
+            part.id.clone(),
+            held_file(&file, &part.id, &others, kind, &running),
+        );
         if !others.is_empty() {
             sharing.insert(part.id.clone(), others);
         }
     }
-    let would_take = match parts.first() {
-        Some(part) if shadowed => {
-            want::would_take_quality(connection, Some(&part.title_id), false)?
-        }
-        _ => HashMap::new(),
+    let would_take = if shadowed {
+        let chosen = want::would_take_quality(connection, Some(&first.title_id), false)?;
+        chosen
+            .into_iter()
+            .map(|(part_id, quality)| {
+                let held = held_choice(quality, &part_id, kind, &running);
+                (part_id, held)
+            })
+            .collect()
+    } else {
+        HashMap::new()
     };
-    Ok((files, sharing, refused, would_take))
+    Ok(DecideInputs {
+        on_disk: files,
+        sharing,
+        refused,
+        would_take,
+        running,
+    })
+}
+
+/// A file measured as a Release is: its bytes over the running time of every Part it holds,
+/// its Quality's size per Part.
+fn held_file(
+    file: &media_file::MediaFile,
+    part_id: &PartId,
+    others: &[PartId],
+    kind: Kind,
+    running: &HashMap<PartId, u32>,
+) -> Held {
+    let parts: Vec<PartId> = std::iter::once(part_id.clone())
+        .chain(others.iter().cloned())
+        .collect();
+    let count = u64::try_from(parts.len()).unwrap_or(u64::MAX);
+    Held {
+        quality: file.quality.with_size(Some(file.bytes / count)),
+        measured: Measured {
+            bytes: Some(file.bytes),
+            running: decide::running_of(kind, running, &parts),
+        },
+    }
+}
+
+/// What a shadowed Job chose, standing for the Part's file: its size per Part over the
+/// Part's running time.
+fn held_choice(
+    quality: Quality,
+    part_id: &PartId,
+    kind: Kind,
+    running: &HashMap<PartId, u32>,
+) -> Held {
+    Held {
+        quality,
+        measured: Measured {
+            bytes: quality.size,
+            running: decide::running_of(kind, running, std::slice::from_ref(part_id)),
+        },
+    }
 }
 
 /// Each Title's Kind and Parts, for grouping a season into one search.
@@ -3301,10 +3537,10 @@ fn kinds_and_parts(
 
 /// Every missing Part, and every available Part whose Profile still wants better: what
 /// the comb and the Feed work over. With `shadow` on, what a shadowed Job chose stands for
-/// a shadowed Part's file, so the Part stays only while that choice is below the cutoff.
-/// Runs Tier expressions, so only on the store's thread, never the async runtime; each
-/// Profile compiles once.
-pub(crate) fn missing_or_below_cutoff(
+/// a shadowed Part's file, so the Part stays only while something better is wanted. Runs
+/// `except`, so only on the store's thread, never the async runtime; each Profile compiles
+/// once.
+pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     shadow: bool,
@@ -3321,12 +3557,17 @@ pub(crate) fn missing_or_below_cutoff(
         .chain(want::available(connection)?)
     {
         let file = match would_take.get(&part.part.id) {
-            Some(chosen) => Some(*chosen),
+            Some(chosen) => {
+                let title = &part.part.title_id;
+                let kind = want::title(connection, title)?.kind;
+                let running = want::running_minutes(connection, title)?;
+                Some(held_choice(*chosen, &part.part.id, kind, &running))
+            }
             None if part.part.state == PartState::Missing => {
                 wanted.push(part);
                 continue;
             }
-            None => on_disk(connection, &part.part.id)?,
+            None => on_disk(connection, &part.part)?,
         };
         let profile = compiled
             .entry(part.profile_id.clone())
@@ -3334,7 +3575,7 @@ pub(crate) fn missing_or_below_cutoff(
         // A missing Part whose Profile does not compile stays wanted: its shadowed choice
         // cannot be weighed, and dropping it would hide the Part until shadow mode ends.
         let below = match (profile.as_ref(), file) {
-            (Some(profile), Some(file)) => profile.wants_upgrade(&file),
+            (Some(profile), Some(file)) => profile.wants_better(&file.quality, file.measured),
             (None, _) => part.part.state == PartState::Missing,
             (Some(_), None) => false,
         };
@@ -3346,11 +3587,11 @@ pub(crate) fn missing_or_below_cutoff(
 }
 
 /// Whether each Part's Profile still wants better than its file. A Profile that is gone or
-/// broken only stops upgrades. Off the runtime: Tier expressions are CPU-bound up to their
-/// wall-time limit, and each Profile compiles once.
-async fn wanting_upgrade<T: Send + 'static>(
+/// broken only stops replacing. Off the runtime: `except` is CPU-bound up to its wall-time
+/// limit, and each Profile compiles once.
+async fn wanting_better<T: Send + 'static>(
     profiles: &Profiles,
-    parts: Vec<(ProfileId, Option<Quality>, T)>,
+    parts: Vec<(ProfileId, Option<Held>, T)>,
 ) -> Result<Vec<(bool, T)>, tokio::task::JoinError> {
     let profiles = profiles.clone();
     tokio::task::spawn_blocking(move || {
@@ -3361,10 +3602,9 @@ async fn wanting_upgrade<T: Send + 'static>(
                 let profile = compiled
                     .entry(profile_id)
                     .or_insert_with_key(|id| profiles.compiled(id).ok());
-                let below = profile
-                    .as_ref()
-                    .zip(file)
-                    .is_some_and(|(profile, file)| profile.wants_upgrade(&file));
+                let below = profile.as_ref().zip(file).is_some_and(|(profile, file)| {
+                    profile.wants_better(&file.quality, file.measured)
+                });
                 (below, part)
             })
             .collect()
@@ -3372,22 +3612,15 @@ async fn wanting_upgrade<T: Send + 'static>(
     .await
 }
 
-/// The Quality of the Part's newest live media file, as an upgrade is measured against it.
-fn on_disk(
-    connection: &rusqlite::Connection,
-    part_id: &bowerbird_core::id::PartId,
-) -> Result<Option<Quality>, StoreError> {
-    let Some(file) = media_file::on_disk(connection, part_id)? else {
+/// The Part's newest live media file, as a Release is measured against it.
+fn on_disk(connection: &rusqlite::Connection, part: &Part) -> Result<Option<Held>, StoreError> {
+    let Some(file) = media_file::on_disk(connection, &part.id)? else {
         return Ok(None);
     };
-    let others = media_file::sharing(connection, &file)?.len();
-    Ok(Some(quality_on_disk(&file, others)))
-}
-
-/// Its size per Part, as a Release's is: a multi-episode file over the Parts it holds.
-fn quality_on_disk(file: &media_file::MediaFile, others: usize) -> Quality {
-    let parts = u64::try_from(others).unwrap_or(u64::MAX).saturating_add(1);
-    file.quality.with_size(Some(file.bytes / parts))
+    let others = media_file::sharing(connection, &file)?;
+    let kind = want::title(connection, &part.title_id)?.kind;
+    let running = want::running_minutes(connection, &part.title_id)?;
+    Ok(Some(held_file(&file, &part.id, &others, kind, &running)))
 }
 
 /// Why a running Job stops at this Step boundary, if it does: it goes on while any Part
@@ -3408,8 +3641,13 @@ fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
     step.release_name = Some(judged.release.name.clone());
     step.detail = Some(Box::new(StepDetail::Judged {
         indexer_id: judged.release.indexer_id.clone(),
-        tier: judged.tier.map(|tier| tier + 1),
-        tier_name: judged.tier.map(|tier| profile.tier_name(tier).to_owned()),
+        level: judged.fit.map(|fit| fit.level + 1),
+        level_name: judged.fit.map(|fit| profile.level_name(fit.level)),
+        on_target: judged.fit.is_some_and(|fit| fit.on_target),
+        per_hour: judged
+            .measured
+            .bytes_per_hour()
+            .map(bowerbird_core::words::per_hour),
         parts: judged.held.len(),
         revision: judged.revision,
         seeders: judged.release.seeders,
@@ -3444,6 +3682,7 @@ fn ended(
         refused: None,
         needs_help: Vec::new(),
         would_take: None,
+        collect: None,
     }
 }
 

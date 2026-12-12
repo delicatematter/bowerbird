@@ -61,24 +61,20 @@ fn placement(root: &str, path: PathBuf) -> PlacementScript {
     PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
 }
 
-/// `hd`: web-dl only, so a cam is rejected. `up`: 720p, then 1080p web, then 1080p Blu-ray.
+/// `hd`: anything but a cam, never replaced. `up`: 1080p aiming at 4 GB an hour, then 720p.
+/// Both choose at once, so a search takes what it finds.
 fn profiles() -> Profiles {
     let hd: Profile = serde_json::from_value(serde_json::json!({
-        "tiers": [{ "name": "web", "matches": r#"quality.source == "web_dl""# }],
+        "levels": [{ "resolution": "any" }],
+        "choose_after_hours": 0,
     }))
     .unwrap();
     let up: Profile = serde_json::from_value(serde_json::json!({
-        "tiers": [
-            {
-                "name": "1080p Blu-ray",
-                "matches": r#"quality.resolution == "1080p" && quality.source == "blu_ray""#,
-            },
-            {
-                "name": "1080p web",
-                "matches": r#"quality.resolution == "1080p" && quality.source == "web_dl""#,
-            },
-            { "name": "720p", "matches": r#"quality.resolution == "720p""# },
+        "levels": [
+            { "resolution": "1080p", "target_gb_per_hour": 4 },
+            { "resolution": "720p" },
         ],
+        "choose_after_hours": 0,
     }))
     .unwrap();
     let (_, config) = watch::channel(Arc::new(BTreeMap::from([
@@ -106,6 +102,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
             ..ExternalIds::default()
         },
         parts: vec![PartMetadata {
+            running_minutes: None,
             release_dates: ReleaseDates {
                 digital: Some("2000-01-01".into()),
                 ..ReleaseDates::default()
@@ -127,7 +124,14 @@ fn no_indexers() -> Arc<dyn Indexers> {
     Arc::new(BTreeMap::new)
 }
 
+const GB: u64 = 1_000_000_000;
+
+/// Of a byte, which only a Level with no size range takes.
 fn release(name: &str) -> Release {
+    sized(name, 1)
+}
+
+fn sized(name: &str, bytes: u64) -> Release {
     Release {
         id: ReleaseId::of(&IndexerId::new("fake"), name),
         indexer_id: IndexerId::new("fake"),
@@ -136,7 +140,7 @@ fn release(name: &str) -> Release {
             "magnet:?xt=urn:btih:secret",
             &bowerbird_core::Access::default(),
         ),
-        bytes: Some(1),
+        bytes: Some(bytes),
         seeders: Some(5),
         peers: None,
         published_at: None,
@@ -346,6 +350,10 @@ impl Harness {
 }
 
 fn movie() -> Vec<DownloadFile> {
+    movie_of(6 * GB)
+}
+
+fn movie_of(bytes: u64) -> Vec<DownloadFile> {
     vec![
         DownloadFile {
             path: PathBuf::from("/downloads/Dune/sample.mkv"),
@@ -353,7 +361,7 @@ fn movie() -> Vec<DownloadFile> {
         },
         DownloadFile {
             path: PathBuf::from("/downloads/Dune/dune.mkv"),
-            bytes: 1000,
+            bytes,
         },
     ]
 }
@@ -424,7 +432,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
-        rejected.reason.starts_with("in no Tier of hd: CAM"),
+        rejected.reason.starts_with("meets no level of hd: CAM"),
         "{}",
         rejected.reason
     );
@@ -762,10 +770,10 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
 }
 
-/// Issue #80: with a 720p file on disk and a Profile whose top Tier is 1080p Blu-ray, a
-/// 1080p web release is taken, a later 1080p Blu-ray is taken, and nothing after that is.
+/// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
+/// one on target, and nothing after that is: an on-target file is never replaced.
 #[tokio::test]
-async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
+async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
     let title_id = h.title_of(want_id.clone()).await;
@@ -837,13 +845,13 @@ async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
     };
 
     let rounds = [
-        ("Dune.2021.1080p.WEB-DL-GROUP", "WEBDL-1080p"),
-        ("Dune.2021.1080p.BluRay-GROUP", "Bluray-1080p"),
+        ("Dune.2021.1080p.WEB-DL-GROUP", "WEBDL-1080p", 6 * GB),
+        ("Dune.2021.1080p.BluRay-GROUP", "Bluray-1080p", 8 * GB),
     ];
-    for (round, (name, quality)) in rounds.iter().enumerate() {
+    for (round, (name, quality, bytes)) in rounds.iter().enumerate() {
         *offered.lock().unwrap() = vec![
             release("Dune.2021.720p.BluRay-GROUP"),
-            release(name),
+            sized(name, *bytes),
             release("Dune.2021.2160p.BluRay-GROUP"),
         ];
         let jobs = engine.search_title(title_id.clone()).await.unwrap();
@@ -855,7 +863,7 @@ async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
         assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
         h.client.complete(
             &ClientDownloadId::new(format!("fake-{}", round + 1)),
-            movie(),
+            movie_of(*bytes),
         );
         engine.tick().await.unwrap();
         let (job, steps) = h.job(&jobs[0]).await;
@@ -864,21 +872,31 @@ async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
             live().await.unwrap(),
             [format!("Dune (2021)/Dune (2021) [{quality}].mkv")]
         );
+        // The fake placer reports no size; a real one, the file's.
+        let bytes = i64::try_from(*bytes).unwrap();
+        h.store
+            .call(move |c| {
+                c.execute("UPDATE media_file SET bytes = ?1", [bytes])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
     assert!(
         !library.join(old_path).exists(),
         "the 720p file is still in the Library"
     );
 
-    *offered.lock().unwrap() = vec![release("Dune.2021.1080p.BluRay.REMUX-GROUP")];
+    *offered.lock().unwrap() = vec![sized("Dune.2021.1080p.BluRay.REMUX-GROUP", 8 * GB)];
     assert!(
         engine.search_title(title_id).await.unwrap().is_empty(),
-        "searched past the top Tier"
+        "searched past a file on target"
     );
 }
 
 fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
     let episode = |number| PartMetadata {
+        running_minutes: None,
         season: Some(1),
         number: Some(number),
         name: None,
@@ -1171,7 +1189,7 @@ async fn a_live_want_is_placed_while_the_rest_stay_shadowed() {
         panic!("{:?}", want.would_take);
     };
     assert_eq!(would_take.release_name, "Dune.1984.1080p.WEB-DL-OLD");
-    assert_eq!(would_take.tier, "web");
+    assert_eq!(would_take.level, "level 1, any");
     assert_eq!(would_take.job_id, shadowed_jobs[0].id);
     assert!(!would_take.decided_at.is_empty());
 }
@@ -1578,7 +1596,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             h.store.clone(),
             h.bus.clone(),
             Plugins {
-                indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL-GROUP")]),
+                indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
                 profiles: profiles(),
                 download_client: Some(h.client.clone()),
                 processors: Vec::new(),

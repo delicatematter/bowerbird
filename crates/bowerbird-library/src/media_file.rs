@@ -441,7 +441,7 @@ pub struct NewMediaFile {
     pub quality: Quality,
     pub revision: Revision,
     /// The container is one Bowerbird does not read. A placed one had only its size held
-    /// to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+    /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
 }
 
@@ -456,7 +456,7 @@ pub struct MediaFile {
     pub quality: Quality,
     pub revision: Revision,
     /// The container is one Bowerbird does not read. A placed one had only its size held
-    /// to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+    /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
 }
 

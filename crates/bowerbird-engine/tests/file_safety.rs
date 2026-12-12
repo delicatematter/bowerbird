@@ -124,10 +124,8 @@ fn lib_with(
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
     let up: Profile = serde_json::from_value(serde_json::json!({
-        "tiers": [
-            { "name": "1080p", "matches": r#"quality.resolution == "1080p""# },
-            { "name": "720p", "matches": r#"quality.resolution == "720p""# },
-        ],
+        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+        "choose_after_hours": 0,
     }))
     .unwrap();
     let (_, profiles) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("up"), up)])));

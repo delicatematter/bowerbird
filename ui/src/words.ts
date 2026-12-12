@@ -337,12 +337,26 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
 
 /**
  * A Profile in a sentence: the first of its `description`, which says what it takes and when it
- * stops upgrading; without one, its Tiers by name, best first.
+ * stops replacing; without one, its levels' resolutions, best first.
  */
 export function profileWords(profile: ProfileSummary): string {
   const first = profile.description?.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? profile.description;
   if (first) return first;
-  return profile.tiers.map((tier) => tier.name).join(", then ");
+  return profile.levels.map((level) => level.resolution).join(", then ");
+}
+
+/** "10 – 30 GB", "from 10 GB", "up to 30 GB", or "any size". */
+export function gbRange(min: number | null, max: number | null, unit: string): string {
+  if (min != null && max != null) return `${min} – ${max}${unit}`;
+  if (min != null) return `from ${min}${unit}`;
+  if (max != null) return `up to ${max}${unit}`;
+  return "any size";
+}
+
+/** "30 minutes", "1 hour", "6 hours". */
+export function hoursWords(hours: number): string {
+  if (hours < 1) return `${Math.round(hours * 60)} minutes`;
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
 /** "Its files are in media (/srv/media)", or "Goes to media (/srv/media), the default: …". */
@@ -501,12 +515,12 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
-/** Why Releases were ruled out, said of a group: "3 Releases: in no Tier of the Profile". */
+/** Why Releases were ruled out, said of a group: "3 Releases: meeting no level of the Profile". */
 export const RULED_OUT_WORDS: Record<RuledOut, string> = {
   parts: "for other episodes",
   refused: "given up on before",
   rules: "turned down by a Rule",
-  no_tier: "in no Tier of the Profile",
+  no_level: "meeting no level of the Profile",
   not_upgrade: "no better than the file already there",
   rule_failed: "could not be judged",
   one_missing: "for a season with one episode missing",
@@ -522,15 +536,17 @@ export const RULE_WORDS: Record<string, string> = {
 
 /**
  * What set the chosen Release above the next best acceptable one, read after "won on": only the
- * rung that decided, so a pick by Tier says nothing about seeders.
+ * rung that decided, so a pick by level says nothing about seeders.
  */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
   parts: "holding more of the wanted episodes",
-  tier: "its Tier",
+  level: "its level",
+  on_target: "being on target",
+  distance: "being closer to the target",
+  size: "being the larger, as close to the target",
   revision: "being a PROPER or REPACK",
   seeders: "seeders",
   indexer: "its indexer's priority",
-  size: "being the smaller file",
   tie: "release id alone: nothing else set them apart",
 };
 
@@ -549,14 +565,14 @@ export const releasesWords = (n: number) => `${n} ${n === 1 ? "Release" : "Relea
 
 /** Why one group of Releases was ruled out: its Rule's words when a Rule turned it down. */
 export function causeWords(cause: { ruled_out: RuledOut; rule: string | null }, profileId: string): string {
-  if (cause.ruled_out === "no_tier") return `in no Tier of ${profileId}`;
+  if (cause.ruled_out === "no_level") return `meeting no level of ${profileId}`;
   if (cause.ruled_out === "rules") return (cause.rule && RULE_WORDS[cause.rule]) || RULED_OUT_WORDS.rules;
   return RULED_OUT_WORDS[cause.ruled_out];
 }
 
 /**
- * What the last look found, when it took nothing: "5 Releases, none in a Tier of 4k-bluray; the
- * best was Blu-ray 2160p remux, HEVC, 65.8 GB".
+ * What the last look found, when it took nothing: "5 Releases, none meeting a level of 4k-bluray;
+ * the best was Blu-ray 2160p remux, HEVC, 65.8 GB, 32.9 GB/h, over this Profile's 2160p max…".
  */
 export function missedWords(missed: Missed): string {
   const { releases, causes, best, profile_id } = missed;
@@ -571,15 +587,15 @@ export function missedWords(missed: Missed): string {
   else if (causes.length === 1 && causes[0]) {
     const only = causes[0];
     words =
-      only.ruled_out === "no_tier"
-        ? `${releasesWords(releases)}, none in a Tier of ${profile_id}`
+      only.ruled_out === "no_level"
+        ? `${releasesWords(releases)}, none meeting a level of ${profile_id}`
         : `${releasesWords(releases)}, ${releases === 1 ? "" : "all "}${causeWords(only, profile_id)}`;
   } else {
     const groups = causes.map((cause) => `${cause.releases} ${causeWords(cause, profile_id)}`);
     words = `${releasesWords(releases)}, none taken: ${groups.join(", ")}`;
   }
   if (best) words += `; the best was ${qualityLabel(best.quality)}`;
-  if (best?.lacked?.words) words += `, ${best.lacked.words}`;
+  if (best?.lacked) words += `, ${best.lacked}`;
   if (missed.unsearched.length > 0) words += `; could not search ${listWords(missed.unsearched)}`;
   return words;
 }

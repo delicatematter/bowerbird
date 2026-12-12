@@ -38,6 +38,9 @@ CREATE TABLE part (
     air TEXT,
     -- An episode's name from the metadata source.
     name TEXT,
+    -- The metadata source's running time in minutes: what a Level's sizes per hour are
+    -- measured against.
+    running_minutes INTEGER,
     -- The latest DownloadProgress (JSON) of the Download holding the Part, while it is
     -- `downloading`.
     download TEXT,

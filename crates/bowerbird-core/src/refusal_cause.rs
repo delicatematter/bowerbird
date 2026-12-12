@@ -15,7 +15,7 @@ text_enum! {
         Short = "short",
         /// A Processor refused it: encrypted, damaged.
         Processor = "processor",
-        /// Verify refused a file: unreadable, a sample, in no Tier of the Profile.
+        /// Verify refused a file: unreadable, a sample, meeting no Level of the Profile.
         Verify = "verify",
         /// No video in it matched the Part.
         NoVideo = "no_video",

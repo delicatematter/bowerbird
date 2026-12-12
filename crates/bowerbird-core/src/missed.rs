@@ -14,8 +14,9 @@ text_enum! {
         Refused = "refused",
         /// A Rule rejected it; `rules` says which.
         Rules = "rules",
-        /// It matches no Tier of the Profile.
-        NoTier = "no_tier",
+        /// It meets no Level of the Profile, is a cam or the like, or the Profile's `except`
+        /// refuses it.
+        NoLevel = "no_level",
         /// It would not be better than a file already there.
         NotUpgrade = "not_upgrade",
         /// A Rule failed rather than decide.
@@ -53,8 +54,8 @@ pub struct MissCause {
     pub releases: usize,
 }
 
-/// The Release that came closest: the right film, in the best Tier, else of the highest
-/// resolution, then the largest.
+/// The Release that came closest: the right film, meeting the best Level, else of the
+/// highest resolution, then the largest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct BestMissed {
     pub release_name: String,
@@ -65,19 +66,8 @@ pub struct BestMissed {
     pub rule: Option<String>,
     /// In words, as its `rule chain` step says it.
     pub reason: String,
-    /// When it fell in no Tier: what the nearest Tier wanted that it lacked.
+    /// When it met no Level, why, read after its Quality, with the numbers for the Title in
+    /// hand: `32.9 GB/h, over this Profile's 2160p max of 30 GB/h (60 GB for 2 h)`.
     #[serde(default)]
-    pub lacked: Option<Lacked>,
-}
-
-/// The first false part of the nearest Tier's expression for a Release in no Tier: the
-/// Tier whose expression had the fewest false parts, the better Tier on a tie.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Lacked {
-    pub tier: String,
-    /// As written in the Profile, e.g. `quality.size < 55GB`.
-    pub false_part: String,
-    /// For people, read after the Release's Quality: `over this Profile's 55 GB`. Absent
-    /// when the part has no wording; the UI then shows `false_part`.
-    pub words: Option<String>,
+    pub lacked: Option<String>,
 }

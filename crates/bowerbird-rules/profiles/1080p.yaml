@@ -1,15 +1,4 @@
-# A remux is a Blu-ray, as near-identical to watch.
-description: Takes a 1080p Blu-ray first, then 1080p web or TV, and 720p until a 1080p release is out. Upgrades until it has a 1080p Blu-ray.
-tiers:
-  - name: 1080p Blu-ray
-    matches: quality.resolution == "1080p" && quality.source == "blu_ray"
-  - name: 1080p web
-    matches: quality.resolution == "1080p" && quality.source in ["web_dl", "web_rip"]
-  - name: 1080p TV
-    matches: quality.resolution == "1080p" && quality.source == "tv"
-  - name: 720p Blu-ray
-    matches: quality.resolution == "720p" && quality.source == "blu_ray"
-  - name: 720p web
-    matches: quality.resolution == "720p" && quality.source in ["web_dl", "web_rip"]
-  - name: 720p TV
-    matches: quality.resolution == "720p" && quality.source == "tv"
+description: Takes 1080p near 5 GB/h, and 720p near 2 GB/h until 1080p is out. A 1080p release replaces a 720p file.
+levels:
+  - {resolution: 1080p, min_gb_per_hour: 2.5, max_gb_per_hour: 10, target_gb_per_hour: 5}
+  - {resolution: 720p, min_gb_per_hour: 0.7, max_gb_per_hour: 8, target_gb_per_hour: 2}

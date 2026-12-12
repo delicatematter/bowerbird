@@ -175,7 +175,7 @@ async fn a_search_for_two_missing_takes_the_pack() {
 }
 
 #[tokio::test]
-async fn a_pack_with_nothing_missing_is_not_taken_at_the_same_tier() {
+async fn a_pack_with_nothing_missing_is_not_taken_at_the_same_level() {
     Script {
         episodes: 3,
         unaired: &[],
@@ -232,7 +232,7 @@ async fn episodes_out_of_order_and_repeated_are_taken_once() {
 }
 
 #[tokio::test]
-async fn of_two_packs_the_better_tier_wins() {
+async fn of_two_packs_the_better_level_wins() {
     // In one poll: ranked together.
     Script {
         episodes: 3,
@@ -257,7 +257,7 @@ async fn of_two_packs_the_better_tier_wins() {
     }
     .run()
     .await;
-    // 720p is below the top Tier, so the 1080p pack upgrades all three.
+    // 720p is the lower Level, so the 1080p pack upgrades all three.
     Script {
         episodes: 3,
         unaired: &[],
@@ -272,7 +272,7 @@ async fn of_two_packs_the_better_tier_wins() {
 }
 
 #[tokio::test]
-async fn a_pack_of_a_lower_tier_beats_singles_of_a_higher() {
+async fn a_pack_of_a_lower_level_beats_singles_of_a_higher() {
     Script {
         episodes: 3,
         unaired: &[],
@@ -553,6 +553,7 @@ impl Script {
         };
         let mut parts: Vec<PartMetadata> = (1..=self.episodes)
             .map(|number| PartMetadata {
+                running_minutes: None,
                 season: Some(10),
                 number: Some(number),
                 name: None,
@@ -563,6 +564,7 @@ impl Script {
             parts.insert(
                 0,
                 PartMetadata {
+                    running_minutes: None,
                     season: Some(0),
                     number: Some(1),
                     name: None,
@@ -661,13 +663,11 @@ fn engine(
 ) -> Engine {
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
+    // Chosen at once, so each tick here is one decision.
     let hd: Profile = serde_json::from_value(json!({
-        "tiers": [
-            { "name": "1080p web",
-              "matches": r#"quality.resolution == "1080p" && quality.source == "web_dl""# },
-            { "name": "720p web",
-              "matches": r#"quality.resolution == "720p" && quality.source == "web_dl""# },
-        ],
+        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+        "except": r#"quality.source != "web_dl""#,
+        "choose_after_hours": 0,
     }))
     .unwrap();
     let scripts = Arc::new(ScriptHost::new(Default::default()));

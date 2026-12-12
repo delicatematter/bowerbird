@@ -130,20 +130,17 @@ export function WantPage({ wantId }: { wantId: string }) {
                   {which && <b>{which}: </b>}
                   {missedWords(missed)}.
                 </p>
-                {missed.best?.lacked && !missed.best.lacked.words && (
-                  <details className="profile-details">
-                    <summary>Details</summary>
-                    <p className="muted">
-                      The nearest Tier, {missed.best.lacked.tier}, needs what it lacked:
-                    </p>
-                    <pre>
-                      <code>{missed.best.lacked.false_part}</code>
-                    </pre>
-                  </details>
-                )}
               </div>
             );
           })}
+          {want.collecting.map((collecting) => (
+            <p key={collecting.job_id}>
+              <b>Collecting: </b>
+              {releasesWords(collecting.releases)} better than what is held so far; the best is{" "}
+              <code>{collecting.best}</code>, at level {collecting.level}
+              {collecting.on_target && ", on target"}. Bowerbird chooses at {timeLabel(collecting.choose_at)}.
+            </p>
+          ))}
           {want.matched && (
             <p className="muted">
               <SearchTimes want={want} />
@@ -221,7 +218,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 const NEVER = "never upgrade";
 
 /**
- * The Profiles to choose from, each with its Tiers in words; saves on change. With `onNever`, a
+ * The Profiles to choose from, each with its levels in words; saves on change. With `onNever`, a
  * Title can also be set to never upgrade (`current` null then).
  */
 export function ProfileChooser(props: {
@@ -427,7 +424,7 @@ function WouldTakeItem({ chosen, parts }: { chosen: WouldTake; parts: Part[] }) 
       <code>{chosen.release_name}</code>
       <span>
         {which && <b>{which} · </b>}
-        {chosen.tier}
+        {chosen.level}
       </span>
       <span className="muted">{timeLabel(chosen.decided_at)}</span>
     </li>

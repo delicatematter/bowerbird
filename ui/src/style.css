@@ -1104,7 +1104,7 @@ code.muted {
   font-weight: 600;
 }
 
-.tiers td:first-child {
+.levels td:first-child {
   width: 2rem;
 }
 
@@ -1230,11 +1230,11 @@ tr.arrived {
   font-size: 0.85rem;
 }
 
-.tiers .tier-name {
+.levels .level-name {
   white-space: nowrap;
 }
 
-.tiers code,
+.levels code,
 .profile-details pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

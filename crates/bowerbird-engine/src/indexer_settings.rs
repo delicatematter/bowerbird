@@ -16,7 +16,7 @@ pub struct IndexerSettings {
     /// While any Indexer has no usable Feed, each missing Part is searched again this long
     /// after its last search.
     pub search_interval_hours: f64,
-    /// The comb: searches an hour over everything missing or below its cutoff, oldest
+    /// The comb: searches an hour over everything missing or wanting better, oldest
     /// searched first, so nothing hangs on having seen the Feed at the right moment.
     pub comb_per_hour: f64,
     /// The comb's rate for `comb_catch_up_hours` after a gap opens.

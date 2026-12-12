@@ -12,9 +12,9 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, Event, EventBus, ExternalIds, FileNumbering, Kind, LoggedEvent,
-    Part, PartChange, PartNumber, PartState, Quality, Scope, Selection, Tag, Title, Want,
-    WantProgress, WouldTake,
+    AbsoluteNumbers, Announced, Collecting, Event, EventBus, ExternalIds, FileNumbering, Kind,
+    LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Scope, Selection, Tag, Title,
+    Want, WantProgress, WouldTake,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -413,6 +413,64 @@ pub fn with_missed(connection: &Connection, wants: &mut [Want]) -> Result<(), St
                     tracing::warn!(%error, title_id = %want.title.id, "unreadable missed detail");
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Fills `collecting` from the engine's collecting Jobs for each Want's Title.
+pub fn with_collecting(connection: &Connection, wants: &mut [Want]) -> Result<(), StoreError> {
+    let engine: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table'
+             AND name = 'collected_release')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !engine {
+        return Ok(());
+    }
+    // The best is the first by Level, on target, then distance: as the 100 kept are chosen.
+    let mut statement = connection.prepare(
+        "SELECT job.id, job.choose_at,
+             (SELECT count(DISTINCT release_id) FROM collected_release
+              WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = job.id)),
+             best.release, best.level, best.on_target
+         FROM job
+         JOIN collected_release AS best ON best.rowid = (
+             SELECT rowid FROM collected_release
+             WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = job.id)
+             ORDER BY level, on_target DESC, distance IS NULL, distance LIMIT 1)
+         WHERE job.title_id = ?1 AND job.state = 'running' AND job.choose_at IS NOT NULL
+         ORDER BY job.id DESC",
+    )?;
+    for want in wants {
+        let rows = statement.query_map([&want.title.id], |row| {
+            let release: String = row.get(3)?;
+            let level: i64 = row.get(4)?;
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                release,
+                level,
+                row.get(5)?,
+            ))
+        })?;
+        want.collecting.clear();
+        for row in rows {
+            let (job_id, choose_at, releases, release, level, on_target) = row?;
+            let best = serde_json::from_str::<serde_json::Value>(&release)
+                .ok()
+                .and_then(|release| release["name"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            want.collecting.push(Collecting {
+                job_id,
+                choose_at,
+                releases,
+                best,
+                level: u32::try_from(level + 1).unwrap_or(u32::MAX),
+                on_target,
+            });
         }
     }
     Ok(())
@@ -2029,7 +2087,8 @@ pub fn download_of(
     Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
 }
 
-/// Names each Part after the metadata, matched by season and number.
+/// Gives each Part the metadata's name and running time, matched by season and number. A
+/// running time the source stops giving is kept.
 fn set_part_names(
     connection: &Connection,
     title_id: &TitleId,
@@ -2037,12 +2096,31 @@ fn set_part_names(
 ) -> Result<(), StoreError> {
     for part in parts {
         connection.execute(
-            "UPDATE part SET name = ?4
-             WHERE title_id = ?1 AND season IS ?2 AND number IS ?3 AND name IS NOT ?4",
-            (&title_id, part.season, part.number, &part.name),
+            "UPDATE part SET name = ?4, running_minutes = coalesce(?5, running_minutes)
+             WHERE title_id = ?1 AND season IS ?2 AND number IS ?3
+                 AND (name IS NOT ?4 OR running_minutes IS NOT coalesce(?5, running_minutes))",
+            (
+                &title_id,
+                part.season,
+                part.number,
+                &part.name,
+                part.running_minutes,
+            ),
         )?;
     }
     Ok(())
+}
+
+/// Each Part's running time in minutes, where the metadata source gave one.
+pub fn running_minutes(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<HashMap<PartId, u32>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, running_minutes FROM part WHERE title_id = ?1 AND running_minutes > 0",
+    )?;
+    let rows = statement.query_map([title_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Moves every `unreleased` Part that is out on `today` to `missing`, and returns them.
@@ -2204,6 +2282,7 @@ impl WantRow {
             searched_at: None,
             comb_due_at: None,
             missed: Vec::new(),
+            collecting: Vec::new(),
         })
     }
 }
@@ -2290,6 +2369,7 @@ mod tests {
 
     fn episode(season: u32, number: u32, digital: &str) -> PartMetadata {
         PartMetadata {
+            running_minutes: None,
             season: Some(season),
             number: Some(number),
             name: None,
@@ -2338,6 +2418,7 @@ mod tests {
                 ..ExternalIds::default()
             },
             parts: vec![PartMetadata {
+                running_minutes: None,
                 season: None,
                 number: None,
                 name: None,

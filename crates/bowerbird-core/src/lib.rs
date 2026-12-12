@@ -36,7 +36,7 @@ pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent, Nudge};
 pub use language::Language;
 pub use library::{Library, NamingScheme, NamingToken, Root};
-pub use missed::{BestMissed, Lacked, MissCause, Missed, RuledOut};
+pub use missed::{BestMissed, MissCause, Missed, RuledOut};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,
@@ -47,7 +47,7 @@ pub use parsed_release::{
     Source,
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
-pub use profile::{Profile, Tier};
+pub use profile::{Level, LevelResolution, Profile};
 pub use refusal_cause::RefusalCause;
 pub use release::{DownloadLink, Release};
 pub use storage::{FilesystemPreset, Storage};
@@ -55,7 +55,7 @@ pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{
-    Announced, FileNumbering, PartChange, PartNumber, Scope, Selection, Want, WantProgress,
-    WouldTake,
+    Announced, Collecting, FileNumbering, PartChange, PartNumber, Scope, Selection, Want,
+    WantProgress, WouldTake,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningKind};

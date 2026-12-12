@@ -45,6 +45,25 @@ pub struct Want {
     /// first. Only `want_list` and `want_get` fill it.
     #[serde(default)]
     pub missed: Vec<Missed>,
+    /// Jobs collecting Releases better than what is held, to choose among at `choose_at`.
+    /// Only `want_list` and `want_get` fill it.
+    #[serde(default)]
+    pub collecting: Vec<Collecting>,
+}
+
+/// A Job collecting for some of a Want's Parts: what it has seen and when it chooses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Collecting {
+    pub job_id: JobId,
+    /// RFC 3339, UTC.
+    pub choose_at: String,
+    /// Releases kept so far, each better than what is held.
+    pub releases: u32,
+    /// The best of them now.
+    pub best: String,
+    /// The Level it meets, 1 best.
+    pub level: u32,
+    pub on_target: bool,
 }
 
 impl Serialize for Want {
@@ -65,6 +84,7 @@ impl Serialize for Want {
             #[serde(skip_serializing_if = "Option::is_none")]
             comb_due_at: Option<&'a str>,
             missed: &'a [Missed],
+            collecting: &'a [Collecting],
         }
         #[derive(Serialize)]
         struct ShownScope<'a> {
@@ -91,6 +111,7 @@ impl Serialize for Want {
             searched_at: self.searched_at.as_deref(),
             comb_due_at: self.comb_due_at.as_deref(),
             missed: &self.missed,
+            collecting: &self.collecting,
         }
         .serialize(serializer)
     }
@@ -104,8 +125,8 @@ pub struct WouldTake {
     pub job_id: JobId,
     pub part_ids: Vec<PartId>,
     pub release_name: String,
-    /// The Profile's Tier it fell in.
-    pub tier: String,
+    /// The Profile's Level it met, in words: `level 1, 2160p`.
+    pub level: String,
     /// Size per Part, as Decide judged it.
     pub quality: Quality,
     /// RFC 3339, UTC.

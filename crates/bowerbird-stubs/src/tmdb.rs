@@ -245,7 +245,7 @@ async fn tv(
             .and_then(|number| number.parse().ok())
             .and_then(|number| show.season(number))
         {
-            fields.insert(appended.to_owned(), season_body(season));
+            fields.insert(appended.to_owned(), season_body(show, season));
         }
     }
     Json(Value::Object(fields)).into_response()
@@ -264,7 +264,7 @@ async fn tv_season(
     let season = season.parse().ok();
     match (show, season) {
         (Some(show), Some(number)) => match show.season(number) {
-            Some(season) => Json(season_body(season)).into_response(),
+            Some(season) => Json(season_body(show, season)).into_response(),
             None => missing(),
         },
         _ => missing(),
@@ -370,7 +370,10 @@ fn external_ids(show: &Show) -> Value {
     json!({"imdb_id": show.imdb_id, "tvdb_id": show.tvdb_id})
 }
 
-fn season_body(season: &Season) -> Value {
+/// An episode's Releases are a tenth of a film's two hours in size, so a tenth in running
+/// time measures them the same per hour; an anime one, a bit over a film's per hour.
+fn season_body(show: &Show, season: &Season) -> Value {
+    let runtime = if show.anime { 24 } else { 12 };
     let episodes: Vec<Value> = season
         .episodes
         .iter()
@@ -380,6 +383,7 @@ fn season_body(season: &Season) -> Value {
                 "episode_number": episode.number,
                 "name": episode.name,
                 "air_date": episode.air.to_string(),
+                "runtime": runtime,
             })
         })
         .collect();

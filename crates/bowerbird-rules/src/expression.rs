@@ -1,4 +1,4 @@
-//! Turning a Tier's or a Cutoff's expression into a Script with one entry function.
+//! Turning a Profile's `except` into a Script with one entry function.
 
 use std::sync::LazyLock;
 
@@ -52,53 +52,6 @@ pub(crate) fn sizes(expression: &str) -> String {
     out
 }
 
-/// The expression split at each `&&` outside brackets and strings, trimmed. One part when
-/// there is no such `&&`.
-pub(crate) fn conjuncts(expression: &str) -> Vec<&str> {
-    let code = code_mask(expression);
-    let bytes = expression.as_bytes();
-    let mut parts = Vec::new();
-    let (mut depth, mut start, mut index) = (0i32, 0, 0);
-    while index < bytes.len() {
-        if code[index] {
-            match bytes[index] {
-                b'(' | b'[' | b'{' => depth += 1,
-                b')' | b']' | b'}' => depth -= 1,
-                b'&' if depth == 0 && bytes.get(index + 1) == Some(&b'&') => {
-                    parts.push(expression[start..index].trim());
-                    start = index + 2;
-                    index += 1;
-                }
-                _ => {}
-            }
-        }
-        index += 1;
-    }
-    parts.push(expression[start..].trim());
-    parts
-}
-
-#[allow(
-    clippy::expect_used,
-    reason = "a fixed pattern; the lacked_words test runs it"
-)]
-static SIZE_BOUND: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^quality\.size\s*(<=?|>=?)\s*(\d+(?:\.\d+)?)\s*(KB|MB|GB|TB|KiB|MiB|GiB|TiB)$")
-        .expect("valid pattern")
-});
-
-/// A false part of a Tier's expression in words, read after the Quality it was false for:
-/// `quality.size < 55GB` is `over this Profile's 55 GB`. `None` for any other shape.
-pub(crate) fn lacked_words(false_part: &str) -> Option<String> {
-    let bound = SIZE_BOUND.captures(false_part)?;
-    let side = if bound[1].starts_with('<') {
-        "over"
-    } else {
-        "under"
-    };
-    Some(format!("{side} this Profile's {} {}", &bound[2], &bound[3]))
-}
-
 /// For each byte, whether it is code rather than inside a string or character literal.
 fn code_mask(expression: &str) -> Vec<bool> {
     let mut mask = Vec::with_capacity(expression.len());
@@ -149,28 +102,5 @@ mod tests {
         for (given, expected) in cases {
             assert_eq!(sizes(given), expected, "{given}");
         }
-    }
-
-    #[test]
-    fn lacked_words_say_a_size_bound() {
-        let cases = [
-            ("quality.size < 55GB", Some("over this Profile's 55 GB")),
-            ("quality.size<=1.5 TiB", Some("over this Profile's 1.5 TiB")),
-            ("quality.size > 22GB", Some("under this Profile's 22 GB")),
-            (r#"quality.resolution == "2160p""#, None),
-            ("quality.size > 22 * GB", None),
-        ];
-        for (part, words) in cases {
-            assert_eq!(lacked_words(part).as_deref(), words, "{part}");
-        }
-    }
-
-    #[test]
-    fn conjuncts_split_only_at_the_top() {
-        assert_eq!(
-            conjuncts(r#"a == "x && y" && (b || c && d) && e"#),
-            [r#"a == "x && y""#, "(b || c && d)", "e"]
-        );
-        assert_eq!(conjuncts("a || b"), ["a || b"]);
     }
 }

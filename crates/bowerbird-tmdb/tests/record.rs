@@ -271,7 +271,6 @@ const BULKY: &[&str] = &[
     "vote_count",
     "popularity",
     "production_code",
-    "runtime",
     "created_by",
     "spoken_languages",
     "last_episode_to_air",

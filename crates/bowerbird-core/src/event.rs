@@ -368,6 +368,7 @@ mod tests {
                 searched_at: None,
                 comb_due_at: None,
                 missed: Vec::new(),
+                collecting: Vec::new(),
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());

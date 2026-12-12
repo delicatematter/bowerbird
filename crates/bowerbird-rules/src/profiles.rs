@@ -74,7 +74,7 @@ impl Profiles {
             .collect()
     }
 
-    /// The Profile compiled; `invalid_input` when an expression does not compile.
+    /// The Profile compiled; `invalid_input` when it is invalid or `except` does not compile.
     pub fn compiled(&self, id: &ProfileId) -> Result<CompiledProfile, OperationError> {
         self.compile(id, &self.get(id)?)
     }
@@ -106,7 +106,7 @@ mod tests {
     fn a_config_profile_replaces_the_builtin_one_of_its_id() {
         let id = ProfileId::new("1080p");
         let mut profile = builtin_profiles()[&id].clone();
-        profile.cutoff = Some("true".into());
+        profile.choose_after_hours = Some(6.0);
         let (_, config) =
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(id.clone(), profile)])));
         let profiles = Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())));
@@ -116,7 +116,7 @@ mod tests {
         assert_eq!(matching.len(), 1);
         let (_, profile, origin) = matching[0];
         assert_eq!(*origin, ProfileOrigin::Config);
-        assert_eq!(profile.cutoff.as_deref(), Some("true"));
+        assert_eq!(profile.choose_after_hours, Some(6.0));
         assert!(listed.len() > 1, "the other built-in Profiles stay");
     }
 }

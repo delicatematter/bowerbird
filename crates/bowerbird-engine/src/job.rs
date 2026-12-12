@@ -95,6 +95,18 @@ pub struct Job {
     /// RFC 3339, UTC. A folded Job's first search, and its last.
     pub started_at: String,
     pub updated_at: String,
+    /// RFC 3339, UTC: when it chooses among the Releases it collects, set once something
+    /// better than what is held appeared. A running Job in Search or Decide with this set
+    /// is collecting.
+    pub choose_at: Option<String>,
+}
+
+impl Job {
+    pub fn collecting(&self) -> bool {
+        self.state == JobState::Running
+            && matches!(self.stage, Stage::Search | Stage::Decide)
+            && self.choose_at.is_some()
+    }
 }
 
 /// The recorded outcome and reason of one Step.
@@ -132,9 +144,15 @@ pub enum StepDetail {
     /// One Release Decide judged.
     Judged {
         indexer_id: IndexerId,
-        /// The Profile's Tier it falls in, 1 being best; absent in none.
-        tier: Option<usize>,
-        tier_name: Option<String>,
+        /// The Level it meets, 1 being best; absent when it meets none.
+        level: Option<usize>,
+        /// `level 1, 2160p`.
+        level_name: Option<String>,
+        #[serde(default)]
+        on_target: bool,
+        /// `17.5 GB/h`; absent when the size is unknown.
+        #[serde(default)]
+        per_hour: Option<String>,
         /// How many Parts it holds: more than one is a season pack or multi-episode file.
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
@@ -157,11 +175,24 @@ pub enum StepDetail {
         distinct: usize,
         /// Distinct names among the accepted, the chosen included.
         acceptable: usize,
-        tier: usize,
-        tier_name: String,
-        /// Tiers in the Profile.
-        tiers: usize,
+        /// 1 is best.
+        level: usize,
+        level_name: String,
+        /// Levels in the Profile.
+        levels: usize,
+        on_target: bool,
         decided_by: DecidedBy,
+    },
+    /// Something better than what is held appeared: the Job collects what else appears
+    /// and chooses at `choose_at`.
+    Collecting {
+        /// RFC 3339, UTC.
+        choose_at: String,
+        /// Distinct Releases that meet a Level and are better, collected so far.
+        releases: usize,
+        /// The best of them so far, and the Level it meets.
+        best: String,
+        level_name: String,
     },
     /// Decide took nothing: why, by cause, and the best that missed.
     Missed { missed: Missed },
@@ -217,6 +248,28 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
+    /// `Job::choose_at` as Unix seconds.
+    pub choose_at: Option<i64>,
+}
+
+/// A Release a collecting Job keeps for one of its Parts until it chooses.
+#[derive(Debug, Clone)]
+pub(crate) struct Collected {
+    pub release: Release,
+    /// Unix seconds: the Release's publish time, else when it was first seen.
+    pub published_at: i64,
+    /// The Level it meets, 0 best.
+    pub level: usize,
+    pub on_target: bool,
+    /// From the Level's target, bytes per hour.
+    pub distance: Option<u64>,
+}
+
+/// Start or go on collecting: keep these and choose at `choose_at`, Unix seconds.
+#[derive(Debug)]
+pub(crate) struct Collect {
+    pub choose_at: i64,
+    pub releases: Vec<Collected>,
 }
 
 /// Where one advance leaves the Job, its Parts and the event log, written together.
@@ -245,6 +298,9 @@ pub(crate) struct Transition {
     pub needs_help: Vec<PartId>,
     /// A shadowed Decide's choice, kept on the Parts it holds.
     pub would_take: Option<WouldTake>,
+    /// The Job collects rather than chooses. Any other transition forgets what its Parts
+    /// collected: the choice is made, or the Job ends.
+    pub collect: Option<Collect>,
 }
 
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
@@ -419,6 +475,10 @@ pub(crate) fn apply(
             would_take,
         ),
     )?;
+    match &transition.collect {
+        Some(collect) => self::collect(&transaction, &job.id, &job.part_ids, collect)?,
+        None => forget_collected(&transaction, &job.part_ids)?,
+    }
     if let Some(refused) = &transition.refused {
         refusal::record(&transaction, &job.id, refused)?;
     }
@@ -698,7 +758,7 @@ pub(crate) fn download_shared(
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
-        offered, searches, take
+        offered, searches, take, choose_at, unixepoch(choose_at)
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -814,10 +874,10 @@ pub(crate) struct Shadowed {
     pub bytes: Option<u64>,
 }
 
-/// Shadowed Jobs of one Tier from one Indexer.
+/// Shadowed Jobs of one Level from one Indexer.
 #[derive(Debug, Clone)]
 pub(crate) struct ShadowedGroup {
-    pub tier: String,
+    pub level: String,
     pub indexer_id: IndexerId,
     pub jobs: u32,
     pub bytes: u64,
@@ -851,17 +911,17 @@ pub(crate) fn shadowed(
     })?;
     let page = rows.collect::<Result<Vec<Shadowed>, rusqlite::Error>>()?;
     let mut statement = connection.prepare(&format!(
-        "SELECT json_extract(would_take, '$.tier'), json_extract(release, '$.indexer_id'),
+        "SELECT json_extract(would_take, '$.level'), json_extract(release, '$.indexer_id'),
              count(*), sum(coalesce(json_extract(release, '$.bytes'), 0))
          FROM job {WHERE} GROUP BY 1, 2"
     ))?;
-    // A read-only total: a row with no Tier or a negative size counts rather than failing
+    // A read-only total: a row with no Level or a negative size counts rather than failing
     // the whole read.
     let rows = statement.query_map([since], |row| {
         let indexer_id: String = row.get(1)?;
         let bytes: i64 = row.get(3)?;
         Ok(ShadowedGroup {
-            tier: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            level: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
             indexer_id: IndexerId::new(indexer_id),
             jobs: row.get(2)?,
             bytes: u64::try_from(bytes).unwrap_or(0),
@@ -954,10 +1014,12 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
             searches: row.get(12)?,
             started_at: row.get(7)?,
             updated_at: row.get(8)?,
+            choose_at: row.get(14)?,
         },
         release,
         offered,
         take: row.get(13)?,
+        choose_at: row.get(15)?,
     })
 }
 
@@ -972,4 +1034,123 @@ where
 
 fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
+}
+
+/// Kept per Part at most: the best by Level, on target, then distance. A choice needs few,
+/// and a Feed that floods one title must not grow the store.
+const COLLECTED_PER_PART: u32 = 100;
+
+/// Keeps `collect`'s Releases for each of `parts` and moves the Job's choice to
+/// `choose_at`, or leaves it where it was if that is earlier.
+pub(crate) fn collect(
+    connection: &Connection,
+    job_id: &JobId,
+    parts: &[PartId],
+    collect: &Collect,
+) -> Result<(), StoreError> {
+    connection.execute(
+        "UPDATE job SET choose_at = CASE WHEN choose_at IS NULL OR unixepoch(choose_at) > ?2
+             THEN strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch') ELSE choose_at END
+         WHERE id = ?1",
+        (job_id, collect.choose_at),
+    )?;
+    let mut insert = connection.prepare(
+        "INSERT INTO collected_release (part_id, release_id, release, indexer_id, published_at,
+             level, on_target, distance)
+         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6, ?7, ?8)
+         ON CONFLICT DO NOTHING",
+    )?;
+    for part_id in parts {
+        for collected in &collect.releases {
+            let release = &collected.release;
+            insert.execute(rusqlite::params![
+                part_id,
+                release.id.as_str(),
+                serde_json::to_string(release)?,
+                release.indexer_id.as_str(),
+                collected.published_at,
+                i64::try_from(collected.level).unwrap_or(i64::MAX),
+                collected.on_target,
+                collected
+                    .distance
+                    .map(|distance| i64::try_from(distance).unwrap_or(i64::MAX)),
+            ])?;
+        }
+        connection.execute(
+            "DELETE FROM collected_release WHERE part_id = ?1 AND release_id NOT IN (
+                 SELECT release_id FROM collected_release WHERE part_id = ?1
+                 ORDER BY level, on_target DESC, distance IS NULL, distance, published_at
+                 LIMIT ?2)",
+            (part_id, COLLECTED_PER_PART),
+        )?;
+    }
+    Ok(())
+}
+
+/// What the Parts collected, each Release once, best first.
+pub(crate) fn collected(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<Vec<Collected>, StoreError> {
+    let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
+    let mut statement = connection.prepare(
+        "SELECT release, unixepoch(min(published_at)), min(level), max(on_target), min(distance)
+         FROM collected_release WHERE part_id IN (SELECT value FROM json_each(?1))
+         GROUP BY release_id
+         ORDER BY min(level), max(on_target) DESC, min(distance) IS NULL, min(distance), release_id",
+    )?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
+        let release: String = row.get(0)?;
+        let distance: Option<i64> = row.get(4)?;
+        Ok(Collected {
+            release: serde_json::from_str(&release).map_err(|e| invalid(0, e))?,
+            published_at: row.get(1)?,
+            level: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(usize::MAX),
+            on_target: row.get(3)?,
+            distance: distance.and_then(|distance| u64::try_from(distance).ok()),
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn forget_collected(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<(), StoreError> {
+    let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
+    connection.execute(
+        "DELETE FROM collected_release WHERE part_id IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(&ids)?],
+    )?;
+    Ok(())
+}
+
+/// Forgets what no collecting Job holds any more, as when a Job ended outside `apply`.
+pub(crate) fn forget_stale_collected(connection: &Connection) -> Result<usize, StoreError> {
+    Ok(connection.execute(
+        "DELETE FROM collected_release WHERE part_id NOT IN (
+             SELECT job_part.part_id FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE job.state = ?1 AND job.choose_at IS NOT NULL AND job.stage IN (?2, ?3))",
+        (
+            JobState::Running.as_str(),
+            Stage::Search.as_str(),
+            Stage::Decide.as_str(),
+        ),
+    )?)
+}
+
+/// Running Jobs that are collecting.
+pub(crate) fn collecting(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "{SELECT} WHERE state = ?1 AND choose_at IS NOT NULL AND stage IN (?2, ?3) ORDER BY id"
+    ))?;
+    let rows = statement.query_map(
+        (
+            JobState::Running.as_str(),
+            Stage::Search.as_str(),
+            Stage::Decide.as_str(),
+        ),
+        read,
+    )?;
+    Ok(rows.collect::<Result<Vec<JobRow>, rusqlite::Error>>()?)
 }

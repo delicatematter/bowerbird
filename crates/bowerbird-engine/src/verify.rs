@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bowerbird_core::plugin::{Container, Unchecked};
 use bowerbird_core::{Kind, Quality};
-use bowerbird_rules::CompiledProfile;
+use bowerbird_rules::{CompiledProfile, Measured, Running};
 
 /// The Quality to record and why it passed.
 #[derive(Debug, PartialEq, Eq)]
@@ -23,11 +23,13 @@ fn shortest(kind: Kind) -> Duration {
 }
 
 /// `Err` is why the Release is refused. The container's resolution replaces the claimed
-/// one; that refuses only when the Profile then has no Tier for it.
+/// one; that refuses only when the file then meets no Level of the Profile, measured over
+/// the container's running time.
 pub(crate) fn verify(
     kind: Kind,
     container: &Container,
     claimed: Quality,
+    measured: Measured,
     profile: Option<&CompiledProfile>,
 ) -> Result<Verified, String> {
     let what = match kind {
@@ -50,12 +52,13 @@ pub(crate) fn verify(
         resolution: Some(found),
         ..claimed
     };
+    let minutes = u32::try_from(duration.as_secs() / 60).unwrap_or(u32::MAX);
+    let measured = Measured {
+        running: Running::known(minutes.max(1)),
+        ..measured
+    };
     if claimed.resolution != Some(found)
-        && let Some(out) = profile.and_then(|p| {
-            p.tier(&quality)
-                .is_none()
-                .then(|| format!("{quality} is in no Tier of {}", p.id()))
-        })
+        && let Some(out) = profile.and_then(|p| unmet(p, &quality, measured))
     {
         return Err(match claimed.resolution {
             Some(said) => format!("{size} is {found}, not the {said} the Release claimed: {out}"),
@@ -79,21 +82,26 @@ pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
     }
 }
 
+/// `{quality} meets no level of {profile}: why`, when it meets none.
+fn unmet(profile: &CompiledProfile, quality: &Quality, measured: Measured) -> Option<String> {
+    let unmet = profile.fit(quality, measured).err()?;
+    Some(format!(
+        "{quality} meets no level of {}: {}",
+        profile.id(),
+        profile.unmet_words(unmet, measured)
+    ))
+}
+
 /// A video whose container is not read, once `engine.place_unchecked` allows it: its size
-/// must still fit a Tier of the Profile. `Err` is why the Release is refused.
+/// must still meet a Level of the Profile. `Err` is why the Release is refused.
 pub(crate) fn size_only(
     why: Unchecked,
     claimed: Quality,
+    measured: Measured,
     profile: Option<&CompiledProfile>,
 ) -> Result<String, String> {
-    if let Some(profile) = profile
-        && profile.tier(&claimed).is_none()
-    {
-        return Err(format!(
-            "{}, and {claimed} is in no Tier of {}",
-            unchecked_reason(why),
-            profile.id()
-        ));
+    if let Some(out) = profile.and_then(|p| unmet(p, &claimed, measured)) {
+        return Err(format!("{}, and {out}", unchecked_reason(why)));
     }
     Ok(format!(
         "{}: only its size was checked",
@@ -129,6 +137,13 @@ mod tests {
         }
     }
 
+    fn unsized_() -> Measured {
+        Measured {
+            bytes: None,
+            running: Running::assumed_for(Kind::Film, 1),
+        }
+    }
+
     fn claimed(resolution: Resolution) -> Quality {
         Quality {
             source: Some(Source::BluRay),
@@ -139,7 +154,7 @@ mod tests {
 
     fn profile(resolution: Resolution) -> CompiledProfile {
         let profile = serde_json::from_value(serde_json::json!({
-            "tiers": [{ "name": "HD", "matches": format!("quality.resolution == \"{resolution}\"") }],
+            "levels": [{ "resolution": resolution }],
         }))
         .unwrap();
         let host = Arc::new(ScriptHost::new(Default::default()));
@@ -192,7 +207,7 @@ mod tests {
                 container(6720, 1280, 720),
                 Some(&minimum_1080),
                 Err(
-                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p is in no Tier of hd",
+                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p meets no level of hd: no level for 720p",
                 ),
             ),
             (
@@ -219,14 +234,21 @@ mod tests {
             ),
         ];
         for (name, kind, container, profile, want) in cases {
-            let got = verify(kind, &container, film_1080, profile);
+            let got = verify(kind, &container, film_1080, unsized_(), profile);
             let got = got
                 .as_ref()
                 .map(|v| v.reason.as_str())
                 .map_err(String::as_str);
             assert_eq!(got, want, "{name}");
         }
-        let upscale = verify(Kind::Film, &container(6720, 1280, 720), film_1080, None).unwrap();
+        let upscale = verify(
+            Kind::Film,
+            &container(6720, 1280, 720),
+            film_1080,
+            unsized_(),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             upscale.quality.resolution,
             Some(Resolution::P720),
@@ -241,10 +263,13 @@ mod tests {
                 Kind::Film,
                 &container(6720, 1280, 720),
                 unclaimed,
+                unsized_(),
                 Some(&minimum_1080)
             ),
-            Err("1280x720 is 720p: Blu-ray 720p is in no Tier of hd".to_owned()),
-            "no claim is still held to the Tiers"
+            Err(
+                "1280x720 is 720p: Blu-ray 720p meets no level of hd: no level for 720p".to_owned()
+            ),
+            "no claim is still held to the Levels"
         );
     }
 }
