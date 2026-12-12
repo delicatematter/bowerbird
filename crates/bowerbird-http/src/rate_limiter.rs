@@ -69,7 +69,9 @@ impl RateLimitKey {
             }
             Self::Tmdb => metrics::counter!("bowerbird_tmdb_rate_limit_waits_total").increment(1),
             Self::Takeover(source) => {
-                metrics::counter!("bowerbird_takeover_rate_limit_waits_total", "source" => *source)
+                // A label is one lowercase word, as the source's settings key spells it.
+                let source = source.to_ascii_lowercase();
+                metrics::counter!("bowerbird_takeover_rate_limit_waits_total", "source" => source)
                     .increment(1);
             }
         }

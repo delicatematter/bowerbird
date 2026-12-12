@@ -341,6 +341,7 @@ const METRIC_LABELS: &[&str] = &[
     "indexer",
     "root",
     "sink",
+    "source",
     // The exporter's own, on durations.
     "quantile",
     "le",

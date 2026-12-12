@@ -25,7 +25,7 @@
 **Revisit if:** an agent needs health detail beyond the status code.
 
 ### State as gauges read on scrape, happenings as counters at publish
-**Chose:** how many Wants, Parts, Jobs, Downloads and Warnings there are is read from the store when `/metrics` is scraped, at most every ten seconds, each area setting its own (`gauges::set`). What happened (Events, Refusals, Jobs ending, Feed reads) is counted where it is committed: Events in `EventBus::publish`, which follows the commit.
+**Chose:** how many Wants, Parts, Jobs, Downloads and Warnings there are is read from the store when `/metrics` is scraped, at most every ten seconds, each area setting its own (`gauges::set`). The metrics are listed in [metrics.md](../metrics.md). What happened (Events, Refusals, Jobs ending, Feed reads) is counted where it is committed: Events in `EventBus::publish`, which follows the commit.
 **Over:** keeping gauges up to date at every write; counting from the event log on scrape.
 **Because:** a gauge kept by writes drifts on every path that forgets it, and restarts at zero; the store is the truth. Counting at publish never runs ahead of the log and costs nothing. The ten seconds bound how often a scrape takes the store's one connection.
 **Revisit if:** a scrape's reads show up in store latency, or the CLI's own writes (counted only in its process) matter.
@@ -35,46 +35,3 @@
 **Over:** a Title, a path, or a Refusal's reason as a label.
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
-
-| Metric | Labels | Answers |
-|---|---|---|
-| `bowerbird_wants` | `state`: `unmatched`, `needs_pick`, `matched` | How much is asked for, and how much waits on metadata or a pick? |
-| `bowerbird_wants_oldest_age_seconds` | | How long has the oldest request waited? |
-| `bowerbird_parts` | `state`: every Part state | How much is missing, not out yet, needs help, available? |
-| `bowerbird_warnings` | `kind` | How many questions wait for a person? |
-| `bowerbird_library_titles` | `kind`: film, series, daily_show, anime | How big is the Library (Titles with an available Part)? |
-| `bowerbird_library_episodes`, `bowerbird_library_bytes` | | How many episodes, and how many bytes on disk? |
-| `bowerbird_jobs_running` | `stage` | Where is work stuck? |
-| `bowerbird_jobs_started_total`, `bowerbird_jobs_finished_total` | `state`: Job state, on finished | Is work getting done, and how does it end? |
-| `bowerbird_downloads` | `state`: `queued`, `downloading`, `paused` | What is the download client doing for us? |
-| `bowerbird_downloads_remaining_bytes` | | How much is left to download? |
-| `bowerbird_refusals_total` | `cause` | Why are Releases refused? |
-| `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
-| `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
-| `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
-| `bowerbird_indexer_failing` | `indexer` | Is it turning down Release links (Indexer failing)? |
-| `bowerbird_indexer_gap_open` | `indexer` | Is the comb catching up after a missed stretch of Feed? |
-| `bowerbird_indexer_releases_seen_total`, `bowerbird_indexer_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? |
-| `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
-| `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, or paused by, a rate limit? |
-| `bowerbird_tmdb_rate_limit_waits_total` | | Are we queuing on, or paused by, a rate limit? |
-| `bowerbird_takeover_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |
-| `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |
-| `bowerbird_library_scan_age_seconds`, `bowerbird_library_scan_duration_seconds` | `root` | When did each Root last scan, and how long did it take? |
-| `bowerbird_sink_behind_seconds` | `sink` | How old is the oldest Event a Sink has not sent? |
-| `bowerbird_operation_calls_total`, `bowerbird_operation_duration_seconds` | `operation`, `outcome` | Which operations are called, and how do they fail? |
-| `bowerbird_http_requests_total`, `bowerbird_http_request_duration_seconds` | `method`, `status` | Is the server answering? |
-
-Example alert rules:
-
-```yaml
-- alert: IndexerNotRead
-  expr: bowerbird_indexer_last_read_age_seconds > 3600 or bowerbird_feed_poll_failing == 1 or bowerbird_indexer_failing == 1
-  for: 15m
-- alert: PartsNeedHelp
-  expr: bowerbird_parts{state="needs_help"} > 0
-  for: 1d
-- alert: SinkBehind
-  expr: bowerbird_sink_behind_seconds > 1800
-  for: 10m
-```

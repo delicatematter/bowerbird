@@ -115,10 +115,10 @@
 **Revisit if:** people want a rename-to-scheme operation.
 
 ### A person settles an unmatched file by picking, not by renaming
-**Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the caller runs `title_refresh`.
+**Chose:** `library_adopt` records one video file as the picked Title's media file (found by the pick's ids, else name and year, else created) and `library_ignore` keeps a path and everything under it out of every scan. A scan drops from its unmatched list any path already recorded or ignored. Metadata comes after: the worker matches the Title in its turn, and the UI calls `title_refresh` at once so the person sees the result.
 **Over:** asking people to rename files so the next scan places them; fetching metadata inside `library_adopt`.
 **Because:** Bowerbird never renames what exists (INVARIANTS.md 13), and the library crate does not reach the metadata source; `bowerbird-metadata` depends on it, not the other way round.
-**Revisit if:** adopted Titles get looked up by the worker on their own (#233), when the UI's `title_refresh` call can go.
+**Revisit if:** the worker matches adopted Titles soon enough (#255) that the UI's `title_refresh` call can go.
 
 ### A running scan is a Nudge, not state
 **Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event.
