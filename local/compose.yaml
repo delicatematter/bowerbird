@@ -16,6 +16,7 @@ services:
       dockerfile: local/Dockerfile
       args:
         BOWERBIRD_COMMIT: ${BOWERBIRD_COMMIT:-unknown}
+        TARGET_CACHE: ${COMPOSE_PROJECT_NAME}-target
     # The bind mounts are the host user's; on a Linux host uid 65534 could not write them.
     user: "0:0"
     networks:

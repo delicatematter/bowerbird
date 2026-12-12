@@ -18,6 +18,8 @@ docker compose -f local/compose.yaml down && rm -rf ~/.config/bowerbird-local/{d
 | `LIBRARY`, at `/library` in both containers | `~/Downloads/library` |
 | `BOWERBIRD_PORT`, `QBITTORRENT_PORT` (127.0.0.1 only) | `7979`, `8080` |
 
+Each compose project (`-p`, default `bowerbird-local`) builds in its own cargo target cache, `<project>-target`, so worktrees building at once do not reuse each other's artifacts; cargo's home (registry, lock) is shared. The cost: a project's first build is cold (about 8 minutes alone, 10 with another beside it) and its cache takes about 1 GB. Remove a finished project's cache with `docker builder prune -f --filter 'description~="/<project>-target"'`.
+
 qBittorrent needs no password from Bowerbird; from the host it wants the temporary one in `docker compose -f local/compose.yaml logs qbittorrent`.
 
 ## Indexers

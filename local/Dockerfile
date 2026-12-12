@@ -21,9 +21,13 @@ ENV BOWERBIRD_UI_REQUIRED=1
 # The context has no .git; compose passes the commit in.
 ARG BOWERBIRD_COMMIT=unknown
 ENV BOWERBIRD_COMMIT=$BOWERBIRD_COMMIT
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
-    cargo build --locked --release -p bowerbird \
+# One target per compose project: cargo trusts another tree's newer artifacts.
+ARG TARGET_CACHE
+# The registry is shared. CARGO_HOME inside the mount puts cargo's package lock
+# there too, so concurrent builds take turns only while downloading.
+RUN --mount=type=cache,id=bowerbird-cargo-home,target=/cargo \
+    --mount=type=cache,id=$TARGET_CACHE,target=/src/target \
+    CARGO_HOME=/cargo cargo build --locked --release -p bowerbird \
     && mkdir /out && cp target/release/bowerbird /out/
 
 FROM scratch
