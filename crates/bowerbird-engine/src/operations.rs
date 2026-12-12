@@ -407,7 +407,7 @@ pub struct JobSummary {
     pub part_numbers: Vec<PartNumber>,
     /// Its Refusals, oldest first.
     pub refusals: Vec<job::JobRefusal>,
-    /// It left a Part `needs_help`: a failed Job reads Needs help, else Missing.
+    /// It left a Part `needs_help`: a failed Job reads Needs help, else Failed.
     pub needs_help: bool,
 }
 

@@ -419,9 +419,10 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
   return (kind === "videos_beside" || kind === "parts_unlisted") && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
 }
 
-/** How a Job ended, in the Want state words (vocabulary.md, Job outcome words). */
-export const JOB_STATE_LABEL: Record<Exclude<JobState, "running" | "failed">, string> = {
+/** How a Job ended (vocabulary.md, Job outcome words). */
+export const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
   succeeded: WANT_STATE_LABEL.available,
+  failed: "Failed",
   shadowed: "Shadow run",
   cancelled: "Cancelled",
 };
@@ -433,8 +434,8 @@ export function jobWord(job: JobSummary, queued: boolean): { word: string; tone:
     return { word: STAGE_LABEL[job.stage], tone: "busy" };
   }
   if (job.state === "failed") {
-    const state = job.needs_help ? "needs_help" : "missing";
-    return { word: WANT_STATE_LABEL[state], tone: tone(state) };
+    if (job.needs_help) return { word: WANT_STATE_LABEL.needs_help, tone: tone("needs_help") };
+    return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
   }
   if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded, tone: "done" };
   return { word: JOB_STATE_LABEL[job.state], tone: job.state === "shadowed" ? "wait" : "off" };

@@ -146,14 +146,14 @@ Rust `JobState`, column `state`.
 | `shadowed` | Stopped after Decide in shadow mode; nothing grabbed. `release_name` is the Release it would have grabbed. |
 | `cancelled` | Stopped at a Step boundary: no Part it holds is wanted any more. |
 
-**Job outcome words**: the one word a page shows for a Job (`words.ts`, `jobWord`), from the Want states so a Job and its Want never disagree. `job_list`'s `needs_help` says whether it left a Part `needs_help`: how the Job ended, so it stays after the Part is searched again.
+**Job outcome words**: the one word a page shows for a Job (`words.ts`, `jobWord`): a running Job's Stage in the Want state words, an ended Job's own outcome. `job_list`'s `needs_help` says whether it left a Part `needs_help`: how the Job ended, so it stays after the Part is searched again.
 
 | Job | Word |
 |---|---|
 | `running` | Its Stage's Want state: Searching, Choosing, Downloading (Queued while its Download waits), Processing |
 | `succeeded` | In library |
 | `failed`, `needs_help` | Needs help |
-| `failed`, otherwise | Missing |
+| `failed`, otherwise | Failed |
 | `shadowed` | Shadow run |
 | `cancelled` | Cancelled |
 

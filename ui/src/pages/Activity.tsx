@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { call } from "../api";
+import { MAX_PAGE, call } from "../api";
 import { Ago, DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { Link } from "../router";
@@ -38,8 +38,14 @@ const RECENT = 40;
 export function Activity() {
   const jobs = useLoad(
     "activity:jobs",
-    () => call<JobListOutput>("job_list", { limit: RECENT }),
-    (change, { items: shown }) => {
+    async () => {
+      const [running, recent] = await Promise.all([
+        call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
+        call<JobListOutput>("job_list", { limit: RECENT }),
+      ]);
+      return { running: running.items, ended: recent.items.filter((job) => job.state !== "running") };
+    },
+    (change, { running: shown }) => {
       if (change.kind === "event") return named(change.event).jobs.length > 0;
       if (change.kind !== "nudge") return false;
       if (change.nudge.name === "job") return true;
@@ -85,15 +91,13 @@ export function Activity() {
         <h1>Activity</h1>
       </div>
       <Feeds />
-      <h2 className="section-title">Jobs</h2>
-      {jobs.value.items.length === 0 ? (
-        <Empty title="No Jobs yet" />
-      ) : (
-        <ul className="jobs">
-          {jobs.value.items.map((job) => (
-            <JobRow key={job.id} job={job} />
-          ))}
-        </ul>
+      <h2 className="section-title">Jobs running</h2>
+      {jobs.value.running.length === 0 ? <Empty title="No Jobs running" /> : <Jobs jobs={jobs.value.running} />}
+      {jobs.value.ended.length > 0 && (
+        <>
+          <h2 className="section-title">Jobs ended</h2>
+          <Jobs jobs={jobs.value.ended} />
+        </>
       )}
       <h2 className="section-title">Events</h2>
       {events.length === 0 ? (
@@ -153,6 +157,16 @@ function jobPhrase(job: JobSummary): string {
   if (job.state === "failed" && refused > 0) return `${countOf(refused, "release")} refused`;
   if (job.state === "succeeded" && refused > 0) return `try ${refused + 1}`;
   return "";
+}
+
+function Jobs({ jobs }: { jobs: JobSummary[] }) {
+  return (
+    <ul className="jobs">
+      {jobs.map((job) => (
+        <JobRow key={job.id} job={job} />
+      ))}
+    </ul>
+  );
 }
 
 function JobRow({ job }: { job: JobSummary }) {
