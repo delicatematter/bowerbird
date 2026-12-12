@@ -295,6 +295,7 @@ export function progressWords(progress: WantProgress, kind: Kind): string {
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
+  videos_beside: "Other videos beside",
 };
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {

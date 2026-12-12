@@ -1345,7 +1345,7 @@ export type Warning = {
 
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
-export type WarningKind = "still_wanted" | "file_gone";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside";
 
 /**
  * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is

@@ -31,6 +31,9 @@ text_enum! {
         /// A media file that was in the Library is gone from disk. Nothing is fetched until
         /// a person answers; the file coming back closes it.
         FileGone = "file_gone",
+        /// An upgrade left videos beside the new file that may be other films: only a
+        /// person deletes them.
+        VideosBeside = "videos_beside",
     }
 }
 
@@ -53,6 +56,7 @@ impl WarningKind {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
+            Self::VideosBeside => &[WarningAnswer::Keep],
         }
     }
 }

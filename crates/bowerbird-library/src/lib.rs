@@ -18,8 +18,8 @@ pub use bowerbird_store::want::TitleSummary;
 pub use episode_matcher::{EpisodeMatcher, KindMatcher};
 pub use film_matcher::{Clues, FilmMatcher, Identified, Unmatchable, is_sample, is_video};
 pub use library_scan::{
-    LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched, LibraryUnmatchedOutput,
-    RootScan, Unmatched,
+    FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
+    LibraryUnmatchedOutput, RootScan, Unmatched,
 };
 pub use media_file::{Adopted, LibraryPath, MIGRATIONS, MediaFile, NewMediaFile};
 pub use operations::{

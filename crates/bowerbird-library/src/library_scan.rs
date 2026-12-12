@@ -3,10 +3,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId};
-use bowerbird_core::plugin::{ContainerReader, Parser};
+use bowerbird_core::plugin::{Container, ContainerReader, Parser};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, LoggedEvent, NoInput,
     Nudge, Operation, OperationError, ParsedRelease, PartState, WarningKind,
@@ -24,7 +24,7 @@ use crate::film_matcher::{
     FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
 };
 use crate::media_file::{
-    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, LibraryPath, Piece,
+    self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Joined, LibraryPath, Piece, Pieces,
 };
 use crate::placement_script::PlacementScript;
 use crate::recognise;
@@ -337,8 +337,21 @@ impl LibraryScan {
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
     /// and a film whose name places nothing may be placed by what it carries. Files
-    /// already recorded are not read again.
+    /// already recorded are not read again, except a numbered set's: its lengths decide,
+    /// at every scan, whether it is one film.
     async fn recognise(&self, root: &Path, known: &HashSet<LibraryPath>, walked: &mut Walked) {
+        let mut lengths = HashMap::new();
+        for path in walked.sets.iter().flat_map(NumberedSet::paths) {
+            let read = self.reader.read(&root.join(path.as_str())).await;
+            if let Ok(Some(Container {
+                duration: Some(duration),
+                ..
+            })) = read
+            {
+                lengths.insert(path, duration);
+            }
+        }
+        walked.settle_sets(&lengths);
         for film in &mut walked.films {
             if known.contains(&film.path) {
                 continue;
@@ -363,7 +376,7 @@ impl LibraryScan {
                 Some(film) => walked.films.push(FoundFilm {
                     path: unplaced.path,
                     bytes: unplaced.bytes,
-                    rest: unplaced.rest,
+                    pieces: unplaced.pieces,
                     film,
                     ids: clues.ids,
                 }),
@@ -526,6 +539,14 @@ fn record_scan(
     options: &ScanOptions,
 ) -> Result<Adoption, StoreError> {
     let transaction = connection.transaction()?;
+    // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
+    for set in &walked.unjoined {
+        let split = media_file::split(&transaction, root_id, set)?;
+        if !split.is_empty() {
+            tracing::info!(root = %root_id, film = %set[0], ?split,
+                "split files no longer certainly one film");
+        }
+    }
     leave_out_settled(&transaction, root_id, &mut walked)?;
     let mut adoption = media_file::adopt(
         &transaction,
@@ -744,6 +765,10 @@ struct Walked {
     known_unplaced: u32,
     /// The root holds nothing but dot files.
     empty: bool,
+    /// For `settle_sets`, once their lengths are read.
+    sets: Vec<NumberedSet>,
+    /// Sets found not to be one film, largest first: any earlier join of them is split.
+    unjoined: Vec<Vec<LibraryPath>>,
 }
 
 /// A film video the names could not place.
@@ -753,7 +778,7 @@ struct Unplaced {
     folder: Option<String>,
     file: String,
     bytes: u64,
-    rest: Vec<Piece>,
+    pieces: Option<Pieces>,
     reason: Unmatchable,
 }
 
@@ -763,8 +788,7 @@ impl Walked {
         self.unmatched.push(Unmatched { path, reason });
     }
 
-    /// `rest` are the film's other pieces when it is stored in several.
-    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, rest: Vec<Piece>) {
+    fn film(&mut self, folder: Option<&str>, file: &str, bytes: u64, pieces: Option<Pieces>) {
         let path = match folder {
             Some(folder) => format!("{folder}/{file}"),
             None => file.to_owned(),
@@ -774,7 +798,7 @@ impl Walked {
             Ok(film) => self.films.push(FoundFilm {
                 path,
                 bytes,
-                rest,
+                pieces,
                 film,
                 ids: Default::default(),
             }),
@@ -784,11 +808,56 @@ impl Walked {
                     folder: folder.map(str::to_owned),
                     file: file.to_owned(),
                     bytes,
-                    rest,
+                    pieces,
                     reason,
                 });
             }
             Err(reason) => self.unmatched.push(Unmatched { path, reason }),
+        }
+    }
+
+    /// Joins each numbered set that is certainly one film. Otherwise its largest file is
+    /// the film and the others are extra videos, as any unnumbered folder's.
+    fn settle_sets(&mut self, lengths: &HashMap<LibraryPath, Duration>) {
+        for set in std::mem::take(&mut self.sets) {
+            let read: Vec<Option<Duration>> = set
+                .paths()
+                .map(|path| lengths.get(&path).copied())
+                .collect();
+            if certain(set.joined, &read) {
+                let mut files = set.files.iter();
+                let Some((first, bytes)) = files.next() else {
+                    continue;
+                };
+                let rest = files
+                    .map(|(file, bytes)| Piece {
+                        path: set.path(file),
+                        bytes: *bytes,
+                    })
+                    .collect();
+                let pieces = Pieces {
+                    rest,
+                    joined: set.joined,
+                };
+                self.film(Some(&set.folder), first, *bytes, Some(pieces));
+                continue;
+            }
+            let Some((film, bytes)) = set.files.get(set.largest) else {
+                continue;
+            };
+            self.film(Some(&set.folder), film, *bytes, None);
+            let mut unjoined = vec![set.path(film)];
+            for (index, (file, _)) in set.files.iter().enumerate() {
+                if index != set.largest {
+                    let path = set.path(file);
+                    self.unmatched.push(Unmatched {
+                        path: path.clone(),
+                        reason: Unmatchable::ExtraVideo,
+                    });
+                    unjoined.push(path);
+                }
+            }
+            self.unjoined.push(unjoined);
         }
     }
 }
@@ -848,7 +917,7 @@ fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
                 walked.unmatched(name, Unmatchable::NoShowFolder);
                 continue;
             }
-            walked.film(None, name, entry.bytes, Vec::new());
+            walked.film(None, name, entry.bytes, None);
         }
     }
     Ok(walked)
@@ -901,37 +970,44 @@ fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
         .iter()
         .map(|entry| entry.name.to_str().unwrap_or_default())
         .collect();
-    let film = numbered_set(&names).unwrap_or_else(|| vec![0]);
-    let mut pieces = Vec::with_capacity(film.len());
-    let mut extras = Vec::new();
+    let (joined, set) = match numbered_set(&names) {
+        Some((joined, set)) => (Some(joined), set),
+        None => (None, vec![0]),
+    };
+    let mut pieces = Vec::with_capacity(set.len());
     for (index, entry) in videos.into_iter().enumerate() {
-        let piece = film.iter().position(|&i| i == index);
-        match piece {
+        match set.iter().position(|&i| i == index) {
             Some(at) => pieces.push((at, entry)),
-            None => extras.push(entry),
+            None => {
+                let path = format!("{name}/{}", entry.name.to_string_lossy());
+                walked.unmatched(path, Unmatchable::ExtraVideo);
+            }
         }
     }
-    for extra in extras {
-        let path = format!("{name}/{}", extra.name.to_string_lossy());
-        walked.unmatched(path, Unmatchable::ExtraVideo);
-    }
     pieces.sort_by_key(|(at, _)| *at);
-    let mut pieces = pieces.into_iter().map(|(_, entry)| entry);
-    let Some(first) = pieces.next() else {
+    let Some(joined) = joined else {
+        let Some((_, film)) = pieces.pop() else {
+            return;
+        };
+        let Some(file) = film.name.to_str() else {
+            let path = format!("{name}/{}", film.name.to_string_lossy());
+            walked.unmatched(path, Unmatchable::NotUtf8);
+            return;
+        };
+        walked.film(Some(name), file, film.bytes, None);
         return;
     };
-    let Some(file) = first.name.to_str() else {
-        let path = format!("{name}/{}", first.name.to_string_lossy());
-        walked.unmatched(path, Unmatchable::NotUtf8);
-        return;
-    };
-    let rest = pieces
-        .map(|entry| Piece {
-            path: LibraryPath::new(format!("{name}/{}", entry.name.to_string_lossy())),
-            bytes: entry.bytes,
-        })
+    // A set's names matched the piece mark, so they are UTF-8.
+    let files = pieces
+        .into_iter()
+        .map(|(_, entry)| (entry.name.to_string_lossy().into_owned(), entry.bytes))
         .collect();
-    walked.film(Some(name), file, first.bytes, rest);
+    walked.sets.push(NumberedSet {
+        folder: name.to_owned(),
+        joined,
+        files,
+        largest: set.iter().position(|&i| i == 0).unwrap_or(0),
+    });
 }
 
 /// `cd1`, `CD 2`, `disc1`, `part.2`, `pt3`: a piece of a film stored in several files.
@@ -941,11 +1017,11 @@ static PIECE: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// The pieces of the film `names[0]` (the largest video) is one of, by index in piece
+/// The set the film `names[0]` (the largest video) may be a piece of, by index in piece
 /// order: names alike but for one `cd1`-style mark, with the same word, numbered 1 to n
-/// with none missing or twice. `None` when it is no such set: anything less clear is
-/// never joined.
-fn numbered_set(names: &[&str]) -> Option<Vec<usize>> {
+/// with none missing or twice. With it, what would make the set certainly one film.
+/// Different titles or years differ outside the mark, so they never form a set.
+fn numbered_set(names: &[&str]) -> Option<(Joined, Vec<usize>)> {
     let piece = |name: &str| {
         let found = PIECE.captures(name)?;
         let mark = found.name("number")?;
@@ -965,7 +1041,61 @@ fn numbered_set(names: &[&str]) -> Option<Vec<usize>> {
         .collect();
     set.sort_unstable();
     let numbered = set.iter().map(|(number, _)| *number).eq(1..=set.len());
-    (set.len() > 1 && numbered).then(|| set.into_iter().map(|(_, index)| index).collect())
+    if set.len() < 2 || !numbered {
+        return None;
+    }
+    // "Part 1" and "Part 2" are as often two films of one story as one film cut in two.
+    let joined = match word.as_str() {
+        "part" | "pt" => Joined::Length,
+        _ => Joined::Disc,
+    };
+    Some((joined, set.into_iter().map(|(_, index)| index).collect()))
+}
+
+/// A film runs at least this long, so two numbered files this long are two films.
+pub const FEATURE_LENGTH: Duration = Duration::from_secs(60 * 60);
+/// Numbered `part` files are one film only when every one runs under this.
+const PIECE_LENGTH: Duration = Duration::from_secs(45 * 60);
+
+/// Whether a set `joined` would join is certainly one film, given each file's length as
+/// its container gives it. A length that cannot be read proves nothing.
+fn certain(joined: Joined, lengths: &[Option<Duration>]) -> bool {
+    let features = lengths
+        .iter()
+        .filter(|length| length.is_some_and(|length| length >= FEATURE_LENGTH))
+        .count();
+    if features > 1 {
+        return false;
+    }
+    match joined {
+        Joined::Disc => true,
+        Joined::Length => lengths
+            .iter()
+            .all(|length| length.is_some_and(|length| length < PIECE_LENGTH)),
+    }
+}
+
+/// A film folder's videos numbered alike, before their lengths say whether they are one
+/// film.
+#[derive(Debug)]
+struct NumberedSet {
+    folder: String,
+    /// What would join them.
+    joined: Joined,
+    /// File names and sizes, in piece order.
+    files: Vec<(String, u64)>,
+    /// The largest, by index in `files`.
+    largest: usize,
+}
+
+impl NumberedSet {
+    fn path(&self, file: &str) -> LibraryPath {
+        LibraryPath::new(format!("{}/{file}", self.folder))
+    }
+
+    fn paths(&self) -> impl Iterator<Item = LibraryPath> + '_ {
+        self.files.iter().map(|(file, _)| self.path(file))
+    }
 }
 
 /// A video in a show folder as walked, before the Episode matcher names its Parts; one
@@ -1152,6 +1282,7 @@ mod tests {
         auto_import: bool,
     ) -> (Adoption, Vec<Unmatched>) {
         let mut walked = walk(root, kinds).unwrap();
+        walked.settle_sets(&HashMap::new());
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
                 path: unplaced.path,
@@ -2293,40 +2424,133 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_set_is_one_film_and_nothing_less_clear_is() {
-        let set = |names: &[&str]| numbered_set(names);
-        assert_eq!(set(&["Heat cd2.avi", "Heat cd1.avi"]), Some(vec![1, 0]));
-        assert_eq!(
-            set(&[
-                "Heat.1995.Part.1.mkv",
-                "trailer.mkv",
-                "Heat.1995.Part.2.mkv"
-            ]),
-            Some(vec![0, 2])
-        );
-        assert_eq!(
-            set(&["Heat [DISC1].mkv", "Heat [disc2].mkv"]),
-            Some(vec![0, 1])
-        );
-        assert_eq!(set(&["Heat cd1.avi"]), None, "one piece is no set");
-        assert_eq!(set(&["Heat cd1.avi", "Heat cd3.avi"]), None, "cd2 missing");
-        assert_eq!(
-            set(&["Heat cd1.avi", "Heat part2.avi"]),
-            None,
-            "words differ"
-        );
-        assert_eq!(
-            set(&["Heat cd1.avi", "Ronin cd2.avi"]),
-            None,
-            "names differ"
-        );
-        assert_eq!(set(&["Heat cd1.avi", "Heat cd2.mkv"]), None, "kinds differ");
-        assert_eq!(set(&["Dune Part Two.mkv", "Dune.mkv"]), None);
-        assert_eq!(
-            set(&["Heat.mkv", "Heat cd1.avi", "Heat cd2.avi"]),
-            None,
-            "not the film"
-        );
+    fn a_numbered_set_is_one_film_only_when_certain() {
+        /// A film folder's videos, largest first, with the minutes their containers give.
+        type Videos<'a> = [(&'a str, Option<u64>)];
+        fn joined<'a>(videos: &Videos<'a>) -> Option<(Joined, Vec<&'a str>)> {
+            let names: Vec<&str> = videos.iter().map(|(name, _)| *name).collect();
+            let (joined, set) = numbered_set(&names)?;
+            let lengths: Vec<Option<Duration>> = set
+                .iter()
+                .map(|&i| videos[i].1.map(|minutes| Duration::from_secs(minutes * 60)))
+                .collect();
+            let pieces: Vec<&str> = set.iter().map(|&i| names[i]).collect();
+            certain(joined, &lengths).then_some((joined, pieces))
+        }
+        use Joined::{Disc, Length};
+        type Expected<'a> = Option<(Joined, &'a [&'a str])>;
+        let cases: &[(&Videos, Expected, &str)] = &[
+            (
+                &[("Heat cd2.avi", None), ("Heat cd1.avi", None)],
+                Some((Disc, &["Heat cd1.avi", "Heat cd2.avi"])),
+                "a disc number needs no length",
+            ),
+            (
+                &[
+                    ("Heat [DISC1].mkv", Some(50)),
+                    ("Heat [disc2].mkv", Some(48)),
+                ],
+                Some((Disc, &["Heat [DISC1].mkv", "Heat [disc2].mkv"])),
+                "cut for two discs",
+            ),
+            (
+                &[("Heat CD1.mkv", Some(95)), ("Heat CD2.mkv", Some(92))],
+                None,
+                "two discs each feature length are two films",
+            ),
+            (
+                &[
+                    ("Heat.1995.Part.1.mkv", Some(30)),
+                    ("trailer.mkv", Some(2)),
+                    ("Heat.1995.Part.2.mkv", Some(28)),
+                ],
+                Some((Length, &["Heat.1995.Part.1.mkv", "Heat.1995.Part.2.mkv"])),
+                "part1/part2 of one film, short",
+            ),
+            (
+                &[("Heat part1.mkv", None), ("Heat part2.mkv", Some(28))],
+                None,
+                "a length not read proves nothing",
+            ),
+            (
+                &[
+                    ("Harry Potter and the Deathly Hallows Part 1.mkv", Some(146)),
+                    ("Harry Potter and the Deathly Hallows Part 2.mkv", Some(130)),
+                ],
+                None,
+                "two films of one story",
+            ),
+            (
+                &[
+                    (
+                        "Harry Potter and the Deathly Hallows Part 1 (2010).mkv",
+                        None,
+                    ),
+                    (
+                        "Harry Potter and the Deathly Hallows Part 2 (2011).mkv",
+                        None,
+                    ),
+                ],
+                None,
+                "years differ",
+            ),
+            (
+                &[
+                    ("Kill Bill Vol. 1 (2003).mkv", Some(111)),
+                    ("Kill Bill Vol. 2 (2004).mkv", Some(137)),
+                ],
+                None,
+                "no piece mark",
+            ),
+            (&[("Heat cd1.avi", None)], None, "one piece is no set"),
+            (
+                &[("Heat cd1.avi", None), ("Heat cd3.avi", None)],
+                None,
+                "cd2 missing",
+            ),
+            (
+                &[
+                    ("Heat cd1.avi", None),
+                    ("Heat cd2.avi", None),
+                    ("Heat cd4.avi", None),
+                ],
+                None,
+                "three pieces, one missing",
+            ),
+            (
+                &[("Heat cd1.avi", None), ("Heat part2.avi", None)],
+                None,
+                "words differ",
+            ),
+            (
+                &[("Heat cd1.avi", None), ("Ronin cd2.avi", None)],
+                None,
+                "names differ",
+            ),
+            (
+                &[("Heat cd1.avi", None), ("Heat cd2.mkv", None)],
+                None,
+                "mixed extensions",
+            ),
+            (
+                &[("Dune Part Two.mkv", None), ("Dune.mkv", None)],
+                None,
+                "a word, not a number",
+            ),
+            (
+                &[
+                    ("Heat.mkv", None),
+                    ("Heat cd1.avi", None),
+                    ("Heat cd2.avi", None),
+                ],
+                None,
+                "not the film",
+            ),
+        ];
+        for (videos, expected, why) in cases {
+            let expected = expected.map(|(joined, pieces)| (joined, pieces.to_vec()));
+            assert_eq!(joined(videos), expected, "{why}");
+        }
     }
 
     #[tokio::test]
@@ -2363,6 +2587,74 @@ mod tests {
 
         let (again, _) = scan(&store, &bus, &root).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
+    }
+
+    /// #269: two films numbered `Part 1`, `Part 2` with no lengths read are not one; a
+    /// Title the old rule joined them under is split at the next scan and keeps its Profile.
+    #[tokio::test]
+    async fn films_numbered_by_part_are_not_joined_and_an_old_join_is_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        let one = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 1.mkv";
+        let two = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 2.mkv";
+        touch(&root, one, 700);
+        touch(&root, two, 690);
+        let store = Store::new(
+            StoreSettings {
+                path: dir.path().join("bowerbird.db"),
+            },
+            &[MIGRATIONS],
+        );
+        let bus = EventBus::default();
+        let extra = |unmatched: &[Unmatched]| {
+            unmatched
+                .iter()
+                .filter(|u| u.reason == Unmatchable::ExtraVideo)
+                .map(|u| u.path.to_string())
+                .collect::<Vec<_>>()
+        };
+
+        let (adoption, unmatched) = scan(&store, &bus, &root).await;
+        let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
+        assert_eq!(paths, [one], "the largest is the film");
+        assert_eq!(extra(&unmatched), [two]);
+
+        // As #266 left it: both pieces of one Part, the join recorded as no more than a guess.
+        let part_id = adoption.adopted[0].part_id.clone();
+        let title_id = adoption.adopted[0].title_id.clone();
+        store
+            .call(move |c| {
+                c.execute("UPDATE media_file SET piece = 1", [])?;
+                c.execute(
+                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, piece)
+                     SELECT ?1, part_id, root_id, ?2, 690, quality, 2 FROM media_file",
+                    (bowerbird_core::id::MediaFileId::generate(), two),
+                )?;
+                c.execute(
+                    "UPDATE title SET profile_id = 'hd' WHERE id = ?1",
+                    [&title_id],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+
+        let (again, unmatched) = scan(&store, &bus, &root).await;
+        assert!(again.adopted.is_empty(), "{:?}", again.adopted);
+        assert_eq!(extra(&unmatched), [two], "split off");
+        let title_id = adoption.adopted[0].title_id.clone();
+        let (live, title) = store
+            .call(move |c| {
+                Ok((
+                    media_file::on_disk(c, &part_id)?,
+                    want::title(c, &title_id)?,
+                ))
+            })
+            .await
+            .unwrap();
+        let live = live.unwrap();
+        assert_eq!((live.path.as_str(), live.bytes), (one, 700));
+        assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
     }
 
     #[tokio::test]

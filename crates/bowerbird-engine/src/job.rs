@@ -174,6 +174,8 @@ pub(crate) struct Applied {
     pub events: Vec<LoggedEvent>,
     /// Media files the new one replaced; their files are still in the Library.
     pub retired: Vec<MediaFile>,
+    /// The new files, when they replaced others.
+    pub upgraded: Vec<NewMediaFile>,
 }
 
 /// One Job per group of the Title's Parts given, each `running` at Search, for the
@@ -351,6 +353,11 @@ pub(crate) fn apply(
         }
     }
     let retired = kept;
+    let upgraded = if transition.retire {
+        transition.media_files.clone()
+    } else {
+        Vec::new()
+    };
     for part_id in parts {
         settle(&transaction, &part_id, transition.part_state)?;
     }
@@ -375,7 +382,11 @@ pub(crate) fn apply(
         metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
             .increment(1);
     }
-    Ok(Applied { events, retired })
+    Ok(Applied {
+        events,
+        retired,
+        upgraded,
+    })
 }
 
 fn record_step(

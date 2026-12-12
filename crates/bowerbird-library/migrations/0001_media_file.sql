@@ -19,6 +19,9 @@ CREATE TABLE media_file (
     unchecked TEXT,
     -- 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file.
     piece INTEGER,
+    -- What made the pieces certainly one film (a Joined word). An upgrade retires a piece
+    -- only when this is set: a guess could be a second film.
+    joined TEXT,
     UNIQUE (root_id, path, part_id)
 ) STRICT;
 

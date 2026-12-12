@@ -1515,3 +1515,114 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
         "marked on the media file"
     );
 }
+
+/// #269: an upgrade deletes only the Part's own file. A second film beside it stays on disk
+/// and a `videos_beside` Warning names it; so do pieces the old rule joined by a guess.
+#[tokio::test]
+async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
+    for guessed in [false, true] {
+        let h = harness(false, false);
+        let want_id = h.matched_want().await;
+        let title_id = h.title_of(want_id.clone()).await;
+        let library = h._dir.path().join("films");
+        let one = "Dune (2021)/Dune (2021) Part 1 [WEBDL-720p].mkv";
+        let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
+        std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
+        std::fs::write(library.join(one), b"720p").unwrap();
+        std::fs::write(library.join(two), b"720p").unwrap();
+        let id = want_id.clone();
+        h.store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE title SET profile_id = 'up'
+                     WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
+                    [&id],
+                )?;
+                c.execute("UPDATE part SET state = 'available'", [])?;
+                let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
+                let files = if guessed {
+                    vec![(one, Some(1)), (two, Some(2))]
+                } else {
+                    vec![(one, None)]
+                };
+                for (path, piece) in files {
+                    c.execute(
+                        "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, piece)
+                         SELECT ?3, id, 'films', ?1, 4, ?2, ?4 FROM part",
+                        (path, quality, MediaFileId::generate(), piece),
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let engine = Engine::new(
+            EngineSettings {
+                shadow: false,
+                workspace_dir: h._dir.path().join("workspaces"),
+                place_unchecked: true,
+                ..EngineSettings::default()
+            },
+            DownloadSettings::default(),
+            WantSettings::default(),
+            IndexerSettings::default(),
+            h.store.clone(),
+            h.bus.clone(),
+            Plugins {
+                indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL-GROUP")]),
+                profiles: profiles(),
+                download_client: Some(h.client.clone()),
+                processors: Vec::new(),
+                matcher: Arc::new(FakeMatcher),
+                container_reader: Arc::new(FakeContainerReader),
+                placer: h.placer.clone(),
+                metadata_source: metadata_source(),
+            },
+            placement("films", library.clone()),
+        );
+
+        let jobs = engine.search_title(title_id.clone()).await.unwrap();
+        engine.tick().await.unwrap();
+        h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+        engine.tick().await.unwrap();
+        let (job, steps) = h.job(&jobs[0]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+
+        assert_eq!(
+            library.join(one).exists(),
+            guessed,
+            "the one file of an unjoined Part is retired, a guessed piece never"
+        );
+        assert!(
+            library.join(two).exists(),
+            "guessed {guessed}: a film deleted"
+        );
+        let (live, warnings) = h
+            .store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT path FROM media_file WHERE replaced_by IS NULL ORDER BY path",
+                )?;
+                let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+                let live = rows.collect::<Result<Vec<String>, _>>()?;
+                Ok((live, bowerbird_store::warning::list(c)?))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            live,
+            ["Dune (2021)/Dune (2021) [WEBDL-1080p].mkv"],
+            "guessed pieces are no longer the Part's"
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:#?}");
+        assert_eq!(warnings[0].kind, bowerbird_core::WarningKind::VideosBeside);
+        assert!(
+            warnings[0]
+                .message
+                .contains("Dune (2021) Part 2 [WEBDL-720p].mkv"),
+            "{}",
+            warnings[0].message
+        );
+        assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
+    }
+}

@@ -7,22 +7,23 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
+    ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, Unchecked,
     Workspace, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
-    RefusalCause, Release, Title, Want, WouldTake, date,
+    RefusalCause, Release, Title, Want, WarningKind, WouldTake, date,
 };
 use bowerbird_library::{
-    LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
-    media_file, naming, root_storage,
+    FEATURE_LENGTH, LibraryPath, LibraryScan, LibraryScanInput, MediaFile, NewMediaFile,
+    PlacementScript, RootChoice, media_file, naming, root_storage,
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
-use bowerbird_store::{Store, StoreError, WantSettings, event_log, warning};
+use bowerbird_store::warning::{self, NewWarning};
+use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::{Mutex, Notify};
 
 use crate::decide::{self, Judged, Wanted};
@@ -1144,6 +1145,14 @@ impl Engine {
         for file in applied.retired {
             self.remove(file).await;
         }
+        if title.kind == Kind::Film
+            && let Some(file) = applied.upgraded.first()
+        {
+            // The Job has already succeeded; a failed Warning must not fail it.
+            if let Err(error) = self.warn_beside(&title, file).await {
+                tracing::warn!(title_id = %title.id, %error, "raising a videos_beside Warning");
+            }
+        }
         Ok(Advanced::Moved)
     }
 
@@ -2227,6 +2236,18 @@ impl Engine {
                     continue;
                 }
             };
+            if let Some(reason) = self
+                .occupied(&root, &root_id, &placed_path, &parts, &path)
+                .await
+            {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    "placer",
+                    StepOutcome::Failed,
+                    reason,
+                ));
+                continue;
+            }
             let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
             let placed = match plugins
                 .placer
@@ -2548,6 +2569,143 @@ impl Engine {
             }
         }
         absolute
+    }
+
+    /// Why placing at `placed_path` would overwrite a file that is not the Parts' own, if
+    /// it would: renaming onto it deletes it. A file of the same size is taken for this
+    /// placement's own, left by a run a restart cut short.
+    async fn occupied(
+        &self,
+        root: &bowerbird_core::Root,
+        root_id: &RootId,
+        placed_path: &LibraryPath,
+        parts: &[&Part],
+        source: &Path,
+    ) -> Option<String> {
+        let there = tokio::fs::metadata(root.path.join(placed_path.as_str()))
+            .await
+            .ok()?;
+        let (id, at) = (root_id.clone(), placed_path.clone());
+        let holders = self
+            .inner
+            .store
+            .call(move |c| media_file::live_at(c, &id, &at))
+            .await
+            .unwrap_or_default();
+        if holders
+            .iter()
+            .any(|held| parts.iter().any(|p| p.id == *held))
+        {
+            return None;
+        }
+        let size = tokio::fs::metadata(source).await.map(|m| m.len()).ok();
+        if size == Some(there.len()) {
+            return None;
+        }
+        Some(format!(
+            "{placed_path} is already in the Library and is not this Title's file; \
+             move it, then retry"
+        ))
+    }
+
+    /// After a film is placed, a `videos_beside` Warning names the other videos in the new
+    /// file's folder that may be other films: an upgrade deletes only the Part's own
+    /// files, so a person decides on the rest. A length that cannot be read counts as a
+    /// film's. Loose at the Root, everything is beside it, so nothing is named.
+    async fn warn_beside(&self, title: &Title, file: &NewMediaFile) -> Result<(), StoreError> {
+        let Some(root) = self
+            .inner
+            .placement
+            .library()
+            .and_then(|library| library.root(&file.root_id).cloned())
+        else {
+            return Ok(());
+        };
+        let Some((folder, placed)) = file.path.as_str().rsplit_once('/') else {
+            return Ok(());
+        };
+        let dir = root.path.join(folder);
+        let names = tokio::task::spawn_blocking(move || {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                return Vec::new();
+            };
+            entries
+                .filter_map(|entry| entry.ok())
+                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter(|name| {
+                    let path = Path::new(name);
+                    bowerbird_library::is_video(path) && !bowerbird_library::is_sample(path)
+                })
+                .collect::<Vec<String>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut beside = Vec::new();
+        for name in names {
+            if name == placed {
+                continue;
+            }
+            let path = LibraryPath::new(format!("{folder}/{name}"));
+            // Another Title's file is where it belongs.
+            let (root_id, at) = (file.root_id.clone(), path.clone());
+            let holders = self
+                .inner
+                .store
+                .call(move |c| media_file::live_at(c, &root_id, &at))
+                .await?;
+            if holders.iter().any(|part_id| *part_id != file.part_id) {
+                continue;
+            }
+            let read = self
+                .inner
+                .plugins
+                .container_reader
+                .read(&root.path.join(path.as_str()))
+                .await;
+            let short =
+                matches!(read, Ok(Some(Container { duration: Some(d), .. })) if d < FEATURE_LENGTH);
+            if !short {
+                beside.push(name);
+            }
+        }
+        if beside.is_empty() {
+            return Ok(());
+        }
+        beside.sort();
+        let message = format!(
+            "{}: its new file was placed beside {} that may be other films: {}. \
+             Nothing deleted them.",
+            title.name,
+            if beside.len() == 1 {
+                "a video"
+            } else {
+                "videos"
+            },
+            beside.join(", ")
+        );
+        let new = NewWarning {
+            kind: WarningKind::VideosBeside,
+            title_id: title.id.clone(),
+            want_id: None,
+            part_ids: vec![file.part_id.clone()],
+            message,
+        };
+        let logged = self
+            .inner
+            .store
+            .call(move |c| {
+                let open = warning::of_title(c, &new.title_id, WarningKind::VideosBeside)?;
+                if open.iter().any(|w| w.message == new.message) {
+                    return Ok(None);
+                }
+                warning::raise(c, &new).map(Some)
+            })
+            .await?;
+        if let Some(logged) = logged {
+            self.inner.bus.publish(logged);
+        }
+        Ok(())
     }
 
     /// The row already says replaced or gone; a file left behind is logged, not retried.
