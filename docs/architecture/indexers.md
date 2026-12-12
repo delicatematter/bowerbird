@@ -24,17 +24,18 @@
 **Because:** a header is one more thing a script author must know to declare, and when it is missing the key leaks, so it is not safe by default. Refusing bodies takes `indexer_response` away from the Indexers that need repair the most. Looking for a few fixed forms costs little and needs nobody to declare anything. A hash cannot be reversed, but filling only needs the value. Short values would match unrelated text in hex or base64.
 **Revisit if:** a site echoes a key under a transform not in the list (a keyed HMAC, a salt, uppercase hex, unpadded standard base64). Markers cannot see that. The fixtures check (a token that looks like a key) is the remaining net.
 
-### Three built-in scripts, one per kind of site
-**Chose:** each Stub site gets a built-in script, written as the example to copy; `public-json` reads `/sites/public` rather than a shape of its own.
+### Built-in scripts, one per kind of site
+**Chose:** each Stub site gets a built-in script, written as the example to copy; `public-json` reads `/sites/public` rather than a shape of its own. A real tracker's wire shape gets one named for the shape (see Running against a real tracker).
 
 | Script | Site | Shows |
 |---|---|---|
 | `public-json` | `/sites/public`: JSON, magnets, no sign-in | the shortest whole script: ids or name, paging by `count`, `signed_out` on a 403 page |
 | `json-rpc-tracker` | `/sites/rpc`: JSON-RPC, API key | a key in a JSON body, torrents keyed by id sorted by `Time`, numbers as strings, offset paging, a 200 error mapped to `signed_out`, links stored without the key and `link_request` adding it |
 | `rss-passkey` | `/sites/rss`: RSS with the passkey in its path, JSON search | XML and JSON behind one `parse` by `state`, a passkey in every link kept as a marker, a search link built from the id, a 200 HTML page mapped to `signed_out`, a zone-less date |
+| `header-key-json` | none: a real tracker's wire shape, JSON with the key in a header | a repeated query parameter in the path, offset paging, a fixed-offset date, the key on the link only as a header |
 
-**Over:** examples against made-up shapes no site serves.
-**Because:** a script only proves itself against a site, and the flows need one per kind. Each script's fixtures and `stubs_flow` case hold it to its site.
+**Over:** examples against made-up shapes no site serves, except a real wire shape that cannot be recorded here.
+**Because:** a script only proves itself against a site, and the flows need one per kind. Each Stub script's fixtures and `stubs_flow` case hold it to its site; a real-shape script is held only by its fixtures and a local test site (`tests/header_key_json.rs`).
 **Revisit if:** a real site of a kind none of these covers is added: its script becomes the example.
 
 ### Fixtures are Site responses with the Listings they yield
@@ -42,6 +43,12 @@
 **Over:** raw bodies beside hand-written expectations; checking keys by name.
 **Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand. A key can sit where no name gives it away (a path, a magnet's `tr=`), so the check goes by its look.
 **Revisit if:** a real site's ids look like keys; allow them by field, not by loosening the look.
+
+### Running against a real tracker ([#406](https://github.com/delicatematter/bowerbird/issues/406))
+**Chose:** a built-in script per wire shape, named for the shape and never the site; the host only in the Indexer's `url`; fixtures written from the shape, or recorded by hand and scrubbed (host `tracker.example`, which `tests/fixtures.rs` holds every fixture's hosts to; no name, user name or account id). Tests never call a real site.
+**Over:** a script per site with its host in `hosts`; recording fixtures through Bowerbird against the live tracker.
+**Because:** a site's name says nothing about its shape, and a shape is shared by every site running the same software. A tracker bans an account, not a test run, so every real call is one a person chose.
+**Revisit if:** two sites of one shape differ enough to need their own script, or the first real answer to `header-key-json` disproves one of its guesses: `index` as an offset, `added` at a fixed +02:00, an IMDb id plus an episode tag as search text.
 
 ### The last Site responses live in memory, for repair
 **Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` and `rfc2822` hand back text they cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.

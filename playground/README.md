@@ -93,6 +93,8 @@ TMDB_API_KEY=any JELLYFIN_API_KEY=any PLAYGROUND_TOKEN=bbt_playground-test-token
   --set config.dir=$PWD/playground/config serve
 ```
 
+A real tracker joins through a Config folder outside the repo: [`real-tracker.yaml.example`](real-tracker.yaml.example).
+
 Each Stub flag also reads `BOWERBIRD_STUBS_<FLAG>`, e.g. `BOWERBIRD_STUBS_TMDB_PORT`; `--help` lists them. State lives under `/tmp/bowerbird-playground`; delete it to start over. The Stubs keep theirs in memory.
 
 ## At full size

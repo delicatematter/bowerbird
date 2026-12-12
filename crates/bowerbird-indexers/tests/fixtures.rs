@@ -7,7 +7,8 @@
 //! For a new site: call `indexer_response`, save `function` and `response` as a case, run
 //! `BOWERBIRD_WRITE_FIXTURES=1 cargo test -p bowerbird-indexers --test fixtures`, and read
 //! the `yields` it wrote. The built-in ones are recorded from the Stubs by the ignored
-//! `record_fixtures`.
+//! `record_fixtures`. A real tracker's response is scrubbed first: its host becomes
+//! `tracker.example`, and its name, user names and account ids are removed.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(
     clippy::disallowed_methods,
@@ -104,6 +105,20 @@ fn keys_in(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Hosts of the response and its Listings' links that are not placeholders: a recording
+/// from a real tracker keeps its host there, which must become `tracker.example`.
+fn real_hosts(url: &Value, yields: &Value) -> Vec<String> {
+    let listings = yields["listings"].as_array().cloned().unwrap_or_default();
+    let urls = listings
+        .iter()
+        .flat_map(|listing| [&listing["link"], &listing["info_url"]])
+        .chain([url])
+        .filter_map(|url| Url::parse(url.as_str()?).ok());
+    urls.filter_map(|url| url.host_str().map(str::to_owned))
+        .filter(|host| host != "127.0.0.1" && !host.ends_with(".example"))
+        .collect()
+}
+
 #[test]
 fn every_built_in_script_yields_its_recorded_listings() {
     let host = host();
@@ -129,6 +144,9 @@ fn every_built_in_script_yields_its_recorded_listings() {
             }
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
             let got = yields(&host, id.as_str(), &script, &fixture);
+            for found in real_hosts(&fixture["response"]["url"], &got) {
+                failures.push(format!("{case}: names a real host: {found}"));
+            }
             if write {
                 fixture["yields"] = got;
                 let pretty = serde_json::to_string_pretty(&fixture).unwrap() + "\n";

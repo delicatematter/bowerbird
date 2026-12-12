@@ -1,0 +1,20 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "[]",
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "state": {
+      "base": "https://tracker.example/",
+      "index": 0
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/v1/torrents?categories[]=1&categories[]=2&categories[]=3&categories[]=4&categories[]=5&categories[]=6&categories[]=7&categories[]=38&categories[]=8&categories[]=9&categories[]=10&categories[]=11&categories[]=12&categories[]=13&categories[]=14&index=0&limit=100&order=desc&page=search&section=all&sort=d&searchText="
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [],
+    "next": null
+  }
+}

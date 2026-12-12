@@ -1,0 +1,46 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "[{\"id\":812400,\"name\":\"Night.Harbour.S02E05.1080p.WEB.h264-GGEZ\",\"category\":9,\"size\":1949382712,\"seeders\":0,\"leechers\":6,\"added\":\"2026-12-12 14:00:00\",\"imdbid2\":\"\",\"frileech\":1,\"times_completed\":50,\"numfiles\":1,\"p2p\":0,\"pack\":0,\"reqid\":0}]",
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "state": {
+      "base": "https://tracker.example/",
+      "index": 0
+    },
+    "status": 200,
+    "url": "https://tracker.example/api/v1/torrents?categories[]=1&categories[]=2&categories[]=3&categories[]=4&categories[]=5&categories[]=6&categories[]=7&categories[]=38&index=0&limit=100&order=desc&page=search&section=all&sort=d&searchText=tt9812400"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 1949382712,
+        "category": 9,
+        "download_factor": 0.0,
+        "flags": [],
+        "ids": {
+          "imdb_id": null,
+          "tmdb_id": null,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": "https://tracker.example/torrent/812400/",
+        "kind": null,
+        "leechers": 6,
+        "link": "https://tracker.example/api/v1/torrents/download/812400",
+        "name": "Night.Harbour.S02E05.1080p.WEB.h264-GGEZ",
+        "published_at": "2026-12-12T12:00:00Z",
+        "seed_rule": {
+          "min_hours": 120.0,
+          "min_ratio": 1.0
+        },
+        "seeders": 0,
+        "site_id": 812400,
+        "upload_factor": 1.0
+      }
+    ],
+    "next": null
+  }
+}

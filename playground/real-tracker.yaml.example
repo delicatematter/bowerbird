@@ -1,0 +1,33 @@
+# A real tracker as an Indexer in the playground. Never commit the real one.
+#
+#   mkdir -p ~/.config/bowerbird-playground/config
+#   cp -R playground/config/. ~/.config/bowerbird-playground/config/
+#   cp playground/real-tracker.yaml.example \
+#      ~/.config/bowerbird-playground/config/indexers/<a-generic-id>.yaml
+#   (edit url and the key's file, then run as in README "Without Docker" with)
+#   --set config.dir=$HOME/.config/bowerbird-playground/config
+#
+# Why it works this way: "Running against a real tracker" in docs/architecture/indexers.md.
+#
+# Check first: the key works (Prowlarr marking the Indexer failing usually means it does
+#   not) and the tracker's published rate limit. With none published, Prowlarr's default of
+#   one call per 2 s per Indexer is the floor. Prowlarr and Bowerbird behind one public
+#   address count together.
+# Limits: rate_limit well under the floor; per_day counts link fetches too. A by-hand
+#   recording: at most 8 calls, 15 s apart; stop at the first 401, 403, 429 or ban page and
+#   do not retry.
+# Recording: the key goes from its file into a mode-600 curl config (curl -K), never typed;
+#   print only status, size and field names. Raw answers stay in a mode-700 folder outside
+#   the repo. Fetch no torrent file or download link.
+# Never: a key, passkey, cookie, user name, account id, or the tracker's name or host in the
+#   repo, an issue, a PR, a log or a command line.
+protocol: script
+script: header-key-json
+url: https://tracker.example/
+access:
+  # A file outside the repo, mode 600, holding only the key.
+  api_key: {file: ~/.config/bowerbird-playground/secrets/tracker.apikey}
+# Floor: one call per 2 s. Well under it, link fetches included in per_day.
+rate_limit: {per_minute: 6, burst: 2, per_day: 400}
+max_pages: 1
+feed_interval_minutes: 30

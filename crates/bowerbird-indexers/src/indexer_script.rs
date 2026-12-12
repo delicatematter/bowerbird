@@ -141,7 +141,7 @@ pub fn validate_indexer_script(
 }
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`.
-const BUILT_IN: [(&str, &str); 3] = [
+const BUILT_IN: [(&str, &str); 4] = [
     (
         "public-json",
         include_str!("../scripts/public-json/script.yaml"),
@@ -153,6 +153,10 @@ const BUILT_IN: [(&str, &str); 3] = [
     (
         "rss-passkey",
         include_str!("../scripts/rss-passkey/script.yaml"),
+    ),
+    (
+        "header-key-json",
+        include_str!("../scripts/header-key-json/script.yaml"),
     ),
 ];
 

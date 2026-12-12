@@ -1,0 +1,124 @@
+# A private tracker's JSON API with the key in a header. No Stub serves it; see
+# docs/architecture/indexers.md. The Indexer's `url` is the site, e.g. https://tracker.example/
+#
+#   GET <url>api/v1/torrents?categories[]=5&categories[]=6&...&searchText=&index=0&limit=100
+#       &sort=d&order=desc&section=all&page=search     header X-API-KEY: <api_key>
+#   searchText: empty for the Feed; an IMDb id (tt...) and/or words
+#   -> [{"id", "name", "category", "size", "seeders", "leechers", "added", "imdbid2",
+#        "frileech", ...}], newest first; `added` is "2021-10-27 12:07:22" at +02:00
+#   a wrong key: 401
+#   GET <url>api/v1/torrents/download/<id>, the same header: the torrent file
+hosts: []
+access: [api_key]
+search: [film, show, daily_show, anime]
+feed: newest_first
+categories:
+  "1": film
+  "2": film
+  "3": film
+  "4": film
+  "5": film
+  "6": film
+  "7": film
+  "38": film
+  "8": show
+  "9": show
+  "10": show
+  "11": show
+  "12": show
+  "13": show
+  "14": show
+source: |
+  fn feed_request(feed) {
+      torrents(feed.url, film_categories() + show_categories(), "", feed.next)
+  }
+
+  fn search_request(query) {
+      let ids = query.ids;
+      if query.kind == "film" {
+          let text = if ids.imdb_id != () {
+              ids.imdb_id
+          } else if query.year != () {
+              query.name + " " + query.year
+          } else {
+              query.name
+          };
+          return torrents(query.url, film_categories(), text, query.next);
+      }
+      let tag = episode_tag(query);
+      // The site reads an IMDb id among the words, as for films.
+      let text = if ids.imdb_id != () && query.absolute == () && query.air_date == () {
+          ids.imdb_id
+      } else {
+          query.name
+      };
+      if tag != () {
+          text += " " + tag;
+      }
+      torrents(query.url, show_categories(), text, query.next)
+  }
+
+  fn torrents(base, categories, text, next) {
+      let index = if next == () { 0 } else { next };
+      // `categories[]` repeats, which a query map cannot hold.
+      let path = "api/v1/torrents?" + categories.map(|c| "categories[]=" + c).reduce(|a, c| a + "&" + c);
+      #{
+          url: url(base, path, #{
+              searchText: text, index: index, limit: limit(),
+              sort: "d", order: "desc", section: "all", page: "search",
+          }),
+          headers: #{ "X-API-KEY": access("api_key") },
+          state: #{ base: base, index: index },
+      }
+  }
+
+  fn parse(response) {
+      if response.status == 401 || response.status == 403 {
+          throw signed_out("HTTP " + response.status);
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      // Nothing found can come back as an empty body.
+      let rows = if regex_match(response.body, "^\\s*$") { [] } else { response.json() };
+      if type_of(rows) != "array" {
+          throw changed("not a list of torrents");
+      }
+      let base = response.state.base;
+      let listings = [];
+      for row in rows {
+          listings.push(#{
+              name: row.name,
+              // Stored without the key; link_request adds it as a header.
+              link: url(base, "api/v1/torrents/download/" + row.id),
+              info_url: url(base, "torrent/" + row.id + "/"),
+              site_id: row.id,
+              bytes: if type_of(row.size) == "string" { size(row.size) } else { row.size },
+              seeders: number(row.seeders),
+              leechers: number(row.leechers),
+              published_at: if row.added != () { date(row.added + " +02:00", "%Y-%m-%d %H:%M:%S %:z") },
+              category: row.category,
+              ids: #{ imdb_id: if row.imdbid2 != () && row.imdbid2 != "" { row.imdbid2 } },
+              download_factor: if number(row.frileech) == 1 { 0.0 } else { 1.0 },
+              upload_factor: 1.0,
+              seed_rule: #{ min_ratio: 1.0, min_hours: 120.0 },
+          });
+      }
+      let more = rows.len() >= limit();
+      #{ listings: listings, next: if more { response.state.index + rows.len() } }
+  }
+
+  fn link_request(release) {
+      #{ url: release.link, headers: #{ "X-API-KEY": access("api_key") } }
+  }
+
+  fn limit() { 100 }
+
+  fn film_categories() { [1, 2, 3, 4, 5, 6, 7, 38] }
+
+  fn show_categories() { [8, 9, 10, 11, 12, 13, 14] }
+
+  // The site's numbers may come as text.
+  fn number(value) {
+      if type_of(value) == "string" { parse_int(value) } else { value }
+  }
