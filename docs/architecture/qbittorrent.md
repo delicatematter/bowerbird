@@ -4,7 +4,7 @@
 **Chose:** the Indexer fetches the link (indexers.md); for a torrent file this crate computes the info hash and uploads the file to qBittorrent; for a magnet, or a URL that redirected to one (Prowlarr does this), the hash comes from `xt` and qBittorrent gets the magnet.
 **Over:** passing the URL to qBittorrent and finding the new torrent afterwards by name or time.
 **Because:** `torrents/add` answers `Ok.` without the hash, so finding it after is a guess that two similar Releases can break. Fetching it ourselves also means qBittorrent never needs to reach the Indexer or see its API key.
-**Revisit if:** the oldest supported qBittorrent's `torrents/add` returns the hash.
+**Revisit if:** the oldest supported qBittorrent's `torrents/add` returns the hash (5.2's `added_torrent_ids` does; 5.0's does not).
 
 ### An unknown state is `queued`, with a message
 **Chose:** a qBittorrent state this crate does not know maps to `queued`, with the raw state in the message.
@@ -18,8 +18,26 @@
 **Because:** the engine needs one client to run the film flow, and a Config kind needs the engine to pick among several.
 **Revisit if:** a second Download client, or a second qBittorrent, is wanted.
 
-### `Fails.` on add is a duplicate only inside our category
-**Chose:** when `torrents/add` answers `Fails.`, look the hash up; claim it only if it sits in Bowerbird's category, `conflict` if it sits elsewhere.
-**Over:** claiming any torrent with that hash.
-**Because:** a later remove with files would delete data the user or another tool owns.
-**Revisit if:** qBittorrent 5.1+ answers add failures with JSON or a non-2xx status instead of `Fails.`; a JSON failure would pass as success here until status reports `not_found`.
+### Nothing added is a duplicate only inside our category
+**Chose:** when `torrents/add` adds nothing (`Fails.`, 409, or JSON counting nothing added or pending), look the hash up: claim it if it sits in Bowerbird's category, `conflict` if it sits elsewhere, and refuse the Release (`invalid input`, "did not add") if it is not there at all.
+**Over:** claiming any torrent with that hash; retrying an add that added nothing.
+**Because:** a later remove with files would delete data the user or another tool owns, and qBittorrent refuses the same file the same way every time.
+**Revisit if:** qBittorrent answers a duplicate differently from a refusal.
+
+### Supported: qBittorrent 5.0 to 5.3, told apart by the answer
+**Chose:** each answer is read by its own shape, with no `app/version` call first:
+
+| Call | 5.0 and 5.1 | 5.2 and later | Bowerbird |
+|---|---|---|---|
+| `auth/login` right | 200 `Ok.`, `SID` cookie | 204, `SID` cookie | signed in |
+| `auth/login` wrong | 200 `Fails.`, no cookie | 401 | refused, not retried for 15 min |
+| `auth/login` banned | 403 | 403 | refused, qBittorrent's text in the message |
+| `torrents/add` | 200 `Ok.` / `Fails.` | 200 or 202 JSON with counts; 409 when nothing added | added if anything was added or pending, else the lookup above |
+| `torrents/add`, unreadable file | 415 | 415 | Release refused |
+| `torrents/info` `eta` | 8640000 or negative past a ratio limit | same | no estimate |
+| `torrents/info` `ratio` | -1 at or above 9999 | same | 9999 |
+
+The client waits for an added torrent to be listed: qBittorrent answers before libtorrent has it, and an early status call made the Download look vanished.
+**Over:** branching on `app/version`.
+**Because:** one call fewer, and a 5.1 or a patched build answers in one of the two shapes whatever it calls itself. Remembering a refused password keeps the engine's retries from earning a one-hour ban after five tries.
+**Revisit if:** a qBittorrent release changes an answer shape again. The shapes are from qBittorrent's source, not yet seen from a running one (#457).

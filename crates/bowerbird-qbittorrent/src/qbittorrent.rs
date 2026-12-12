@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, FetchedLink, RemoveFiles,
@@ -10,8 +11,10 @@ use futures::future::BoxFuture;
 use reqwest::header::{COOKIE, SET_COOKIE};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
+use tokio::time::Instant;
 
 use crate::info_hash::InfoHash;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
@@ -23,15 +26,34 @@ pub enum QbittorrentError {
     Url(url::ParseError),
 }
 
+/// How long a refused username or password is believed before Bowerbird tries again:
+/// qBittorrent bans the address for an hour after five failures in a row.
+const REFUSED_FOR: Duration = Duration::from_secs(15 * 60);
+
 /// The Download client for qBittorrent's Web API v2 (qBittorrent 4.1 and later).
 pub struct Qbittorrent {
     http: HttpClient,
     /// No trailing slash; may carry a reverse proxy's path prefix.
     base: String,
     settings: QbittorrentSettings,
-    /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
     /// Held across a login, so parallel calls log in once.
-    cookie: Mutex<Option<String>>,
+    session: Mutex<LoginState>,
+}
+
+#[derive(Default)]
+struct LoginState {
+    /// `name=value` as qBittorrent set it: qBittorrent 5 lets the cookie be renamed.
+    cookie: Option<String>,
+    /// The last refusal of the username or password, and when.
+    refused: Option<(Instant, OperationError)>,
+}
+
+/// `torrents/add`'s JSON answer from qBittorrent 5.2 (Web API 2.14.0) on.
+#[derive(Debug, Deserialize)]
+struct AddAnswer {
+    success_count: u64,
+    #[serde(default)]
+    pending_count: u64,
 }
 
 impl Qbittorrent {
@@ -48,7 +70,7 @@ impl Qbittorrent {
             http,
             base: url.trim_end_matches('/').to_owned(),
             settings,
-            cookie: Mutex::new(None),
+            session: Mutex::default(),
         }))
     }
 
@@ -70,7 +92,9 @@ impl Qbittorrent {
             .request(method, &format!("{}/api/v2/{endpoint}", self.base))
     }
 
-    async fn login(&self, login: &QbittorrentLogin) -> Result<String, OperationError> {
+    /// 5.0 and 5.1 refuse with 200 `Fails.` and no cookie, 5.2 on with 401; a banned
+    /// address gets 403 on every version.
+    async fn login(&self, login: &QbittorrentLogin) -> Result<String, LoginRefusal> {
         let form = [
             ("username", login.username.expose()),
             ("password", login.password.expose()),
@@ -78,38 +102,59 @@ impl Qbittorrent {
         let response = self
             .http
             .send(self.request(Method::POST, "auth/login").form(&form))
-            .await?;
-        let response = self.check(response)?;
+            .await
+            .map_err(|error| LoginRefusal::Other(error.into()))?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED => return Err(LoginRefusal::Credentials),
+            StatusCode::FORBIDDEN => {
+                let said = response.text().await.unwrap_or_default();
+                return Err(LoginRefusal::Banned(said.trim().to_owned()));
+            }
+            _ => {}
+        }
+        let response = self.check(response).map_err(LoginRefusal::Other)?;
         let cookie = response
             .headers()
             .get(SET_COOKIE)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.split(';').next())
             .map(str::to_owned);
-        // A refused login is still a 200, with body `Fails.` and no cookie.
-        cookie.ok_or_else(|| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                "qBittorrent refused the username or password",
-            )
-            .with_hint("check qbittorrent.login")
-        })
+        cookie.ok_or(LoginRefusal::Credentials)
     }
 
-    /// The cookie to send, logging in when there is none or it is `stale`.
+    /// The cookie to send, logging in when there is none or it is `stale`. A refusal is
+    /// remembered for [`REFUSED_FOR`], so a wrong password does not walk into the ban.
     async fn cookie(&self, stale: Option<&str>) -> Result<Option<String>, OperationError> {
         let Some(login) = &self.settings.login else {
             return Ok(None);
         };
-        let mut cookie = self.cookie.lock().await;
-        if let Some(current) = cookie.as_deref()
+        let mut session = self.session.lock().await;
+        if let Some(current) = session.cookie.as_deref()
             && Some(current) != stale
         {
             return Ok(Some(current.to_owned()));
         }
-        let fresh = self.login(login).await?;
-        *cookie = Some(fresh.clone());
-        Ok(Some(fresh))
+        if let Some((at, error)) = &session.refused
+            && at.elapsed() < REFUSED_FOR
+        {
+            return Err(error.clone());
+        }
+        session.cookie = None;
+        match self.login(login).await {
+            Ok(fresh) => {
+                *session = LoginState {
+                    cookie: Some(fresh.clone()),
+                    refused: None,
+                };
+                Ok(Some(fresh))
+            }
+            Err(LoginRefusal::Other(error)) => Err(error),
+            Err(refusal) => {
+                let error = refusal.into_error();
+                session.refused = Some((Instant::now(), error.clone()));
+                Err(error)
+            }
+        }
     }
 
     /// Logs in again once on a 403: qBittorrent forgets sessions on restart and after
@@ -157,6 +202,11 @@ impl Qbittorrent {
             StatusCode::FORBIDDEN => error.with_hint(
                 "check qbittorrent.login, or whether qBittorrent banned Bowerbird's address",
             ),
+            // The same file would be refused again.
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => OperationError::new(
+                ErrorKind::InvalidInput,
+                "qBittorrent cannot read the torrent file",
+            ),
             _ => error,
         })
     }
@@ -198,16 +248,24 @@ impl Qbittorrent {
         };
         let id = ClientDownloadId::from(hash);
         let response = self
-            .send(|c| {
+            .send_unchecked(|c| {
                 c.request(Method::POST, "torrents/add")
                     .multipart(c.add_form(&id, &upload))
             })
             .await?;
-        let body = response.text().await.map_err(HttpError::from)?;
-        if body.trim() != "Fails." {
+        // 5.2 on answers 409 when nothing was added.
+        let added = if response.status() == StatusCode::CONFLICT {
+            false
+        } else {
+            let response = self.check(response)?;
+            let body = response.text().await.map_err(HttpError::from)?;
+            added_by(&body)?
+        };
+        if added {
+            self.until_listed(&id).await?;
             return Ok(id);
         }
-        // `Fails.` also means qBittorrent already has it: ours only if it is in our
+        // Nothing added also means qBittorrent already has it: ours only if it is in our
         // category, or a later remove would delete another user's files.
         match self.info(&id).await? {
             // It refused this torrent; retrying the same one would loop.
@@ -226,6 +284,22 @@ impl Qbittorrent {
             }
             Some(_) => Ok(id),
         }
+    }
+
+    /// qBittorrent answers the add before libtorrent has the torrent, and lists it only
+    /// then; a status call in between would find nothing and the engine would take the
+    /// Download for gone. Waits up to about 2.5 s, then leaves it to the next status.
+    async fn until_listed(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
+        let mut wait = Duration::from_millis(10);
+        for _ in 0..8 {
+            if self.info(id).await?.is_some() {
+                return Ok(());
+            }
+            tokio::time::sleep(wait).await;
+            wait *= 2;
+        }
+        tracing::warn!(%id, "added, not listed after 2.5 s");
+        Ok(())
     }
 
     fn add_form(&self, id: &ClientDownloadId, upload: &FetchedLink) -> Form {
@@ -285,8 +359,11 @@ impl Qbittorrent {
             bytes: Some(info.size),
             bytes_done: info.amount_left.map(|left| info.size.saturating_sub(left)),
             bytes_per_second: info.dlspeed,
-            seconds_left: info.eta.filter(|eta| *eta < NO_ETA),
-            ratio: info.ratio,
+            seconds_left: info
+                .eta
+                .filter(|eta| (0..NO_ETA).contains(eta))
+                .and_then(|eta| u64::try_from(eta).ok()),
+            ratio: info.ratio(),
         })
     }
 
@@ -324,6 +401,49 @@ impl Qbittorrent {
     }
 }
 
+/// Why a login gave no cookie.
+enum LoginRefusal {
+    Credentials,
+    /// qBittorrent's own words.
+    Banned(String),
+    Other(OperationError),
+}
+
+impl LoginRefusal {
+    fn into_error(self) -> OperationError {
+        match self {
+            Self::Credentials => OperationError::new(
+                ErrorKind::Unavailable,
+                "qBittorrent refused the username or password",
+            )
+            .with_hint("check qbittorrent.login"),
+            Self::Banned(said) => OperationError::new(
+                ErrorKind::Unavailable,
+                format!("qBittorrent banned the login: {said}"),
+            )
+            .with_hint("check qbittorrent.login; wait out the ban or restart qBittorrent"),
+            Self::Other(error) => error,
+        }
+    }
+}
+
+/// Whether a 2xx `torrents/add` answer added anything: `Ok.` or `Fails.` before 5.2,
+/// [`AddAnswer`] since. A link qBittorrent still fetches (`pending_count`) counts.
+fn added_by(body: &str) -> Result<bool, OperationError> {
+    match body.trim() {
+        "Ok." => return Ok(true),
+        "Fails." => return Ok(false),
+        _ => {}
+    }
+    let answer: AddAnswer = serde_json::from_str(body).map_err(|error| {
+        OperationError::new(
+            ErrorKind::Unavailable,
+            format!("unreadable torrents/add answer: {error}"),
+        )
+    })?;
+    Ok(answer.success_count + answer.pending_count > 0)
+}
+
 async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationError> {
     let body = response.bytes().await.map_err(HttpError::from)?;
     serde_json::from_slice(&body).map_err(|error| {
@@ -356,5 +476,24 @@ impl DownloadClient for Qbittorrent {
         files: RemoveFiles,
     ) -> BoxFuture<'a, Result<(), OperationError>> {
         self.delete(id, files).boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_add_answer_shape_is_read() {
+        assert!(added_by("Ok.").unwrap(), "5.0");
+        assert!(!added_by("Fails.").unwrap(), "5.0");
+        let added = r#"{"success_count":1,"failure_count":0,"pending_count":0,
+            "added_torrent_ids":["ad1f0f6fb3c1cd2a7c0e9a52d9b0d7bbf2f5e1a0"]}"#;
+        assert!(added_by(added).unwrap(), "5.2 on, 200");
+        let pending = r#"{"success_count":0,"failure_count":0,"pending_count":1,
+            "added_torrent_ids":[]}"#;
+        assert!(added_by(pending).unwrap(), "5.2 on, 202");
+        let error = added_by("<html>proxy error</html>").unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
     }
 }

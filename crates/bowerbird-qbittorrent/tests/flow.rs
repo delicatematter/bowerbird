@@ -1,5 +1,6 @@
-//! A Download followed from add to completion against a fake qBittorrent that serves
-//! recorded responses and enforces its session cookie.
+//! A Download followed from add to completion against a fake qBittorrent that serves the
+//! hand-written answers in `tests/fixtures/written-5.0` and enforces its session cookie.
+//! It answers login and add as 5.0 and 5.1 do, or as 5.2 on do.
 #![allow(
     clippy::unwrap_used,
     reason = "the fake's handlers and setup are test code outside #[test] functions"
@@ -26,24 +27,47 @@ use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
 use serde_json::{Value, json};
 
 const HASH: &str = "000102030405060708090a0b0c0d0e0f10111213";
+const BANNED: &str =
+    "Your IP address has been banned after too many failed authentication attempts.";
+
+/// Which answers to `auth/login` and `torrents/add` the fake gives.
+#[derive(Debug, Clone, Copy, Default)]
+enum Answers {
+    /// `Ok.`/`Fails.`, 200 either way.
+    #[default]
+    Text,
+    /// 204 or 401 on login; JSON, or 409 when nothing was added.
+    Json,
+}
 
 #[derive(Default)]
 struct Fake {
+    answers: Answers,
     /// The live session; `None` after a "restart".
     session: Option<String>,
     logins: usize,
+    banned: bool,
     added: Vec<Bytes>,
     deleted: Vec<String>,
     completed: bool,
-    /// The user already holds the torrent under their own category.
-    foreign: bool,
+    /// The category the torrent is already held in, before Bowerbird adds it.
+    held_in: Option<&'static str>,
+    /// Every torrent file is refused as unreadable.
+    unreadable: bool,
+    /// Adds nothing and does not hold the torrent.
+    refuses: bool,
+    /// 5.2 on: answers an add 202 with `pending_count` 1.
+    pending: bool,
+    /// `torrents/info` calls that still leave out an added torrent.
+    unlisted_for: usize,
+    adds: usize,
 }
 
 type Shared = Arc<Mutex<Fake>>;
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/tests/fixtures/{name}",
+        "{}/tests/fixtures/written-5.0/{name}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()
@@ -55,28 +79,63 @@ fn signed_in(fake: &Shared, headers: &HeaderMap) -> bool {
     session.is_some() && cookie == session.as_deref()
 }
 
+fn forbidden() -> Response {
+    (StatusCode::FORBIDDEN, "Forbidden").into_response()
+}
+
 async fn login(State(fake): State<Shared>, body: String) -> Response {
-    if body != "username=admin&password=hunter2" {
-        return "Fails.".into_response();
-    }
     let mut fake = fake.lock().unwrap();
     fake.logins += 1;
+    if fake.banned {
+        return (StatusCode::FORBIDDEN, BANNED).into_response();
+    }
+    if body != "username=admin&password=hunter2" {
+        return match fake.answers {
+            Answers::Text => "Fails.".into_response(),
+            Answers::Json => (StatusCode::UNAUTHORIZED, "Unauthorized").into_response(),
+        };
+    }
     let session = format!("SID=session{}", fake.logins);
     let cookie = format!("{session}; HttpOnly; SameSite=Strict; path=/");
     fake.session = Some(session);
-    ([(header::SET_COOKIE, cookie)], "Ok.").into_response()
+    match fake.answers {
+        Answers::Text => ([(header::SET_COOKIE, cookie)], "Ok.").into_response(),
+        Answers::Json => (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response(),
+    }
 }
 
 async fn add(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
     if !signed_in(&fake, &headers) {
-        return StatusCode::FORBIDDEN.into_response();
+        return forbidden();
     }
     let mut fake = fake.lock().unwrap();
-    if fake.foreign {
-        return "Fails.".into_response();
+    fake.adds += 1;
+    if fake.unreadable {
+        let said = "Error: 'upload.torrent' is not a valid torrent file.";
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, said).into_response();
     }
-    fake.added.push(body);
-    "Ok.".into_response()
+    let added = fake.held_in.is_none() && !fake.refuses;
+    if added {
+        fake.added.push(body);
+    }
+    match (fake.answers, added) {
+        (Answers::Text, true) => "Ok.".into_response(),
+        (Answers::Text, false) => "Fails.".into_response(),
+        (Answers::Json, true) if fake.pending => (
+            StatusCode::ACCEPTED,
+            axum::Json(json!({
+                "success_count": 0, "failure_count": 0, "pending_count": 1,
+                "added_torrent_ids": [],
+            })),
+        )
+            .into_response(),
+        (Answers::Json, true) => axum::Json(json!({
+            "success_count": 1, "failure_count": 0, "pending_count": 0,
+            "added_torrent_ids": [HASH],
+        }))
+        .into_response(),
+        (Answers::Json, false) => (StatusCode::CONFLICT, "Conflict").into_response(),
+    }
 }
 
 async fn info(
@@ -85,16 +144,26 @@ async fn info(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
     if !signed_in(&fake, &headers) {
-        return StatusCode::FORBIDDEN.into_response();
+        return forbidden();
     }
     let wanted = |key: &str, value: &str| query.iter().any(|(k, v)| k == key && v == value);
     if !wanted("hashes", HASH) && !wanted("category", "bowerbird") {
         return "[]".into_response();
     }
-    let fake = fake.lock().unwrap();
-    if fake.foreign {
+    let mut fake = fake.lock().unwrap();
+    if fake.refuses {
+        return "[]".into_response();
+    }
+    if fake.unlisted_for > 0 {
+        fake.unlisted_for -= 1;
+        return "[]".into_response();
+    }
+    if let Some(category) = fake.held_in {
         return fixture("torrents_info_downloading.json")
-            .replace(r#""category": "bowerbird""#, r#""category": "manual""#)
+            .replace(
+                r#""category": "bowerbird""#,
+                &format!(r#""category": "{category}""#),
+            )
             .into_response();
     }
     match fake.completed {
@@ -106,22 +175,28 @@ async fn info(
 
 async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     if !signed_in(&fake, &headers) {
-        return StatusCode::FORBIDDEN.into_response();
+        return forbidden();
     }
     fixture("torrents_files.json").into_response()
 }
 
 async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) -> Response {
     if !signed_in(&fake, &headers) {
-        return StatusCode::FORBIDDEN.into_response();
+        return forbidden();
     }
     fake.lock().unwrap().deleted.push(body);
     StatusCode::OK.into_response()
 }
 
-/// The fake's state and a client that logs in with the right password.
-async fn start() -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
-    let fake = Shared::default();
+/// The fake's state and a client that logs in with `password`.
+async fn start_with(
+    answers: Answers,
+    password: &str,
+) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
+    let fake = Shared::new(Mutex::new(Fake {
+        answers,
+        ..Fake::default()
+    }));
     let app = Router::new()
         .route("/api/v2/auth/login", post(login))
         .route("/api/v2/torrents/add", post(add))
@@ -135,12 +210,12 @@ async fn start() -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
 
     let secrets = tempfile::tempdir().unwrap();
     let username = secrets.path().join("username");
-    let password = secrets.path().join("password");
+    let password_file = secrets.path().join("password");
     std::fs::write(&username, "admin\n").unwrap();
-    std::fs::write(&password, "hunter2\n").unwrap();
+    std::fs::write(&password_file, format!("{password}\n")).unwrap();
     let settings: QbittorrentSettings = serde_json::from_value(json!({
         "url": format!("{url}/"),
-        "login": {"username": {"file": username}, "password": {"file": password}},
+        "login": {"username": {"file": username}, "password": {"file": password_file}},
         "path_mappings": [{"client": "/downloads", "local": "/data/torrents"}],
     }))
     .unwrap();
@@ -151,6 +226,10 @@ async fn start() -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
     .unwrap();
     let client = Qbittorrent::new(settings, http).unwrap().unwrap();
     (fake, Arc::new(client), secrets)
+}
+
+async fn start(answers: Answers) -> (Shared, Arc<Qbittorrent>, tempfile::TempDir) {
+    start_with(answers, "hunter2").await
 }
 
 fn fetched(magnet: &str) -> FetchedLink {
@@ -176,9 +255,8 @@ fn release(link: String) -> Release {
     }
 }
 
-#[tokio::test]
-async fn a_magnet_is_added_and_followed_to_completion() {
-    let (fake, client, _secrets) = start().await;
+async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
+    let (fake, client, _secrets) = start(answers).await;
     let download_client: Arc<dyn DownloadClient> = client.clone();
 
     let magnet = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT&dn=bunny".to_owned();
@@ -186,7 +264,7 @@ async fn a_magnet_is_added_and_followed_to_completion() {
         .add(&release(magnet.clone()), fetched(&magnet))
         .await
         .unwrap();
-    assert_eq!(id, ClientDownloadId::new(HASH));
+    assert_eq!(id, ClientDownloadId::new(HASH), "the magnet's hash");
     {
         let fake = fake.lock().unwrap();
         let body = String::from_utf8_lossy(&fake.added[0]);
@@ -195,7 +273,7 @@ async fn a_magnet_is_added_and_followed_to_completion() {
     }
 
     let status = download_client.status(&id).await.unwrap();
-    assert_eq!(status.state, DownloadState::Downloading);
+    assert_eq!(status.state, DownloadState::Downloading, "{answers:?}");
     assert!(
         (status.progress - 0.42).abs() < f32::EPSILON,
         "{}",
@@ -209,7 +287,8 @@ async fn a_magnet_is_added_and_followed_to_completion() {
         fake.completed = true;
     }
     let status = download_client.status(&id).await.unwrap();
-    assert_eq!(status.state, DownloadState::Completed);
+    assert_eq!(status.state, DownloadState::Completed, "{answers:?}");
+    assert_eq!(status.seconds_left, None, "8640000 is no estimate");
     let root = Path::new("/data/torrents/bowerbird/Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP");
     let paths: Vec<PathBuf> = status.files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(
@@ -217,9 +296,13 @@ async fn a_magnet_is_added_and_followed_to_completion() {
         [
             root.join("Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP.mkv"),
             root.join("Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP.nfo"),
-        ]
+        ],
+        "mapped to Bowerbird's paths"
     );
-    assert_eq!(status.files[0].bytes, 1_499_000_000);
+    assert_eq!(
+        status.files[0].bytes, 1_499_000_000,
+        "the size qBittorrent reports"
+    );
     assert_eq!(
         fake.lock().unwrap().logins,
         2,
@@ -231,12 +314,26 @@ async fn a_magnet_is_added_and_followed_to_completion() {
         .await
         .unwrap();
     let deleted = fake.lock().unwrap().deleted.clone();
-    assert_eq!(deleted, [format!("hashes={HASH}&deleteFiles=false")]);
+    assert_eq!(
+        deleted,
+        [format!("hashes={HASH}&deleteFiles=false")],
+        "kept its files"
+    );
+}
+
+#[tokio::test]
+async fn a_magnet_is_followed_to_completion_on_5_0() {
+    a_magnet_is_added_and_followed_to_completion(Answers::Text).await;
+}
+
+#[tokio::test]
+async fn a_magnet_is_followed_to_completion_on_5_3() {
+    a_magnet_is_added_and_followed_to_completion(Answers::Json).await;
 }
 
 #[tokio::test]
 async fn a_torrent_file_is_hashed_and_uploaded() {
-    let (fake, client, _secrets) = start().await;
+    let (fake, client, _secrets) = start(Answers::Text).await;
     let mut info = b"d6:lengthi12e4:name5:a.mkv12:piece lengthi16384e6:pieces20:".to_vec();
     info.extend_from_slice(&[0; 20]);
     info.push(b'e');
@@ -254,24 +351,140 @@ async fn a_torrent_file_is_hashed_and_uploaded() {
 }
 
 #[tokio::test]
-async fn a_torrent_held_outside_the_category_is_not_claimed() {
-    let (fake, client, _secrets) = start().await;
-    fake.lock().unwrap().foreign = true;
+async fn an_unreadable_torrent_file_is_refused_not_retried() {
+    for answers in [Answers::Text, Answers::Json] {
+        let (fake, client, _secrets) = start(answers).await;
+        fake.lock().unwrap().unreadable = true;
+        let mut torrent = b"d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:".to_vec();
+        torrent.extend_from_slice(&[0; 20]);
+        torrent.extend_from_slice(b"ee");
+        let fetched = FetchedLink::Torrent(TorrentFile(torrent));
+        let error = client
+            .add(&release("http://indexer/a.torrent".into()), fetched)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.kind,
+            ErrorKind::InvalidInput,
+            "{answers:?}: {error:?}"
+        );
+    }
+}
+
+/// qBittorrent already holds the torrent: `Fails.` before 5.2, 409 since.
+#[tokio::test]
+async fn a_torrent_already_held_is_claimed_only_in_the_category() {
+    for answers in [Answers::Text, Answers::Json] {
+        let (fake, client, _secrets) = start(answers).await;
+        let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+        fake.lock().unwrap().held_in = Some("bowerbird");
+        let id = client
+            .add(&release(magnet.clone()), fetched(&magnet))
+            .await
+            .unwrap();
+        assert_eq!(id.as_str(), HASH, "{answers:?}: ours, so claimed");
+
+        fake.lock().unwrap().held_in = Some("manual");
+        let error = client
+            .add(&release(magnet.clone()), fetched(&magnet))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Conflict, "{answers:?}: {error:?}");
+        let id = ClientDownloadId::new(HASH);
+        let error = client.remove(&id, RemoveFiles::Delete).await.unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
+        assert!(fake.lock().unwrap().deleted.is_empty(), "left alone");
+    }
+}
+
+/// `Fails.` before 5.2, 409 since, and qBittorrent does not hold it either.
+#[tokio::test]
+async fn a_torrent_added_nowhere_is_refused_not_retried() {
+    for answers in [Answers::Text, Answers::Json] {
+        let (fake, client, _secrets) = start(answers).await;
+        fake.lock().unwrap().refuses = true;
+        let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+        let error = client
+            .add(&release(magnet.clone()), fetched(&magnet))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.kind,
+            ErrorKind::InvalidInput,
+            "{answers:?}: {error:?}"
+        );
+        assert_eq!(fake.lock().unwrap().adds, 1, "{answers:?}");
+    }
+}
+
+/// Read as nothing added, the lookup would find no torrent yet and refuse it.
+#[tokio::test]
+async fn a_pending_add_on_5_3_is_added() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    {
+        let mut fake = fake.lock().unwrap();
+        fake.pending = true;
+        fake.unlisted_for = 2;
+    }
     let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-    let error = client
+    let id = client
         .add(&release(magnet.clone()), fetched(&magnet))
         .await
+        .unwrap();
+    assert_eq!(id.as_str(), HASH);
+}
+
+/// qBittorrent answers the add before it lists the torrent.
+#[tokio::test]
+async fn an_added_torrent_is_listed_before_add_returns() {
+    for answers in [Answers::Text, Answers::Json] {
+        let (fake, client, _secrets) = start(answers).await;
+        fake.lock().unwrap().unlisted_for = 3;
+        let magnet = format!("magnet:?xt=urn:btih:{HASH}");
+        let id = client
+            .add(&release(magnet.clone()), fetched(&magnet))
+            .await
+            .unwrap();
+        assert_eq!(fake.lock().unwrap().unlisted_for, 0, "{answers:?}");
+        let status = client.status(&id).await.unwrap();
+        assert_eq!(status.state, DownloadState::Downloading, "{answers:?}");
+    }
+}
+
+/// A wrong password is tried once, not at every poll, so qBittorrent never bans Bowerbird
+/// for it.
+#[tokio::test]
+async fn a_refused_password_is_tried_once() {
+    for answers in [Answers::Text, Answers::Json] {
+        let (fake, client, _secrets) = start_with(answers, "wrong").await;
+        let id = ClientDownloadId::new(HASH);
+        for _ in 0..3 {
+            let error = client.status(&id).await.unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+            assert_eq!(
+                error.message, "qBittorrent refused the username or password",
+                "{answers:?}"
+            );
+        }
+        assert_eq!(fake.lock().unwrap().logins, 1, "{answers:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_banned_address_says_so() {
+    let (fake, client, _secrets) = start(Answers::Json).await;
+    fake.lock().unwrap().banned = true;
+    let error = client
+        .status(&ClientDownloadId::new(HASH))
+        .await
         .unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
-    let id = ClientDownloadId::new(HASH);
-    let error = client.remove(&id, RemoveFiles::Delete).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Conflict, "{error:?}");
-    assert!(fake.lock().unwrap().deleted.is_empty(), "left alone");
+    assert!(error.message.ends_with(BANNED), "{error:?}");
+    assert!(error.hint.unwrap().contains("ban"));
 }
 
 #[tokio::test]
 async fn an_unknown_hash_is_not_found() {
-    let (_fake, client, _secrets) = start().await;
+    let (_fake, client, _secrets) = start(Answers::Text).await;
     let error = client
         .status(&ClientDownloadId::new(
             "ffffffffffffffffffffffffffffffffffffffff",
@@ -283,7 +496,7 @@ async fn an_unknown_hash_is_not_found() {
 
 #[tokio::test]
 async fn qbittorrent_list_reads_the_category() {
-    let (_fake, client, _secrets) = start().await;
+    let (_fake, client, _secrets) = start(Answers::Text).await;
     let mut registry = Registry::default();
     bowerbird_qbittorrent::register(&mut registry, Some(client)).unwrap();
     let context = CallContext {
