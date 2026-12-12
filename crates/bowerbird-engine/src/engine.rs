@@ -1131,13 +1131,19 @@ impl Engine {
 
     async fn link_worked(&self, indexer_id: &IndexerId) {
         let id = indexer_id.clone();
-        if let Err(error) = self
+        match self
             .inner
             .store
             .call(move |c| feed::link_worked(c, &id))
             .await
         {
-            tracing::error!(%indexer_id, %error, "clearing the Indexer's link failure");
+            Ok(true) => self.inner.bus.nudge(Nudge::Feed {
+                indexer_id: indexer_id.clone(),
+            }),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::error!(%indexer_id, %error, "clearing the Indexer's link failure");
+            }
         }
     }
 

@@ -25,7 +25,7 @@ pub enum Nudge {
     Download { download: DownloadProgress },
     /// A Job started or moved; only some moves write an Event.
     Job { job_id: JobId },
-    /// An Indexer's Feed was read.
+    /// An Indexer's Feed was read, or its link failure cleared.
     Feed { indexer_id: IndexerId },
 }
 

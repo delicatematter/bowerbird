@@ -169,16 +169,17 @@ pub(crate) fn link_failed(
 }
 
 /// The Indexer handed over a Release link: whatever [`link_failed`] recorded is over.
+/// Returns whether there was one to clear.
 pub(crate) fn link_worked(
     connection: &Connection,
     indexer_id: &IndexerId,
-) -> Result<(), StoreError> {
-    connection.execute(
+) -> Result<bool, StoreError> {
+    let cleared = connection.execute(
         "UPDATE feed SET link_error = NULL, link_failed_at = NULL
          WHERE indexer_id = ?1 AND link_error IS NOT NULL",
         [indexer_id.as_str()],
     )?;
-    Ok(())
+    Ok(cleared > 0)
 }
 
 pub(crate) fn put(
