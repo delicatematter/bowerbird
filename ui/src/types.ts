@@ -196,6 +196,9 @@ export type DownloadProgress = {
 
 export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
 
+/** Why the contract check dropped a Listing. */
+export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash" | "bad_number";
+
 /**
  * A user's email, trimmed and lowercased. Checked loosely: one `@` with something on
  * either side and no spaces. Nothing is ever sent to it.
@@ -518,6 +521,22 @@ export type LevelSummary = {
 
 /** A path in the Library, relative to its Root, with `/` between components. */
 export type LibraryPath = string;
+
+/** The field that dropped a Listing and its value, secrets as markers. */
+export type ListingDrop = {
+  field: string;
+  reason: DropReason;
+  /** Absent when the field was missing. */
+  value: string | null;
+};
+
+/** What the contract made of one Listing: the fields it gave, and why it was dropped. */
+export type ListingReport = {
+  dropped?: ListingDrop | null;
+  name: string | null;
+  /** The Listing fields the script filled, e.g. `ids.imdb_id`. */
+  read: string[];
+};
 
 /** An Event as the event log holds it. What the bus carries and Sinks send. */
 export type LoggedEvent = {
@@ -1034,6 +1053,21 @@ export type QualityInput = {
   source?: Source | null;
 };
 
+/**
+ * One Site request and what came back, as the script wrote and saw them: markers, never
+ * values.
+ */
+export type RecentResponse = {
+  /** RFC 3339, UTC. */
+  at: string;
+  /** The body was cut at 256 KiB. */
+  cut: boolean;
+  /** `feed_request` or `search_request`. */
+  function: string;
+  request: SiteRequest;
+  response: SiteResponse;
+};
+
 export type RefreshFailure = {
   error: string;
   title_id: TitleId;
@@ -1419,6 +1453,39 @@ export type SinkStatus = {
   kind: string;
   /** RFC 3339, UTC: the last send that worked. */
   sent_at: string | null;
+};
+
+export type SiteMethod = "GET" | "POST";
+
+/**
+ * What a script asks Bowerbird to send. Secret markers stand wherever a value goes;
+ * Bowerbird fills them as the request leaves.
+ */
+export type SiteRequest = {
+  /** At most one of `body`, `json` and `form`. */
+  body: string | null;
+  form: Record<string, string> | null;
+  headers: Record<string, string>;
+  json: unknown;
+  method: SiteMethod;
+  /** Appended to `url`'s query, each value encoded. */
+  query: Record<string, string>;
+  /** Handed back on the Site response, e.g. the offset `parse` pages from. */
+  state: unknown;
+  url: string;
+};
+
+/**
+ * What came back, with every Secret value the Indexer holds swapped back to its marker
+ * before the script sees it.
+ */
+export type SiteResponse = {
+  body: string;
+  /** Names lowercased. */
+  headers: Record<string, string>;
+  state: unknown;
+  status: number;
+  url: string;
 };
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
@@ -2013,11 +2080,21 @@ export type FeedListOutput = {
   feeds: Feed[];
 };
 
+export type IndexerResponseOutput = {
+  /** Newest first: the last few since start, none for a Torznab Indexer. */
+  responses: RecentResponse[];
+};
+
 export type IndexerTestOutput = {
   /** Only from a live Torznab Indexer. */
   capabilities?: Capabilities | null;
   /** Listings a script's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
+  /**
+   * A script's Listings in site order: the fields each gave, and for a dropped one the
+   * reason, field and value.
+   */
+  listings: ListingReport[];
   releases: Release[];
 };
 
@@ -2925,6 +3002,10 @@ export type EventListInput = {
 };
 
 export type FeedListInput = Record<string, never>;
+
+export type IndexerResponseInput = {
+  indexer_id: IndexerId;
+};
 
 export type IndexerTestInput = {
   /**

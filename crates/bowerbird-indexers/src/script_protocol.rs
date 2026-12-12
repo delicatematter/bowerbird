@@ -21,7 +21,8 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::indexer_script::{FeedOrder, IndexerScript};
-use crate::listing::{Checked, Contract, Hosts, ListingPage};
+use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
+use crate::recent_responses::RecentResponses;
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
@@ -37,6 +38,7 @@ pub struct ScriptIndexer {
     rate_limit_key: RateLimitKey,
     access: Access,
     hosts: Hosts,
+    responses: RecentResponses,
 }
 
 impl ScriptIndexer {
@@ -46,6 +48,7 @@ impl ScriptIndexer {
         script: IndexerScript,
         host: Arc<ScriptHost>,
         http: HttpClient,
+        responses: RecentResponses,
     ) -> Result<Self, OperationError> {
         let compiled = host.compile(&script.source).map_err(|error| {
             OperationError::new(ErrorKind::InvalidInput, format!("its script: {error}"))
@@ -73,6 +76,7 @@ impl ScriptIndexer {
             http,
             access,
             hosts,
+            responses,
         })
     }
 
@@ -137,14 +141,16 @@ impl ScriptIndexer {
     ) -> Result<(Checked, Option<Value>), OperationError> {
         let request: SiteRequest = self.call(function, input).await?;
         let response = self.send(&request).await?;
+        self.responses
+            .keep(&self.indexer_id, function, &request, &response);
         let status = response.status;
         let ok = (200..300).contains(&status);
         // On an error page a typed failure the script threw (`signed_out`) still wins, but
         // any other parse failure is the site's outage, not the script's fault.
-        let page: ListingPage = match self.call_raw("parse", json!(response)).await? {
-            Ok(page) if ok => page,
+        let page = match self.call_raw::<Value>("parse", json!(response)).await? {
+            Ok(page) if ok => self.listing_page(page)?,
             Err(error) if ok || error.thrown.is_some() => {
-                return Err(script_failure("parse", error));
+                return Err(self.script_failure("parse", error));
             }
             _ => {
                 return Err(OperationError::new(
@@ -167,10 +173,15 @@ impl ScriptIndexer {
                 .iter()
                 .map(|(reason, count)| format!("{count} {reason}"))
                 .collect();
+            let first = checked
+                .first_drop()
+                .map(|drop| format!("; first: {drop}"))
+                .unwrap_or_default();
             return Err(OperationError::new(
                 ErrorKind::Unavailable,
                 format!(
-                    "the page failed the contract: more than half its Listings dropped ({})",
+                    "{}: parse: more than half its Listings dropped ({}){first}",
+                    self.script_name(),
                     reasons.join(", ")
                 ),
             )
@@ -187,7 +198,58 @@ impl ScriptIndexer {
     ) -> Result<O, OperationError> {
         self.call_raw(function, input)
             .await?
-            .map_err(|error| script_failure(function, error))
+            .map_err(|error| self.script_failure(function, error))
+    }
+
+    /// `script <id>`, as error messages name it.
+    fn script_name(&self) -> String {
+        match &self.indexer.script {
+            Some(id) => format!("script {id}"),
+            None => "script".to_owned(),
+        }
+    }
+
+    /// A misspelt or mistyped field fails the page, named with its value.
+    fn listing_page(&self, page: Value) -> Result<ListingPage, OperationError> {
+        serde_json::from_value::<ListingPage>(page.clone()).map_err(|error| {
+            let why = wrong_field(&page).unwrap_or_else(|| error.to_string());
+            OperationError::new(
+                ErrorKind::Unavailable,
+                format!("{}: parse: {}", self.script_name(), self.access.mark(&why)),
+            )
+            .with_hint(REPAIR)
+        })
+    }
+
+    /// A typed failure the script threw, or any other script error.
+    fn script_failure(&self, function: &str, error: ScriptError) -> OperationError {
+        let typed = error.thrown.as_ref().and_then(|thrown| {
+            let failure = thrown.get("failure")?.as_str()?;
+            let message = thrown.get("message").and_then(Value::as_str).unwrap_or("");
+            Some((failure, message))
+        });
+        match typed {
+            Some(("signed_out", message)) => {
+                OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
+                    .with_hint("check the Indexer's access: a key or cookie may have expired")
+            }
+            Some(("site_said", message)) => {
+                OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
+            }
+            Some(("changed", message)) => OperationError::new(
+                ErrorKind::Unavailable,
+                format!("the site changed: {message}"),
+            )
+            .with_hint(REPAIR),
+            _ => {
+                let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
+                OperationError::new(
+                    ErrorKind::Unavailable,
+                    format!("{}: {function}: {error}", self.script_name()),
+                )
+                .with_hint(hint)
+            }
+        }
     }
 
     async fn call_raw<O: DeserializeOwned + Send + 'static>(
@@ -374,35 +436,37 @@ fn add(total: &mut Dropped, more: Dropped) {
     }
 }
 
-/// A typed failure the script threw, or any other script error.
-fn script_failure(function: &str, error: ScriptError) -> OperationError {
-    let typed = error.thrown.as_ref().and_then(|thrown| {
-        let failure = thrown.get("failure")?.as_str()?;
-        let message = thrown.get("message").and_then(Value::as_str).unwrap_or("");
-        Some((failure, message))
-    });
-    match typed {
-        Some(("signed_out", message)) => {
-            OperationError::new(ErrorKind::Forbidden, format!("signed out: {message}"))
-                .with_hint("check the Indexer's access: a key or cookie may have expired")
-        }
-        Some(("site_said", message)) => {
-            OperationError::new(ErrorKind::Unavailable, format!("the site said: {message}"))
-        }
-        Some(("changed", message)) => OperationError::new(
-            ErrorKind::Unavailable,
-            format!("the site changed: {message}"),
-        )
-        .with_hint(REPAIR),
-        _ => {
-            let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("script: {function}: {error}"),
-            )
-            .with_hint(hint)
-        }
+/// The first Listing field serde refuses, as `listing 2, seeder: 5: unknown field ...`.
+fn wrong_field(page: &Value) -> Option<String> {
+    let listings = page.get("listings")?.as_array()?;
+    listings.iter().enumerate().find_map(|(index, listing)| {
+        let fields = listing.as_object()?;
+        fields.iter().find_map(|(field, value)| {
+            let error = field_error(field, value)?;
+            Some(format!("listing {index}, {field}: {value}: {error}"))
+        })
+    })
+}
+
+/// Why `field` alone does not read; `ids` and `seed_rule` by their own fields.
+fn field_error(field: &str, value: &Value) -> Option<String> {
+    fn first<T: DeserializeOwned>(prefix: &str, value: &Value) -> Option<String> {
+        value.as_object()?.iter().find_map(|(key, item)| {
+            serde_json::from_value::<T>(json!({ key: item }))
+                .err()
+                .map(|error| format!("{prefix}.{key}: {error}"))
+        })
     }
+    let nested = match field {
+        "ids" => first::<ListingIds>("ids", value),
+        "seed_rule" => first::<SeedRule>("seed_rule", value),
+        _ => None,
+    };
+    nested.or_else(|| {
+        serde_json::from_value::<Listing>(json!({ field: value }))
+            .err()
+            .map(|error| error.to_string())
+    })
 }
 
 /// The token Bowerbird hands back for the next Feed page: the script's own `next`, and
@@ -495,12 +559,14 @@ impl IndexerProtocol for ScriptIndexer {
                     .await
                     .map_err(|e| self.redacted(e));
             }
+            let within = |url: &Url| self.hosts.allow(url);
             self.http
-                .fetch_link(
+                .fetch_link_within(
                     &self.rate_limit_key,
                     &self.access,
                     &release.link,
                     &HeaderMap::new(),
+                    &within,
                 )
                 .await
         }

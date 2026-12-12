@@ -353,11 +353,25 @@ impl HttpClient {
         link: &DownloadLink,
         headers: &HeaderMap,
     ) -> Result<FetchedLink, OperationError> {
+        self.fetch_link_within(key, access, link, headers, &|_| true)
+            .await
+    }
+
+    /// As [`HttpClient::fetch_link`], refusing any hop whose URL `within` turns down: a
+    /// script Indexer keeps a redirect on its Hosts.
+    pub async fn fetch_link_within(
+        &self,
+        key: &RateLimitKey,
+        access: &Access,
+        link: &DownloadLink,
+        headers: &HeaderMap,
+        within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
+    ) -> Result<FetchedLink, OperationError> {
         let filled = access.fill(link)?;
         if filled.is_magnet() {
             return Ok(FetchedLink::Magnet(filled));
         }
-        self.follow_link(key, &filled, headers)
+        self.follow_link(key, &filled, headers, within)
             .await
             .map_err(|error| crate::redact_error(error, access))
     }
@@ -367,12 +381,22 @@ impl HttpClient {
         key: &RateLimitKey,
         link: &FilledLink,
         headers: &HeaderMap,
+        within: &(dyn Fn(&reqwest::Url) -> bool + Sync),
     ) -> Result<FetchedLink, OperationError> {
         let first = reqwest::Url::parse(link.expose()).map_err(|_| {
             OperationError::new(ErrorKind::InvalidInput, "the Release link is not a URL")
         })?;
         let mut url = first.clone();
         for _ in 0..=MAX_REDIRECTS {
+            if !within(&url) {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!(
+                        "the Release link went to {}, which is not one of the Indexer's hosts",
+                        url.host_str().unwrap_or("no host")
+                    ),
+                ));
+            }
             let mut request = self.link_client.request(Method::GET, url.clone());
             if url.origin() == first.origin() {
                 request = request.headers(headers.clone());

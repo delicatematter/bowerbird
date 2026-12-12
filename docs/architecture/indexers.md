@@ -13,10 +13,41 @@
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe (form login is planned as `login(step)`).
 
 ### Every Site request: hosts only, no redirect, markers filled on the wire
-**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over `script.max_string_size` (4 MiB, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below).
+**Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over `script.max_string_size` (4 MiB, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
-**Because:** a redirect could take the filled request to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
+**Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
 **Revisit if:** a site transforms a secret before echoing it (JSON-escaped, base64); markers cannot see that.
+
+### Three built-in scripts, one per kind of site
+**Chose:** each Stub site gets a built-in script, written as the example to copy; `public-json` reads `/sites/public` rather than a shape of its own.
+
+| Script | Site | Shows |
+|---|---|---|
+| `public-json` | `/sites/public`: JSON, magnets, no sign-in | the shortest whole script: ids or name, paging by `count`, `signed_out` on a 403 page |
+| `json-rpc-tracker` | `/sites/rpc`: JSON-RPC, API key | a key in a JSON body, torrents keyed by id sorted by `Time`, numbers as strings, offset paging, a 200 error mapped to `signed_out`, links stored without the key and `link_request` adding it |
+| `rss-passkey` | `/sites/rss`: RSS with the passkey in its path, JSON search | XML and JSON behind one `parse` by `state`, a passkey in every link kept as a marker, a search link built from the id, a 200 HTML page mapped to `signed_out`, a zone-less date |
+
+**Over:** examples against made-up shapes no site serves.
+**Because:** a script only proves itself against a site, and the flows need one per kind. Each script's fixtures and `stubs_flow` case hold it to its site.
+**Revisit if:** a real site of a kind none of these covers is added: its script becomes the example.
+
+### Fixtures are Site responses with the Listings they yield
+**Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash) that is not a Stub key. How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
+**Over:** raw bodies beside hand-written expectations; checking keys by name.
+**Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand. A key can sit where no name gives it away (a path, a magnet's `tr=`), so the check goes by its look.
+**Revisit if:** a real site's ids look like keys; allow them by field, not by loosening the look.
+
+### The last Site responses live in memory, for repair
+**Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` and `rfc2822` hand back text they cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
+**Over:** storing responses; `date` returning `()`, which drops a Listing as `no_published_at` with no value to show.
+**Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, so the answer holds no secret.
+**Revisit if:** repair needs a response from before a restart.
+
+### A signed-out Feed marks its Indexer failing
+**Chose:** a Feed poll that fails `forbidden` (a script's `signed_out`, a marker with no Access value; a Torznab 401 is not `forbidden`) records the Indexer's link failure: one `indexer_failing` Event per reason, its Jobs waiting.
+**Over:** the Feed's `error` alone.
+**Because:** a key that signs the Feed out turns down links too, and with no grab due nobody would hear of it. Only a grab clears it, as with a link turned down, so a fixed key shows failing until the next grab.
+**Revisit if:** a site signs out its Feed while its links still work.
 
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.

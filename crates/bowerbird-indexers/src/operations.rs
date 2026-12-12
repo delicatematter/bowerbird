@@ -11,9 +11,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::indexers::Indexers;
+use crate::listing::ListingReport;
+use crate::recent_responses::RecentResponse;
 
 pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(), RegistryError> {
     registry.register(IndexerTest {
+        indexers: Arc::clone(indexers),
+    })?;
+    registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
     })?;
     Ok(())
@@ -42,6 +47,9 @@ pub struct IndexerTestOutput {
     pub releases: Vec<Release>,
     /// Listings a script's pages gave that the contract check dropped, by reason.
     pub dropped: Dropped,
+    /// A script's Listings in site order: the fields each gave, and for a dropped one the
+    /// reason, field and value.
+    pub listings: Vec<ListingReport>,
 }
 
 pub struct IndexerTest {
@@ -74,6 +82,7 @@ impl Operation for IndexerTest {
                     capabilities: None,
                     releases,
                     dropped: Dropped::new(),
+                    listings: Vec::new(),
                 })
             }
             (Some(indexer_id), None, Some(query)) => {
@@ -88,6 +97,7 @@ impl Operation for IndexerTest {
                         capabilities: None,
                         releases: searched.releases,
                         dropped: searched.dropped,
+                        listings: searched.listings,
                     });
                 }
                 let torznab = Torznab::new(indexer_id, indexer, self.indexers.http().clone())?;
@@ -104,6 +114,7 @@ impl Operation for IndexerTest {
                     capabilities: Some(capabilities),
                     releases,
                     dropped: Dropped::new(),
+                    listings: Vec::new(),
                 })
             }
             (Some(_), None, None) => Err(OperationError::new(
@@ -115,5 +126,46 @@ impl Operation for IndexerTest {
                 "give exactly one of indexer_id and fixture",
             )),
         }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IndexerResponseInput {
+    pub indexer_id: IndexerId,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct IndexerResponseOutput {
+    /// Newest first: the last few since start, none for a Torznab Indexer.
+    pub responses: Vec<RecentResponse>,
+}
+
+pub struct IndexerResponse {
+    indexers: Arc<Indexers>,
+}
+
+impl Operation for IndexerResponse {
+    const NAME: &'static str = "indexer_response";
+    const DESCRIPTION: &'static str = "The last few Site requests a script Indexer sent and the Site responses it got, newest first, with secrets as markers and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read: save it as a fixture to repair or test a script.";
+    const READ_ONLY: bool = true;
+    type Input = IndexerResponseInput;
+    type Output = IndexerResponseOutput;
+
+    async fn call(
+        &self,
+        _: CallContext,
+        input: IndexerResponseInput,
+    ) -> Result<IndexerResponseOutput, OperationError> {
+        if self.indexers.get(&input.indexer_id).is_none() {
+            return Err(OperationError::new(
+                ErrorKind::NotFound,
+                format!("no Indexer {}", input.indexer_id),
+            )
+            .with_hint("config_list with kind indexer shows them"));
+        }
+        Ok(IndexerResponseOutput {
+            responses: self.indexers.responses().of(&input.indexer_id),
+        })
     }
 }

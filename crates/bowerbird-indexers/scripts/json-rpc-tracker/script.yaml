@@ -1,0 +1,112 @@
+# A private tracker's JSON-RPC API with an API key, e.g. http://127.0.0.1:7981/sites/rpc
+# on the Stubs.
+#
+#   POST <url> {"jsonrpc": "2.0", "id": 1, "method": "getTorrents",
+#               "params": [api_key, filter, limit, offset]}
+#   filter: {} for the Feed; search, name (S01E03), imdb, tmdb, tvdb, category
+#   -> {"result": {"results": "182", "torrents": {"<id>": {"TorrentID", "ReleaseName",
+#        "Category", "Size", "Seeders", "Leechers", "Time", "InfoHash", "ImdbID", "TmdbID",
+#        "TvdbID", "DownloadURL"}}}}
+#   a wrong key: {"error": {"code": -32001, "message": "Invalid API Key"}}, status 200
+hosts: []
+access: [api_key]
+search: [film, show, daily_show, anime]
+feed: newest_first
+categories:
+  Movie: film
+  Episode: show
+  Season: show
+source: |
+  fn feed_request(feed) {
+      rpc(feed.url, #{}, feed.next)
+  }
+
+  fn search_request(query) {
+      let ids = query.ids;
+      let filter = #{};
+      if query.kind == "film" {
+          filter.category = "Movie";
+          let imdb = imdb_number(ids.imdb_id);
+          if imdb != () {
+              filter.imdb = imdb;
+          } else if ids.tmdb_id != () {
+              filter.tmdb = ids.tmdb_id;
+          } else {
+              filter.search = query.name;
+              if query.year != () {
+                  filter.search += " " + query.year;
+              }
+          }
+      } else if query.absolute != () || query.air_date != () {
+          // Anime and daily shows go by name: the site numbers neither.
+          filter.search = query.name + " " + episode_tag(query);
+      } else {
+          filter.category = if query.number == () { "Season" } else { "Episode" };
+          filter.name = episode_tag(query);
+          if ids.tvdb_id != () {
+              filter.tvdb = ids.tvdb_id;
+          } else {
+              filter.search = query.name;
+          }
+      }
+      rpc(query.url, filter, query.next)
+  }
+
+  fn rpc(url, filter, next) {
+      let offset = if next == () { 0 } else { next };
+      #{
+          method: "POST",
+          url: url,
+          json: #{ jsonrpc: "2.0", id: 1, method: "getTorrents",
+                   params: [access("api_key"), filter, 50, offset] },
+          state: offset,
+      }
+  }
+
+  fn parse(response) {
+      let body = response.json();
+      // Errors come with status 200.
+      if body.error != () {
+          if body.error.code == -32001 {
+              throw signed_out(body.error.message);
+          }
+          throw site_said(body.error.message);
+      }
+      if response.status != 200 {
+          throw site_said("HTTP " + response.status);
+      }
+      let result = body.result;
+      if type_of(result) != "map" || type_of(result.torrents) != "map" {
+          throw changed("result.torrents is not an object keyed by id");
+      }
+      // Keyed by id, so in no order: newest first is by Time.
+      let rows = result.torrents.values();
+      rows.sort(|a, b| int(b.Time) - int(a.Time));
+      let listings = [];
+      for row in rows {
+          listings.push(#{
+              name: row.ReleaseName,
+              // Stored without the key; link_request adds it on the way out.
+              link: url(response.url, "torrents/" + row.TorrentID),
+              site_id: row.TorrentID,
+              bytes: int(row.Size),
+              seeders: int(row.Seeders),
+              leechers: int(row.Leechers),
+              published_at: from_unix(int(row.Time)),
+              category: row.Category,
+              info_hash: row.InfoHash,
+              ids: #{ imdb_id: row.ImdbID, tmdb_id: int(row.TmdbID), tvdb_id: int(row.TvdbID) },
+          });
+      }
+      let read = response.state + rows.len();
+      #{ listings: listings, next: if rows.len() > 0 && read < int(result.results) { read } }
+  }
+
+  fn link_request(release) {
+      #{ url: release.link, query: #{ torrent_pass: access("api_key") } }
+  }
+
+  // Every number comes as a string.
+  fn int(text) {
+      if text == () { () } else { parse_int(text) }
+  }

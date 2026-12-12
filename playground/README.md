@@ -23,6 +23,8 @@ The first open lands on the setup page, and so does every start with the data wi
 | 7984 | `SONARR_PORT` | Sonarr Stub | `takeover.sonarr.url: http://127.0.0.1:7984`, any `api_key` |
 | 7985 | `JELLYFIN_PORT` | Jellyfin Stub | Jellyfin sink `url: http://127.0.0.1:7985`, any `api_key` |
 
+A second Indexer, `public` (`config/indexers/public.yaml`), reads the Stubs' public site `/sites/public/` through the built-in script `public-json`. A film both Indexers find is two Releases, each with its own id, and a Job's story names the Indexer of each.
+
 The variables move only the ports published on the host; inside, the containers keep theirs, so the settings stay as they are. A second playground beside the first needs its own ports and project name:
 
 ```sh

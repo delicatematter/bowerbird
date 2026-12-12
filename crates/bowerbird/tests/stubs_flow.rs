@@ -17,7 +17,7 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
     GeneratedCatalogue, JELLYFIN_CALLS_PATH, OUT_TODAY, OUT_TODAY_SEQUENCE, PACK_SEQUENCE,
-    QbittorrentStubSettings, StubSettings, Stubs, wait,
+    QbittorrentStubSettings, REQUESTS_PATH, SITE_API_KEY, SITE_PASSKEY, StubSettings, Stubs, wait,
 };
 use serde_json::{Value, json};
 
@@ -48,6 +48,13 @@ enum Indexer {
     /// Searched with [`INDEXER_KEY`], which its download links carry in the query or,
     /// with `in_path`, as a path segment. Logs at debug, so a leak there shows.
     Keyed { in_path: bool },
+    /// A built-in Indexer script against a Stub site at `site` (`sites/rss/`, or with a
+    /// `fault/<fault>/` before it), searched and followed under [`SITE_RATE_LIMIT`], with
+    /// the site's key. Logs at debug.
+    Script {
+        script: &'static str,
+        site: &'static str,
+    },
 }
 
 /// Which Metadata sources Bowerbird asks.
@@ -57,6 +64,9 @@ enum Sources {
     /// Shows from Skyhook, films from Radarr's metadata service, and no TMDB key at all.
     SkyhookAndRadarr,
 }
+
+/// A script Indexer's Rate limit: `(per_minute, burst)`, under what its Feed alone would ask.
+const SITE_RATE_LIMIT: (u32, u32) = (45, 2);
 
 /// Secrets no answer, Event, row, log line or metric may hold: each distinct enough that
 /// finding it is never a coincidence.
@@ -206,8 +216,10 @@ impl Bowerbird {
         write("jellyfin_key", &format!("{JELLYFIN_KEY}\n"));
         write("arr_key", &format!("{ARR_KEY}\n"));
         write("indexer_key", &format!("{INDEXER_KEY}\n"));
+        write("site_api_key", &format!("{SITE_API_KEY}\n"));
+        write("site_passkey", &format!("{SITE_PASSKEY}\n"));
         let log_level = match indexer {
-            Indexer::Keyed { .. } => "debug",
+            Indexer::Keyed { .. } | Indexer::Script { .. } => "debug",
             _ => "warn,bowerbird::serve=info",
         };
         write("seed_token", SEED_TOKEN);
@@ -268,6 +280,23 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
                 stubs.torznab_url(),
                 if in_path { "passkey" } else { "linked" },
             ),
+            Indexer::Script { script, site } => {
+                let access = match script {
+                    "json-rpc-tracker" => {
+                        format!("access: {{api_key: {{file: '{data}/site_api_key'}}}}\n")
+                    }
+                    "rss-passkey" => {
+                        format!("access: {{passkey: {{file: '{data}/site_passkey'}}}}\n")
+                    }
+                    _ => String::new(),
+                };
+                let (per_minute, burst) = SITE_RATE_LIMIT;
+                format!(
+                    "protocol: script\nscript: {script}\nurl: '{}{site}'\n{access}\
+                     rate_limit: {{per_minute: {per_minute}, burst: {burst}}}\n",
+                    stubs.torznab_url()
+                )
+            }
         };
         write("config/indexers/stubs.yaml", &indexer);
         write(
@@ -649,6 +678,8 @@ placement_script: |
             "jellyfin_key",
             "arr_key",
             "indexer_key",
+            "site_api_key",
+            "site_passkey",
             "seed_token",
         ];
         let mut dirs = vec![self.dir.clone()];
@@ -667,6 +698,21 @@ placement_script: |
             }
         }
         assert!(found.is_empty(), "{found:#?}");
+    }
+
+    /// Calls the Torznab Stub's port has taken: its Stub sites' too.
+    async fn torznab_requests(&self) -> u64 {
+        let url = format!("http://{}{REQUESTS_PATH}", self.stubs.torznab);
+        let answer: Value = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        answer["requests"].as_u64().unwrap()
     }
 
     async fn mcp_tools(&self) -> Vec<Value> {
@@ -3547,4 +3593,202 @@ async fn a_show_from_recorded_tmdb_answers_lists_what_is_out() {
     }
     assert!(out > 790, "38 seasons: {out} out");
     assert!(out + ahead > 800, "{} episodes", out + ahead);
+}
+
+/// #373: a built-in script Indexer against its Stub site, followed and searched. A film
+/// and a show are wanted, found, fetched through the script's link and placed; the site
+/// was never asked more than the Indexer's Rate limit allows, and its key is nowhere.
+async fn a_script_indexer_places_a_film_and_a_show(script: &'static str, site: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let started = Instant::now();
+    let bowerbird = Bowerbird::start_with(
+        dir.path(),
+        QUICK,
+        Indexer::Script { script, site },
+        AfterPlacing::Keep,
+        false,
+        false,
+    )
+    .await;
+    let film = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let show = json!({"kind": "show", "name": "Breaking Bad",
+                      "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
+                      "profile_id": "1080p"});
+    let film = bowerbird.call("want_add", film).await;
+    let show = bowerbird.call("want_add", show).await;
+    for want in [film, show] {
+        let placed = bowerbird.placed(&want["id"]).await;
+        let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+        assert_eq!(files.len(), 1, "{script}: {files:?}");
+    }
+
+    let asked = bowerbird.torznab_requests().await as f64;
+    let (per_minute, burst) = SITE_RATE_LIMIT;
+    let allowed = f64::from(burst) + f64::from(per_minute) * started.elapsed().as_secs_f64() / 60.0;
+    assert!(
+        asked <= allowed,
+        "{script}: {asked} calls, {allowed:.1} allowed"
+    );
+
+    let feeds = bowerbird.call("feed_list", json!({})).await;
+    assert_eq!(feeds["feeds"][0]["error"], Value::Null, "{feeds:#}");
+    let recent = bowerbird
+        .call("indexer_response", json!({"indexer_id": "stubs"}))
+        .await;
+    assert!(
+        !recent["responses"].as_array().unwrap().is_empty(),
+        "{recent:#}"
+    );
+    bowerbird
+        .assert_nowhere(&[SITE_API_KEY, SITE_PASSKEY])
+        .await;
+}
+
+#[tokio::test]
+async fn the_json_rpc_script_places_a_film_and_a_show_by_its_link_request() {
+    a_script_indexer_places_a_film_and_a_show("json-rpc-tracker", "sites/rpc").await;
+}
+
+#[tokio::test]
+async fn the_rss_passkey_script_places_a_film_and_a_show_by_marked_links() {
+    a_script_indexer_places_a_film_and_a_show("rss-passkey", "sites/rss/").await;
+}
+
+#[tokio::test]
+async fn the_public_json_script_places_a_film_and_a_show_by_magnets() {
+    a_script_indexer_places_a_film_and_a_show("public-json", "sites/public/").await;
+}
+
+async fn start_faulty(dir: &Path, script: &'static str, site: &'static str) -> Bowerbird {
+    let indexer = Indexer::Script { script, site };
+    Bowerbird::start_with(dir, QUICK, indexer, AfterPlacing::Keep, false, false).await
+}
+
+/// The Indexer's Feed once a poll has been through it.
+async fn polled_feed(bowerbird: &Bowerbird) -> Value {
+    bowerbird
+        .until("a poll", async || {
+            let feeds = bowerbird.call("feed_list", json!({})).await;
+            let feed = &feeds["feeds"][0];
+            if feed["polled_at"].is_string() {
+                Ok(feed.clone())
+            } else {
+                Err(format!("{feeds:#}"))
+            }
+        })
+        .await
+}
+
+/// A signed-out Feed marks its Indexer failing, as a turned-down link does.
+#[tokio::test]
+async fn a_signed_out_script_feed_marks_its_indexer_failing() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "rss-passkey", "fault/signed-out/sites/rss/").await;
+    let failing = bowerbird
+        .until("indexer_failing", async || {
+            let listed = bowerbird
+                .call("event_list", json!({"name": "indexer_failing"}))
+                .await;
+            match listed["items"].as_array().unwrap().first() {
+                Some(event) => Ok(event.clone()),
+                None => Err(format!("{listed:#}")),
+            }
+        })
+        .await;
+    assert_eq!(failing["indexer_id"], "stubs", "{failing:#}");
+    assert!(
+        failing["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("signed out"),
+        "{failing:#}"
+    );
+    let feed = polled_feed(&bowerbird).await;
+    assert!(feed["link_error"].is_string(), "{feed:#}");
+    bowerbird.assert_nowhere(&[SITE_PASSKEY]).await;
+}
+
+/// A changed shape fails the poll whole: nothing from it is seen, so nothing is lost once
+/// the script is repaired.
+#[tokio::test]
+async fn a_reshaped_script_feed_fails_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "json-rpc-tracker", "fault/reshaped/sites/rpc").await;
+    let feed = polled_feed(&bowerbird).await;
+    bowerbird.rounds(2).await;
+    let error = feed["error"].as_str().unwrap_or_default();
+    assert!(error.starts_with("the site changed"), "{feed:#}");
+    assert_eq!(feed["seen"], 0, "{feed:#}");
+    let seen = bowerbird
+        .metric(r#"bowerbird_feed_releases_seen_total{indexer="stubs"}"#)
+        .await;
+    assert_eq!(seen, 0.0);
+    let failing = bowerbird
+        .call("event_list", json!({"name": "indexer_failing"}))
+        .await;
+    assert_eq!(failing["items"], json!([]), "not a sign-in fault");
+}
+
+/// An empty page is a quiet Feed, not an error.
+#[tokio::test]
+async fn an_empty_script_feed_is_not_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = start_faulty(dir.path(), "public-json", "fault/empty/sites/public/").await;
+    let feed = polled_feed(&bowerbird).await;
+    assert_eq!(feed["error"], Value::Null, "{feed:#}");
+    assert_eq!(feed["seen"], 0, "{feed:#}");
+}
+
+/// #373: the same film from a Torznab Indexer and a script one are two Releases, each
+/// with its own id, and each judged under its own Indexer.
+#[tokio::test]
+async fn a_release_found_by_two_indexers_keeps_an_id_for_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let stubs = bowerbird
+        .call("config_get", json!({"kind": "indexer", "id": "stubs"}))
+        .await;
+    let public = format!("{}sites/public/", stubs["item"]["url"].as_str().unwrap());
+    bowerbird
+        .config_apply(json!([{"kind": "indexer", "id": "public",
+            "item": {"protocol": "script", "script": "public-json", "url": public, "feed": false}}]))
+        .await;
+    let query =
+        json!({"kind": "film", "name": "Dune", "year": 2021, "ids": {"imdb_id": "tt1160419"}});
+    let mut found = Vec::new();
+    for indexer in ["stubs", "public"] {
+        let tested = bowerbird
+            .call(
+                "indexer_test",
+                json!({"indexer_id": indexer, "query": query}),
+            )
+            .await;
+        let release = tested["releases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|release| release["name"] == "Dune.2021.1080p.BluRay.x264-PLUME")
+            .cloned()
+            .unwrap_or_else(|| panic!("{indexer}: {tested:#}"));
+        found.push(release);
+    }
+    assert_ne!(found[0]["id"], found[1]["id"], "{found:#?}");
+
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    bowerbird.placed(&want["id"]).await;
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let job = bowerbird
+        .call("job_get", json!({"job_id": jobs["items"][0]["id"]}))
+        .await;
+    let judged_by: std::collections::BTreeSet<&str> = job["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|step| step["release_name"] == "Dune.2021.1080p.BluRay.x264-PLUME")
+        .filter_map(|step| step["detail"]["indexer_id"].as_str())
+        .collect();
+    assert_eq!(judged_by, ["public", "stubs"].into(), "{job:#}");
 }

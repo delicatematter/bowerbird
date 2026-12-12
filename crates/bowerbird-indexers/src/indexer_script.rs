@@ -141,10 +141,20 @@ pub fn validate_indexer_script(
 }
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`.
-const BUILT_IN: [(&str, &str); 1] = [(
-    "public-json",
-    include_str!("../scripts/public-json/script.yaml"),
-)];
+const BUILT_IN: [(&str, &str); 3] = [
+    (
+        "public-json",
+        include_str!("../scripts/public-json/script.yaml"),
+    ),
+    (
+        "json-rpc-tracker",
+        include_str!("../scripts/json-rpc-tracker/script.yaml"),
+    ),
+    (
+        "rss-passkey",
+        include_str!("../scripts/rss-passkey/script.yaml"),
+    ),
+];
 
 /// The built-in scripts and those in Config; a Config item replaces the built-in one of
 /// its id.

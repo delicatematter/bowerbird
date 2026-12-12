@@ -46,7 +46,7 @@
 | `GET /sites/rss/<passkey>` | RSS, newest 50, one page | `GET /sites/rss/search?passkey=&q=&cat=movies\|tv&page=`, a bare array; no `q` browses the newest | `page` from 1, 25 a page, no total | in the path and in every link | HTML error page, **status 200**, on feed, search and download | size from `enclosure`, seeders only in `description` text; search gives no link, build `download/<id>/<passkey>`; `added` is UTC with no zone |
 | `GET /sites/public/torrents` | no `query` and no id | `query`, `imdb`, `tmdb`, `tvdb`, `season`, `episode`, `type` (`movie`, `tv`) | `page` from 1, `limit` (20, at most 50); `count` is the total | none | `signed-out` answers an HTML 403 | magnets in the listing; `torrent_url` redirects to the same magnet |
 
-`reshaped` makes `torrents` an array with ISO `Time` (rpc); the feed Atom and the search `{"results": [...]}` (rss); `data.items` with `size` as text (public). Recorded answers: `crates/bowerbird-stubs/fixtures/sites/`.
+`reshaped` makes `torrents` an array with ISO `Time` (rpc); the feed Atom and the search `{"results": [...]}` (rss); `data.items` with `size` as text (public). Recorded answers: `crates/bowerbird-stubs/fixtures/sites/`. Each site's built-in Indexer script and its Fixtures: `crates/bowerbird-indexers/scripts/` (indexers.md). `stubs_flow` runs one site per test, so its call count isolates that Indexer's Rate limit.
 
 ### Misbehaving Releases by name, on by default
 **Chose:** the torrent client Stub stalls with no data, stalls a third done with no seeders, errors, leaves only a sample or will not add a Release whose group is `STALL`, `NOSEEDS`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Pulp Fiction, Inception, Interstellar and Whiplash each get one such Release that wins Decide.

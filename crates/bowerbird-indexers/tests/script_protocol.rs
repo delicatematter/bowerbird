@@ -9,7 +9,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use bowerbird_core::id::{IndexerId, IndexerScriptId, ReleaseId};
-use bowerbird_core::plugin::{DropReason, IndexerProtocol, SearchQuery};
+use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol, SearchQuery};
 use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_indexers::{
@@ -26,14 +26,16 @@ const KEY: &str = "s3cret+key/=";
 /// What the site was asked: path and query, and the `x-api-key` header.
 type Asked = Arc<Mutex<Vec<(String, BTreeMap<String, String>, Option<String>)>>>;
 
-/// Two pages of newest Releases and a search, in the shape `public-json` reads; `/keyed`
-/// wants the key and echoes it everywhere a site might.
+/// Two pages of newest Releases and a search, in the shape `public-json` reads (the Stub
+/// site `/sites/public`); `/keyed` wants the key and echoes it everywhere a site might.
 async fn site() -> (String, Asked) {
     let asked = Asked::default();
     let app = Router::new()
-        .route("/api/latest", get(latest))
-        .route("/api/search", get(search))
+        .route("/torrents", get(torrents))
+        .route("/api/latest", get(torrents))
         .route("/keyed", get(keyed))
+        .route("/hop/{to}", get(hop))
+        .route("/file", get(file))
         .with_state(Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -55,31 +57,57 @@ fn record(path: &str, (State(asked), headers, Query(query)): Asking) -> BTreeMap
     query
 }
 
-async fn latest(
+async fn torrents(
     state: State<Asked>,
     headers: HeaderMap,
     query: Query<BTreeMap<String, String>>,
 ) -> axum::Json<Value> {
-    let query = record("latest", (state, headers, query));
-    axum::Json(match query.get("page").map(String::as_str) {
-        Some("1") => json!({"results": [
+    let query = record("torrents", (state, headers, query));
+    let page: u32 = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
+    let rows = if query.contains_key("query") {
+        // Always a next page, as a script that asks for more would see.
+        return axum::Json(json!({"data": {"count": 1000, "page": page, "limit": 1,
+            "torrents": [row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620)]}}));
+    } else if page == 1 {
+        vec![
             row(1003, "Severance.S02E05.1080p.WEB-DL-GRP", 1_733_510_620),
             row(1002, "The.Matrix.1999.2160p.UHD.BluRay-GRP", 1_733_500_000),
-        ], "more": true}),
-        _ => json!({"results": [
-            row(1001, "Arrival.2016.1080p.BluRay-GRP", 1_733_400_000),
-        ], "more": false}),
-    })
+        ]
+    } else {
+        vec![row(1001, "Arrival.2016.1080p.BluRay-GRP", 1_733_400_000)]
+    };
+    axum::Json(json!({"data": {"count": 3, "page": page, "limit": 2, "torrents": rows}}))
 }
 
-async fn search(
+/// A Release link's redirect: to another host name for this same server, a magnet, or
+/// the torrent file here.
+async fn hop(
     state: State<Asked>,
     headers: HeaderMap,
-    query: Query<BTreeMap<String, String>>,
-) -> axum::Json<Value> {
-    let query = record("search", (state, headers, query));
-    let name = format!("{}.1080p.WEB-DL-GRP", query["q"].replace(' ', "."));
-    axum::Json(json!({"results": [row(1003, &name, 1_733_510_620)], "more": true}))
+    axum::extract::Path(to): axum::extract::Path<String>,
+) -> (StatusCode, [(&'static str, String); 1]) {
+    let port = headers["host"]
+        .to_str()
+        .unwrap()
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .to_owned();
+    record(
+        &format!("hop {to}"),
+        (state, headers, Query(BTreeMap::new())),
+    );
+    let location = match to.as_str() {
+        "away" => format!("http://localhost:{port}/file"),
+        "magnet" => "magnet:?xt=urn:btih:0000000000000000000000000000000000000001".to_owned(),
+        _ => "/file".to_owned(),
+    };
+    (StatusCode::FOUND, [("location", location)])
+}
+
+async fn file(state: State<Asked>, headers: HeaderMap) -> &'static str {
+    record("file", (state, headers, Query(BTreeMap::new())));
+    "d8:announce0:e"
 }
 
 async fn keyed(
@@ -112,10 +140,11 @@ fn urlencode(text: &str) -> String {
     url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 
-fn row(id: u64, title: &str, added: i64) -> Value {
+fn row(id: u64, title: &str, uploaded: i64) -> Value {
     json!({
         "id": id, "title": title, "magnet": format!("magnet:?xt=urn:btih:{id:040}"),
-        "size": "1.4 GiB", "seeds": 12, "peers": 3, "added": added, "category": "TV",
+        "size_bytes": 1_503_238_554_u64, "seeds": 12, "peers": 15, "uploaded_unix": uploaded,
+        "type": "tv",
     })
 }
 
@@ -244,8 +273,10 @@ async fn the_public_example_polls_a_feed_and_searches_with_stable_ids() {
     assert_eq!(found[0].name, "Severance.S02E05.1080p.WEB-DL-GRP");
     assert_eq!(
         run.asked().last().map(String::as_str),
-        Some(r#"search {"category": "TV", "page": "2", "q": "Severance S02E05"}"#),
-        "the script's next page, its query and the header's category for the Kind"
+        Some(
+            r#"torrents {"episode": "5", "limit": "50", "page": "2", "query": "Severance", "season": "2", "type": "tv"}"#
+        ),
+        "the script's next page and its query"
     );
 }
 
@@ -375,6 +406,91 @@ async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
         assert_eq!(error.kind, kind, "{error:?}");
         assert!(error.message.contains(message), "{error:?}");
     }
+}
+
+/// `public-json` broken as a script slips: the error names the script, the function, the
+/// field and the value, and `indexer_response` keeps the response to repair it from.
+#[tokio::test]
+async fn a_broken_script_names_the_field_and_value() {
+    let public = &bowerbird_indexers::built_in()[&IndexerScriptId::new("public-json")];
+    let yaml = |source: String| {
+        // JSON is YAML.
+        serde_json::to_string(&IndexerScript {
+            source,
+            ..public.clone()
+        })
+        .unwrap()
+    };
+    let misspelt = yaml(
+        public
+            .source
+            .replace("seeders: row.seeds", "seeder: row.seeds"),
+    );
+    let misdated = yaml(public.source.replace(
+        "from_unix(row.uploaded_unix)",
+        r#"date("" + row.uploaded_unix, "%d/%m/%Y")"#,
+    ));
+    let cases = [
+        (
+            misspelt,
+            "script other: parse: listing 0, seeder: 12: unknown field `seeder`",
+        ),
+        (
+            misdated,
+            r#"script other: parse: more than half its Listings dropped (2 bad_published_at); first: bad_published_at published_at: "1733510620""#,
+        ),
+    ];
+    for (script, message) in cases {
+        let run = Run::new(&[("other", script.as_str())]).await;
+        let error = run.indexer("other").feed_page(None).await.unwrap_err();
+        assert!(error.message.starts_with(message), "{error:?}");
+        let kept = run.indexers.responses().of(&IndexerId::new("other"));
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].function, "feed_request");
+        assert!(kept[0].response.body.contains("1733510620"), "{kept:?}");
+    }
+}
+
+const HOPS: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
+  fn parse(response) {
+      let base = response.url.split("api/")[0];
+      #{ listings: ["away", "magnet", "home"].map(|to| #{
+          name: "Film.2024.1080p-" + to, link: base + "hop/" + to,
+          published_at: "2024-12-06T18:43:40Z" }) }
+  }
+"#;
+
+/// #367's review: with no `link_request`, a link's redirects stay on the Indexer's hosts,
+/// a magnet excepted.
+#[tokio::test]
+async fn a_link_redirect_off_the_hosts_is_not_followed() {
+    let run = Run::new(&[("other", HOPS)]).await;
+    let other = run.indexer("other");
+    let page = other.feed_page(None).await.unwrap();
+    let away = other.fetch_link(&page.releases[0]).await.unwrap_err();
+    assert!(
+        away.message
+            .contains("localhost, which is not one of the Indexer's hosts"),
+        "{away:?}"
+    );
+    let magnet = other.fetch_link(&page.releases[1]).await.unwrap();
+    assert!(matches!(magnet, FetchedLink::Magnet(_)));
+    let home = other.fetch_link(&page.releases[2]).await.unwrap();
+    assert!(matches!(home, FetchedLink::Torrent(_)));
+    let files = run
+        .asked()
+        .iter()
+        .filter(|asked| asked.starts_with("file"))
+        .count();
+    assert_eq!(
+        files,
+        1,
+        "only the hop home reached the file: {:?}",
+        run.asked()
+    );
 }
 
 #[tokio::test]

@@ -516,6 +516,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-script",
  "bowerbird-settings",
+ "bowerbird-stubs",
  "bowerbird-torznab",
  "futures",
  "jiff",

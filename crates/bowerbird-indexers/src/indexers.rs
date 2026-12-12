@@ -10,6 +10,7 @@ use bowerbird_script::ScriptHost;
 use bowerbird_torznab::{Indexer, Protocol, Torznab};
 
 use crate::indexer_script::{IndexerScript, IndexerScripts};
+use crate::recent_responses::RecentResponses;
 use crate::script_protocol::ScriptIndexer;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
@@ -23,6 +24,7 @@ pub struct Indexers {
     host: Arc<ScriptHost>,
     http: HttpClient,
     built: Mutex<Option<BuiltFrom>>,
+    responses: RecentResponses,
 }
 
 struct BuiltFrom {
@@ -52,6 +54,7 @@ impl Indexers {
             host,
             http,
             built: Mutex::new(None),
+            responses: RecentResponses::default(),
         }
     }
 
@@ -101,6 +104,10 @@ impl Indexers {
         &self.http
     }
 
+    pub fn responses(&self) -> &RecentResponses {
+        &self.responses
+    }
+
     /// One Indexer for its protocol.
     pub fn build_one(
         &self,
@@ -138,6 +145,7 @@ impl Indexers {
             script,
             Arc::clone(&self.host),
             self.http.clone(),
+            self.responses.clone(),
         )
     }
 }

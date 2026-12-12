@@ -6,6 +6,7 @@ mod indexer_script;
 mod indexers;
 mod listing;
 mod operations;
+mod recent_responses;
 mod script_protocol;
 mod site_request;
 
@@ -15,9 +16,14 @@ pub use indexer_script::{
 };
 pub use indexers::Indexers;
 pub use listing::{
-    Checked, Contract, Flag, Hosts, Listing, ListingIds, ListingPage, SeedRule, SiteText,
+    Checked, Contract, Flag, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
+    SeedRule, SiteText,
 };
-pub use operations::{IndexerTest, IndexerTestInput, IndexerTestOutput, register};
+pub use operations::{
+    IndexerResponse, IndexerResponseInput, IndexerResponseOutput, IndexerTest, IndexerTestInput,
+    IndexerTestOutput, register,
+};
+pub use recent_responses::{RecentResponse, RecentResponses};
 pub use script_protocol::ScriptIndexer;
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 

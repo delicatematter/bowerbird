@@ -8,7 +8,7 @@ use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
+use bowerbird_core::{ErrorKind, Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
@@ -163,7 +163,7 @@ impl Engine {
                     }
                 }
                 Err(error) => {
-                    failed = Some(error.message);
+                    failed = Some(error);
                     break;
                 }
             }
@@ -171,10 +171,14 @@ impl Engine {
         row.polled_at = Some(now);
         row.dropped = dropped;
         if let Some(error) = failed {
-            tracing::warn!(indexer_id = %id, %error, "polling a Feed");
+            tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
             metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
                 .increment(1);
-            row.error = Some(error);
+            // Signed out: its links will be turned down too, so it fails as a refused link does.
+            if error.kind == ErrorKind::Forbidden {
+                self.link_failed(id, error.message.clone()).await;
+            }
+            row.error = Some(error.message);
             let put_id = id.clone();
             self.inner
                 .store

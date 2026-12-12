@@ -152,6 +152,8 @@ pub struct Contract<'a> {
 pub struct Checked {
     pub releases: Vec<Release>,
     pub dropped: Dropped,
+    /// Each Listing in site order: what was read, and why it was dropped.
+    pub listings: Vec<ListingReport>,
 }
 
 impl Checked {
@@ -161,6 +163,84 @@ impl Checked {
         let dropped: u32 = self.dropped.values().sum();
         dropped as usize > self.releases.len()
     }
+
+    /// The first dropped Listing's reason, field and value, for an error message.
+    pub fn first_drop(&self) -> Option<&ListingDrop> {
+        self.listings
+            .iter()
+            .find_map(|listing| listing.dropped.as_ref())
+    }
+}
+
+/// What the contract made of one Listing: the fields it gave, and why it was dropped.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct ListingReport {
+    pub name: Option<String>,
+    /// The Listing fields the script filled, e.g. `ids.imdb_id`.
+    pub read: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<ListingDrop>,
+}
+
+/// The field that dropped a Listing and its value, secrets as markers.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct ListingDrop {
+    pub reason: DropReason,
+    pub field: String,
+    /// Absent when the field was missing.
+    pub value: Option<String>,
+}
+
+impl std::fmt::Display for ListingDrop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.value {
+            Some(value) => write!(f, "{} {}: {value:?}", self.reason.as_str(), self.field),
+            None => write!(f, "{} {}: missing", self.reason.as_str(), self.field),
+        }
+    }
+}
+
+impl ListingDrop {
+    fn new(reason: DropReason, field: &str, value: Option<String>) -> Self {
+        Self {
+            reason,
+            field: field.to_owned(),
+            value,
+        }
+    }
+}
+
+impl Listing {
+    /// The fields given, as `indexer_test` names them.
+    fn read(&self) -> Vec<String> {
+        let ids = self.ids.clone().unwrap_or_default();
+        let seed_rule = self.seed_rule.clone().unwrap_or_default();
+        [
+            ("name", self.name.is_some()),
+            ("link", self.link.is_some()),
+            ("site_id", self.site_id.is_some()),
+            ("bytes", self.bytes.is_some()),
+            ("seeders", self.seeders.is_some()),
+            ("leechers", self.leechers.is_some()),
+            ("published_at", self.published_at.is_some()),
+            ("category", self.category.is_some()),
+            ("kind", self.kind.is_some()),
+            ("ids.imdb_id", ids.imdb_id.is_some()),
+            ("ids.tmdb_id", ids.tmdb_id.is_some()),
+            ("ids.tvdb_id", ids.tvdb_id.is_some()),
+            ("info_url", self.info_url.is_some()),
+            ("info_hash", self.info_hash.is_some()),
+            ("download_factor", self.download_factor.is_some()),
+            ("upload_factor", self.upload_factor.is_some()),
+            ("flags", !self.flags.is_empty()),
+            ("seed_rule.min_ratio", seed_rule.min_ratio.is_some()),
+            ("seed_rule.min_hours", seed_rule.min_hours.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, given)| *given)
+        .map(|(field, _)| field.to_owned())
+        .collect()
+    }
 }
 
 impl Contract<'_> {
@@ -168,33 +248,41 @@ impl Contract<'_> {
     pub fn check(&self, listings: Vec<Listing>) -> Checked {
         let mut checked = Checked::default();
         for listing in listings {
+            let mut report = ListingReport {
+                name: listing.name.as_deref().map(|name| self.access.mark(name)),
+                read: listing.read(),
+                dropped: None,
+            };
             match self.release(listing) {
                 Ok(release) => checked.releases.push(release),
-                Err(reason) => {
+                Err(dropped) => {
                     metrics::counter!(
                         "bowerbird_indexer_listings_dropped_total",
                         "indexer" => self.indexer_id.to_string(),
-                        "reason" => reason.as_str(),
+                        "reason" => dropped.reason.as_str(),
                     )
                     .increment(1);
-                    *checked.dropped.entry(reason).or_default() += 1;
+                    *checked.dropped.entry(dropped.reason).or_default() += 1;
+                    report.dropped = Some(dropped);
                 }
             }
+            checked.listings.push(report);
         }
         checked
     }
 
-    fn release(&self, listing: Listing) -> Result<Release, DropReason> {
+    fn release(&self, listing: Listing) -> Result<Release, ListingDrop> {
+        let marked = |text: &str| Some(self.access.mark(text));
         let name = listing
             .name
             .map(|name| name.trim().to_owned())
             .filter(|name| !name.is_empty())
-            .ok_or(DropReason::NoName)?;
+            .ok_or_else(|| ListingDrop::new(DropReason::NoName, "name", None))?;
         let link = listing
             .link
             .map(|link| link.trim().to_owned())
             .filter(|link| !link.is_empty())
-            .ok_or(DropReason::NoLink)?;
+            .ok_or_else(|| ListingDrop::new(DropReason::NoLink, "link", None))?;
         let magnet = link
             .get(..7)
             .is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:"));
@@ -207,65 +295,83 @@ impl Contract<'_> {
                 .and_then(|filled| Url::parse(&filled).ok())
                 .is_some_and(|url| self.hosts.allow(&url))
         {
-            return Err(DropReason::BadLink);
+            return Err(ListingDrop::new(DropReason::BadLink, "link", marked(&link)));
         }
         let published_at = match listing.published_at {
             Some(text) => {
-                let at = text
-                    .trim()
-                    .parse::<jiff::Timestamp>()
-                    .map_err(|_| DropReason::BadPublishedAt)?;
+                let bad =
+                    || ListingDrop::new(DropReason::BadPublishedAt, "published_at", marked(&text));
+                let at = text.trim().parse::<jiff::Timestamp>().map_err(|_| bad())?;
                 // Whole seconds, so the Cursor's string order is time order.
-                let whole = jiff::Timestamp::from_second(at.as_second())
-                    .map_err(|_| DropReason::BadPublishedAt)?;
+                let whole = jiff::Timestamp::from_second(at.as_second()).map_err(|_| bad())?;
                 Some(whole.to_string())
             }
-            None if self.feed => return Err(DropReason::NoPublishedAt),
+            None if self.feed => {
+                return Err(ListingDrop::new(
+                    DropReason::NoPublishedAt,
+                    "published_at",
+                    None,
+                ));
+            }
             None => None,
         };
-        let bytes = match listing.bytes {
-            Some(bytes) => Some(
-                u64::try_from(bytes)
-                    .ok()
-                    .filter(|&b| b > 0)
-                    .ok_or(DropReason::BadBytes)?,
-            ),
-            None => None,
-        };
-        let count = |value: Option<i64>| -> Result<Option<u32>, DropReason> {
+        let bytes =
+            match listing.bytes {
+                Some(bytes) => Some(u64::try_from(bytes).ok().filter(|&b| b > 0).ok_or_else(
+                    || ListingDrop::new(DropReason::BadBytes, "bytes", Some(bytes.to_string())),
+                )?),
+                None => None,
+            };
+        let count = |field: &str, value: Option<i64>| -> Result<Option<u32>, ListingDrop> {
             match value {
                 None => Ok(None),
-                Some(..0) => Err(DropReason::BadPeers),
+                Some(negative @ ..0) => Err(ListingDrop::new(
+                    DropReason::BadPeers,
+                    field,
+                    Some(negative.to_string()),
+                )),
                 Some(value) => Ok(Some(u32::try_from(value).unwrap_or(u32::MAX))),
             }
         };
-        let seeders = count(listing.seeders)?;
-        let leechers = count(listing.leechers)?;
+        let seeders = count("seeders", listing.seeders)?;
+        let leechers = count("leechers", listing.leechers)?;
         let info_url = match listing.info_url {
             Some(url) if is_http(&url) => Some(self.access.mark(&url)),
-            Some(_) => return Err(DropReason::BadInfoUrl),
+            Some(url) => {
+                return Err(ListingDrop::new(
+                    DropReason::BadInfoUrl,
+                    "info_url",
+                    marked(&url),
+                ));
+            }
             None => None,
         };
-        if listing
+        if let Some(hash) = listing
             .info_hash
             .as_deref()
-            .is_some_and(|hash| hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .filter(|hash| hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
         {
-            return Err(DropReason::BadInfoHash);
+            return Err(ListingDrop::new(
+                DropReason::BadInfoHash,
+                "info_hash",
+                marked(hash),
+            ));
         }
         let seed_rule = listing.seed_rule.unwrap_or_default();
         let numbers = [
-            listing.download_factor,
-            listing.upload_factor,
-            seed_rule.min_ratio,
-            seed_rule.min_hours,
+            ("download_factor", listing.download_factor),
+            ("upload_factor", listing.upload_factor),
+            ("seed_rule.min_ratio", seed_rule.min_ratio),
+            ("seed_rule.min_hours", seed_rule.min_hours),
         ];
-        if numbers
-            .into_iter()
-            .flatten()
-            .any(|number| !number.is_finite() || number < 0.0)
-        {
-            return Err(DropReason::BadNumber);
+        for (field, number) in numbers {
+            if let Some(number) = number.filter(|n| !n.is_finite() || *n < 0.0) {
+                return Err(ListingDrop::new(
+                    DropReason::BadNumber,
+                    field,
+                    Some(number.to_string()),
+                ));
+            }
         }
         let kind = listing.kind.or_else(|| {
             let category = listing.category?.into_text();

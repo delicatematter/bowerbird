@@ -1,0 +1,130 @@
+{
+  "function": "search_request",
+  "response": {
+    "body": "{\"data\":{\"count\":5,\"limit\":50,\"page\":1,\"torrents\":[{\"id\":349868619336171105,\"imdb_code\":\"tt1160419\",\"magnet\":\"magnet:?xt=urn:btih:4dafba7d596be6140de7b170e67a986aa9973bc3&dn=Dune.2021.720p.WEB-DL.DDP5.1.x264-NESTLE&xl=2576980377\",\"peers\":387,\"seeds\":310,\"size_bytes\":2576980377,\"title\":\"Dune.2021.720p.WEB-DL.DDP5.1.x264-NESTLE\",\"tmdb_id\":438631,\"torrent_url\":\"http://127.0.0.1:7981/sites/public/torrent/349868619336171105\",\"tvdb_id\":null,\"type\":\"movie\",\"uploaded_unix\":1642680000},{\"id\":453706039562442225,\"imdb_code\":\"tt1160419\",\"magnet\":\"magnet:?xt=urn:btih:64be33d389195f103e378aa1485e05080443411d&dn=Dune.2021.1080p.WEB-DL.DDP5.1.H.264-TWIG&xl=6012954214\",\"peers\":675,\"seeds\":540,\"size_bytes\":6012954214,\"title\":\"Dune.2021.1080p.WEB-DL.DDP5.1.H.264-TWIG\",\"tmdb_id\":438631,\"torrent_url\":\"http://127.0.0.1:7981/sites/public/torrent/453706039562442225\",\"tvdb_id\":null,\"type\":\"movie\",\"uploaded_unix\":1642680000},{\"id\":185996582375224889,\"imdb_code\":\"tt1160419\",\"magnet\":\"magnet:?xt=urn:btih:294cae7fde97639ed8520e3ec9503ccd49e6ed68&dn=Dune.2021.1080p.BluRay.x264-PLUME&xl=12670153523\",\"peers\":275,\"seeds\":220,\"size_bytes\":12670153523,\"title\":\"Dune.2021.1080p.BluRay.x264-PLUME\",\"tmdb_id\":438631,\"torrent_url\":\"http://127.0.0.1:7981/sites/public/torrent/185996582375224889\",\"tvdb_id\":null,\"type\":\"movie\",\"uploaded_unix\":1642680000},{\"id\":817695895319036983,\"imdb_code\":\"tt1160419\",\"magnet\":\"magnet:?xt=urn:btih:b590a159ec94437f64a0c020cd3b7f642b09e8b6&dn=Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER&xl=65820373811\",\"peers\":56,\"seeds\":45,\"size_bytes\":65820373811,\"title\":\"Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER\",\"tmdb_id\":438631,\"torrent_url\":\"http://127.0.0.1:7981/sites/public/torrent/817695895319036983\",\"tvdb_id\":null,\"type\":\"movie\",\"uploaded_unix\":1642680000},{\"id\":156164471188886315,\"imdb_code\":\"tt1160419\",\"magnet\":\"magnet:?xt=urn:btih:22acec257c0132b12e220f88c9d4a8873f1ba769&dn=Dune.2021.1080p.HC.WEBRip.x264-MOSS&xl=3328599654\",\"peers\":1125,\"seeds\":900,\"size_bytes\":3328599654,\"title\":\"Dune.2021.1080p.HC.WEBRip.x264-MOSS\",\"tmdb_id\":438631,\"torrent_url\":\"http://127.0.0.1:7981/sites/public/torrent/156164471188886315\",\"tvdb_id\":null,\"type\":\"movie\",\"uploaded_unix\":1642680000}]},\"status\":\"ok\"}",
+    "headers": {
+      "content-length": "2246",
+      "content-type": "application/json",
+      "date": "Sat, 12 Dec 2026 17:55:17 GMT"
+    },
+    "state": 1,
+    "status": 200,
+    "url": "http://127.0.0.1:7981/sites/public/torrents?imdb=tt1160419&limit=50&page=1&tmdb=438631&type=movie"
+  },
+  "yields": {
+    "dropped": {},
+    "listings": [
+      {
+        "bytes": 2576980377,
+        "category": "movie",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt1160419",
+          "tmdb_id": 438631,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 77,
+        "link": "magnet:?xt=urn:btih:4dafba7d596be6140de7b170e67a986aa9973bc3&dn=Dune.2021.720p.WEB-DL.DDP5.1.x264-NESTLE&xl=2576980377",
+        "name": "Dune.2021.720p.WEB-DL.DDP5.1.x264-NESTLE",
+        "published_at": "2022-01-20T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 310,
+        "site_id": 349868619336171105,
+        "upload_factor": null
+      },
+      {
+        "bytes": 6012954214,
+        "category": "movie",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt1160419",
+          "tmdb_id": 438631,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 135,
+        "link": "magnet:?xt=urn:btih:64be33d389195f103e378aa1485e05080443411d&dn=Dune.2021.1080p.WEB-DL.DDP5.1.H.264-TWIG&xl=6012954214",
+        "name": "Dune.2021.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+        "published_at": "2022-01-20T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 540,
+        "site_id": 453706039562442225,
+        "upload_factor": null
+      },
+      {
+        "bytes": 12670153523,
+        "category": "movie",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt1160419",
+          "tmdb_id": 438631,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 55,
+        "link": "magnet:?xt=urn:btih:294cae7fde97639ed8520e3ec9503ccd49e6ed68&dn=Dune.2021.1080p.BluRay.x264-PLUME&xl=12670153523",
+        "name": "Dune.2021.1080p.BluRay.x264-PLUME",
+        "published_at": "2022-01-20T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 220,
+        "site_id": 185996582375224889,
+        "upload_factor": null
+      },
+      {
+        "bytes": 65820373811,
+        "category": "movie",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt1160419",
+          "tmdb_id": 438631,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 11,
+        "link": "magnet:?xt=urn:btih:b590a159ec94437f64a0c020cd3b7f642b09e8b6&dn=Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER&xl=65820373811",
+        "name": "Dune.2021.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+        "published_at": "2022-01-20T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 45,
+        "site_id": 817695895319036983,
+        "upload_factor": null
+      },
+      {
+        "bytes": 3328599654,
+        "category": "movie",
+        "download_factor": null,
+        "flags": [],
+        "ids": {
+          "imdb_id": "tt1160419",
+          "tmdb_id": 438631,
+          "tvdb_id": null
+        },
+        "info_hash": null,
+        "info_url": null,
+        "kind": null,
+        "leechers": 225,
+        "link": "magnet:?xt=urn:btih:22acec257c0132b12e220f88c9d4a8873f1ba769&dn=Dune.2021.1080p.HC.WEBRip.x264-MOSS&xl=3328599654",
+        "name": "Dune.2021.1080p.HC.WEBRip.x264-MOSS",
+        "published_at": "2022-01-20T12:00:00Z",
+        "seed_rule": null,
+        "seeders": 900,
+        "site_id": 156164471188886315,
+        "upload_factor": null
+      }
+    ],
+    "next": null
+  }
+}

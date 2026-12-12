@@ -1,0 +1,17 @@
+{
+  "function": "feed_request",
+  "response": {
+    "body": "{\"error\":{\"code\":-32001,\"message\":\"Invalid API Key\"},\"id\":1,\"jsonrpc\":\"2.0\"}",
+    "headers": {
+      "content-length": "76",
+      "content-type": "application/json",
+      "date": "Sat, 12 Dec 2026 17:55:22 GMT"
+    },
+    "state": 0,
+    "status": 200,
+    "url": "http://127.0.0.1:7981/fault/signed-out/sites/rpc"
+  },
+  "yields": {
+    "failure": "signed_out"
+  }
+}

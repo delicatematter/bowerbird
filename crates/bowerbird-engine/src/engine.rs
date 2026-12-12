@@ -1698,7 +1698,7 @@ impl Engine {
 
     /// Marks the Indexer failing with `reason`; the first time for this reason, an
     /// `indexer_failing` Event says so.
-    async fn link_failed(&self, indexer_id: &IndexerId, reason: String) {
+    pub(crate) async fn link_failed(&self, indexer_id: &IndexerId, reason: String) {
         let id = indexer_id.clone();
         let now = bowerbird_core::date::now_seconds();
         let logged = self

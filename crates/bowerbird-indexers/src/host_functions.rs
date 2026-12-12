@@ -67,25 +67,27 @@ fn from_unix(seconds: i64) -> Dynamic {
     jiff::Timestamp::from_second(seconds).map_or(Dynamic::UNIT, |at| at.to_string().into())
 }
 
-/// `text` read by a strftime `format`; without an offset in it, the time is UTC.
+/// `text` read by a strftime `format`; without an offset in it, the time is UTC. Text it
+/// cannot read comes back as it is, so the contract drops the Listing naming the value.
 fn date(text: &str, format: &str) -> Dynamic {
     let Ok(parsed) = jiff::fmt::strtime::parse(format, text) else {
-        return Dynamic::UNIT;
+        return text.into();
     };
     let at = parsed.to_timestamp().or_else(|_| {
         parsed
             .to_datetime()
             .and_then(|datetime| jiff::tz::Offset::UTC.to_timestamp(datetime))
     });
-    at.map_or(Dynamic::UNIT, |at| at.to_string().into())
+    at.map_or_else(|_| text.into(), |at| at.to_string().into())
 }
 
 static RFC2822: DateTimeParser = DateTimeParser::new();
 
+/// As `date`, text it cannot read comes back as it is.
 fn rfc2822(text: &str) -> Dynamic {
     RFC2822
         .parse_timestamp(text.trim())
-        .map_or(Dynamic::UNIT, |at| at.to_string().into())
+        .map_or_else(|_| text.into(), |at| at.to_string().into())
 }
 
 /// Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`. KB, MB, GB, TB (and Ko, Mo...) are
@@ -370,7 +372,7 @@ mod tests {
             json!({
                 "at": "2024-12-06T18:43:40Z", "on": "2024-12-06T18:43:00Z",
                 "mail": "2024-12-06T18:43:40Z", "title": "Film.Name", "year": "2024",
-                "hd": true, "size": 1_500_000_000, "bad": null,
+                "hd": true, "size": 1_500_000_000, "bad": "nope",
             })
         );
     }

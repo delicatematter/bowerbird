@@ -1,0 +1,5 @@
+# The Stubs' public site read by the built-in script public-json, beside the Torznab one.
+protocol: script
+script: public-json
+url: http://127.0.0.1:7981/sites/public/
+feed_interval_minutes: 0.5
