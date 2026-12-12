@@ -1,10 +1,10 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Next, Pager, WantPill, useLoad } from "../common";
+import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, WantPill, useLoad } from "../common";
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, JobListOutput, RefusalListOutput, Want, WantListOutput } from "../types";
-import { failedWords, isShow, missedWords } from "../words";
+import type { DownloadProgress, JobListOutput, Want, WantListOutput } from "../types";
+import { isShow } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -95,8 +95,6 @@ export function Wants() {
                 <th>Name</th>
                 <th>State</th>
                 <th>Progress</th>
-                <th>Next</th>
-                <th>Reason</th>
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
@@ -136,13 +134,6 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
           </span>
         )}
       </td>
-      <td className="next" data-label="Next">
-        <Next want={want} />
-      </td>
-      <td className="reason" data-label="Reason">
-        {want.state === "missing" && want.missed[0] && missedWords(want.missed[0])}
-        {want.state === "needs_help" && <FailedReason want={want} />}
-      </td>
       <td className="profile" data-label="Profile">
         {want.profile_id}
       </td>
@@ -151,16 +142,4 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
       </td>
     </tr>
   );
-}
-
-/** "3 failed: encrypted archive · 1 not tried", from the Want's Refusals. */
-function FailedReason({ want }: { want: Want }) {
-  const loaded = useLoad(
-    `refusal_list:want:${want.id}`,
-    () => call<RefusalListOutput>("refusal_list", { want_id: want.id }),
-    (change) => change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name),
-  );
-  if (loaded.status !== "ready") return null;
-  const untried = loaded.value.untried.reduce((sum, one) => sum + one.release_names.length, 0);
-  return <>{failedWords(loaded.value.refusals, untried)}</>;
 }

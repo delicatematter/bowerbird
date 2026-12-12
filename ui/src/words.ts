@@ -22,7 +22,6 @@ import type {
   Stage,
   Unchecked,
   Unmatchable,
-  Want,
   WantProgress,
   WantState,
   WarningAnswer,
@@ -253,15 +252,6 @@ export function shortTimeLabel(rfc3339: string, now: number): string {
   return date.toDateString() === new Date(now).toDateString()
     ? clock
     : `${date.getDate()} ${MONTHS[date.getMonth()]} ${clock}`;
-}
-
-/** What happens next and when: "chooses 17:33 · 5 seen", "next search 13 Dec 16:31". */
-export function nextWords(want: Want, now: number): string | undefined {
-  const choosing = want.collecting[0];
-  if (choosing) return `chooses ${shortTimeLabel(choosing.choose_at, now)} · ${choosing.releases} seen`;
-  if (!want.matched || !want.comb_due_at) return undefined;
-  if (new Date(want.comb_due_at).getTime() <= now) return "next search now";
-  return `next search ${shortTimeLabel(want.comb_due_at, now)}`;
 }
 
 /** Where the Parts sit in a show; none for a film. */
@@ -588,13 +578,4 @@ export function missedWords(missed: Missed): string {
   if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;
   if (missed.unsearched.length > 0) words += ` · not searched: ${missed.unsearched.join(", ")}`;
   return words;
-}
-
-/** Why a Part needs help, as the engine says it: "3 failed: encrypted archive · 1 not tried". */
-export function failedWords(refusals: { reason: string }[], untried: number): string {
-  const [latest] = refusals;
-  if (!latest) return "";
-  const same = refusals.every((refusal) => refusal.reason === latest.reason);
-  const words = `${refusals.length} failed${same ? ":" : ", last:"} ${latest.reason}`;
-  return untried > 0 ? `${words} · ${untried} not tried` : words;
 }

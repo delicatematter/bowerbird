@@ -10,7 +10,6 @@ import type {
   ProfileId,
   ProfileListOutput,
   ProfileSummary,
-  Want,
   WantState,
 } from "./types";
 import {
@@ -20,7 +19,6 @@ import {
   WANT_STATE_LABEL,
   agoLabel,
   durationLabel,
-  nextWords,
   percent,
   sizeLabel,
   timeLabel,
@@ -189,12 +187,6 @@ export function useAction() {
       .finally(() => setPending(false));
   };
   return { pending, error, run };
-}
-
-/** What the Want does next and when, ticking. */
-export function Next({ want }: { want: Want }) {
-  const now = useNow();
-  return <>{nextWords(want, now)}</>;
 }
 
 /** "12 s ago", ticking; the full time on hover. */

@@ -1643,8 +1643,12 @@ tr.arrived {
   word-break: break-all;
 }
 
+.wants .progress {
+  width: 45%;
+}
+
 .wants .progress .download {
-  min-width: 12rem;
+  min-width: 16rem;
 }
 
 .dialog-backdrop {
@@ -1725,6 +1729,16 @@ tr.arrived {
     flex: 0 0 5.5rem;
     color: var(--muted);
     font-size: 0.85rem;
+  }
+
+  .wants td.progress {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    width: auto;
+  }
+
+  .wants td.progress > * {
+    grid-column: 2;
   }
 
   .wants .progress .download {
