@@ -15,6 +15,8 @@ http:
   indexer_rate_limit: {per_minute: 6000, burst: 100}
 tmdb:
   url: http://127.0.0.1:7980/3
+  # The browser loads posters from here: the TMDB Stub draws one per film and show.
+  image_url: http://127.0.0.1:7980/t/p/w342
   rate_limit: {per_minute: 6000, burst: 100}
   # The stub takes any key.
   api_key: {env: TMDB_API_KEY}

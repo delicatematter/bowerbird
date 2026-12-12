@@ -49,10 +49,10 @@
 **Revisit if:** the Parser stops reading these names.
 
 ### A scan is one Event per Root, with counts
-**Chose:** one `library_scanned` per Root scanned, carrying the Root id and counts, appended in the adoption's transaction; no progress reporting.
-**Over:** a `part_available` per adopted file, or progress Events during the walk.
-**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms.
-**Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, or a Sink needs the adopted paths.
+**Chose:** one `library_scanned` per Root scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Root's first, carrying the Root id and counts, appended in the adoption's transaction; no progress reporting.
+**Over:** a `part_available` per adopted file, or progress Events during the walk; an Event for every scan.
+**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output.
+**Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, a Sink needs the adopted paths, or pages need to show when a quiet Root last scanned.
 
 ### One Library item holds the Roots
 **Chose:** one Config item, `config/library/library.yaml`, with a map of Roots, `default_root`, the Placement script, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
@@ -121,7 +121,7 @@
 **Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
-**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event.
+**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event, or from the output of a scan started on the page.
 **Over:** a `scanning` flag in `root_list`.
 **Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Roots. A page opened mid-scan misses the start; it sees the result when the scan ends.
 **Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.

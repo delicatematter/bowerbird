@@ -1,9 +1,9 @@
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import type { ConfigListOutput, Item, KindItems, RootListOutput, RootStatus, SettingsEffectiveOutput } from "../types";
-import { PLACEMENT_METHOD_LABEL } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
 
-/** Read-only: Config changes go through config_plan and config_apply (INVARIANTS.md 19). */
+/** Read-only: Config changes go through the API (INVARIANTS.md 19). */
 export function Config() {
   const loaded = useLoad(
     "config",
@@ -24,8 +24,8 @@ export function Config() {
         <h1>Config</h1>
       </div>
       <p className="muted">
-        What Bowerbird runs with. Agents change Config through <code>config_plan</code> and{" "}
-        <code>config_apply</code>, and Bowerbird writes the files shown here.
+        What Bowerbird runs with. Agents change it through Bowerbird's API, which checks each change and writes the
+        files shown here.
       </p>
       <Roots />
       {kinds.map((kind) => (
@@ -51,10 +51,11 @@ function Kind({ kind }: { kind: KindItems }) {
   return (
     <>
       <h2 className="section-title">
-        {kind.kind} <span className="muted">· config/{kind.folder}/</span>
+        {CONFIG_KIND_LABEL[kind.kind] ?? kind.kind.replaceAll("_", " ")}{" "}
+        <span className="muted">· config/{kind.folder}/</span>
       </h2>
       {kind.items.length === 0 ? (
-        <Empty title={`No ${kind.kind} in Config`} />
+        <Empty title="None set up" />
       ) : (
         kind.items.map((item) => <ItemPanel key={item.id} item={item} folder={kind.folder} />)
       )}
@@ -128,20 +129,29 @@ function Roots() {
 function RootPanel({ id, root }: { id: string; root: RootStatus }) {
   const { probe, storage } = root;
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
+  // Without Config or a probe the methods are only a default guess: say nothing about them.
+  const known = fromConfig || probe?.found != null;
+  const [first, ...rest] = root.effective_methods;
   return (
     <div className="panel">
       <div className="panel-head">
         <h2>{id}</h2>
         <code>{root.path}</code>
       </div>
-      <p>
-        Files placed here: {root.effective_methods.map((m) => PLACEMENT_METHOD_LABEL[m]).join(", then ")}
-        <span className="muted"> · {fromConfig ? "as Config says" : probe?.found ? "as tried on disk" : "the default"}</span>
-      </p>
-      {probe?.found && (
+      {known && first && (
+        <p>
+          Placing a file here {PLACEMENT_METHOD_WORDS[first]}.
+          {first !== "copy" && rest.includes("copy") && " When it cannot, as from a download on another disk, it makes a full copy."}
+        </p>
+      )}
+      {(fromConfig || probe?.found) && (
         <p className="muted">
-          Filesystem {probe.found.filesystem}, tried <Ago at={probe.probed_at} />.
-          {probe.found.fell_back.map((f) => ` ${PLACEMENT_METHOD_LABEL[f.method]} did not work: ${f.error}.`)}
+          {probe?.found && (
+            <>
+              Filesystem {probe.found.filesystem}, checked <Ago at={probe.probed_at} />.{" "}
+            </>
+          )}
+          {fromConfig && "As Config sets it."}
         </p>
       )}
       {probe?.error && (
@@ -149,7 +159,7 @@ function RootPanel({ id, root }: { id: string; root: RootStatus }) {
           Could not try placing a file here (<Ago at={probe.probed_at} />): {probe.error}
         </p>
       )}
-      {!probe && <p className="muted">Not tried yet: Bowerbird tries once it runs.</p>}
+      {!probe && !fromConfig && <p className="muted">Not checked yet: Bowerbird tries placing a file here once it runs.</p>}
     </div>
   );
 }

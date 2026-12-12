@@ -40,6 +40,8 @@ services:
     environment:
       BOWERBIRD_SETTINGS: /playground/settings.yaml
       BOWERBIRD_CONFIG__DIR: /playground/config
+      # The browser loads posters from the host port, which TMDB_PORT may move.
+      BOWERBIRD_TMDB__IMAGE_URL: http://127.0.0.1:${TMDB_PORT:-7980}/t/p/w342
       TMDB_API_KEY: any-key
       JELLYFIN_API_KEY: any-key
       RADARR_API_KEY: any-key

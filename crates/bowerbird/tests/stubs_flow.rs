@@ -112,7 +112,7 @@ serve: {{listen: '127.0.0.1:{port}'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
 observability: {{log_level: warn}}
 auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
-tmdb: {{url: '{tmdb}', api_key: {{file: '{data}/tmdb_key'}},
+tmdb: {{url: '{tmdb}', image_url: '{images}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
@@ -123,6 +123,7 @@ downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
 indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
                 tmdb = stubs.tmdb_url(),
+                images = stubs.tmdb_image_url(),
                 qbittorrent = stubs.qbittorrent_url(),
                 radarr = stubs.radarr_url(),
                 sonarr = stubs.sonarr_url(),
@@ -830,7 +831,14 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
     };
     let (standup, drama) = (title("Bo Burnham: Inside"), title("The Godfather"));
     assert_eq!(standup["ids"]["tmdb_id"], 823_754, "{standup:#}");
-    assert!(standup["poster"].is_string(), "{standup:#}");
+    let poster = bowerbird
+        .http
+        .get(standup["poster"].as_str().unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(poster.headers()["content-type"], "image/svg+xml");
+    assert!(poster.text().await.unwrap().contains("Bo Burnham"));
     let tags = |title: &Value| title["tags"].as_array().unwrap().clone();
     assert!(tags(&standup).contains(&json!("standup")), "{standup:#}");
     assert!(tags(&drama).contains(&json!("drama")), "{drama:#}");

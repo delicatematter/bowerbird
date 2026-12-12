@@ -26,6 +26,7 @@ pub struct Tmdb {
     http: HttpClient,
     cache: FileCache,
     url: String,
+    image_url: String,
     api_key: Option<Secret>,
 }
 
@@ -41,6 +42,7 @@ impl Tmdb {
             http,
             cache: caches.file_cache("tmdb", ttl)?,
             url: settings.url.trim_end_matches('/').to_owned(),
+            image_url: settings.image_url.trim_end_matches('/').to_owned(),
             api_key: settings.api_key,
         })
     }
@@ -164,6 +166,13 @@ impl Tmdb {
         })
     }
 
+    /// TMDB's poster path, on the host `tmdb.image_url` names.
+    fn full_poster_url(&self, title: &mut TitleMetadata) {
+        if let Some(path) = title.poster.take() {
+            title.poster = Some(format!("{}{path}", self.image_url));
+        }
+    }
+
     /// Through the File cache, keyed by the URL without the credential.
     async fn get<T: DeserializeOwned>(
         &self,
@@ -238,7 +247,14 @@ impl MetadataSource for Tmdb {
         &'a self,
         query: &'a TitleQuery,
     ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
-        self.search_titles(query).boxed()
+        async move {
+            let mut found = self.search_titles(query).await?;
+            for title in &mut found {
+                self.full_poster_url(title);
+            }
+            Ok(found)
+        }
+        .boxed()
     }
 
     fn lookup<'a>(
@@ -246,7 +262,12 @@ impl MetadataSource for Tmdb {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.lookup_title(kind, ids).boxed()
+        async move {
+            let mut title = self.lookup_title(kind, ids).await?;
+            self.full_poster_url(&mut title);
+            Ok(title)
+        }
+        .boxed()
     }
 }
 

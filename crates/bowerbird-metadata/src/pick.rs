@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, Title};
+use bowerbird_core::{ErrorKind, ExternalIds, OperationError, Title};
 
 /// What a search for a Want's Title by name comes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,13 +49,17 @@ pub struct NoMatch {
     pub candidates: Vec<TitleMetadata>,
     /// Several fit: asking again only asks the same question.
     pub needs_pick: bool,
+    /// The source answered and nothing fits; unlike a failed call, asking again soon is
+    /// unlikely to help.
+    pub not_found: bool,
 }
 
 /// The Title's metadata as the worker finds it unasked: its own ids looked up as they are,
 /// else the one search result [`pick`] takes.
 pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
-    let unmatched = |reason: String, candidates: Vec<TitleMetadata>| NoMatch {
-        reason,
+    let failed = |error: OperationError, candidates: Vec<TitleMetadata>| NoMatch {
+        not_found: error.kind == ErrorKind::NotFound,
+        reason: error.to_string(),
         candidates,
         needs_pick: false,
     };
@@ -64,7 +68,7 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
         return source
             .lookup(title.kind, ids)
             .await
-            .map_err(|e| unmatched(e.to_string(), Vec::new()));
+            .map_err(|e| failed(e, Vec::new()));
     }
     let query = TitleQuery {
         kind: title.kind,
@@ -74,18 +78,24 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
     let found = source
         .search(&query)
         .await
-        .map_err(|e| unmatched(e.to_string(), Vec::new()))?;
+        .map_err(|e| failed(e, Vec::new()))?;
     match pick(title, &found) {
         Pick::One(ids) => source
             .lookup(title.kind, &ids)
             .await
-            .map_err(|e| unmatched(e.to_string(), found)),
+            .map_err(|e| failed(e, found)),
         Pick::Several { reason, .. } => Err(NoMatch {
             reason,
             candidates: found,
             needs_pick: true,
+            not_found: false,
         }),
-        Pick::Nothing(reason) => Err(unmatched(reason, found)),
+        Pick::Nothing(reason) => Err(NoMatch {
+            reason,
+            candidates: found,
+            needs_pick: false,
+            not_found: true,
+        }),
     }
 }
 
@@ -232,6 +242,7 @@ mod tests {
             reason: String::new(),
             candidates: Vec::new(),
             needs_pick: false,
+            not_found: true,
         };
         assert_eq!(calls(&by_name, &Err(nothing.clone())), 1);
         assert_eq!(calls(&with_id, &Err(nothing)), 1);

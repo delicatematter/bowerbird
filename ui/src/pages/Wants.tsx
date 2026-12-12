@@ -6,6 +6,7 @@ import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
 import {
   WANT_STATE_LABEL,
   downloadsLabel,
+  isShow,
   profileWords,
   progressWords,
   scopeLabel,
@@ -48,6 +49,8 @@ export function Wants() {
   if (choices.status === "ready") {
     for (const profile of choices.value.profiles) profileWordsById.set(profile.id, profileWords(profile));
   }
+  // A film's Want is always the film: the column only says something for shows.
+  const shows = loaded.status === "ready" && loaded.value.wants.some((want) => isShow(want.title.kind));
 
   return (
     <section>
@@ -70,7 +73,7 @@ export function Wants() {
               <tr>
                 <th>Name</th>
                 <th>Where it stands</th>
-                <th>What</th>
+                {shows && <th>Episodes</th>}
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
@@ -96,7 +99,7 @@ export function Wants() {
                       ) : undefined}
                     </span>
                   </td>
-                  <td>{scopeLabel(want.scope, want.title.kind)}</td>
+                  {shows && <td>{scopeLabel(want.scope, want.title.kind)}</td>}
                   <td>
                     {want.profile_id}
                     {profileWordsById.get(want.profile_id) && (

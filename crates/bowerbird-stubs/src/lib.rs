@@ -9,6 +9,7 @@ mod jellyfin;
 mod magnet;
 pub mod mkv;
 mod not_found;
+mod poster;
 mod qbittorrent;
 pub mod rar;
 mod stubs;

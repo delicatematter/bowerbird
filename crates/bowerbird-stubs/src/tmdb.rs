@@ -24,6 +24,7 @@ pub fn router(catalogue: Arc<Catalogue>) -> Router {
         .route("/3/tv/{id}", get(tv))
         .route("/3/tv/{id}/season/{season}", get(tv_season))
         .route("/3/find/{id}", get(find))
+        .route("/t/p/{size}/{file}", get(poster))
         .fallback(not_found)
         .with_state(catalogue)
 }
@@ -49,6 +50,38 @@ fn authorized(headers: &HeaderMap, params: &HashMap<String, String>) -> Result<(
 fn tmdb_error(status: StatusCode, code: u32, message: &str) -> Response {
     let body = json!({"success": false, "status_code": code, "status_message": message});
     (status, Json(body)).into_response()
+}
+
+/// Poster paths are `/bowerbird-stub-movie-<id>.svg` and `/bowerbird-stub-tv-<id>.svg`.
+const POSTER_PREFIX: &str = "bowerbird-stub-";
+
+/// TMDB's image host, `/t/p/<size>/<path>`: one drawn poster per catalogue entry, any
+/// size. Unknown names are a 404, so the UI's fallback can be seen too.
+async fn poster(
+    State(catalogue): State<Arc<Catalogue>>,
+    Path((_size, file)): Path<(String, String)>,
+) -> Response {
+    let entry = file
+        .strip_prefix(POSTER_PREFIX)
+        .and_then(|rest| rest.strip_suffix(".svg"))
+        .and_then(|rest| rest.split_once('-'));
+    let drawn = match entry {
+        Some(("movie", id)) => id
+            .parse()
+            .ok()
+            .and_then(|id| catalogue.film(id))
+            .map(|film| crate::poster::svg(film.title, film.year())),
+        Some(("tv", id)) => id
+            .parse()
+            .ok()
+            .and_then(|id| catalogue.show(id))
+            .map(|show| crate::poster::svg(show.name, show.year())),
+        _ => None,
+    };
+    match drawn {
+        Some(svg) => ([(header::CONTENT_TYPE, "image/svg+xml")], svg).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 fn missing() -> Response {
@@ -296,8 +329,7 @@ fn film_result(film: &Film) -> Value {
         "original_title": film.title,
         "release_date": film.cinema.to_string(),
         "overview": format!("{} ({}) is a film in the Bowerbird stub catalogue.", film.title, film.year()),
-        // Shaped like TMDB's but not on its image server: the UI falls back to initials.
-        "poster_path": format!("/bowerbird-stub-{}.jpg", film.tmdb_id),
+        "poster_path": format!("/{POSTER_PREFIX}movie-{}.svg", film.tmdb_id),
         "adult": false,
     })
 }
@@ -309,7 +341,7 @@ fn show_result(show: &Show) -> Value {
         "original_name": show.name,
         "first_air_date": show.first_air.to_string(),
         "overview": format!("{} is a show in the Bowerbird stub catalogue.", show.name),
-        "poster_path": null,
+        "poster_path": format!("/{POSTER_PREFIX}tv-{}.svg", show.tmdb_id),
     })
 }
 

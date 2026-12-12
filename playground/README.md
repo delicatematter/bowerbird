@@ -16,7 +16,7 @@ Sign in as `test@playground.invalid` with password `playground`, or send the Tok
 | Port | Host port variable | Service | Setting it answers |
 |---|---|---|---|
 | 7979 | `BOWERBIRD_PORT` | Bowerbird (UI, REST, MCP) | |
-| 7980 | `TMDB_PORT` | TMDB Stub | `tmdb.url: http://127.0.0.1:7980/3`, any `tmdb.api_key` |
+| 7980 | `TMDB_PORT` | TMDB Stub, and a drawn poster per film and show | `tmdb.url: http://127.0.0.1:7980/3`, `tmdb.image_url: http://127.0.0.1:7980/t/p/w342`, any `tmdb.api_key` |
 | 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
 | 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
 | 7983 | `RADARR_PORT` | Radarr Stub | `takeover.radarr.url: http://127.0.0.1:7983`, any `api_key` |

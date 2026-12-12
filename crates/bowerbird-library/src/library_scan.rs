@@ -317,7 +317,15 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        crate::gauges::scanned(root_id, started.elapsed());
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let last = crate::gauges::Scanned {
+            at: bowerbird_core::date::now_seconds(),
+            adopted: count(adoption.adopted.len()),
+            known: adoption.known,
+            unmatched: count(adoption.unmatched.len()),
+            gone: count(gone.len()),
+        };
+        crate::gauges::scanned(root_id, last, started.elapsed());
         Ok(RootScan {
             adopted: adoption.adopted,
             known: adoption.known,
@@ -507,8 +515,8 @@ fn commit_scan(
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
-/// the Warnings of files that are back, replaces the Root's unmatched list and appends the
-/// one `library_scanned` Event, in one transaction.
+/// the Warnings of files that are back, replaces the Root's unmatched list and appends
+/// `library_scanned` if any of that changed something, in one transaction.
 fn record_scan(
     connection: &mut Connection,
     bus: &EventBus,
@@ -544,6 +552,7 @@ fn record_scan(
     logged.extend(close_back(&transaction)?);
     let profiled_count = u32::try_from(profiled.len()).unwrap_or(u32::MAX);
     logged.extend(profiled);
+    let listed_before = listed_unmatched(&transaction, root_id)?;
     transaction.execute(
         "DELETE FROM library_unmatched WHERE root_id = ?1",
         [root_id.as_str()],
@@ -574,13 +583,43 @@ fn record_scan(
         gone: u32::try_from(gone.len()).unwrap_or(u32::MAX),
         profiled: profiled_count,
     };
-    logged.push(event_log::append(&transaction, &event)?);
+    // A scan that changed nothing would bury Activity under identical lines every
+    // interval; its `scan` Nudge still says it ran. The first per Root is logged, so
+    // pages and gauges have a last result to show.
+    let changed = !adoption.adopted.is_empty()
+        || !gone.is_empty()
+        || profiled_count > 0
+        || listed_before != listed_unmatched(&transaction, root_id)?
+        || !scan_logged(&transaction, root_id)?;
+    if changed {
+        logged.push(event_log::append(&transaction, &event)?);
+    }
     transaction.commit()?;
     // After the commit: subscribers must never see an Event the log rolled back.
     for event in logged {
         bus.publish(event);
     }
     Ok(adoption)
+}
+
+fn listed_unmatched(
+    connection: &Connection,
+    root_id: &RootId,
+) -> Result<Vec<(String, String)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT path, reason FROM library_unmatched WHERE root_id = ?1 ORDER BY path, reason",
+    )?;
+    let rows = statement.query_map([root_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, rusqlite::Error>>()?)
+}
+
+fn scan_logged(connection: &Connection, root_id: &RootId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM event WHERE name = 'library_scanned'
+             AND json_extract(payload, '$.root_id') = ?1)",
+        [root_id.as_str()],
+        |row| row.get(0),
+    )?)
 }
 
 /// What a person already settled from the unmatched list: an ignored path is never adopted
@@ -1215,7 +1254,7 @@ mod tests {
             Event::LibraryScanned { gone, .. } => Some(gone),
             _ => None,
         });
-        assert_eq!(scanned, Some(0));
+        assert_eq!(scanned, None, "nothing changed, so nothing is logged");
     }
 
     async fn listed(store: &Store) -> Vec<String> {
@@ -1334,7 +1373,10 @@ mod tests {
         let (again, _) = scan(&store, &bus, &root).await;
         assert_eq!(again.adopted, Vec::new());
         assert_eq!(again.known, 5);
-        assert_eq!(events.try_recv().unwrap().event, summary(0, 5));
+        assert!(
+            events.try_recv().is_err(),
+            "a scan that changed nothing logs nothing"
+        );
         let logged = store
             .call(|connection| {
                 event_log::recent(
@@ -1350,7 +1392,7 @@ mod tests {
         let scans = logged
             .iter()
             .filter(|e| e.event.name() == "library_scanned");
-        assert_eq!(scans.count(), 2, "one Event per scan, in the log too");
+        assert_eq!(scans.count(), 1, "the log agrees");
 
         assert_eq!(listed(&store).await.len(), 5);
         fs::remove_dir_all(root.join("Empty (2020)")).unwrap();

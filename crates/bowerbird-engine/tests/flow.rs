@@ -1492,7 +1492,7 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
         verify_step(&steps),
         (
             StepOutcome::Rejected,
-            "dune.iso: a disc image, not read, and engine.place_unchecked is off"
+            "dune.iso: a disc image, not read, so it cannot be checked; the setting engine.place_unchecked lets such files in"
         ),
         "{steps:#?}"
     );

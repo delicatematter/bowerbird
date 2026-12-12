@@ -434,12 +434,10 @@ fn show_status(status: &str) -> Option<ShowStatus> {
     }
 }
 
-/// 342 px wide: sharp on a library card at 2x, small enough for a page of them.
-const POSTER_BASE: &str = "https://image.tmdb.org/t/p/w342";
-
-/// TMDB gives a path such as `/abc.jpg` on its image host.
+/// TMDB gives a path such as `/abc.jpg` on its image host; `Tmdb::full_poster_url`
+/// puts `tmdb.image_url` in front.
 fn poster(path: Option<String>) -> Option<String> {
-    non_empty(path).map(|path| format!("{POSTER_BASE}{path}"))
+    non_empty(path)
 }
 
 fn year(date: Option<&str>) -> Option<u16> {

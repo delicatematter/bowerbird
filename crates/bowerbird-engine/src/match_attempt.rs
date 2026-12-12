@@ -26,6 +26,9 @@ pub struct MatchAttempt {
     /// Tries in a row; the wait before the next grows with it.
     pub attempts: u32,
     pub reason: String,
+    /// The metadata source answered and nothing fits its name and year; otherwise the
+    /// call failed, and the worker tries again soon.
+    pub not_found: bool,
     /// Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to
     /// title_refresh.
     pub candidates: Vec<TitleMetadata>,
@@ -40,10 +43,13 @@ pub struct AttemptFile {
 }
 
 /// Which rows [`list`] returns.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Filter {
     /// Only Titles a scan adopted that wait for a person's pick.
     pub needs_pick: bool,
+    /// Only Titles a scan adopted that the metadata source found nothing for.
+    pub not_found: bool,
+    pub title_id: Option<TitleId>,
     pub offset: u32,
     pub limit: u32,
 }
@@ -96,25 +102,33 @@ pub(crate) fn list(
     connection: &Connection,
     filter: Filter,
 ) -> Result<(Vec<MatchAttempt>, u32), StoreError> {
-    let picks = if filter.needs_pick {
-        "AND want.id IS NULL AND title.needs_pick = 1"
-    } else {
-        ""
-    };
+    let mut only = String::new();
+    if filter.needs_pick {
+        only.push_str(" AND want.id IS NULL AND title.needs_pick = 1");
+    }
+    if filter.not_found {
+        only.push_str(
+            " AND want.id IS NULL AND title.needs_pick = 0 AND match_attempt.not_found = 1",
+        );
+    }
     let from = "FROM match_attempt JOIN title ON title.id = match_attempt.title_id
          LEFT JOIN want ON want.title_id = title.id";
     let filter_sql = format!(
         "WHERE title.removed_at IS NULL AND (want.matched_at IS NULL AND want.id IS NOT NULL
-             OR want.id IS NULL AND title.metadata_at IS NULL) {picks}"
+             OR want.id IS NULL AND title.metadata_at IS NULL)
+             AND (?3 IS NULL OR title.id = ?3) {only}"
     );
-    let total =
-        connection.query_row(&format!("SELECT count(*) {from} {filter_sql}"), [], |row| {
-            row.get(0)
-        })?;
+    // The count leaves `?1` and `?2` unused: SQLite numbers parameters up to the highest.
+    let params = (filter.limit, filter.offset, filter.title_id.as_ref());
+    let total = connection.query_row(
+        &format!("SELECT count(*) {from} {filter_sql}"),
+        params,
+        |row| row.get(0),
+    )?;
     // The first live file by path: for a show, any episode names the show's folder.
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, want.id, title.kind, title.name, title.year, attempts, reason,
-             candidates, attempted_at, file.root_id, file.path
+             candidates, attempted_at, file.root_id, file.path, match_attempt.not_found
          {from}
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
              JOIN media_file ON media_file.part_id = part.id
@@ -124,7 +138,7 @@ pub(crate) fn list(
          {filter_sql}
          ORDER BY title.id LIMIT ?1 OFFSET ?2"
     ))?;
-    let rows = statement.query_map((filter.limit, filter.offset), |row| {
+    let rows = statement.query_map(params, |row| {
         let kind: Kind = crate::job::parsed(row, 2)?;
         let file = match (
             row.get::<_, Option<String>>(9)?,
@@ -146,6 +160,7 @@ pub(crate) fn list(
                 file,
                 attempts: row.get(5)?,
                 reason: row.get(6)?,
+                not_found: row.get(11)?,
                 candidates: Vec::new(),
                 attempted_at: row.get(8)?,
             },

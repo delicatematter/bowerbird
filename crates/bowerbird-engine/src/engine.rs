@@ -619,6 +619,7 @@ impl Engine {
                         reason,
                         candidates: Vec::new(),
                         needs_pick: false,
+                        not_found: false,
                     },
                     Err(error) => return Err(error),
                 }
@@ -629,13 +630,14 @@ impl Engine {
             reason,
             candidates,
             needs_pick,
+            not_found,
         } = unmatched;
         tracing::info!(%want_id, %reason, needs_pick, "left pending for an agent");
         let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::record_attempt(c, &title_id, &reason, &candidates)?;
+                bowerbird_metadata::record_attempt(c, &title_id, &reason, &candidates, not_found)?;
                 if needs_pick {
                     want::mark_needs_pick(c, &bus, &want_id)?;
                 }
@@ -723,6 +725,7 @@ impl Engine {
                         reason,
                         candidates: Vec::new(),
                         needs_pick: false,
+                        not_found: false,
                     },
                     // Backs off like a miss, so the Titles behind it go on.
                     Err(error) => {
@@ -730,7 +733,13 @@ impl Engine {
                         self.inner
                             .store
                             .call(move |c| {
-                                bowerbird_metadata::record_attempt(c, &title_id, &reason, &[])
+                                bowerbird_metadata::record_attempt(
+                                    c,
+                                    &title_id,
+                                    &reason,
+                                    &[],
+                                    false,
+                                )
                             })
                             .await?;
                         return Err(error);
@@ -2145,7 +2154,7 @@ impl Engine {
                             .map_err(|reason| (RefusalCause::Verify, reason))
                     } else {
                         let reason = format!(
-                            "{}, and engine.place_unchecked is off",
+                            "{}, so it cannot be checked; the setting engine.place_unchecked lets such files in",
                             verify::unchecked_reason(why)
                         );
                         Err((RefusalCause::Unchecked, reason))

@@ -278,6 +278,7 @@ export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; 
 /** The metadata source's poster; initials on a tint from the name when there is none or it fails. */
 export function Poster({ name, url, small }: { name: string; url?: string | null; small?: boolean }) {
   const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [url]);
   const className = small ? "poster poster-small" : "poster";
   if (url && !broken) {
     return (

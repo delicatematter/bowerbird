@@ -109,6 +109,11 @@ impl Stubs {
         format!("http://{}/3", self.tmdb)
     }
 
+    /// `tmdb.image_url`: the TMDB Stub draws a poster for each catalogue entry.
+    pub fn tmdb_image_url(&self) -> String {
+        format!("http://{}/t/p/w342", self.tmdb)
+    }
+
     /// An Indexer's `url`.
     pub fn torznab_url(&self) -> String {
         format!("http://{}/", self.torznab)

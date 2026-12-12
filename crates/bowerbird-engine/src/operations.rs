@@ -169,6 +169,13 @@ pub struct MatchAttemptListInput {
     /// Only Titles a scan adopted whose name fits several Titles.
     #[serde(default)]
     pub needs_pick: bool,
+    /// Only Titles a scan adopted that the metadata source found nothing for, not those
+    /// it failed to answer for: the worker asks again about those soon.
+    #[serde(default)]
+    pub not_found: bool,
+    /// Only this Title's attempt, if it has one.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
     /// Skip this many; with `limit`, pages through the list.
     #[serde(default)]
     pub offset: u32,
@@ -219,6 +226,8 @@ impl Operation for MatchAttemptList {
         }
         let filter = match_attempt::Filter {
             needs_pick: input.needs_pick,
+            not_found: input.not_found,
+            title_id: input.title_id,
             offset: input.offset,
             limit: input.limit,
         };

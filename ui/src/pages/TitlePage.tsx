@@ -18,6 +18,7 @@ import { Link, navigate } from "../router";
 import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
+  MatchAttemptListOutput,
   MediaFile,
   Part,
   PartGroup,
@@ -28,6 +29,7 @@ import type {
   TitleRemoveOutput,
 } from "../types";
 import {
+  UNCHECKED_LABEL,
   UNMATCHABLE_LABEL,
   WANT_STATE_LABEL,
   dateLabel,
@@ -43,6 +45,7 @@ import {
   seasonLabel,
   wantState,
 } from "../words";
+import { AttemptPick, picksChanged } from "./OnDisk";
 import { ProfileChooser } from "./WantPage";
 
 /** A film or show in the library: its files, Tags, Profile and where it lives. */
@@ -125,17 +128,14 @@ export function TitlePage({ titleId }: { titleId: string }) {
                 <Link to={`/wants/${want.id}`}>What is wanted</Link>
               </span>
             </p>
-          ) : title.needs_pick ? (
-            <p className="want-line">
-              <StatePill state="needs_pick" label={WANT_STATE_LABEL.needs_pick} />
-              <span>Several fit its name and year, so its metadata waits for someone to pick one.</span>
-            </p>
           ) : (
-            <p className="muted">Nothing is missing or on its way.</p>
+            <Unmatched title={title} />
           )}
           <TagEditor title={title} />
         </div>
       </header>
+
+      {!want && <Identify title={title} />}
 
       {show ? (
         seasons.length === 0 ? (
@@ -171,6 +171,8 @@ export function TitlePage({ titleId }: { titleId: string }) {
         <Film parts={parts} files={files} downloads={downloads} />
       )}
 
+      <Unchecked files={files} />
+
       <Placement title={title} />
 
       <section className="panel">
@@ -192,6 +194,59 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       <Remove title={title} />
     </article>
+  );
+}
+
+/** Why the worker left a Title taken in from disk without details, if it did. */
+function useAttempt(title: Title) {
+  return useLoad(
+    `match_attempt_list:title:${title.id}`,
+    () => call<MatchAttemptListOutput>("match_attempt_list", { title_id: title.id, limit: 1 }),
+    picksChanged,
+  );
+}
+
+function Unmatched({ title }: { title: Title }) {
+  const loaded = useAttempt(title);
+  const attempt = loaded.status === "ready" ? loaded.value.match_attempts[0] : undefined;
+  if (title.needs_pick) {
+    return (
+      <p className="want-line">
+        <StatePill state="needs_pick" label={WANT_STATE_LABEL.needs_pick} />
+        <span>Several fit its name and year, so its details wait for someone to pick one.</span>
+      </p>
+    );
+  }
+  if (attempt?.not_found) {
+    return (
+      <p className="want-line">
+        <StatePill state="needs_pick" label="Details not found" />
+        <span>
+          The metadata source has nothing called {attempt.name}
+          {attempt.year != null && ` (${attempt.year})`}, so it has no poster or details. Search and pick it below.
+        </span>
+      </p>
+    );
+  }
+  if (attempt) {
+    return (
+      <p className="muted">
+        Its details could not be looked up yet ({attempt.reason}); Bowerbird tries again soon.
+      </p>
+    );
+  }
+  return <p className="muted">Nothing is missing or on its way.</p>;
+}
+
+/** Search and pick the match of a Title taken in from disk that has none. */
+function Identify({ title }: { title: Title }) {
+  const loaded = useAttempt(title);
+  const attempt = loaded.status === "ready" ? loaded.value.match_attempts[0] : undefined;
+  if (!attempt) return null;
+  return (
+    <section className="panel">
+      <AttemptPick attempt={attempt} head={<h2>Which {isShow(title.kind) ? "show" : "film"} is it?</h2>} />
+    </section>
   );
 }
 
@@ -341,6 +396,29 @@ function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadPro
   );
 }
 
+/** Files whose format Bowerbird cannot read: it never saw inside them (#261). */
+function Unchecked({ files }: { files: MediaFile[] }) {
+  const unchecked = files.filter((file) => file.unchecked != null);
+  if (unchecked.length === 0) return null;
+  return (
+    <section className="panel">
+      <h2>Went in unchecked</h2>
+      <p className="muted">
+        Bowerbird cannot read inside {unchecked.length === 1 ? "this file" : "these files"}, so it never checked the
+        picture or running time. One it placed itself had only its size checked.
+      </p>
+      <ul className="files">
+        {unchecked.map((file) => (
+          <li key={file.id}>
+            <code>{file.path}</code>
+            <span className="muted">{file.unchecked && UNCHECKED_LABEL[file.unchecked]}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Other videos the last scan found beside the film's file and left alone. */
 function ExtraVideos({ files }: { files: MediaFile[] }) {
   const loaded = useLoad(
@@ -416,6 +494,7 @@ function Season(props: {
                   {files.map((file) => (
                     <span key={file.id} className="file" title={file.path}>
                       {fileLabel(file)}
+                      {file.unchecked && " · unchecked"}
                     </span>
                   ))}
                 </td>

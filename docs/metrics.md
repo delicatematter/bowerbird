@@ -27,7 +27,7 @@
 | `bowerbird_tmdb_rate_limit_waits_total` | | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_takeover_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |
-| `bowerbird_library_scan_age_seconds`, `bowerbird_library_scan_duration_seconds` | `root` | When did each Root last scan, and how long did it take? |
+| `bowerbird_library_scan_age_seconds`, `bowerbird_library_scan_duration_seconds` | `root` | When did each Root last scan, and how long did it take? A scan that changed nothing logs no Event but counts here. |
 | `bowerbird_sink_behind_seconds` | `sink` | How old is the oldest Event a Sink has not sent? |
 | `bowerbird_operation_calls_total`, `bowerbird_operation_duration_seconds` | `operation`, `outcome` | Which operations are called, and how do they fail? |
 | `bowerbird_http_requests_total`, `bowerbird_http_request_duration_seconds` | `method`, `status` | Is the server answering? |

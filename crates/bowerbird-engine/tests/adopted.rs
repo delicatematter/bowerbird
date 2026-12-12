@@ -299,6 +299,10 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
         .await
         .unwrap();
     assert_eq!(picks["total"], 1, "{picks:#}");
+    let not_found = call(&registry, "match_attempt_list", json!({"not_found": true}))
+        .await
+        .unwrap();
+    assert_eq!(not_found["total"], 0, "a pick is not a miss: {not_found:#}");
 
     // Asking again only asks the same question: no second try, even a day later.
     engine.schedule_at(now() + 86_400).await;
@@ -404,7 +408,17 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     let attempt = &listed["match_attempts"][0];
     assert_eq!(attempt["reason"], "the metadata source found nothing");
     assert_eq!(attempt["attempts"], 1, "{listed:#}");
+    assert_eq!(attempt["not_found"], true, "{listed:#}");
     assert_eq!(listed["adopted_waiting"], 1);
+    let not_found = json!({"not_found": true, "title_id": id});
+    let not_found = call(&registry, "match_attempt_list", not_found)
+        .await
+        .unwrap();
+    assert_eq!(not_found["total"], 1, "{not_found:#}");
+    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
+        .await
+        .unwrap();
+    assert_eq!(picks["total"], 0, "{picks:#}");
 }
 
 /// #255: a library of a thousand films fills in within minutes on the default budget, oldest

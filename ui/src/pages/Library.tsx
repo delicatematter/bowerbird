@@ -276,11 +276,13 @@ function Completeness({ summary }: { summary: TitleSummary }) {
 
 /** A film missing from the grid, or without a poster, may be waiting on a person. */
 function UnmatchedPanel() {
-  const { files, picks } = useOnDiskWaiting();
-  if (files + picks === 0) return null;
+  const { files, picks, notFound } = useOnDiskWaiting();
+  if (files + picks + notFound === 0) return null;
   const words = [
     files > 0 && `${files} ${files === 1 ? "file" : "files"} on disk not recognised at the last scan`,
     picks > 0 && `${picks} ${picks === 1 ? "film or show" : "films and shows"} from disk to pick the right one for`,
+    notFound > 0 &&
+      `${notFound} ${notFound === 1 ? "film or show" : "films and shows"} from disk whose details were not found`,
   ].filter(Boolean);
   return (
     <p className="notice">

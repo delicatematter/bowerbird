@@ -154,11 +154,13 @@ export function WantPage({ wantId }: { wantId: string }) {
         onChanged={refresh}
       />
 
-      <section className="panel">
-        <h2>What it is after</h2>
-        <p>{scopeLabel(want.scope, title.kind)}</p>
-        {isShow(title.kind) && episodes.length > 0 && <ScopeEditor want={want} episodes={episodes} onDone={refresh} />}
-      </section>
+      {isShow(title.kind) && (
+        <section className="panel">
+          <h2>What it is after</h2>
+          <p>{scopeLabel(want.scope, title.kind)}</p>
+          {episodes.length > 0 && <ScopeEditor want={want} episodes={episodes} onDone={refresh} />}
+        </section>
+      )}
 
       <section className="panel">
         <h2>Quality</h2>

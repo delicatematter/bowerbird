@@ -14,6 +14,7 @@ import type {
   MatchAttempt,
   MatchAttemptListOutput,
   RootListOutput,
+  RootScan,
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
@@ -56,20 +57,30 @@ export function loadPicks(page: number, limit = PICKS_PAGE) {
   return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset: page * limit, limit });
 }
 
-/** What waits on a person here: files not recognised, and films or shows to pick for. */
-export function useOnDiskWaiting(): { files: number; picks: number } {
+/**
+ * Films and shows taken in from disk the metadata source found nothing for. Not those whose
+ * lookup failed: the worker asks again about those soon, and a person cannot help.
+ */
+export function loadNotFound(page: number, limit = PICKS_PAGE) {
+  return call<MatchAttemptListOutput>("match_attempt_list", { not_found: true, offset: page * limit, limit });
+}
+
+/** What waits on a person here: files not recognised, films or shows to pick for, and those not found. */
+export function useOnDiskWaiting(): { files: number; picks: number; notFound: number } {
   const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
   const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
+  const notFound = useLoad("match_attempt_list:not_found_count", () => loadNotFound(0, 1), picksChanged);
   return {
     files: unmatched.status === "ready" ? unrecognised(unmatched.value) : 0,
     picks: picks.status === "ready" ? picks.value.total : 0,
+    notFound: notFound.status === "ready" ? notFound.value.total : 0,
   };
 }
 
-/** The places on disk: scanning them, what needs a pick, and what the last scans could not place. */
+/** The places on disk: scanning them, what needs a pick or was not found, and what the last scans could not place. */
 export function OnDisk() {
   const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
-  const { files, picks } = useOnDiskWaiting();
+  const { files, picks, notFound } = useOnDiskWaiting();
   return (
     <section>
       <div className="page-head">
@@ -77,18 +88,20 @@ export function OnDisk() {
         {unmatched.status === "ready" && (
           <span className="count">
             {picks > 0 && `${picks} to pick · `}
+            {notFound > 0 && `${notFound} not found · `}
             {files} not recognised
           </span>
         )}
       </div>
       <Scans />
       <Picks />
+      <NotFound />
       <h2 className="section-title">Not recognised</h2>
       {unmatched.status === "loading" && <Loading />}
       {unmatched.status === "failed" && <ErrorBox error={unmatched.error} />}
       {unmatched.status === "ready" &&
         (Object.values(unmatched.value.roots).every((files) => files.length === 0) ? (
-          <Empty title="Everything on disk is recognised">
+          <Empty title="Every file was recognised">
             Files the last scan could not place show here, so you can say what they are.
           </Empty>
         ) : (
@@ -114,6 +127,7 @@ export function OnDisk() {
 
 /** Films and shows taken in from disk whose name fits several in the catalogue. */
 function Picks() {
+  const { notFound } = useOnDiskWaiting();
   const { query } = useLocation();
   const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
   const loaded = useLoad(`match_attempt_list:${page}`, () => loadPicks(page), picksChanged);
@@ -127,7 +141,7 @@ function Picks() {
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { match_attempts: attempts, total, adopted_waiting: waiting, adopted_needs_pick: picks } = loaded.value;
-  const details = waiting - picks;
+  const details = waiting - picks - notFound;
   return (
     <>
       {details > 0 && (
@@ -159,12 +173,66 @@ function Picks() {
   );
 }
 
+const NOT_FOUND_SHOWN = 100;
+
+/** Films and shows taken in from disk whose details the metadata source does not have under that name. */
+function NotFound() {
+  const loaded = useLoad("match_attempt_list:not_found", () => loadNotFound(0, NOT_FOUND_SHOWN), picksChanged);
+  if (loaded.status === "loading") return null;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { match_attempts: attempts, total } = loaded.value;
+  if (total === 0) return null;
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>Details not found</h2>
+        <span className="muted">{total} not found</span>
+      </div>
+      <p className="muted">
+        The metadata source has nothing under these names, so they have no poster or details. Search under another name
+        and pick the right one.
+      </p>
+      <ul className="disk-files picks">
+        {attempts.map((attempt) => (
+          <PickRow key={attempt.title_id} attempt={attempt} />
+        ))}
+      </ul>
+      {total > attempts.length && (
+        <p className="muted">And {total - attempts.length} more, shown once these are settled.</p>
+      )}
+    </div>
+  );
+}
+
 /** The folder a Title's file names: a film's or show's own folder, or the file at a Root's top. */
 function folderOf(path: string): string {
   return path.split("/")[0] ?? path;
 }
 
 function PickRow({ attempt }: { attempt: MatchAttempt }) {
+  const read = `${attempt.name}${attempt.year != null ? ` (${attempt.year})` : ""}`;
+  return (
+    <li className="disk-file">
+      <AttemptPick
+        attempt={attempt}
+        head={
+          <span>
+            {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
+            <span className="cell-note">
+              {attempt.file && `${attempt.file.root_id} · `}Read from the name: {read}, {KIND_LABEL[attempt.kind]}
+            </span>
+          </span>
+        }
+      />
+    </li>
+  );
+}
+
+/**
+ * Pick the match of a Title taken in from disk: from the attempt's candidates, or a search.
+ * Picking calls `title_refresh`, whose `title_changed` takes the Title off every list.
+ */
+export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: ReactNode }) {
   const [searching, setSearching] = useState(false);
   const pick = useAction();
   const [picked, setPicked] = useState<TitleMetadata>();
@@ -175,19 +243,15 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
   };
   const read = `${attempt.name}${attempt.year != null ? ` (${attempt.year})` : ""}`;
   const filling = pick.pending || (picked !== undefined && !pick.error);
+  const some = attempt.candidates.length > 0;
   return (
-    <li className="disk-file">
+    <>
       <div className="disk-file-head">
-        <span>
-          {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
-          <span className="cell-note">
-            {attempt.file && `${attempt.file.root_id} · `}Read from the name: {read}, {KIND_LABEL[attempt.kind]}
-          </span>
-        </span>
+        {head}
         {!searching && !filling && (
           <span className="disk-file-actions">
-            <button type="button" onClick={() => setSearching(true)}>
-              Search for another…
+            <button type="button" className={some ? undefined : "primary"} onClick={() => setSearching(true)}>
+              {some ? "Search for another…" : "Search…"}
             </button>
           </span>
         )}
@@ -206,17 +270,22 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
           onBack={() => setSearching(false)}
         />
       ) : (
-        <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} />
+        some && (
+          <>
+            {attempt.not_found && <p className="muted">Close, but none has this name and year:</p>}
+            <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} />
+          </>
+        )
       )}
       {pick.error && <ErrorBox error={pick.error} />}
-    </li>
+    </>
   );
 }
 
 type Running = Record<string, boolean>;
 
 /** Which Roots are being scanned, from the Live stream's `scan` nudges. */
-function useScanning(): Running {
+function useScanning(onStart: (rootId: string) => void): Running {
   const [running, setRunning] = useState<Running>({});
   useEffect(
     () =>
@@ -224,6 +293,7 @@ function useScanning(): Running {
         if (change.kind === "nudge" && change.nudge.name === "scan") {
           const { root_id, running: now } = change.nudge;
           setRunning((before) => ({ ...before, [root_id]: now }));
+          if (now) onStart(root_id);
         }
       }),
     [],
@@ -251,17 +321,20 @@ function Scans() {
     },
     (change) => change.kind === "event" && change.event.name === "library_scanned",
   );
-  const running = useScanning();
-  // Refusals come back only to whoever started the scan: no Event records them.
-  const [refused, setRefused] = useState<Record<string, string>>({});
+  // What a scan started here found, until another starts. A scan that changed nothing logs no Event, and a
+  // refusal never does, so only whoever started it hears of either.
+  const [ran, setRan] = useState<Record<string, { scan: RootScan; at: string }>>({});
+  const running = useScanning((rootId) =>
+    setRan((before) => Object.fromEntries(Object.entries(before).filter(([id]) => id !== rootId))),
+  );
   const scan = useAction();
   const start = (rootId?: string) =>
     scan.run(
       () => call<LibraryScanOutput>("library_scan", rootId ? { root_id: rootId } : {}),
       (output) => {
-        const next: Record<string, string> = {};
-        for (const [id, root] of Object.entries(output.roots)) if (root.refused) next[id] = root.refused;
-        setRefused((before) => ({ ...before, ...next }));
+        const at = new Date().toISOString();
+        const next = Object.fromEntries(Object.entries(output.roots).map(([id, root]) => [id, { scan: root, at }]));
+        setRan((before) => ({ ...before, ...next }));
       },
     );
   if (roots.status === "loading") return <Loading />;
@@ -282,6 +355,7 @@ function Scans() {
       <ul className="disk-roots">
         {ids.map((id) => {
           const event = scanned[id];
+          const mine = ran[id];
           return (
             <li key={id}>
               <span>
@@ -291,6 +365,21 @@ function Scans() {
               <span className="disk-root-state" role="status">
                 {running[id] ? (
                   <span className="pill pill-busy">Scanning…</span>
+                ) : mine?.scan.refused ? (
+                  <span className="trouble">Refused: {mine.scan.refused}</span>
+                ) : mine ? (
+                  <>
+                    {mine.scan.adopted.length + mine.scan.gone.length === 0 && "Nothing new: "}
+                    {scanWords({
+                      adopted: mine.scan.adopted.length,
+                      known: mine.scan.known,
+                      unmatched: mine.scan.unmatched.length,
+                      gone: mine.scan.gone.length,
+                    })}{" "}
+                    <span className="muted">
+                      · <Ago at={mine.at} />
+                    </span>
+                  </>
                 ) : event ? (
                   <>
                     {scanWords(event)} <span className="muted">· <Ago at={event.happened_at} /></span>
@@ -298,7 +387,6 @@ function Scans() {
                 ) : (
                   <span className="muted">Not scanned yet</span>
                 )}
-                {!running[id] && refused[id] && <span className="trouble"> Refused: {refused[id]}</span>}
               </span>
               <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
                 Scan
@@ -374,7 +462,7 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
 }
 
 /** Search the catalogue as on the add page, searching at once for the first guess, and pick. */
-function TitleSearch(props: {
+export function TitleSearch(props: {
   kinds: Kind[];
   first: { kind: Kind; name: string; year: string };
   prompt: string;

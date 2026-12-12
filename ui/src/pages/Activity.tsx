@@ -16,9 +16,12 @@ import type {
   Title,
 } from "../types";
 import {
+  CONFIG_ACTION_LABEL,
   DOWNLOAD_STATE_LABEL,
   JOB_STATE_LABEL,
   STAGE_LABEL,
+  WARNING_ANSWER_LABEL,
+  configItemWords,
   episodeCode,
   episodesLabel,
   jobTone,
@@ -252,7 +255,7 @@ function describe(event: LoggedEvent) {
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
-      return <>Changed the Profile or following of <TitleName title={event.title} /></>;
+      return <>Updated <TitleName title={event.title} />: its details, Profile or following</>;
     case "tag_added":
       return <>{event.by || "someone"} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "tag_removed":
@@ -267,7 +270,7 @@ function describe(event: LoggedEvent) {
     case "warning_raised":
       return <><TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "warning_answered":
-      return <>Answered “{event.answer}” for <TitleName title={event.warning.title} /></>;
+      return <>Answered “{WARNING_ANSWER_LABEL[event.answer]}” for <TitleName title={event.warning.title} /></>;
     case "warning_closed":
       return <>Settled by itself for <TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "release_chosen":
@@ -341,7 +344,9 @@ function describe(event: LoggedEvent) {
       return (
         <>
           {event.by || "someone"} changed Config:{" "}
-          {event.changes.map((change) => `${change.action} ${change.kind} ${change.id}`).join(", ")}
+          {event.changes
+            .map((change) => `${CONFIG_ACTION_LABEL[change.action]} ${configItemWords(change.kind, change.id)}`)
+            .join(", ")}
         </>
       );
     case "feed_gap":
@@ -360,7 +365,7 @@ function describe(event: LoggedEvent) {
     case "sink_failing":
       return (
         <>
-          <b>{event.kind}/{event.id}</b> cannot send: {event.reason}
+          The <b>{configItemWords(event.kind, event.id)}</b> cannot be told: {event.reason}
         </>
       );
     case "backup_created":

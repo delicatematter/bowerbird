@@ -17,15 +17,21 @@ pub fn record_attempt(
     title_id: &TitleId,
     reason: &str,
     candidates: &[TitleMetadata],
+    not_found: bool,
 ) -> Result<(), StoreError> {
     let candidates = &candidates[..candidates.len().min(MAX_CANDIDATES)];
     connection.execute(
-        "INSERT INTO match_attempt (title_id, attempts, reason, candidates)
-         VALUES (?1, 1, ?2, ?3)
+        "INSERT INTO match_attempt (title_id, attempts, reason, candidates, not_found)
+         VALUES (?1, 1, ?2, ?3, ?4)
          ON CONFLICT (title_id) DO UPDATE SET attempts = attempts + 1,
              reason = excluded.reason, candidates = excluded.candidates,
-             attempted_at = excluded.attempted_at",
-        (&title_id, reason, serde_json::to_string(candidates)?),
+             not_found = excluded.not_found, attempted_at = excluded.attempted_at",
+        (
+            &title_id,
+            reason,
+            serde_json::to_string(candidates)?,
+            not_found,
+        ),
     )?;
     Ok(())
 }
@@ -40,7 +46,13 @@ pub fn leave_adopted_unmatched(
     miss: &NoMatch,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    record_attempt(&transaction, title_id, &miss.reason, &miss.candidates)?;
+    record_attempt(
+        &transaction,
+        title_id,
+        &miss.reason,
+        &miss.candidates,
+        miss.not_found,
+    )?;
     let logged = if miss.needs_pick {
         want::mark_adopted_needs_pick_in(&transaction, title_id)?
     } else {

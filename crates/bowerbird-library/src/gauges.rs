@@ -1,5 +1,4 @@
-//! The Library's bytes and each Root's last scan, as `/metrics` shows them. Read on a
-//! scrape, so they survive a restart; the scan's duration is this process's own.
+//! The Library's bytes and each Root's last scan, as `/metrics` shows them.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -10,13 +9,34 @@ use bowerbird_core::{Event, Library};
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
 
-/// Each Root's last scan duration. Kept here rather than set at the scan, so a Root gone
-/// from Config drops out with the rest of its series.
-static SCAN_DURATIONS: Mutex<BTreeMap<RootId, Duration>> = Mutex::new(BTreeMap::new());
+/// One Root's last scan as the gauges show it. Not the `library_scanned` payload:
+/// that lacks `at`, and a scan that changed nothing logs no Event.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Scanned {
+    /// Unix seconds.
+    pub at: i64,
+    pub adopted: u32,
+    pub known: u32,
+    pub unmatched: u32,
+    pub gone: u32,
+}
 
-pub(crate) fn scanned(root_id: &RootId, took: Duration) {
-    if let Ok(mut durations) = SCAN_DURATIONS.lock() {
-        durations.insert(root_id.clone(), took);
+#[derive(Debug, Clone, Copy)]
+struct LastScan {
+    scanned: Scanned,
+    took: Option<Duration>,
+}
+
+/// Each Root's last scan in this process. A scan that changed nothing logs no
+/// `library_scanned`, so the Event alone would make its age grow until a false alarm; the
+/// latest Event stands in only after a restart, until the startup scan. Kept here rather
+/// than set at the scan, so a Root gone from Config drops out with the rest of its series.
+static LAST_SCANS: Mutex<BTreeMap<RootId, LastScan>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn scanned(root_id: &RootId, scanned: Scanned, took: Duration) {
+    if let Ok(mut last) = LAST_SCANS.lock() {
+        let took = Some(took);
+        last.insert(root_id.clone(), LastScan { scanned, took });
     }
 }
 
@@ -34,14 +54,36 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     let Some(library) = library else {
         return Ok(());
     };
-    if let Ok(durations) = SCAN_DURATIONS.lock() {
-        for (root_id, took) in durations.iter() {
-            if library.roots.contains_key(root_id) {
-                metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root_id.to_string())
-                    .set(took.as_secs_f64());
-            }
-        }
+    let mut last = logged_scans(connection)?;
+    if let Ok(scans) = LAST_SCANS.lock() {
+        last.extend(scans.iter().map(|(root_id, scan)| (root_id.clone(), *scan)));
     }
+    for (root_id, LastScan { scanned, took }) in last {
+        if !library.roots.contains_key(&root_id) {
+            continue;
+        }
+        let root = root_id.to_string();
+        for (outcome, files) in [
+            ("adopted", scanned.adopted),
+            ("known", scanned.known),
+            ("unmatched", scanned.unmatched),
+            ("gone", scanned.gone),
+        ] {
+            metrics::gauge!("bowerbird_library_scan_files", "root" => root.clone(), "outcome" => outcome)
+                .set(f64::from(files));
+        }
+        if let Some(took) = took {
+            metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root.clone())
+                .set(took.as_secs_f64());
+        }
+        let age = now.saturating_sub(scanned.at).max(0);
+        metrics::gauge!("bowerbird_library_scan_age_seconds", "root" => root).set(age as f64);
+    }
+    Ok(())
+}
+
+/// Each Root's latest `library_scanned`; its duration is not logged.
+fn logged_scans(connection: &Connection) -> Result<BTreeMap<RootId, LastScan>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT payload, unixepoch(happened_at) FROM event WHERE seq IN (
              SELECT max(seq) FROM event WHERE name = 'library_scanned'
@@ -50,8 +92,9 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     let rows = statement.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
     })?;
+    let mut scans = BTreeMap::new();
     for row in rows {
-        let (payload, happened_at) = row?;
+        let (payload, at) = row?;
         let Event::LibraryScanned {
             root_id,
             adopted,
@@ -63,21 +106,20 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
         else {
             continue;
         };
-        if !library.roots.contains_key(&root_id) {
-            continue;
-        }
-        let root = root_id.to_string();
-        for (outcome, files) in [
-            ("adopted", adopted),
-            ("known", known),
-            ("unmatched", unmatched),
-            ("gone", gone),
-        ] {
-            metrics::gauge!("bowerbird_library_scan_files", "root" => root.clone(), "outcome" => outcome)
-                .set(f64::from(files));
-        }
-        let age = now.saturating_sub(happened_at).max(0);
-        metrics::gauge!("bowerbird_library_scan_age_seconds", "root" => root).set(age as f64);
+        let scanned = Scanned {
+            at,
+            adopted,
+            known,
+            unmatched,
+            gone,
+        };
+        scans.insert(
+            root_id,
+            LastScan {
+                scanned,
+                took: None,
+            },
+        );
     }
-    Ok(())
+    Ok(scans)
 }

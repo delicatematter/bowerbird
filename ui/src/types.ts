@@ -581,6 +581,11 @@ export type MatchAttempt = {
   kind: Kind;
   /** The Title as named. */
   name: string;
+  /**
+   * The metadata source answered and nothing fits its name and year; otherwise the
+   * call failed, and the worker tries again soon.
+   */
+  not_found: boolean;
   reason: string;
   title_id: string;
   /** The pending Want; absent for a Title a scan adopted, which has none. */
@@ -2108,8 +2113,15 @@ export type MatchAttemptListInput = {
   limit?: number;
   /** Only Titles a scan adopted whose name fits several Titles. */
   needs_pick?: boolean;
+  /**
+   * Only Titles a scan adopted that the metadata source found nothing for, not those
+   * it failed to answer for: the worker asks again about those soon.
+   */
+  not_found?: boolean;
   /** Skip this many; with `limit`, pages through the list. */
   offset?: number;
+  /** Only this Title's attempt, if it has one. */
+  title_id?: string | null;
 };
 
 export type PlaceFileInput = {

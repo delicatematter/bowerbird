@@ -11,6 +11,9 @@ pub struct TmdbSettings {
     pub api_key: Option<Secret>,
     /// TMDB's v3 API root. Tests and the playground point it at a stub.
     pub url: String,
+    /// Where the browser loads posters from: TMDB's image host at 342 px wide, sharp on a
+    /// library card at 2x. The playground points it at the TMDB Stub.
+    pub image_url: String,
     /// How long a TMDB response is reused before it is fetched again.
     pub cache_hours: u64,
     /// Far below TMDB's own limit: cached answers do not count.
@@ -22,6 +25,7 @@ impl Default for TmdbSettings {
         Self {
             api_key: None,
             url: "https://api.themoviedb.org/3".to_owned(),
+            image_url: "https://image.tmdb.org/t/p/w342".to_owned(),
             cache_hours: 24,
             rate_limit: RateLimit {
                 per_minute: 120,

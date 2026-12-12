@@ -36,9 +36,9 @@
 **Revisit if:** the server speaks HTTP/2 (no per-host limit), or a browser we care about drops SharedWorker.
 
 ### Posters load from TMDB's image host
-**Chose:** store the poster's full URL on the Title; the browser fetches it from `image.tmdb.org`.
-**Over:** proxying or caching images through Bowerbird.
-**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails.
+**Chose:** store the poster's full URL on the Title, on the host `tmdb.image_url` names (default `image.tmdb.org`); the browser fetches it from there. The playground points the setting at the TMDB Stub, which draws an SVG per title.
+**Over:** proxying or caching images through Bowerbird; the stub serving binary fixtures.
+**Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. A drawn SVG needs no binary asset in the repository. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
 ### Words a person reads, not the vocabulary

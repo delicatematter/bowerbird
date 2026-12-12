@@ -6,6 +6,8 @@ CREATE TABLE match_attempt_by_title (
     attempts INTEGER NOT NULL,
     reason TEXT NOT NULL,
     candidates TEXT NOT NULL,
+    -- 1: the source answered and nothing fits; 0: the call failed.
+    not_found INTEGER NOT NULL DEFAULT 0,
     attempted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 

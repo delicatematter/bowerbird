@@ -134,8 +134,8 @@ function WarningCount() {
 }
 
 function OnDiskCount() {
-  const { files, picks } = useOnDiskWaiting();
-  return <Waiting count={files + picks} what="on disk to say what they are" />;
+  const { files, picks, notFound } = useOnDiskWaiting();
+  return <Waiting count={files + picks + notFound} what="on disk to say what they are" />;
 }
 
 function Page({ path }: { path: string }) {

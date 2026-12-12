@@ -1,5 +1,6 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
+  ConfigAction,
   DownloadProgress,
   DownloadState,
   JobState,
@@ -14,8 +15,8 @@ import type {
   Scope,
   PartNumber,
   Stage,
+  Unchecked,
   Unmatchable,
-  LoggedEvent,
   Want,
   WantProgress,
   WarningAnswer,
@@ -135,7 +136,7 @@ export function seasonLabel(season?: number | null): string {
 }
 
 export function scopeLabel(scope: Scope, kind: Kind): string {
-  if (!isShow(kind)) return "The film";
+  if (!isShow(kind)) return "";
   const future = scope.future ? ", and new episodes" : "";
   if (scope.selection === "all") return `Every episode${future}`;
   const { seasons, parts } = scope.selection;
@@ -212,17 +213,52 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
 };
 
 /** "3 new, 120 known, 2 not recognised": what one Root's scan found. */
-export function scanWords(scan: Extract<LoggedEvent, { name: "library_scanned" }>): string {
+export function scanWords(scan: { adopted: number; known: number; unmatched: number; gone: number }): string {
   const words = [`${scan.adopted} new`, `${scan.known} known`, `${scan.unmatched} not recognised`];
   if (scan.gone > 0) words.push(`${scan.gone} gone from disk`);
   return words.join(", ");
 }
 
-export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
-  block_share: "share blocks (ZFS)",
-  reflink: "reflink",
-  hardlink: "hard link",
-  copy: "copy",
+/** What placing a file in a place on disk does, by the first method that works there. */
+export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
+  block_share: "is instant and takes no extra space: the file shares the download's blocks",
+  reflink: "is instant and takes no extra space: the file shares the download's blocks",
+  hardlink: "is instant and takes no extra space: the file is a second name for the download",
+  copy: "makes a full copy: it takes as long as copying the file and as much space again",
+};
+
+/** Config kinds as a person calls them. */
+export const CONFIG_KIND_LABEL: Record<string, string> = {
+  indexer: "Indexers",
+  profile: "Profiles",
+  library: "Library",
+  jellyfin_sink: "Jellyfin servers told about new files",
+  webhook: "Webhooks that start something",
+  webhook_sink: "Webhooks told about what happens",
+};
+
+/** One Config item of a kind: "the Jellyfin server jellyfin". */
+const CONFIG_KIND_ONE: Record<string, string> = {
+  indexer: "indexer",
+  profile: "Profile",
+  library: "Library",
+  jellyfin_sink: "Jellyfin server",
+  webhook: "webhook",
+  webhook_sink: "outgoing webhook",
+};
+
+export const configItemWords = (kind: string, id: string) =>
+  `${CONFIG_KIND_ONE[kind] ?? kind.replaceAll("_", " ")} ${id}`;
+
+export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
+  create: "added",
+  update: "changed",
+  delete: "removed",
+};
+
+export const UNCHECKED_LABEL: Record<Unchecked, string> = {
+  disc: "A disc image, which Bowerbird cannot read",
+  container: "A format Bowerbird cannot read",
 };
 
 /** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */
@@ -231,9 +267,13 @@ export function profileWords(profile: ProfileSummary): string {
   return profile.cutoff ? `${tiers}; stops upgrading once good enough` : tiers;
 }
 
-/** "media (/srv/media): the Placement script chose it". */
+/** "Its files are in media (/srv/media)", or "Goes to media (/srv/media): the Placement script chose it". */
 export function placementWords(choice: RootChoice): string {
-  return `${choice.root_id} (${choice.path}): ${choice.reason}`;
+  const place = `${choice.root_id} (${choice.path})`;
+  if (choice.reason === `its files are already in Root ${choice.root_id}`) {
+    return `Its files are in ${place}, and new ones go there too.`;
+  }
+  return `Goes to ${place}: ${choice.reason}.`;
 }
 
 /** "3 of 4 episodes in the library · 1 on its way · 4 not out yet": "of" counts those out, as Library cards do. */
