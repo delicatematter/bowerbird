@@ -9,7 +9,7 @@ mod takeover_settings;
 mod takeover_source;
 
 pub use monitored::{EpisodeMonitoring, Monitored, SeasonMonitoring, ShowMonitoring};
-pub use operations::{TakeoverInput, TakeoverOutput, register};
+pub use operations::{RegisterError, TakeoverInput, TakeoverOutput, register};
 pub use takeover::{ProfileMap, TakeoverAction, TakeoverCounts, TakeoverItem, takeover};
 pub use takeover_settings::{TakeoverSettings, TakeoverSourceSettings};
 pub use takeover_source::TakeoverSource;

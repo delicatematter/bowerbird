@@ -728,18 +728,21 @@ dependencies = [
 name = "bowerbird-takeover"
 version = "0.1.0"
 dependencies = [
+ "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-rules",
  "bowerbird-settings",
  "bowerbird-store",
+ "futures",
  "reqwest",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
  "tokio",
 ]
 

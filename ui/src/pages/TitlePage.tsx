@@ -27,6 +27,7 @@ import type {
   Title,
   TitleGetOutput,
   TitleRemoveOutput,
+  WouldTake,
 } from "../types";
 import {
   UNCHECKED_LABEL,
@@ -42,7 +43,10 @@ import {
   percent,
   placementWords,
   progressWords,
+  qualityLabel,
   seasonLabel,
+  sizeLabel,
+  timeLabel,
   wantState,
 } from "../words";
 import { AttemptPick, picksChanged } from "./OnDisk";
@@ -70,7 +74,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { title, seasons, media_files: files, want, downloads } = loaded.value;
+  const { title, seasons, media_files: files, want, downloads, would_take: wouldTake } = loaded.value;
   const show = isShow(title.kind);
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
@@ -170,6 +174,8 @@ export function TitlePage({ titleId }: { titleId: string }) {
       ) : (
         <Film parts={parts} files={files} downloads={downloads} />
       )}
+
+      <WouldTakePanel chosen={wouldTake} parts={parts} show={show} />
 
       <Unchecked files={files} />
 
@@ -402,6 +408,35 @@ function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadPro
       {download && <DownloadBar download={download} />}
       {files.length === 0 ? <p className="muted">No file in the library.</p> : <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
+    </section>
+  );
+}
+
+/** Shadow mode: what Bowerbird would have grabbed for this Title, upgrades of its files too. */
+function WouldTakePanel({ chosen, parts, show }: { chosen: WouldTake[]; parts: Part[]; show: boolean }) {
+  if (chosen.length === 0) return null;
+  return (
+    <section className="panel">
+      <h2>Would take</h2>
+      <p className="muted">Shadow mode is on, so nothing was grabbed. This is what Bowerbird would have taken.</p>
+      <ul className="refusals">
+        {chosen.map((one) => {
+          const which = episodesLabel(partNumbers(one.part_ids.flatMap((id) => parts.find((p) => p.id === id) ?? [])));
+          const size = one.quality.size == null ? "" : `, ${sizeLabel(one.quality.size)}${show ? " per episode" : ""}`;
+          return (
+            <li key={one.job_id}>
+              <code>{one.release_name}</code>
+              <span>
+                {show && which && <b>{which} · </b>}
+                {qualityLabel(one.quality)}
+                {size}
+                {one.tier && ` · Tier ${one.tier}`}
+              </span>
+              <span className="muted">Chosen {timeLabel(one.decided_at)}</span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

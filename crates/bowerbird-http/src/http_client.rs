@@ -253,15 +253,20 @@ impl HttpClient {
         Ok(self.client.execute(request).await?)
     }
 
-    /// [`HttpClient::send`] after `key`'s turn. A 429, or a 503 with Retry-After, pauses
-    /// `key` and comes back as [`HttpError::RateLimited`].
+    /// [`HttpClient::send`] after `key`'s turn; a service on the person's own network skips
+    /// the per-host interval. A 429, or a 503 with Retry-After, pauses `key` and comes back
+    /// as [`HttpError::RateLimited`].
     pub async fn send_limited(
         &self,
         key: &RateLimitKey,
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         self.rate_limiter.wait_turn(key).await?;
-        let response = self.send(request).await?;
+        let response = if key.own_network() {
+            self.client.execute(request.build()?).await?
+        } else {
+            self.send(request).await?
+        };
         let status = response.status();
         let wait = response
             .headers()

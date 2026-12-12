@@ -10,6 +10,9 @@ CREATE TABLE job (
     shadow INTEGER NOT NULL,
     -- The chosen Release as JSON. Its link can hold an Indexer's API key: never return it.
     release TEXT,
+    -- A shadowed Job's choice (`WouldTake`) as JSON. Kept for good, unlike the Parts' copy,
+    -- which a placed file or a cancelled Want clears: `would_take_list` reads a whole run.
+    would_take TEXT,
     -- Releases a Feed offered, as a JSON array: Search judges these instead of asking the
     -- Indexers. Cleared once a Release is chosen, so a Refusal searches for real.
     offered TEXT,

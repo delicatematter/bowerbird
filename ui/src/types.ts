@@ -1419,6 +1419,35 @@ export type WouldTake = {
   tier: string;
 };
 
+/**
+ * A shadowed Job's choice with what it was for, so a list can name it without reading
+ * each Title.
+ */
+export type WouldTakeSummary = {
+  /** The Release's size, when the Indexer gave one. */
+  bytes: number | null;
+  /** RFC 3339, UTC. */
+  decided_at: string;
+  indexer_id: string;
+  job_id: string;
+  part_ids: string[];
+  /** Where its Parts sit in a show, in order; empty for a film. */
+  part_numbers: PartNumber[];
+  /** Size per Part, as Decide judged it. */
+  quality: Quality;
+  release_name: string;
+  /** The Profile's Tier it fell in. */
+  tier: string;
+  title: Title;
+  /** None for an upgrade of what is on disk. */
+  want_id: string | null;
+};
+
+export type WouldTakeTotal = {
+  bytes: number;
+  jobs: number;
+};
+
 export type BackupCreateOutput = {
   backup: Backup;
   duration_ms: number;
@@ -1744,9 +1773,18 @@ export type TagRemoveOutput = {
 export type TakeoverOutput = {
   /** False for a plan. */
   applied: boolean;
+  /** Calls made to Radarr and Sonarr. */
+  calls: number;
   counts: TakeoverCounts;
+  /** How long the run took, reads included. */
+  elapsed_ms: number;
   /** The films and shows the sources hold, unmonitored ones included: a page of them. */
   items: TakeoverItem[];
+  /**
+   * Shows whose episodes came from a read in the last ten minutes, their series
+   * unchanged since, instead of a call each.
+   */
+  kept: number;
   /**
    * Items across every page. A library of hundreds is hundreds of kilobytes in one
    * answer, too much for an agent to read at once.
@@ -1766,6 +1804,11 @@ export type TitleGetOutput = {
   title: Title;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
+  /**
+   * What shadowed Jobs chose for its Parts, upgrades of files on disk too, one entry per
+   * decision, newest first. `want.would_take` holds the same for a Want's Parts.
+   */
+  would_take: WouldTake[];
 };
 
 export type TitleListOutput = {
@@ -2064,6 +2107,19 @@ export type WarningAnswerOutput = {
 
 export type WarningListOutput = {
   warnings: Warning[];
+};
+
+export type WouldTakeListOutput = {
+  by_indexer: Record<string, WouldTakeTotal>;
+  by_tier: Record<string, WouldTakeTotal>;
+  /** What grabbing every one would have downloaded, by the Indexers' sizes. */
+  bytes: number;
+  /** `engine.shadow`: off, nothing new is added. */
+  shadow: boolean;
+  /** Shadowed choices across every page. */
+  total: number;
+  /** A page, newest first. */
+  would_take: WouldTakeSummary[];
 };
 
 export type BackupCreateInput = Record<string, never>;
@@ -2505,3 +2561,15 @@ export type WarningAnswerInput = {
 };
 
 export type WarningListInput = Record<string, never>;
+
+export type WouldTakeListInput = {
+  /** At most this many, up to 500. Default 100. */
+  limit?: number;
+  /** Skip this many; with `limit`, pages through them. */
+  offset?: number;
+  /**
+   * RFC 3339 in UTC, e.g. `2026-12-01T00:00:00Z`: only choices made since. Leave out for
+   * every one kept.
+   */
+  since?: string | null;
+};

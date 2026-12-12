@@ -69,7 +69,15 @@ async function step(name, run) {
 
 const takeover = (plan) => () =>
   call("takeover", { plan, default_profile: "any", profiles: { "HD-1080p": "1080p", "Ultra-HD": "4k-preferred" } }).then(
-    ({ ms, bytes, out }) => ({ ms, bytes, total: out.total, counts: out.counts }),
+    ({ ms, bytes, out }) => ({
+      ms,
+      bytes,
+      total: out.total,
+      counts: out.counts,
+      calls: out.calls,
+      kept: out.kept,
+      elapsed_ms: out.elapsed_ms,
+    }),
   );
 
 const STEPS = {

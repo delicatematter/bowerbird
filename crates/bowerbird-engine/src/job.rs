@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
-use bowerbird_core::id::{JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId};
+use bowerbird_core::id::{
+    IndexerId, JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId,
+};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{Event, Library, LoggedEvent, PartState, Release, WouldTake, text_enum};
 use bowerbird_library::NewMediaFile;
@@ -288,6 +290,11 @@ pub(crate) fn apply(
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
+    let would_take = transition
+        .would_take
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     let ended = transition.state != JobState::Running;
     let seeding = ended
         && !transition.media_files.is_empty()
@@ -302,6 +309,8 @@ pub(crate) fn apply(
                  ELSE coalesce(?5, client_download_id) END,
              seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                  ELSE seeding_since END,
+             would_take = CASE WHEN ?9 IS NULL THEN would_take
+                 ELSE json_set(?9, '$.decided_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?1",
         (
@@ -316,6 +325,7 @@ pub(crate) fn apply(
             transition.refused.is_some(),
             ended,
             seeding,
+            would_take,
         ),
     )?;
     if let Some(refused) = &transition.refused {
@@ -636,6 +646,73 @@ pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>,
         with_download(connection, job)?;
     }
     Ok(jobs)
+}
+
+/// A shadowed Job's choice, with what the totals count it by.
+#[derive(Debug, Clone)]
+pub(crate) struct Shadowed {
+    pub would_take: WouldTake,
+    pub title_id: TitleId,
+    pub want_id: Option<WantId>,
+    pub indexer_id: IndexerId,
+    pub bytes: Option<u64>,
+}
+
+/// Shadowed Jobs of one Tier from one Indexer.
+#[derive(Debug, Clone)]
+pub(crate) struct ShadowedGroup {
+    pub tier: String,
+    pub indexer_id: IndexerId,
+    pub jobs: u32,
+    pub bytes: u64,
+}
+
+/// Jobs that ended shadowed, `since` (store timestamp form) on: a page, newest first, and
+/// every group.
+pub(crate) fn shadowed(
+    connection: &Connection,
+    since: Option<&str>,
+    offset: u32,
+    limit: u32,
+) -> Result<(Vec<Shadowed>, Vec<ShadowedGroup>), StoreError> {
+    const WHERE: &str =
+        "WHERE state = 'shadowed' AND would_take IS NOT NULL AND (?1 IS NULL OR updated_at >= ?1)";
+    let mut statement = connection.prepare(&format!(
+        "SELECT would_take, title_id, want_id, release FROM job {WHERE}
+         ORDER BY id DESC LIMIT ?2 OFFSET ?3"
+    ))?;
+    let rows = statement.query_map((since, limit, offset), |row| {
+        let would_take: String = row.get(0)?;
+        let release: String = row.get(3)?;
+        let release: Release = serde_json::from_str(&release).map_err(|e| invalid(3, e))?;
+        Ok(Shadowed {
+            would_take: serde_json::from_str(&would_take).map_err(|e| invalid(0, e))?,
+            title_id: row.get(1)?,
+            want_id: row.get(2)?,
+            indexer_id: release.indexer_id,
+            bytes: release.bytes,
+        })
+    })?;
+    let page = rows.collect::<Result<Vec<Shadowed>, rusqlite::Error>>()?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT json_extract(would_take, '$.tier'), json_extract(release, '$.indexer_id'),
+             count(*), sum(coalesce(json_extract(release, '$.bytes'), 0))
+         FROM job {WHERE} GROUP BY 1, 2"
+    ))?;
+    // A read-only total: a row with no Tier or a negative size counts rather than failing
+    // the whole read.
+    let rows = statement.query_map([since], |row| {
+        let indexer_id: String = row.get(1)?;
+        let bytes: i64 = row.get(3)?;
+        Ok(ShadowedGroup {
+            tier: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            indexer_id: IndexerId::new(indexer_id),
+            jobs: row.get(2)?,
+            bytes: u64::try_from(bytes).unwrap_or(0),
+        })
+    })?;
+    let totals = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
+    Ok((page, totals))
 }
 
 /// In the order they were recorded.

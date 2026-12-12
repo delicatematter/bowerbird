@@ -116,6 +116,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &mut registry,
         settings.section()?,
         &http,
+        &caches,
         &store,
         &bus,
         &profiles,

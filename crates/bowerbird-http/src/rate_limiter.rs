@@ -80,6 +80,13 @@ impl RateLimitKey {
     pub fn takeover(source: &'static str) -> Self {
         Self::Takeover(source)
     }
+
+    /// Radarr and Sonarr run on the person's own network: their Rate limit alone paces
+    /// them, without the per-host interval, which would hold a Takeover of 150 shows to a
+    /// minute.
+    pub(crate) fn own_network(&self) -> bool {
+        matches!(self, Self::Takeover(_))
+    }
 }
 
 impl fmt::Display for RateLimitKey {

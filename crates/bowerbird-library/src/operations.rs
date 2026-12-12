@@ -7,7 +7,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, Kind, Operation, OperationError, Registry,
-    RegistryError, Tag, TagOrigin, Title, Want,
+    RegistryError, Tag, TagOrigin, Title, Want, WouldTake,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
@@ -173,6 +173,9 @@ pub struct TitleGetOutput {
     pub want: Option<Want>,
     /// Its running Downloads, one each, with the Parts they are for.
     pub downloads: Vec<DownloadProgress>,
+    /// What shadowed Jobs chose for its Parts, upgrades of files on disk too, one entry per
+    /// decision, newest first. `want.would_take` holds the same for a Want's Parts.
+    pub would_take: Vec<WouldTake>,
 }
 
 pub struct TitleGet {
@@ -184,7 +187,7 @@ impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
     const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
         files, its open Want and the progress of its running Downloads. While `shadow` is on, \
-        its Want's `would_take` says what shadowed Jobs chose.";
+        `would_take` says what shadowed Jobs chose for its Parts, upgrades included.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -208,6 +211,7 @@ impl Operation for TitleGet {
                     downloads: want::downloads(connection, std::slice::from_ref(&id))?
                         .remove(&id)
                         .unwrap_or_default(),
+                    would_take: want::would_take_of(connection, &id)?,
                 })
             })
             .await?)

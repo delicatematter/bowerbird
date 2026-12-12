@@ -3,16 +3,22 @@
 
 use std::collections::HashMap;
 
+use bowerbird_cache::MemoryCache;
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use bowerbird_settings::Secret;
+use futures::StreamExt;
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::monitored::{EpisodeMonitoring, Monitored, SeasonMonitoring, ShowMonitoring};
 use crate::takeover_settings::TakeoverSourceSettings;
 use crate::takeover_source::TakeoverSource;
+
+/// Episode lists asked for at once: a real Sonarr answers each in tens of milliseconds.
+const AT_ONCE: usize = 4;
 
 /// One Radarr or Sonarr.
 #[derive(Clone)]
@@ -21,15 +27,46 @@ pub struct Arr {
     http: HttpClient,
     url: String,
     api_key: Secret,
+    /// Sonarr's episodes by series id.
+    kept: MemoryCache<u64, KeptShow>,
+}
+
+/// A show's episodes, with its series as Sonarr sent it beside them.
+#[derive(Clone)]
+pub struct KeptShow {
+    series: String,
+    episodes: Vec<Episode>,
+}
+
+/// Each series' episodes, in order.
+struct Episodes {
+    lists: Vec<Vec<Episode>>,
+    fetched: usize,
+    kept: usize,
+}
+
+/// What one read of a source found, and what it cost.
+pub struct Read {
+    pub items: Vec<Monitored>,
+    /// Calls made to the source.
+    pub calls: u32,
+    /// Shows whose episodes came from the last read instead of a call.
+    pub kept: u32,
 }
 
 impl Arr {
-    pub fn new(source: TakeoverSource, settings: TakeoverSourceSettings, http: HttpClient) -> Self {
+    pub fn new(
+        source: TakeoverSource,
+        settings: TakeoverSourceSettings,
+        http: HttpClient,
+        kept: MemoryCache<u64, KeptShow>,
+    ) -> Self {
         Self {
             source,
             http,
             url: settings.url.trim_end_matches('/').to_owned(),
             api_key: settings.api_key,
+            kept,
         }
     }
 
@@ -37,8 +74,9 @@ impl Arr {
         self.source
     }
 
-    /// Everything the source holds, monitored or not.
-    pub async fn monitored(&self) -> Result<Vec<Monitored>, OperationError> {
+    /// Everything the source holds, monitored or not. A monitored show's episodes cost a
+    /// call each, unless its series reads exactly as it did when they were kept.
+    pub async fn monitored(&self) -> Result<Read, OperationError> {
         let profiles: Vec<QualityProfile> = self.get("/api/v3/qualityprofile", &[]).await?;
         let profiles: HashMap<u64, String> = profiles.into_iter().map(|p| (p.id, p.name)).collect();
         let profile = |id: u64| {
@@ -50,7 +88,7 @@ impl Arr {
         match self.source {
             TakeoverSource::Radarr => {
                 let movies: Vec<Movie> = self.get("/api/v3/movie", &[]).await?;
-                Ok(movies
+                let items = movies
                     .into_iter()
                     .map(|movie| Monitored {
                         kind: Kind::Film,
@@ -65,25 +103,82 @@ impl Arr {
                         quality_profile: profile(movie.quality_profile_id),
                         show: None,
                     })
-                    .collect())
+                    .collect();
+                Ok(Read {
+                    items,
+                    calls: 2,
+                    kept: 0,
+                })
             }
             TakeoverSource::Sonarr => {
-                let series: Vec<Series> = self.get("/api/v3/series", &[]).await?;
-                let mut shows = Vec::with_capacity(series.len());
-                for one in series {
-                    // Only a monitored show's episodes matter; the rest are skipped anyway.
-                    let episodes = if one.monitored {
-                        self.get("/api/v3/episode", &[("seriesId", one.id.to_string())])
-                            .await?
-                    } else {
-                        Vec::new()
-                    };
-                    let quality_profile = profile(one.quality_profile_id);
-                    shows.push(show(one, episodes, quality_profile));
+                let listed: Vec<Value> = self.get("/api/v3/series", &[]).await?;
+                let mut series = Vec::with_capacity(listed.len());
+                for value in listed {
+                    let text = value.to_string();
+                    let one: Series =
+                        serde_json::from_value(value).map_err(|error| self.unreadable(&error))?;
+                    series.push((one, text));
                 }
-                Ok(shows)
+                let episodes = self.episodes(&series).await?;
+                let items = series
+                    .into_iter()
+                    .zip(episodes.lists)
+                    .map(|((one, _), episodes)| {
+                        let quality_profile = profile(one.quality_profile_id);
+                        show(one, episodes, quality_profile)
+                    })
+                    .collect();
+                Ok(Read {
+                    items,
+                    calls: count(2 + episodes.fetched),
+                    kept: count(episodes.kept),
+                })
             }
         }
+    }
+
+    /// Kept entries are not inserted again, so the cache's time counts from the first read.
+    async fn episodes(&self, series: &[(Series, String)]) -> Result<Episodes, OperationError> {
+        let mut found = from_cache(&self.kept, series);
+        let to_fetch: Vec<usize> = (0..found.len()).filter(|&at| found[at].is_none()).collect();
+        let kept = series.iter().filter(|(one, _)| one.monitored).count() - to_fetch.len();
+        let ids: Vec<String> = to_fetch
+            .iter()
+            .map(|&at| series[at].0.id.to_string())
+            .collect();
+        let fetched: Vec<Result<Vec<Episode>, OperationError>> = futures::stream::iter(ids)
+            .map(|id| async move { self.get("/api/v3/episode", &[("seriesId", id)]).await })
+            .buffered(AT_ONCE)
+            .collect()
+            .await;
+        for (&at, episodes) in to_fetch.iter().zip(fetched) {
+            let (one, text) = &series[at];
+            let episodes = episodes?;
+            self.kept.insert(
+                one.id,
+                KeptShow {
+                    series: text.clone(),
+                    episodes: episodes.clone(),
+                },
+            );
+            found[at] = Some(episodes);
+        }
+        Ok(Episodes {
+            // Every entry is filled by now.
+            lists: found.into_iter().map(Option::unwrap_or_default).collect(),
+            fetched: to_fetch.len(),
+            kept,
+        })
+    }
+
+    fn unreadable(&self, error: &serde_json::Error) -> OperationError {
+        OperationError::new(
+            ErrorKind::Unavailable,
+            format!(
+                "{} sent an answer we cannot read: {error}",
+                self.source.display_name()
+            ),
+        )
     }
 
     async fn get<T: DeserializeOwned>(
@@ -119,15 +214,7 @@ impl Arr {
                 error: error.without_url(),
             })
         })?;
-        serde_json::from_slice(&body).map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!(
-                    "{} sent an answer we cannot read: {error}",
-                    self.source.display_name()
-                ),
-            )
-        })
+        serde_json::from_slice(&body).map_err(|error| self.unreadable(&error))
     }
 
     fn error(&self, error: HttpError) -> OperationError {
@@ -198,6 +285,30 @@ fn show(series: Series, episodes: Vec<Episode>, quality_profile: String) -> Moni
     }
 }
 
+/// A show's episodes when the cache holds them under the same series text. Only a
+/// monitored show's matter, so the rest read as empty; `None` is still to fetch.
+fn from_cache(
+    cache: &MemoryCache<u64, KeptShow>,
+    series: &[(Series, String)],
+) -> Vec<Option<Vec<Episode>>> {
+    series
+        .iter()
+        .map(|(one, text)| {
+            if !one.monitored {
+                return Some(Vec::new());
+            }
+            cache
+                .get(&one.id)
+                .filter(|kept| kept.series == *text)
+                .map(|kept| kept.episodes)
+        })
+        .collect()
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
 /// Radarr and Sonarr write 0 for an unknown year.
 fn year(year: Option<u32>) -> Option<u16> {
     year.filter(|y| *y > 0).and_then(|y| u16::try_from(y).ok())
@@ -250,7 +361,7 @@ struct SeriesSeason {
     monitored: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Episode {
     season_number: u32,
@@ -261,6 +372,63 @@ struct Episode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bowerbird_cache::{CacheSettings, Caches};
+    use std::time::Duration;
+
+    fn series(id: u64, monitored: bool, title: &str) -> (Series, String) {
+        let value = serde_json::json!({"id": id, "title": title, "monitored": monitored,
+            "qualityProfileId": 1});
+        (
+            serde_json::from_value(value.clone()).unwrap(),
+            value.to_string(),
+        )
+    }
+
+    fn kept(series: &(Series, String)) -> KeptShow {
+        KeptShow {
+            series: series.1.clone(),
+            episodes: vec![Episode {
+                season_number: 1,
+                episode_number: 1,
+                monitored: true,
+            }],
+        }
+    }
+
+    #[test]
+    fn kept_episodes_are_reused_only_while_the_series_reads_the_same() {
+        let caches = Caches::new(CacheSettings::default());
+        let cache = caches
+            .memory_cache("test", Duration::from_secs(60), 10)
+            .unwrap();
+        let same = series(1, true, "Severance");
+        cache.insert(1, kept(&same));
+        cache.insert(2, kept(&series(2, true, "Andor")));
+        cache.insert(3, kept(&series(3, false, "Silo")));
+        let found = from_cache(
+            &cache,
+            &[same, series(2, true, "Andor S2"), series(3, false, "Silo")],
+        );
+        assert_eq!(found[0].as_ref().map(Vec::len), Some(1), "unchanged: kept");
+        assert!(found[1].is_none(), "series text changed: fetch again");
+        assert_eq!(
+            found[2].as_ref().map(Vec::len),
+            Some(0),
+            "unmonitored: empty"
+        );
+    }
+
+    #[test]
+    fn kept_episodes_expire() {
+        let caches = Caches::new(CacheSettings::default());
+        let cache = caches
+            .memory_cache("test", Duration::from_millis(1), 10)
+            .unwrap();
+        let one = series(1, true, "Severance");
+        cache.insert(1, kept(&one));
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(from_cache(&cache, &[one])[0].is_none());
+    }
 
     #[test]
     fn a_sonarr_series_reads_with_unknown_fields_and_v3_gaps() {

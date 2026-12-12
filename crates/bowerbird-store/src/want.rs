@@ -377,7 +377,7 @@ pub fn would_take_quality(
 
 /// Each shadowed choice standing for the Title's Parts, newest first, with the Parts that
 /// still carry it.
-fn would_take_of(
+pub fn would_take_of(
     connection: &Connection,
     title_id: &TitleId,
 ) -> Result<Vec<WouldTake>, StoreError> {

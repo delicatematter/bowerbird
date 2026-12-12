@@ -9,7 +9,8 @@ pub struct TakeoverSettings {
     /// Unset: `takeover` has no Radarr to read.
     pub radarr: Option<TakeoverSourceSettings>,
     pub sonarr: Option<TakeoverSourceSettings>,
-    /// Each source's own: a library of thousands is read one show at a time.
+    /// Each source's own. Sonarr is read one show at a time, and both run on the person's
+    /// own network, not an Indexer's: the default is 30 a second.
     pub rate_limit: RateLimit,
 }
 
@@ -19,8 +20,8 @@ impl Default for TakeoverSettings {
             radarr: None,
             sonarr: None,
             rate_limit: RateLimit {
-                per_minute: 120,
-                burst: 10,
+                per_minute: 1800,
+                burst: 30,
             },
         }
     }

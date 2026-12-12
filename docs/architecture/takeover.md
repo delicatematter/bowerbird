@@ -1,5 +1,17 @@
 # Takeover
 
+### Radarr and Sonarr are paced as services on the person's own network
+**Chose:** `takeover.rate_limit` defaults to 30 calls a second after a burst of 30, and a Takeover source skips `http.per_host_interval_ms`. Episode lists go four at a time.
+**Over:** 120 a minute and the half-second per-host interval Indexers and TMDB get.
+**Because:** Sonarr answers one show's episodes per call, so a library of 150 shows took a minute at the old pace, past what an agent waits for. INVARIANTS.md 15's polite client is about Indexers: Radarr and Sonarr are the person's own, each call a local database read. At these defaults the rehearsal's plan reads 130 shows in 3.6 s ([rehearsal.md](../rehearsal.md)).
+**Revisit if:** a Sonarr on a small machine slows down or answers 429 under a Takeover.
+
+### A plan's reads are kept for the apply after it
+**Chose:** each show's episode list is kept for ten minutes in the Memory cache `sonarr_episodes`, beside its series exactly as Sonarr sent it in `/api/v3/series`. A later run (another page, the apply) reads the series list again and reuses a show's episodes only when its series reads byte for byte the same; otherwise it reads them again. `takeover` reports `calls` and `kept`.
+**Over:** a plan id the apply passes back; reading everything again; skipping a show's episodes when its season statistics look whole.
+**Because:** applying right after planning, or paging through a plan, then costs four calls instead of one per show. A series' season statistics change when a season's or a missing episode's monitoring changes, or a file arrives or goes, forcing a fresh read; they miss only a flip on an episode with a file or an unaired one past the next. They cannot replace the episode lists: once a season has files they cannot prove it wholly monitored.
+**Revisit if:** people change Sonarr between planning and applying and expect the apply to see it.
+
 ### The Library decides what is missing, not the source
 **Chose:** a monitored film or episode is missing when Bowerbird's Library has no `available` Part for it, whatever Radarr's or Sonarr's `hasFile` says.
 **Over:** trusting the source's `hasFile`.

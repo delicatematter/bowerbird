@@ -76,14 +76,15 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 
 | When | Look at | Good looks like |
 |---|---|---|
-| After an hour | `want_list`: `shadow: true`, each Want's `would_take` | Missing films and seasons have a `would_take` you would have picked. Season packs win over singles. |
-| | `job_list {"state": "shadowed"}` | Every shadowed Job names a Release; upgrades of what is on disk show here too. |
+| After an hour | `would_take_list {"since": "<when the run started>"}` | Everything it would have grabbed, Wants and upgrades of what is on disk alike, newest first: missing films and seasons have a Release you would have picked, and season packs win over singles. `by_tier`, `by_indexer` and `bytes` sum the whole stretch. |
+| | `title_get` for one film or show (its page in the UI) | `would_take` says what it would take for each Part, an upgrade too. |
 | | `match_attempt_list`, Warnings page, `/metrics` `bowerbird_adopted_titles` | `needs_pick` answered, `unmatched` small and explained. |
 | | `/metrics` `bowerbird_library_scan_files{outcome}` | `gone` 0; `adopted` plus `known` close to the files on disk. |
-| After a day | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. |
+| After a day | `would_take_list {"since": "<yesterday>"}` | The day's totals: Tiers you expect, no Indexer doing all the work, `bytes` your disk and connection would take. |
+| | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. |
 | | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. |
 | | `warning_list` | Only `file_gone` for files you really deleted. A `scan_refused` means a Root looked unmounted or lost too many files, and nothing in it changed: the On disk page says what to do. |
-| After a week | Compare each `would_take` with what Sonarr and Radarr grabbed for the same item (their History). | Same or better choices; anything worse is a Profile to change (`profile_check`, `release_explain`). |
+| After a week | Page through `would_take_list` and compare each choice with what Sonarr and Radarr grabbed for the same item (their History). | Same or better choices; anything worse is a Profile to change (`profile_check`, `release_explain`). |
 | | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds`, `backup_list` | 0; under a minute; a Backup a day. |
 
 Every metric: [metrics.md](metrics.md).
@@ -139,7 +140,7 @@ Sonarr and Radarr keep monitoring, grabbing, importing and upgrading as before. 
 
 ### Turn shadow mode off
 
-**Destructive, hard to undo.** Set `engine.shadow: false` and restart. Every Want and every Title with a Profile now grabs, places, and on upgrades deletes the file it replaces. This is the first point where Titles that have only a Profile (adopted, or handed over without a Want) start replacing files. What shadowed Jobs chose is cleared at the start. Prowlarr stays as Bowerbird's Indexer source.
+**Destructive, hard to undo.** Set `engine.shadow: false` and restart. Every Want and every Title with a Profile now grabs, places, and on upgrades deletes the file it replaces. This is the first point where Titles that have only a Profile (adopted, or handed over without a Want) start replacing files. What shadowed Jobs chose is cleared from the Titles at the start; `would_take_list` still lists the run. Prowlarr stays as Bowerbird's Indexer source.
 
 ### Undo the cutover
 

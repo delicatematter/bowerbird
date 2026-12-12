@@ -1,4 +1,7 @@
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use bowerbird_cache::{CacheError, Caches};
 
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
@@ -16,14 +19,27 @@ use crate::takeover::{ProfileMap, TakeoverCounts, TakeoverItem, takeover};
 use crate::takeover_settings::TakeoverSettings;
 use crate::takeover_source::TakeoverSource;
 
+/// Shows whose episodes are kept; above any real Sonarr's library.
+const KEPT_SHOWS: usize = 50_000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegisterError {
+    #[error(transparent)]
+    Registry(#[from] RegistryError),
+    #[error(transparent)]
+    Cache(#[from] CacheError),
+}
+
 pub fn register(
     registry: &mut Registry,
     settings: TakeoverSettings,
     http: &HttpClient,
+    caches: &Caches,
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-) -> Result<(), RegistryError> {
+) -> Result<(), RegisterError> {
+    let kept = caches.memory_cache("sonarr_episodes", Duration::from_secs(10 * 60), KEPT_SHOWS)?;
     let mut sources = Vec::new();
     let configured = [
         (TakeoverSource::Radarr, settings.radarr),
@@ -35,7 +51,7 @@ pub fn register(
             &RateLimitKey::takeover(source.display_name()),
             Some(settings.rate_limit),
         );
-        sources.push(Arr::new(source, one, http.clone()));
+        sources.push(Arr::new(source, one, http.clone(), kept.clone()));
     }
     registry.register(Takeover {
         sources,
@@ -86,6 +102,13 @@ pub struct TakeoverOutput {
     pub counts: TakeoverCounts,
     /// False for a plan.
     pub applied: bool,
+    /// Calls made to Radarr and Sonarr.
+    pub calls: u32,
+    /// Shows whose episodes came from a read in the last ten minutes, their series
+    /// unchanged since, instead of a call each.
+    pub kept: u32,
+    /// How long the run took, reads included.
+    pub elapsed_ms: u64,
 }
 
 pub struct Takeover {
@@ -106,7 +129,8 @@ impl Operation for Takeover {
         never upgrade. New Wants are searched at the worker's usual pace. Running \
         it again changes only what differs. Call with plan: true first to show the person \
         each item and what would happen; items come a page at a time (offset, limit), \
-        while counts and an apply cover them all.";
+        while counts and an apply cover them all. Another page or the apply soon after reuses \
+        the plan's read of each unchanged show.";
     type Input = TakeoverInput;
     type Output = TakeoverOutput;
 
@@ -138,10 +162,14 @@ impl Operation for Takeover {
             )
             .with_hint(format!("set takeover.{wanted}.url and api_key in settings")));
         }
+        let started = Instant::now();
         let mut items = Vec::new();
+        let (mut calls, mut kept) = (0, 0);
         for arr in sources {
-            let monitored = arr.monitored().await?;
-            items.extend(monitored.into_iter().map(|item| (arr.source(), item)));
+            let read = arr.monitored().await?;
+            calls += read.calls;
+            kept += read.kept;
+            items.extend(read.items.into_iter().map(|item| (arr.source(), item)));
         }
         let map = ProfileMap {
             profiles: input.profiles,
@@ -170,6 +198,9 @@ impl Operation for Takeover {
             total,
             counts,
             applied: commit == Commit::Apply,
+            calls,
+            kept,
+            elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         })
     }
 }

@@ -21,7 +21,7 @@ tmdb:
 takeover:
   radarr: {url: 'http://127.0.0.1:7983', api_key: {env: STUB_API_KEY}}
   sonarr: {url: 'http://127.0.0.1:7984', api_key: {env: STUB_API_KEY}}
-  rate_limit: {per_minute: 6000, burst: 100}
+  # No rate_limit: a Takeover is timed at its default.
 qbittorrent:
   url: http://127.0.0.1:7982
   save_path: /tmp/bowerbird-rehearsal/downloads

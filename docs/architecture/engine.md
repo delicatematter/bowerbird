@@ -30,6 +30,12 @@
 **Because:** a missing Part is combed daily and every Feed match starts a Job, so a shadow run left for weeks would pile up a shadowed Job per Part per day, all naming the same Release. Treating the choice as placed gives the Job volume the live run would have, and a new shadowed Job only when something better shows up.
 **Revisit if:** a shadow run needs to show how often the same Release is found.
 
+### A shadowed choice is kept twice: on the Part, and on the Job until retention prunes it
+**Chose:** the Job keeps its own copy of its choice (`job.would_take`), which `would_take_list` reads, with totals by Tier and by Indexer summed in SQL. The Part's copy stays what Decide and `title_get` read.
+**Over:** reading a whole run from the Parts, or from each shadowed Job's step results.
+**Because:** a Part's choice is replaced by a better one and cleared when a file is placed or its Want ends, so a day's run would lose what it chose first; the step results hold no Tier. Retention still prunes an ended Job past its cutoff, so a run longer than that loses its earliest choices. Each Job counts once in `bytes`: a live run would have downloaded the first choice and then the upgrade.
+**Revisit if:** the job table grows large enough that a run's totals need an index on `updated_at`.
+
 ### Matching is not a Job Step
 **Chose:** `want_search` refuses a Want not yet matched. The worker matches them on its own schedule, outside any Job, writing through `want::match_title` as `want_match` does.
 **Over:** a match Step at the start of every Job.

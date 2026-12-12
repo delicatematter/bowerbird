@@ -1895,6 +1895,11 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
     assert_eq!(wants["wants"], json!([]), "a plan changes nothing");
 
     let applied = bowerbird.call("takeover", input.clone()).await;
+    // #291: the plan's read of each unchanged show is reused, so only the lists are read.
+    assert!(plan["calls"].as_u64().unwrap() > 4, "{plan:#}");
+    assert_eq!(plan["kept"], 0);
+    assert_eq!(applied["calls"], 4, "two each from Radarr and Sonarr");
+    assert!(applied["kept"].as_u64().unwrap() > 0, "{applied:#}");
     assert_eq!(applied["counts"]["titles_set"], 1, "{applied:#}");
     assert_eq!(applied["counts"]["never_upgrade"], 1, "{applied:#}");
     // Fight Club, Toy Story and Up; Breaking Bad, Game of Thrones and Severance.
@@ -2184,6 +2189,48 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
         "grabbed in shadow mode"
     );
     assert_eq!(roots_on_disk(&bowerbird.dir), before);
+
+    // #284: the run reads whole from one list, and the upgrade from its Title.
+    let run = bowerbird
+        .call("would_take_list", json!({"since": "2020-01-01T00:00:00Z"}))
+        .await;
+    assert_eq!(
+        (&run["shadow"], &run["total"]),
+        (&json!(true), &json!(2)),
+        "{run:#}"
+    );
+    let chosen = run["would_take"].as_array().unwrap();
+    let upgrade = chosen
+        .iter()
+        .find(|one| one["title"]["name"] == "Dune")
+        .unwrap_or_else(|| panic!("no upgrade of Dune: {run:#}"));
+    assert_eq!(upgrade["want_id"], Value::Null, "{upgrade:#}");
+    let bytes: u64 = chosen
+        .iter()
+        .map(|one| one["bytes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(run["bytes"], bytes, "{run:#}");
+    let per_tier: u64 = run["by_tier"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|total| total["jobs"].as_u64().unwrap())
+        .sum();
+    assert_eq!(per_tier, 2, "{run:#}");
+    let indexers = run["by_indexer"].as_object().unwrap();
+    assert_eq!(indexers.len(), 1, "{run:#}");
+    let dune = bowerbird
+        .call("title_get", json!({"title_id": upgrade["title"]["id"]}))
+        .await;
+    assert_eq!(dune["want"], Value::Null, "{dune:#}");
+    assert_eq!(
+        dune["would_take"][0]["release_name"], upgrade["release_name"],
+        "{dune:#}"
+    );
+    let later = bowerbird
+        .call("would_take_list", json!({"since": "2999-01-01T00:00:00Z"}))
+        .await;
+    assert_eq!((&later["total"], &later["bytes"]), (&json!(0), &json!(0)));
 }
 
 /// The rehearsal cut down to a guard (docs/rehearsal.md): 100 films and 20 shows scan,
