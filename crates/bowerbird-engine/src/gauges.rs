@@ -1,0 +1,96 @@
+//! Jobs, Downloads and Indexers, as `/metrics` shows them. Read on a scrape.
+
+use std::collections::HashMap;
+
+use bowerbird_core::plugin::DownloadState;
+use bowerbird_store::StoreError;
+use rusqlite::Connection;
+
+use crate::engine::Engine;
+use crate::feed;
+use crate::job::{JobState, Stage};
+
+/// What a Download shows while its Parts are `downloading`.
+const RUNNING: [DownloadState; 3] = [
+    DownloadState::Queued,
+    DownloadState::Downloading,
+    DownloadState::Paused,
+];
+
+impl Engine {
+    pub async fn set_gauges(&self) -> Result<(), StoreError> {
+        let (stages, downloads, feeds) = self
+            .inner
+            .store
+            .call(|c| Ok((running_by_stage(c)?, downloads(c)?, feed::all(c)?)))
+            .await?;
+        for stage in Stage::ALL {
+            let count = stages.get(stage.as_str()).copied().unwrap_or(0);
+            metrics::gauge!("bowerbird_jobs_running", "stage" => stage.as_str()).set(count as f64);
+        }
+        for state in RUNNING {
+            let count = downloads
+                .iter()
+                .filter(|d| d.state == state.as_str())
+                .count();
+            metrics::gauge!("bowerbird_downloads", "state" => state.as_str()).set(count as f64);
+        }
+        let remaining: i64 = downloads.iter().filter_map(|d| d.remaining).sum();
+        metrics::gauge!("bowerbird_downloads_remaining_bytes").set(remaining as f64);
+
+        let now = bowerbird_core::date::now_seconds();
+        let window = self.inner.indexer_settings.catch_up();
+        for id in self.inner.plugins.indexers.indexers().into_keys() {
+            let stored = feeds.iter().find(|stored| stored.indexer_id == id);
+            let indexer = id.to_string();
+            let poll_failing = stored.is_some_and(|s| s.row.error.is_some());
+            metrics::gauge!("bowerbird_feed_poll_failing", "indexer" => indexer.clone())
+                .set(f64::from(u8::from(poll_failing)));
+            let failing = stored.is_some_and(|s| s.link_error.is_some());
+            metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())
+                .set(f64::from(u8::from(failing)));
+            let gap_open = stored
+                .and_then(|s| s.row.gap_opened_at)
+                .is_some_and(|at| at.saturating_add(window) > now);
+            metrics::gauge!("bowerbird_indexer_gap_open", "indexer" => indexer.clone())
+                .set(f64::from(u8::from(gap_open)));
+            if let Some(read) = stored.and_then(|s| s.row.succeeded_at) {
+                let age = now.saturating_sub(read).max(0);
+                metrics::gauge!("bowerbird_indexer_last_read_age_seconds", "indexer" => indexer)
+                    .set(age as f64);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn running_by_stage(connection: &Connection) -> Result<HashMap<String, i64>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT stage, count(*) FROM job WHERE state = ?1 GROUP BY stage")?;
+    let rows = statement.query_map([JobState::Running.as_str()], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+struct Download {
+    state: String,
+    remaining: Option<i64>,
+}
+
+/// One per Download: a season pack's progress sits on each of its Parts.
+fn downloads(connection: &Connection) -> Result<Vec<Download>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT max(json_extract(download, '$.state')),
+             max(json_extract(download, '$.bytes') - json_extract(download, '$.bytes_done'))
+         FROM part WHERE download IS NOT NULL
+         GROUP BY json_extract(download, '$.client_download_id')",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok(Download {
+            state: row.get(0)?,
+            remaining: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}

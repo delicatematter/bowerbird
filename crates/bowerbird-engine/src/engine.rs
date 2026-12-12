@@ -11,7 +11,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
-    Release, Title, Want, date,
+    RefusalCause, Release, Title, Want, date,
 };
 use bowerbird_library::{
     LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
@@ -96,6 +96,7 @@ struct Refusing {
     stage: Stage,
     parts: Vec<PartId>,
     reason: String,
+    cause: RefusalCause,
     steps: Vec<NewStepResult>,
     /// What Place put in the Library from it; the Job then ends with it.
     placed: Option<Transition>,
@@ -1223,8 +1224,14 @@ impl Engine {
             }
             // A plain failure would grab the same Release again at the next search.
             Err(error) => {
-                self.refuse_all(job, title, held, Stage::Fetch, error.to_string())
-                    .await
+                self.refuse_all(
+                    job,
+                    title,
+                    held,
+                    Stage::Fetch,
+                    (RefusalCause::NotAdded, error.to_string()),
+                )
+                .await
             }
         }
     }
@@ -1248,7 +1255,13 @@ impl Engine {
             }
             Err(Lost::Gone(reason)) => {
                 return self
-                    .refuse_all(job, title, held, Stage::Fetch, reason)
+                    .refuse_all(
+                        job,
+                        title,
+                        held,
+                        Stage::Fetch,
+                        (RefusalCause::Vanished, reason),
+                    )
                     .await;
             }
         };
@@ -1272,7 +1285,7 @@ impl Engine {
         }
         let reason = match status.state {
             DownloadState::Completed => match short_of(release, &status.files) {
-                Some(reason) => reason,
+                Some(reason) => (RefusalCause::Short, reason),
                 None => {
                     self.inner.watches.lock().await.remove(&job.id);
                     return Some(Transition {
@@ -1291,9 +1304,12 @@ impl Engine {
                     });
                 }
             },
-            DownloadState::Failed => status
-                .message
-                .unwrap_or_else(|| "the download client reports it failed".into()),
+            DownloadState::Failed => (
+                RefusalCause::Failed,
+                status
+                    .message
+                    .unwrap_or_else(|| "the download client reports it failed".into()),
+            ),
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused => {
                 let now = Instant::now();
                 let mut watches = self.inner.watches.lock().await;
@@ -1304,7 +1320,8 @@ impl Engine {
                     now,
                 );
                 watches.insert(job.id.clone(), watch);
-                stall::stalled(&watch, self.inner.downloads.give_up_after(), now)?
+                let reason = stall::stalled(&watch, self.inner.downloads.give_up_after(), now)?;
+                (RefusalCause::Stalled, reason)
             }
         };
         self.refuse_all(job, title, held, Stage::Fetch, reason)
@@ -1318,7 +1335,7 @@ impl Engine {
         title: &Title,
         held: &[Part],
         stage: Stage,
-        reason: String,
+        (cause, reason): (RefusalCause, String),
     ) -> Option<Transition> {
         let parts = held
             .iter()
@@ -1329,6 +1346,7 @@ impl Engine {
             stage,
             parts,
             reason,
+            cause,
             steps: Vec::new(),
             placed: None,
         };
@@ -1350,6 +1368,7 @@ impl Engine {
             stage,
             parts,
             reason,
+            cause,
             mut steps,
             placed,
         } = refusing;
@@ -1429,6 +1448,7 @@ impl Engine {
                 release_id: release_id.clone(),
                 release_name: release_name.clone(),
                 reason: reason.clone(),
+                cause: Some(cause),
             })
             .collect();
         for (part_id, message) in &help {
@@ -1611,7 +1631,13 @@ impl Engine {
             Err(Lost::Stop(stop)) => return Some(stopped(stop)),
             Err(Lost::Gone(reason)) => {
                 return self
-                    .refuse_all(job, title, &held, Stage::Process, reason)
+                    .refuse_all(
+                        job,
+                        title,
+                        &held,
+                        Stage::Process,
+                        (RefusalCause::Vanished, reason),
+                    )
                     .await;
             }
         };
@@ -1739,7 +1765,12 @@ impl Engine {
                             StepOutcome::Rejected,
                             reason.clone(),
                         ));
-                        return refused(Stage::Process, &held, reason, steps);
+                        return refused(
+                            Stage::Process,
+                            &held,
+                            (RefusalCause::Processor, reason),
+                            steps,
+                        );
                     }
                     Err(error) => {
                         steps.push(failed(Stage::Process, step, error));
@@ -1862,7 +1893,7 @@ impl Engine {
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
-                    return refused(Stage::Place, &wanted, reason, steps);
+                    return refused(Stage::Place, &wanted, (RefusalCause::Verify, reason), steps);
                 }
             }
             verified.push((path, parts, parsed));
@@ -1976,6 +2007,7 @@ impl Engine {
                         stage: Stage::Place,
                         parts,
                         reason,
+                        cause: RefusalCause::NoVideo,
                         steps,
                         placed: None,
                     })
@@ -2001,6 +2033,7 @@ impl Engine {
                 stage: Stage::Place,
                 parts,
                 reason,
+                cause: RefusalCause::NoVideo,
                 steps: Vec::new(),
                 placed: Some(placed),
             });
@@ -2456,9 +2489,15 @@ fn ended(
 }
 
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.
-fn refused(stage: Stage, held: &[Part], reason: String, steps: Vec<NewStepResult>) -> Placing {
+fn refused(
+    stage: Stage,
+    held: &[Part],
+    (cause, reason): (RefusalCause, String),
+    steps: Vec<NewStepResult>,
+) -> Placing {
     Placing::Refuse(Refusing {
         stage,
+        cause,
         parts: held
             .iter()
             .filter(|part| part.state != PartState::Skipped)

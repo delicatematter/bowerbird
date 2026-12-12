@@ -5,6 +5,7 @@ use crate::config::ConfigChange;
 use crate::id::{IndexerId, JobId, ReleaseId, RootId, WantId};
 use crate::part::Part;
 use crate::plugin::ClientDownloadId;
+use crate::refusal_cause::RefusalCause;
 use crate::tag::Tag;
 use crate::title::Title;
 use crate::want::{PartChange, Want};
@@ -127,6 +128,9 @@ pub enum Event {
         release_id: ReleaseId,
         release_name: String,
         reason: String,
+        /// None on rows logged before it.
+        #[serde(default)]
+        cause: Option<RefusalCause>,
     },
     /// Too many Releases in a row were refused for the Part; nothing searches it until
     /// someone clears its Refusals. `reason` names the last ones.
@@ -230,24 +234,28 @@ mod tests {
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantProgress};
 
+    fn dune() -> Title {
+        Title {
+            id: TitleId::generate(),
+            kind: Kind::Film,
+            name: "Dune".into(),
+            year: None,
+            ids: Default::default(),
+            poster: None,
+            aliases: Vec::new(),
+            profile_id: None,
+            follow: false,
+            removed: false,
+            tags: Vec::new(),
+        }
+    }
+
     #[test]
     fn name_is_the_serde_tag() {
         let event = Event::WantAdded {
             want: Want {
                 id: WantId::generate(),
-                title: Title {
-                    id: TitleId::generate(),
-                    kind: Kind::Film,
-                    name: "Dune".into(),
-                    year: None,
-                    ids: Default::default(),
-                    poster: None,
-                    aliases: Vec::new(),
-                    profile_id: None,
-                    follow: false,
-                    removed: false,
-                    tags: Vec::new(),
-                },
+                title: dune(),
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
                 matched: false,
@@ -264,5 +272,21 @@ mod tests {
         let event: Event =
             serde_json::from_str(r#"{"name":"config_applied","changes":[]}"#).unwrap();
         assert!(matches!(event, Event::ConfigApplied { by, .. } if by.is_empty()));
+    }
+
+    #[test]
+    fn release_refused_logged_without_cause_still_reads() {
+        let payload = serde_json::json!({
+            "name": "release_refused",
+            "job_id": JobId::generate(),
+            "title": dune(),
+            "want_id": null,
+            "parts": [],
+            "release_id": ReleaseId::of(&IndexerId::new("tracker"), "Dune.2021.1080p"),
+            "release_name": "Dune.2021.1080p",
+            "reason": "stalled",
+        });
+        let event: Event = serde_json::from_value(payload).unwrap();
+        assert!(matches!(event, Event::ReleaseRefused { cause: None, .. }));
     }
 }

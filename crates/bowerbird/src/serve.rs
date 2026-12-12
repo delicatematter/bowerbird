@@ -12,7 +12,7 @@ use bowerbird_core::Registry;
 use bowerbird_engine::Engine;
 use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
-use bowerbird_observability::{Observability, track_requests};
+use bowerbird_observability::{Observability, SetGauges, track_requests};
 use bowerbird_settings::SettingsSection;
 use bowerbird_store::Store;
 use schemars::JsonSchema;
@@ -71,7 +71,7 @@ pub async fn serve(
     // Each Webhook checks its own secret.
     .merge(events.router(registry))
     // Outside auth: a scraper and the kubelet have no credentials.
-    .merge(observability.router())
+    .merge(observability.router(set_gauges(store.clone(), engine.clone())))
     .merge(probes(store))
     .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
@@ -106,6 +106,26 @@ fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String], live: Rou
         ))
         .merge(bowerbird_auth::router(auth))
         .fallback(bowerbird_ui::serve)
+}
+
+/// Each area's gauges, read from the store for a scrape.
+fn set_gauges(store: Store, engine: Engine) -> SetGauges {
+    Arc::new(move || {
+        let (store, engine) = (store.clone(), engine.clone());
+        Box::pin(async move {
+            let areas = store
+                .call(|connection| {
+                    let now = bowerbird_core::date::now_seconds();
+                    bowerbird_store::gauges::set(connection, now)?;
+                    bowerbird_library::gauges::set(connection, now)?;
+                    bowerbird_events::gauges::set(connection, now)
+                })
+                .await;
+            if let Err(error) = areas.and(engine.set_gauges().await) {
+                tracing::warn!(%error, "reading gauges");
+            }
+        })
+    })
 }
 
 /// Outside auth, like `/metrics`: the kubelet has no credentials. Plain routes rather than

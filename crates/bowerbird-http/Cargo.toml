@@ -10,6 +10,7 @@ bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-settings.workspace = true
 jiff.workspace = true
+metrics.workspace = true
 reqwest.workspace = true
 schemars.workspace = true
 serde.workspace = true

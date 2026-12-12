@@ -13,6 +13,7 @@ bowerbird-parser.workspace = true
 bowerbird-rules.workspace = true
 bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
+metrics.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true

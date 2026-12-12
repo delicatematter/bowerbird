@@ -7,6 +7,7 @@ mod engine;
 mod engine_settings;
 mod feed;
 mod follow;
+mod gauges;
 mod indexer_settings;
 mod job;
 mod match_attempt;

@@ -16,6 +16,7 @@ pub mod parsed_release;
 pub mod part;
 pub mod plugin;
 pub mod profile;
+mod refusal_cause;
 pub mod release;
 pub mod storage;
 pub mod tag;
@@ -39,6 +40,7 @@ pub use parsed_release::{
 };
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Profile, Tier};
+pub use refusal_cause::RefusalCause;
 pub use release::{DownloadLink, Release};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};

@@ -4,6 +4,7 @@
 //! this one.
 
 mod events;
+pub mod gauges;
 mod live;
 mod operations;
 pub mod signature;

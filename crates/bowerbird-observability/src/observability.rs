@@ -1,6 +1,8 @@
+use std::future::Future;
 use std::io::{self, IsTerminal as _};
+use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::Request;
@@ -36,6 +38,13 @@ pub enum ObservabilityError {
     #[error("installing the metrics recorder: {0}")]
     Metrics(#[from] BuildError),
 }
+
+/// Sets the gauges read from the store. Errors are its own to log: a scrape still answers.
+pub type SetGauges = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// Gauges are this stale at most. Each read holds the store's one connection, and
+/// several scrapers may each scrape every few seconds.
+const GAUGES_EVERY: Duration = Duration::from_secs(10);
 
 /// Keep it alive for the life of the process: dropping it flushes pending error reports.
 pub struct Observability {
@@ -83,12 +92,22 @@ impl Observability {
         })
     }
 
-    /// `GET /metrics` in the Prometheus text format.
-    pub fn router(&self) -> Router {
+    /// `GET /metrics` in the Prometheus text format. A scrape runs `set_gauges` first, at
+    /// most once every `GAUGES_EVERY`.
+    pub fn router(&self, set_gauges: SetGauges) -> Router {
         let metrics = self.metrics.clone();
+        let set_at: Arc<tokio::sync::Mutex<Option<Instant>>> = Arc::default();
         Router::new().route(
             "/metrics",
             get(move || async move {
+                {
+                    // Held while setting, so scrapes arriving together read the store once.
+                    let mut set_at = set_at.lock().await;
+                    if set_at.is_none_or(|at| at.elapsed() >= GAUGES_EVERY) {
+                        set_gauges().await;
+                        *set_at = Some(Instant::now());
+                    }
+                }
                 // Drains histogram samples; without it they grow until rendered.
                 metrics.run_upkeep();
                 metrics.render()

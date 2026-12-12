@@ -2,6 +2,7 @@
 //! tables as [`Migrations`] and run SQL through [`Store::call`].
 
 pub mod event_log;
+pub mod gauges;
 mod operations;
 mod store;
 mod store_settings;

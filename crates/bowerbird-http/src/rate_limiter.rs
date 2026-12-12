@@ -44,21 +44,38 @@ impl RateLimit {
 
 /// Which service a rate limit counts calls to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RateLimitKey(String);
+pub enum RateLimitKey {
+    Indexer(IndexerId),
+    Tmdb,
+}
 
 impl RateLimitKey {
     pub fn indexer(id: &IndexerId) -> Self {
-        Self(format!("Indexer {id}"))
+        Self::Indexer(id.clone())
     }
 
     pub fn tmdb() -> Self {
-        Self("TMDB".to_owned())
+        Self::Tmdb
+    }
+
+    /// A call that could not go at once: it queued, or was refused while paused.
+    fn count_wait(&self) {
+        match self {
+            Self::Indexer(id) => {
+                metrics::counter!("bowerbird_indexer_rate_limit_waits_total", "indexer" => id.to_string())
+                    .increment(1);
+            }
+            Self::Tmdb => metrics::counter!("bowerbird_tmdb_rate_limit_waits_total").increment(1),
+        }
     }
 }
 
 impl fmt::Display for RateLimitKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::Indexer(id) => write!(f, "Indexer {id}"),
+            Self::Tmdb => f.write_str("TMDB"),
+        }
     }
 }
 
@@ -84,6 +101,11 @@ pub(crate) struct RateLimiter {
     default: RateLimit,
     max_wait: Duration,
     services: Mutex<HashMap<RateLimitKey, Service>>,
+}
+
+enum Waited {
+    Yes,
+    No,
 }
 
 struct Service {
@@ -120,7 +142,15 @@ impl RateLimiter {
 
     /// Waits for `key`'s turn; refuses at once while it is paused or the wait is too long.
     pub(crate) async fn wait_turn(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
-        let slot = {
+        let result = self.take_turn(key).await;
+        if !matches!(result, Ok(Waited::No)) {
+            key.count_wait();
+        }
+        result.map(|_| ())
+    }
+
+    async fn take_turn(&self, key: &RateLimitKey) -> Result<Waited, RateLimitError> {
+        let (slot, waited) = {
             let now = Instant::now();
             let mut services = self.services();
             let service = services
@@ -142,15 +172,15 @@ impl RateLimiter {
             // Taken now: a caller dropped while it sleeps gives up its turn, never hands
             // it on, so the error is always toward fewer calls.
             service.due = due + service.limit.interval();
-            slot
+            (slot, if slot > now { Waited::Yes } else { Waited::No })
         };
         tokio::time::sleep_until(slot).await;
         // A 429 may have come back while this call queued.
         let now = Instant::now();
-        match self.services().get(key) {
-            Some(service) => service.check_pause(key, now),
-            None => Ok(()),
+        if let Some(service) = self.services().get(key) {
+            service.check_pause(key, now)?;
         }
+        Ok(waited)
     }
 
     /// Leaves `key` alone for `wait`, capped at [`MAX_PAUSE`]; `None` is the default pause.

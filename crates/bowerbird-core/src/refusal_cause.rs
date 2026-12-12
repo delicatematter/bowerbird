@@ -1,0 +1,23 @@
+use crate::text_enum;
+
+text_enum! {
+    /// Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
+    /// The Refusal's reason says the rest.
+    pub enum RefusalCause ("refusal cause") {
+        /// The download client would not add it.
+        NotAdded = "not_added",
+        /// The client reports the Download failed.
+        Failed = "failed",
+        Stalled = "stalled",
+        /// The client no longer has the Download.
+        Vanished = "vanished",
+        /// It came out far smaller than the Release said.
+        Short = "short",
+        /// A Processor refused it: encrypted, damaged.
+        Processor = "processor",
+        /// Verify refused a file: unreadable, a sample, in no Tier of the Profile.
+        Verify = "verify",
+        /// No video in it matched the Part.
+        NoVideo = "no_video",
+    }
+}

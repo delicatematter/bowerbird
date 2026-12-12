@@ -4,6 +4,7 @@
 
 mod episode_matcher;
 mod film_matcher;
+pub mod gauges;
 mod library_scan;
 pub mod media_file;
 pub mod naming;

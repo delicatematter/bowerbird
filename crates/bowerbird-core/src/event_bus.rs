@@ -56,6 +56,7 @@ impl Default for EventBus {
 
 impl EventBus {
     pub fn publish(&self, event: LoggedEvent) {
+        count(&event.event);
         // No subscribers is normal (any CLI command); the log has the Event anyway.
         let _ = self.sender.send(event);
     }
@@ -70,5 +71,16 @@ impl EventBus {
 
     pub fn subscribe_nudges(&self) -> broadcast::Receiver<Nudge> {
         self.nudges.subscribe()
+    }
+}
+
+// On publish, which follows the commit, so the counts never run ahead of the log.
+fn count(event: &Event) {
+    metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
+    if let Event::ReleaseRefused {
+        cause: Some(cause), ..
+    } = event
+    {
+        metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
     }
 }

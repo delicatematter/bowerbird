@@ -261,6 +261,8 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
+        metrics::gauge!("bowerbird_library_scan_duration_seconds", "root" => root_id.to_string())
+            .set(started.elapsed().as_secs_f64());
         Ok(RootScan {
             adopted: adoption.adopted,
             known: adoption.known,

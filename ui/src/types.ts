@@ -426,6 +426,8 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade. */
   want_id: string | null;
 } | {
+  /** None on rows logged before it. */
+  cause: RefusalCause | null;
   job_id: string;
   name: "release_refused";
   parts: Part[];
@@ -700,6 +702,12 @@ export type Refusal = {
   release_id: string;
   release_name: string;
 };
+
+/**
+ * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
+ * The Refusal's reason says the rest.
+ */
+export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video";
 
 /** One offering as an Indexer found it. */
 export type Release = {

@@ -10,6 +10,7 @@ bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-parser.workspace = true
 bowerbird-script.workspace = true
 bowerbird-store.workspace = true
+metrics.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true

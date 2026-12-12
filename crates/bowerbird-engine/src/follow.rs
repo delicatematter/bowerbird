@@ -132,6 +132,8 @@ impl Engine {
         row.polled_at = Some(now);
         if let Some(error) = failed {
             tracing::warn!(indexer_id = %id, %error, "polling a Feed");
+            metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
+                .increment(1);
             row.error = Some(error);
             let put_id = id.clone();
             self.inner
@@ -172,6 +174,7 @@ impl Engine {
                 pages,
             });
         }
+        let (seen_count, matched_count) = (u64::from(row.seen), u64::from(row.matched));
         let forget_before = now.saturating_sub(settings.seen_for());
         let put_id = id.clone();
         let logged = self
@@ -188,6 +191,11 @@ impl Engine {
                 Ok(logged)
             })
             .await?;
+        let indexer = id.to_string();
+        metrics::counter!("bowerbird_indexer_releases_seen_total", "indexer" => indexer.clone())
+            .increment(seen_count);
+        metrics::counter!("bowerbird_indexer_releases_matched_total", "indexer" => indexer)
+            .increment(matched_count);
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);
         }

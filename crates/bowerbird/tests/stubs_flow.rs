@@ -278,6 +278,112 @@ placement_script: |
     }
 }
 
+/// Every label `/metrics` may carry: each a bounded set, never a Title or a path.
+const METRIC_LABELS: &[&str] = &[
+    "operation",
+    "outcome",
+    "method",
+    "status",
+    "event",
+    "cause",
+    "state",
+    "kind",
+    "stage",
+    "indexer",
+    "root",
+    "sink",
+    // The exporter's own, on durations.
+    "quantile",
+    "le",
+];
+
+/// The label names of one sample line, e.g. `a{x="1",y="2"} 3` gives `x`, `y`.
+fn label_names(line: &str) -> Vec<String> {
+    let Some((_, labels)) = line.split_once('{') else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut chars = labels.chars();
+    loop {
+        let name: String = chars.by_ref().take_while(|c| *c != '=').collect();
+        if name.is_empty() {
+            return names;
+        }
+        names.push(name.trim_start_matches(',').to_owned());
+        assert_eq!(chars.next(), Some('"'), "{line}");
+        let mut escaped = false;
+        for c in chars.by_ref() {
+            match (escaped, c) {
+                (false, '\\') => escaped = true,
+                (false, '"') => break,
+                _ => escaped = false,
+            }
+        }
+        if chars.clone().next() == Some('}') {
+            return names;
+        }
+    }
+}
+
+#[tokio::test]
+async fn metrics_show_a_placed_film_with_only_bounded_labels() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    bowerbird.placed(&want["id"]).await;
+
+    let scraped = bowerbird
+        .http
+        .get(format!("{}/metrics", bowerbird.url))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let value = |series: &str| -> f64 {
+        let found = scraped.lines().find_map(|line| {
+            let rest = line.strip_prefix(series)?.strip_prefix(' ')?;
+            rest.parse().ok()
+        });
+        found.unwrap_or_else(|| panic!("no {series} in\n{scraped}"))
+    };
+    assert_eq!(value(r#"bowerbird_library_titles{kind="film"}"#), 1.0);
+    assert_eq!(value(r#"bowerbird_parts{state="available"}"#), 1.0);
+    assert_eq!(value(r#"bowerbird_wants{state="matched"}"#), 0.0);
+    assert_eq!(
+        value(r#"bowerbird_events_total{event="want_fulfilled"}"#),
+        1.0
+    );
+    assert_eq!(value("bowerbird_jobs_started_total"), 1.0);
+    assert_eq!(
+        value(r#"bowerbird_jobs_finished_total{state="succeeded"}"#),
+        1.0
+    );
+    assert_eq!(value(r#"bowerbird_indexer_failing{indexer="stubs"}"#), 0.0);
+    assert_eq!(
+        value(r#"bowerbird_feed_poll_failing{indexer="stubs"}"#),
+        0.0
+    );
+    assert!(value("bowerbird_library_bytes") > 0.0, "{scraped}");
+
+    assert_eq!(label_names(r#"a{x="1,\"}",y="2"} 3"#), ["x", "y"]);
+    let mut seen = Vec::new();
+    for line in scraped.lines().filter(|line| !line.starts_with('#')) {
+        for name in label_names(line) {
+            assert!(
+                METRIC_LABELS.contains(&name.as_str()),
+                "label {name} is not in METRIC_LABELS: {line}"
+            );
+            seen.push(name);
+        }
+    }
+    for name in ["event", "state", "indexer", "outcome"] {
+        assert!(seen.iter().any(|seen| seen == name), "no {name} label seen");
+    }
+}
+
 #[tokio::test]
 async fn a_film_want_is_placed_from_the_stubs() {
     let dir = tempfile::tempdir().unwrap();

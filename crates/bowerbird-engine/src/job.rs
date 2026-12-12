@@ -229,6 +229,7 @@ pub(crate) fn start(
         jobs.push(get(&transaction, id)?.job);
     }
     transaction.commit()?;
+    metrics::counter!("bowerbird_jobs_started_total").increment(jobs.len() as u64);
     Ok(jobs)
 }
 
@@ -357,6 +358,10 @@ pub(crate) fn apply(
     }
     events.extend(want::fulfil(&transaction, &job.title_id)?);
     transaction.commit()?;
+    if ended {
+        metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
+            .increment(1);
+    }
     Ok(Applied { events, retired })
 }
 

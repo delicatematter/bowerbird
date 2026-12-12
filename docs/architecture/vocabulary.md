@@ -130,6 +130,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | After placing, seeding | `AfterPlacing`, `job::Seeding` | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: `keep` (default) leaves it in the client to seed, `remove` removes it and its files. A kept one is seeding until the worker removes it at a share ratio or after days since placing, or the client no longer has it. Bowerbird removes only Downloads a Job added, in its Client category. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
 | Refusal | `Refusal`, `RefusalId` | `refusal`, `refusal_id`, `refusal_list`, `refusal_clear`, `refusal_cleared` | A Release given up on for a Part, by name, with the reason: the download client would not add it (not a 401 or 403: see Indexer failing), its Download failed, stalled (see Stall, give up) or vanished from the client, came out far smaller than the Release said, held no video for the Part, or was refused by a Processor or Verify. Decide rejects it for that Part from then on, and the Job tries the next Release at once. Not a Rule's reject. |
+| Refusal cause | `RefusalCause` | `cause` | Which of those a Refusal was, as one word on `release_refused`: `not_added`, `failed`, `stalled`, `vanished`, `short`, `processor`, `verify`, `no_video`. What `bowerbird_refusals_total` counts by; the reason says the rest. |
 
 ## Placement
 
@@ -283,7 +284,7 @@ What the Parser reads from a Release name.
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Title, Want id (if any), Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
 | Placement defaulted | `Event::PlacementDefaulted` | `placement_defaulted` | The Placement script failed or named a Root that does not exist, so a Title's files went to the default Root; with the reason. |
 | Indexer failing | `Event::IndexerFailing` | `indexer_failing`, `link_error` | The Indexer turned down a Release link (401 or 403), usually a wrong or expired key. Not a Refusal: the Job waits, and `feed_list` shows the reason as the Feed's `link_error` until a grab from that Indexer works. |
-| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Title, Want id, Parts, Release name and reason; a Part gone `needs_help` after too many, with the last reasons. |
+| Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Title, Want id, Parts, Release name, reason and Refusal cause; a Part gone `needs_help` after too many, with the last reasons. |
 | Event log | | `event_log` | The append-only `event` table. |
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
@@ -316,6 +317,7 @@ What the Parser reads from a Release name.
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
+| Gauges | `SetGauges`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape; see [observability](observability.md). |
 | Probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |
 | Memory cache | `MemoryCache` | `memory_cache` | Short-lived values in the process: seconds to minutes. |
 | File cache | `FileCache` | `file_cache` | Anything fetched from outside, on disk with expiry and a sweep. |
