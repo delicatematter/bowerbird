@@ -137,7 +137,8 @@ impl Operation for WantList {
     const NAME: &'static str = "want_list";
     const DESCRIPTION: &'static str = "List the open Wants, oldest first: what is still \
         missing or on its way. A fulfilled or cancelled Want is gone; its Title stays in \
-        the Library.";
+        the Library. `needs_pick` marks one whose name fits several Titles: pass the \
+        chosen tmdb_id to want_match.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = WantListOutput;
@@ -190,7 +191,8 @@ pub struct WantGet {
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
-        progress, with the Title's Parts.";
+        progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
+        match_attempt_list has them, want_match with a tmdb_id picks one.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;

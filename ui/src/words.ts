@@ -44,9 +44,10 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help`;
 
 /** How a Want reads at a glance, from its Parts. A fulfilled Want is gone, so none is complete. */
-export type WantState = "pending" | "active" | "waiting" | "stuck";
+export type WantState = "pending" | "needs_pick" | "active" | "waiting" | "stuck";
 
 export function wantState(want: Want): WantState {
+  if (want.needs_pick) return "needs_pick";
   if (!want.matched) return "pending";
   if (want.progress.needs_help > 0) return "stuck";
   if (want.progress.missing + want.progress.in_progress > 0) return "active";
@@ -55,6 +56,7 @@ export function wantState(want: Want): WantState {
 
 export const WANT_STATE_LABEL: Record<WantState, string> = {
   pending: "Not matched yet",
+  needs_pick: "Needs a pick",
   active: "Getting",
   waiting: "Waiting for release",
   stuck: "Stuck",
@@ -70,6 +72,7 @@ export function tone(state: PartState | WantState): string {
     case "active":
       return "busy";
     case "needs_help":
+    case "needs_pick":
     case "stuck":
       return "trouble";
     case "skipped":

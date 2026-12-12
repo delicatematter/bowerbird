@@ -10,6 +10,7 @@ use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
 use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_store::{Store, StoreSettings};
@@ -84,7 +85,8 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let profiles = bowerbird_rules::fake::want_add_profiles();
     bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus, &no_placement()).unwrap();
+    let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
+    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();
 
     let add = json!({"kind": "film", "name": "dune", "year": 2021,
                      "profile_id": "1080p"});
@@ -148,9 +150,10 @@ async fn without_a_key_it_says_what_to_set() {
         &[],
     );
     let mut registry = Registry::default();
-    bowerbird_tmdb::register(
+    let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
+    bowerbird_metadata::register(
         &mut registry,
-        &tmdb,
+        &source,
         &store,
         &EventBus::default(),
         &no_placement(),

@@ -17,6 +17,10 @@ pub struct Want {
     pub profile_id: ProfileId,
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
+    /// Unmatched because its name fits several Titles and nothing narrows them: it waits
+    /// for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
+    #[serde(default)]
+    pub needs_pick: bool,
     pub progress: WantProgress,
     /// RFC 3339, UTC.
     pub added_at: String,

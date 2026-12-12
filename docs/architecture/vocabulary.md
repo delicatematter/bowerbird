@@ -62,6 +62,7 @@ A Want has no state column: it exists while something it asked for is missing.
 |---|---|
 | Ask | `want_add`, Event `want_added`; asking for a Title that has a Want changes it (`want_changed`): one Want per Title. Sets the Title's Profile and Follow, and brings back a Removed Title. |
 | Matched | `Want::matched`: a Metadata source confirmed the Title and added its Parts. Until then the Want only waits for a match. |
+| Needs a pick | `Want::needs_pick` (`needs_pick`): unmatched because its name fits several Titles and no year or id narrows them. `want_match` with a `tmdb_id` resolves it. |
 | Progress | `WantProgress` (`progress`): its Parts in scope by state, counted at read. |
 | Fulfilled | Every Part in scope `available`: the Want is deleted and Event `want_fulfilled` keeps it, with its Parts. Upgrades carry on from the Title's Profile. |
 | Cancel | `want_cancel`, Event `want_cancelled`: the Want is deleted and the show stops being followed; a running Job stops and its Download is removed. Library files stay. |
@@ -161,7 +162,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 
 | Term | Rust trait | snake_case | Meaning |
 |---|---|---|---|
-| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. |
+| Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. Its operations (Search, Lookup, Match, Refresh) are in crate `bowerbird-metadata`. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `SeriesParser` for every show Kind. |
 | Rule | `Rule` | `rule` | Accept, reject or score a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs, revision. |

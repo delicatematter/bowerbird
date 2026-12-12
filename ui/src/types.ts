@@ -1064,6 +1064,11 @@ export type Want = {
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
+   * Unmatched because its name fits several Titles and nothing narrows them: it waits
+   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
+   */
+  needs_pick: boolean;
+  /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
@@ -1510,6 +1515,11 @@ export type WantAddOutput = {
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
+   * Unmatched because its name fits several Titles and nothing narrows them: it waits
+   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
+   */
+  needs_pick: boolean;
+  /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
@@ -1525,6 +1535,11 @@ export type WantCancelOutput = {
   id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /**
+   * Unmatched because its name fits several Titles and nothing narrows them: it waits
+   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
+   */
+  needs_pick: boolean;
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -1576,6 +1591,11 @@ export type WantSetOutput = {
   id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /**
+   * Unmatched because its name fits several Titles and nothing narrows them: it waits
+   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
+   */
+  needs_pick: boolean;
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -1916,8 +1936,9 @@ export type WantListInput = Record<string, never>;
 export type WantMatchInput = {
   /**
    * The Title to match, from title_search. Without it the Title's own ids are looked
-   * up, as the worker does; failing those its name and year are searched, and only a
-   * result with the same name (case and punctuation aside) is taken.
+   * up, as the worker does; failing those its name and year are searched, and only the
+   * one result with that name (case and punctuation aside) and year is taken. Several
+   * leave the Want needing a pick.
    */
   tmdb_id?: number | null;
   want_id: string;

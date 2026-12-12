@@ -24,12 +24,6 @@
 **Because:** matching writes Titles and Parts, not one Part's attempt. One writer of Parts keeps the two paths from disagreeing.
 **Revisit if:** agents keep calling `want_search` on unmatched Wants.
 
-### The worker matches only an unambiguous result
-**Chose:** the worker takes a search result only when it is the one result whose name (as `title::comparable` sees it) and year agree with the Want's, or when the Want's Title already has ids. Otherwise it records a Match attempt with the candidates and retries later.
-**Over:** `want_match`'s rule, where TMDB's popularity order breaks a tie between films of the same name.
-**Because:** nobody checks an automatic match before Jobs grab for it, so a wrong film costs a download. An agent asked to pick is cheap.
-**Revisit if:** many Wants sit in `match_attempt_list` with one obvious candidate.
-
 ### Follow Feeds; search on add, without a Feed, and in the comb
 **Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part is also searched `indexers.search_interval_hours` after its last search. Release dates no longer schedule anything. The job table still says when each Part was last searched.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.

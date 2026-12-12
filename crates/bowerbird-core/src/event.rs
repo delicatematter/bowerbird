@@ -217,6 +217,7 @@ mod tests {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
                 matched: false,
+                needs_pick: false,
                 progress: WantProgress::default(),
                 added_at: "2026-12-11T00:00:00Z".into(),
             },

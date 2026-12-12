@@ -317,6 +317,55 @@ async fn a_film_want_is_placed_from_the_stubs() {
     assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
 }
 
+/// Two films named Dune: by name alone the Want waits for a pick, never the first hit.
+#[tokio::test]
+async fn an_ambiguous_name_waits_for_a_pick() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let want_id = &want["id"];
+    let started = Instant::now();
+    loop {
+        let got = bowerbird
+            .call("want_get", json!({"want_id": want_id}))
+            .await;
+        if got["want"]["needs_pick"] == true {
+            assert_eq!(got["want"]["matched"], false);
+            break;
+        }
+        assert!(started.elapsed() < PLACED_WITHIN, "never asked: {got:#}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let listed = bowerbird.call("want_list", json!({})).await;
+    assert_eq!(listed["wants"][0]["needs_pick"], true, "{listed:#}");
+    let attempts = bowerbird.call("match_attempt_list", json!({})).await;
+    let years: Vec<&Value> = attempts["match_attempts"][0]["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|candidate| candidate["name"] == "Dune")
+        .map(|candidate| &candidate["year"])
+        .collect();
+    assert_eq!(years, [2021, 1984], "{attempts:#}");
+
+    let unpicked = bowerbird
+        .http
+        .post(format!("{}/api/v1/operations/want_match", bowerbird.url))
+        .bearer_auth(SEED_TOKEN)
+        .json(&json!({"want_id": want_id}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unpicked.status(), 409, "want_match does not guess either");
+
+    let picked = json!({"want_id": want_id, "tmdb_id": 438_631});
+    let matched = bowerbird.call("want_match", picked).await;
+    assert_eq!(matched["want"]["title"]["year"], 2021);
+    assert_eq!(matched["want"]["needs_pick"], false);
+    bowerbird.placed(want_id).await;
+}
+
 /// INVARIANTS.md 14: a film deleted by hand is a Warning a person answers, never a
 /// download; removed, it is not taken in again when it reappears.
 #[tokio::test]

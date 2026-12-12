@@ -12,18 +12,17 @@
 **Because:** TMDB often has only a cinema date for older films, which would otherwise stay `unreleased` forever. An announced digital or physical date always wins over the 90 days.
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
-### A match without a tmdb_id takes only the same name
-**Chose:** `want_match` with no `tmdb_id` takes the first search result whose name equals the Want's as `title::comparable` sees it (case and punctuation ignored), and otherwise fails with the candidates in the hint.
-**Over:** taking TMDB's top result.
-**Because:** fetching the wrong film is worse than one more call. An agent can pick from `title_search` and pass the id.
-**Revisit if:** most Wants come in with names that differ from TMDB's spelling.
-The worker's automatic match is stricter; see engine.md, "The worker matches only an unambiguous result".
+### A name that fits several Titles waits for a pick
+**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name (as `title::comparable` sees it) and year, when the Want has one, agree. Several agreeing mark the Want `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
+**Over:** TMDB's popularity order breaking a tie between same-named films.
+**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again.
+**Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
 
-### `want_match` and `title_refresh` live in the TMDB crate for now
-**Chose:** the operations hold `Tmdb` directly; the store writes through `want::match_title` and `want::refresh_title`, which take any `TitleMetadata`. `bowerbird_tmdb::refresh` takes any `MetadataSource`, for the engine's timer to call (#84).
-**Over:** a crate that picks the Metadata source by Kind.
-**Because:** TMDB serves films and shows, so it is still the only source. The store side already works for any source, so a second one only moves the operations.
-**Revisit if:** a second Metadata source lands, e.g. TheTVDB or AniDB for anime.
+### The metadata operations live in their own area crate
+**Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>`; `bowerbird-tmdb` only implements the trait.
+**Over:** keeping them in the TMDB crate, or folding them into the engine.
+**Because:** a plugin crate implements one trait over the shared `HttpClient`; these touch the store and the Placement script, and a second source would have copied them. The engine already owns the worker and Jobs, and needs only `pick` from here.
+**Revisit if:** a second Metadata source lands and the operations must choose one by Kind.
 
 ### One `tmdb.api_key` takes either TMDB key, told apart by shape
 **Chose:** a JWT-shaped key (three dot-separated base64url parts) is a v4 read access token, sent as `Authorization: Bearer`; anything else goes as the v3 `api_key` query parameter. The File cache is keyed by the URL without the key.

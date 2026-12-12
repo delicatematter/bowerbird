@@ -17,6 +17,7 @@ bowerbird-events.workspace = true
 bowerbird-http.workspace = true
 bowerbird-library.workspace = true
 bowerbird-mcp.workspace = true
+bowerbird-metadata.workspace = true
 bowerbird-observability.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-placer.workspace = true

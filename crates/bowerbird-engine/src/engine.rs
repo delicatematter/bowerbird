@@ -17,6 +17,7 @@ use bowerbird_library::{
     LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
     media_file, naming, root_storage,
 };
+use bowerbird_metadata::Pick;
 use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError, WantSettings, warning};
@@ -31,7 +32,7 @@ use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome,
 use crate::match_attempt;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
-use crate::schedule::{self, Comb, LastRefresh, Pacer, Pick, Searched};
+use crate::schedule::{self, Comb, LastRefresh, Pacer, Searched};
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
@@ -422,7 +423,8 @@ impl Engine {
             .store
             .call(|c| {
                 match_attempt::sweep(c)?;
-                Ok((want::unmatched(c)?, match_attempt::tried(c)?))
+                let pending = want::to_match(c)?;
+                Ok((pending, match_attempt::tried(c)?))
             })
             .await?;
         let due = schedule::due(
@@ -444,9 +446,11 @@ impl Engine {
 
     /// The Want's own ids are looked up as they are; otherwise only an unambiguous search
     /// result is taken, and the rest is left for `want_match` with the candidates recorded.
+    /// Several fitting results mark the Want as needing a pick, and it is not tried again.
     async fn match_want(&self, want: Want) -> Result<(), StoreError> {
         let source = &self.inner.plugins.metadata_source;
         let ids = &want.title.ids;
+        let mut needs_pick = false;
         let looked_up = if ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some() {
             source
                 .lookup(want.title.kind, ids)
@@ -459,12 +463,16 @@ impl Engine {
                 year: want.title.year,
             };
             match source.search(&query).await {
-                Ok(found) => match schedule::pick(&want.title, &found) {
+                Ok(found) => match bowerbird_metadata::pick(&want.title, &found) {
                     Pick::One(ids) => source
                         .lookup(want.title.kind, &ids)
                         .await
                         .map_err(|e| (e.to_string(), found)),
-                    Pick::Ask(reason) => Err((reason, found)),
+                    Pick::Several { reason, .. } => {
+                        needs_pick = true;
+                        Err((reason, found))
+                    }
+                    Pick::Nothing(reason) => Err((reason, found)),
                 },
                 Err(error) => Err((error.to_string(), Vec::new())),
             }
@@ -496,10 +504,17 @@ impl Engine {
             }
             Err(unmatched) => unmatched,
         };
-        tracing::info!(%want_id, %reason, "left pending for an agent");
+        tracing::info!(%want_id, %reason, needs_pick, "left pending for an agent");
+        let bus = self.inner.bus.clone();
         self.inner
             .store
-            .call(move |c| match_attempt::record(c, &want_id, &reason, &candidates))
+            .call(move |c| {
+                match_attempt::record(c, &want_id, &reason, &candidates)?;
+                if needs_pick {
+                    want::mark_needs_pick(c, &bus, &want_id)?;
+                }
+                Ok(())
+            })
             .await
     }
 

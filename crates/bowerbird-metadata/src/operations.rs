@@ -1,7 +1,8 @@
+use std::sync::Arc;
+
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
-use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Operation, OperationError, Part, Registry,
     RegistryError, Tag, Title, Want,
@@ -12,32 +13,32 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::tmdb::Tmdb;
+use crate::pick::{Pick, pick};
 
 pub fn register(
     registry: &mut Registry,
-    tmdb: &Tmdb,
+    source: &Arc<dyn MetadataSource>,
     store: &Store,
     bus: &EventBus,
     placement: &PlacementScript,
 ) -> Result<(), RegistryError> {
     registry
         .register(TitleSearch {
-            tmdb: tmdb.clone(),
+            source: Arc::clone(source),
             store: store.clone(),
         })?
         .register(TitleLookup {
-            tmdb: tmdb.clone(),
+            source: Arc::clone(source),
             store: store.clone(),
             placement: placement.clone(),
         })?
         .register(WantMatch {
-            tmdb: tmdb.clone(),
+            source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
         })?
         .register(TitleRefresh {
-            tmdb: tmdb.clone(),
+            source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
         })?;
@@ -77,7 +78,7 @@ pub struct Known {
 }
 
 pub struct TitleSearch {
-    tmdb: Tmdb,
+    source: Arc<dyn MetadataSource>,
     store: Store,
 }
 
@@ -101,7 +102,7 @@ impl Operation for TitleSearch {
             name: input.name,
             year: input.year,
         };
-        let found = self.tmdb.search(&query).await?;
+        let found = self.source.search(&query).await?;
         let titles = self
             .store
             .call(move |connection| {
@@ -145,7 +146,7 @@ pub struct TitleLookupOutput {
 }
 
 pub struct TitleLookup {
-    tmdb: Tmdb,
+    source: Arc<dyn MetadataSource>,
     store: Store,
     placement: PlacementScript,
 }
@@ -168,7 +169,7 @@ impl Operation for TitleLookup {
             tmdb_id: Some(input.tmdb_id),
             ..ExternalIds::default()
         };
-        let title = self.tmdb.lookup(input.kind, &ids).await?;
+        let title = self.source.lookup(input.kind, &ids).await?;
         let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
             .into_iter()
             .collect();
@@ -209,8 +210,9 @@ impl Operation for TitleLookup {
 pub struct WantMatchInput {
     pub want_id: WantId,
     /// The Title to match, from title_search. Without it the Title's own ids are looked
-    /// up, as the worker does; failing those its name and year are searched, and only a
-    /// result with the same name (case and punctuation aside) is taken.
+    /// up, as the worker does; failing those its name and year are searched, and only the
+    /// one result with that name (case and punctuation aside) and year is taken. Several
+    /// leave the Want needing a pick.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
 }
@@ -222,7 +224,7 @@ pub struct WantMatchOutput {
 }
 
 pub struct WantMatch {
-    tmdb: Tmdb,
+    source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
 }
@@ -252,21 +254,20 @@ impl Operation for WantMatch {
             ));
         }
         let known = &current.title.ids;
-        let tmdb = |id| ExternalIds {
-            tmdb_id: Some(id),
-            ..ExternalIds::default()
-        };
         let ids = match input.tmdb_id {
-            Some(id) => tmdb(id),
+            Some(id) => ExternalIds {
+                tmdb_id: Some(id),
+                ..ExternalIds::default()
+            },
             None if known.tmdb_id.is_some()
                 || known.imdb_id.is_some()
                 || known.tvdb_id.is_some() =>
             {
                 known.clone()
             }
-            None => tmdb(self.best_match(&current).await?),
+            None => self.search_one(&current).await?,
         };
-        let metadata = self.tmdb.lookup(current.title.kind, &ids).await?;
+        let metadata = self.source.lookup(current.title.kind, &ids).await?;
         let today = bowerbird_core::date::today();
         let bus = self.bus.clone();
         Ok(self
@@ -281,37 +282,48 @@ impl Operation for WantMatch {
 }
 
 impl WantMatch {
-    /// A wrong film is worse than asking, so a search hit counts only with the same name
-    /// as `comparable` sees it; TMDB's order (by popularity) breaks ties.
-    async fn best_match(&self, want: &Want) -> Result<u64, OperationError> {
+    /// The worker's rule, [`pick`]. Several fitting results mark the Want as needing a pick
+    /// before the error, so the worker stops retrying it too.
+    async fn search_one(&self, want: &Want) -> Result<ExternalIds, OperationError> {
         let query = TitleQuery {
             kind: want.title.kind,
             name: want.title.name.clone(),
             year: want.title.year,
         };
-        let found = self.tmdb.search(&query).await?;
-        let name = comparable(&want.title.name);
-        let exact = found
-            .iter()
-            .find(|title| comparable(&title.name) == name)
-            .and_then(|title| title.ids.tmdb_id);
-        if let Some(id) = exact {
-            return Ok(id);
-        }
+        let found = self.source.search(&query).await?;
+        let error = match pick(&want.title, &found) {
+            Pick::One(ids) => return Ok(ids),
+            Pick::Several { count, .. } => {
+                let (bus, id) = (self.bus.clone(), want.id.clone());
+                self.store
+                    .call(move |connection| want::mark_needs_pick(connection, &bus, &id))
+                    .await?;
+                OperationError::new(
+                    ErrorKind::Conflict,
+                    format!(
+                        "{count} of the {} named {:?} fit; pick one",
+                        want.title.kind, want.title.name
+                    ),
+                )
+            }
+            Pick::Nothing(_) => OperationError::new(
+                ErrorKind::NotFound,
+                format!("no {} named {:?}", want.title.kind, want.title.name),
+            ),
+        };
         let mut seen = Vec::new();
         for title in found.iter().take(5) {
             let year = title.year.map(|y| format!(" ({y})")).unwrap_or_default();
             let id = title.ids.tmdb_id.unwrap_or_default();
             seen.push(format!("{}{year}: {id}", title.name));
         }
-        let error = OperationError::new(
-            ErrorKind::NotFound,
-            format!("no {} named {:?}", want.title.kind, want.title.name),
-        );
         Err(if seen.is_empty() {
             error.with_hint("check the name and year, or pass tmdb_id")
         } else {
-            error.with_hint(format!("pass tmdb_id; TMDB suggests {}", seen.join(", ")))
+            error.with_hint(format!(
+                "pass tmdb_id; the source suggests {}",
+                seen.join(", ")
+            ))
         })
     }
 }
@@ -349,7 +361,7 @@ pub struct RefreshFailure {
 }
 
 pub struct TitleRefresh {
-    tmdb: Tmdb,
+    source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
 }
@@ -365,7 +377,7 @@ impl Operation for TitleRefresh {
         _: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
-        refresh(&self.tmdb, &self.store, &self.bus, input.title_id).await
+        refresh(self.source.as_ref(), &self.store, &self.bus, input.title_id).await
     }
 }
 

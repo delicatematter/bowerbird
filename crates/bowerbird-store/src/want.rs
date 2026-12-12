@@ -88,6 +88,8 @@ pub(crate) fn add_in(
         Some(id) => {
             let today = bowerbird_core::date::today();
             set_scope(transaction, &id, &input.scope, &today)?;
+            // Asked again, perhaps with ids now: the worker tries once more.
+            transaction.execute("UPDATE want SET needs_pick = 0 WHERE id = ?1", [&id])?;
             let want = get(transaction, &id)?;
             logged.push(event_log::append(
                 transaction,
@@ -214,7 +216,8 @@ pub fn match_title(
     )?;
     apply_scope(&transaction, &want.title.id, &want.scope, today)?;
     transaction.execute(
-        "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
+        "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), needs_pick = 0
+         WHERE id = ?1",
         [&id],
     )?;
     let matched = get(&transaction, id)?;
@@ -227,6 +230,29 @@ pub fn match_title(
     transaction.commit()?;
     publish(bus, logged);
     Ok(want)
+}
+
+/// Marks an unmatched Want as needing a pick and publishes `want_changed`, unless it
+/// already was, or is gone or matched by now.
+pub fn mark_needs_pick(
+    connection: &mut Connection,
+    bus: &EventBus,
+    id: &WantId,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    let changed = transaction.execute(
+        "UPDATE want SET needs_pick = 1
+         WHERE id = ?1 AND matched_at IS NULL AND needs_pick = 0",
+        [id],
+    )?;
+    if changed == 0 {
+        return Ok(());
+    }
+    let want = get(&transaction, id)?;
+    let logged = event_log::append(&transaction, &Event::WantChanged { want })?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(())
 }
 
 /// What [`refresh_title`] changed.
@@ -1015,8 +1041,17 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
 
 /// Wants no metadata source has matched yet, oldest first.
 pub fn unmatched(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    unmatched_where(connection, "")
+}
+
+/// Unmatched Wants the worker tries on its own: not waiting for a pick.
+pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
+    unmatched_where(connection, " AND want.needs_pick = 0")
+}
+
+fn unmatched_where(connection: &Connection, and: &str) -> Result<Vec<Want>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{} WHERE want.matched_at IS NULL ORDER BY want.id",
+        "{} WHERE want.matched_at IS NULL{and} ORDER BY want.id",
         select()
     ))?;
     let rows = statement.query_map([], WantRow::read)?;
@@ -1546,7 +1581,8 @@ const TITLE_COLUMNS: &str =
 /// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
 fn select() -> String {
     format!(
-        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at, {TITLE_COLUMNS}
+        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.needs_pick, want.added_at,
+             {TITLE_COLUMNS}
          FROM want JOIN title ON title.id = want.title_id"
     )
 }
@@ -1556,6 +1592,7 @@ struct WantRow {
     id: WantId,
     scope: Scope,
     matched: bool,
+    needs_pick: bool,
     added_at: String,
     title: Title,
 }
@@ -1567,8 +1604,9 @@ impl WantRow {
             id: row.get(0)?,
             scope: serde_json::from_str(&scope).map_err(|e| invalid(1, e))?,
             matched: row.get(2)?,
-            added_at: row.get(3)?,
-            title: read_title(row, 4)?,
+            needs_pick: row.get(3)?,
+            added_at: row.get(4)?,
+            title: read_title(row, 5)?,
         })
     }
 
@@ -1586,6 +1624,7 @@ impl WantRow {
             scope: self.scope,
             profile_id,
             matched: self.matched,
+            needs_pick: self.needs_pick,
             progress: WantProgress::of(parts.iter().map(|part| part.state)),
             added_at: self.added_at,
         })

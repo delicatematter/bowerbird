@@ -2,9 +2,8 @@
 //! takes the clock as Unix seconds.
 
 use bowerbird_core::id::PartId;
-use bowerbird_core::plugin::{ShowStatus, TitleMetadata};
-use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, Kind, Part, PartState, Title};
+use bowerbird_core::plugin::ShowStatus;
+use bowerbird_core::{Kind, Part, PartState};
 
 use crate::job::JobState;
 
@@ -223,35 +222,6 @@ impl Pacer {
     }
 }
 
-/// What the worker does with a metadata source's answer for a pending Want.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Pick {
-    /// Exactly one result has the Want's name and, if it has one, its year.
-    One(ExternalIds),
-    /// Left for an agent; the reason names why.
-    Ask(String),
-}
-
-/// A wrong film is worse than asking, so only an unambiguous result is taken: name equal
-/// as `comparable` sees it, year equal when the Want has one.
-pub(crate) fn pick(title: &Title, found: &[TitleMetadata]) -> Pick {
-    let name = comparable(&title.name);
-    let agree: Vec<&TitleMetadata> = found
-        .iter()
-        .filter(|t| comparable(&t.name) == name)
-        .filter(|t| title.year.is_none_or(|year| t.year == Some(year)))
-        .collect();
-    match agree.as_slice() {
-        [one] => Pick::One(one.ids.clone()),
-        [] if found.is_empty() => Pick::Ask("the metadata source found nothing".into()),
-        [] => Pick::Ask(format!(
-            "none of {} results has this name and year",
-            found.len()
-        )),
-        many => Pick::Ask(format!("{} results have this name and year", many.len())),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bowerbird_core::Kind;
@@ -445,70 +415,5 @@ mod tests {
         assert_eq!(pacer.take(100_000, 500), 2, "a long idle is not saved up");
         assert_eq!(pacer.take(200_000, 0), 0);
         assert!(pacer.ready(200_000), "nothing due spends nothing");
-    }
-
-    fn title(name: &str, year: Option<u16>) -> Title {
-        Title {
-            id: TitleId::generate(),
-            kind: Kind::Film,
-            name: name.into(),
-            year,
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            follow: false,
-            removed: false,
-            tags: Vec::new(),
-        }
-    }
-
-    fn found(name: &str, year: u16, tmdb_id: u64) -> TitleMetadata {
-        TitleMetadata {
-            kind: Kind::Film,
-            status: None,
-            name: name.into(),
-            year: Some(year),
-            ids: ExternalIds {
-                tmdb_id: Some(tmdb_id),
-                ..ExternalIds::default()
-            },
-            parts: Vec::new(),
-            poster: None,
-            aliases: Vec::new(),
-            original_name: None,
-            overview: None,
-            facts: Default::default(),
-        }
-    }
-
-    #[test]
-    fn picks_only_an_unambiguous_result() {
-        let results = [
-            found("Dune", 2021, 438_631),
-            found("Dune", 1984, 841),
-            found("Dune: Part Two", 2024, 693_134),
-        ];
-        let Pick::One(ids) = pick(&title("dune", Some(2021)), &results) else {
-            panic!("name and year agree with one result");
-        };
-        assert_eq!(ids.tmdb_id, Some(438_631));
-        assert!(
-            matches!(pick(&title("Dune", None), &results), Pick::Ask(_)),
-            "two films named Dune and no year"
-        );
-        assert!(
-            matches!(pick(&title("Dune", Some(2000)), &results), Pick::Ask(_)),
-            "no year agrees"
-        );
-        let one = [found("Spider-Man: No Way Home", 2021, 634_649)];
-        assert!(
-            matches!(
-                pick(&title("Spider Man No Way Home", None), &one),
-                Pick::One(_)
-            ),
-            "punctuation does not count"
-        );
-        assert!(matches!(pick(&title("Dune", None), &[]), Pick::Ask(_)));
     }
 }

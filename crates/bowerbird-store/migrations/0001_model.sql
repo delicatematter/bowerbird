@@ -58,6 +58,9 @@ CREATE TABLE want (
     scope TEXT NOT NULL,
     -- NULL until a metadata source matches the Title.
     matched_at TEXT,
+    -- 1 when the name matched several Titles and nothing narrowed them: the worker stops
+    -- trying until want_match picks one or want_add asks again.
+    needs_pick INTEGER NOT NULL DEFAULT 0,
     -- When a person last said it is still wanted; the next ask waits from here.
     kept_at TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

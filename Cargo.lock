@@ -316,6 +316,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-mcp",
+ "bowerbird-metadata",
  "bowerbird-observability",
  "bowerbird-parser",
  "bowerbird-placer",
@@ -427,6 +428,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-library",
+ "bowerbird-metadata",
  "bowerbird-parser",
  "bowerbird-rules",
  "bowerbird-script",
@@ -513,6 +515,19 @@ dependencies = [
  "http",
  "rmcp",
  "serde_json",
+]
+
+[[package]]
+name = "bowerbird-metadata"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-library",
+ "bowerbird-store",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "tokio",
 ]
 
 [[package]]
@@ -700,13 +715,13 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-library",
+ "bowerbird-metadata",
  "bowerbird-rules",
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
  "futures",
  "reqwest",
- "rusqlite",
  "schemars",
  "serde",
  "serde_json",

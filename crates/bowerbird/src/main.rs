@@ -57,14 +57,18 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         ],
     );
     bowerbird_events::register(&mut registry, &store)?;
-    let tmdb = bowerbird_tmdb::Tmdb::new(settings.section()?, http.clone(), &caches)?;
+    let metadata_source: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
+        settings.section()?,
+        http.clone(),
+        &caches,
+    )?);
     let auth = Auth::new(settings.section()?, store.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
     let libraries = config.kind_validated(bowerbird_library::validate_library(&scripts))?;
     let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus, &placement)?;
+    bowerbird_metadata::register(&mut registry, &metadata_source, &store, &bus, &placement)?;
     let profiles = Profiles::new(
         config.kind_validated(bowerbird_rules::validate_profile(&scripts))?,
         &scripts,
@@ -102,7 +106,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         indexer_settings,
         store.clone(),
         bus.clone(),
-        plugins(Arc::new(tmdb), indexers, profiles, download_client),
+        plugins(metadata_source, indexers, profiles, download_client),
         placement,
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;

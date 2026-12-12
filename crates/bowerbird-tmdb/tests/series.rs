@@ -10,6 +10,7 @@ use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
 use bowerbird_cache::{CacheSettings, Caches};
+use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_store::{Store, StoreSettings};
@@ -107,7 +108,8 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let profiles = bowerbird_rules::fake::want_add_profiles();
     bowerbird_store::register(&mut registry, &store, &bus, &profiles).unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();
-    bowerbird_tmdb::register(&mut registry, &tmdb, &store, &bus, &no_placement()).unwrap();
+    let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
+    bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();
 
     let add = json!({"kind": "series", "name": "severance",
                      "profile_id": "1080p"});
