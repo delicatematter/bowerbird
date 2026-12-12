@@ -20,14 +20,15 @@ import {
   DOWNLOAD_STATE_LABEL,
   JOB_STATE_LABEL,
   STAGE_LABEL,
+  WARNING_KIND_LABEL,
   configItemWords,
   episodeCode,
   episodesLabel,
   jobTone,
   partNumbers,
-  releasesWords,
   scanWords,
   sizeLabel,
+  timeLabel,
   warningAnswerLabel,
 } from "../words";
 
@@ -72,7 +73,7 @@ export function Activity() {
       <Feeds />
       <h2 className="section-title">Jobs</h2>
       {jobs.value.items.length === 0 ? (
-        <Empty title="No Jobs yet">A Job starts when a wanted film or episode is out and missing.</Empty>
+        <Empty title="No Jobs yet" />
       ) : (
         <ul className="jobs">
           {jobs.value.items.map((job) => (
@@ -93,7 +94,7 @@ export function Activity() {
                 </td>
                 <td>
                   {describe(event)}
-                  {fulfilled && "; everything wanted is in"}
+                  {fulfilled && " · Fulfilled"}
                 </td>
               </tr>
             ))}
@@ -128,37 +129,41 @@ function collapse(events: LoggedEvent[]): { event: LoggedEvent; fulfilled: boole
   });
 }
 
+/** "chooses 14:05", "2 given up", "try 2": what a Job is waiting on or how it ended, in a few words. */
+function jobPhrase(job: JobSummary): string {
+  const given = job.refusals.length;
+  if (job.state === "running") return job.choose_at ? `chooses ${timeLabel(job.choose_at)}` : "";
+  if (job.state === "failed") return given > 0 ? `${given} given up` : job.release_name ? "" : "nothing chosen";
+  if (job.state === "succeeded" && given > 0) return `try ${given + 1}`;
+  return "";
+}
+
 function JobRow({ job }: { job: JobSummary }) {
   const [open, setOpen] = useState(false);
   useNow();
   const download = job.download && liveDownload(job.download);
-  // Running, but only waiting in the client's queue: not Working yet.
   const queued = job.state === "running" && download?.state === "queued";
+  const phrase = jobPhrase(job);
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`pill pill-${queued ? "wait" : jobTone(job.state)}`}>
-          {queued ? DOWNLOAD_STATE_LABEL.queued : JOB_STATE_LABEL[job.state]}
+          {queued ? DOWNLOAD_STATE_LABEL.queued : job.state === "running" ? STAGE_LABEL[job.stage] : JOB_STATE_LABEL[job.state]}
         </span>
         <span className="job-name">
           <TitleName title={job.title} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
-          <span className="muted"> · {job.release_name ?? "no release chosen"}</span>
+          {phrase && <span className="job-phrase"> · {phrase}</span>}
+          {job.release_name && <code className="release muted">{job.release_name}</code>}
         </span>
         <span className="muted job-when">
-          {job.state !== "running" ? <Ago at={job.updated_at} /> : queued ? "" : STAGE_LABEL[job.stage]}
+          <Ago at={job.updated_at} />
         </span>
       </button>
       {job.state === "running" && job.download && !queued && (
         <div className="job-download">
           <DownloadBar download={job.download} />
         </div>
-      )}
-      {job.state === "shadowed" && (
-        <p className="notice">
-          Shadow mode is on: Bowerbird chose this release but downloaded nothing. Turn{" "}
-          <code>engine.shadow</code> off to let it fetch.
-        </p>
       )}
       {!open && <Refusals job={job} />}
       {open && <Steps job={job} />}
@@ -188,44 +193,30 @@ function Steps({ job }: { job: JobSummary }) {
   return <JobStory steps={loaded.value.steps} />;
 }
 
-/**
- * Each Release the Job gave up on, one short line per reason: releases given up on for the same
- * reason group, opened for their names. On a finished Job, that it took more than one try.
- */
+/** Each Release the Job gave up on, and why. */
 function Refusals({ job }: { job: JobSummary }) {
   if (job.refusals.length === 0) return null;
-  const lead =
-    job.state === "succeeded"
-      ? `Took ${job.refusals.length === 1 ? "a second try" : `${job.refusals.length + 1} tries`}. `
-      : "";
-  const groups = new Map<string, string[]>();
-  for (const refusal of job.refusals) groups.set(refusal.reason, [...(groups.get(refusal.reason) ?? []), refusal.release_name]);
   return (
-    <ul className="gave-up">
-      {[...groups].map(([reason, names], index) => (
-        <li key={reason}>
-          {index === 0 && lead}
-          {names.length === 1 ? (
-            <>
-              Gave up on <code>{names[0]}</code>: {reason}
-            </>
-          ) : (
-            <details>
-              <summary>
-                Gave up on {releasesWords(names.length)}: {reason}
-              </summary>
-              <ul>
-                {names.map((name, index) => (
-                  <li key={index}>
-                    <code className="release">{name}</code>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className="table-scroll">
+      <table className="data gave-up">
+        <thead>
+          <tr>
+            <th>Given up</th>
+            <th>Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          {job.refusals.map((refusal, index) => (
+            <tr key={index}>
+              <td>
+                <code className="release">{refusal.release_name}</code>
+              </td>
+              <td>{refusal.reason}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -240,41 +231,40 @@ function describe(event: LoggedEvent) {
     case "want_added":
       return <>Wanted <TitleName title={event.want.title} /></>;
     case "want_matched":
-      return <>Matched <TitleName title={event.want.title} /> to the metadata source</>;
+      return <>Matched <TitleName title={event.want.title} /></>;
     case "want_rescoped":
       return (
         <>
-          Changed the episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
-          {event.skipped.length} out
+          Episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in, {event.skipped.length} out
         </>
       );
     case "want_changed":
-      return <>Changed what is wanted of <TitleName title={event.want.title} /></>;
+      return <>Changed the Want of <TitleName title={event.want.title} /></>;
     case "want_fulfilled":
-      return <>Got everything wanted of <TitleName title={event.want.title} /></>;
+      return <>Fulfilled <TitleName title={event.want.title} /></>;
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
-      return <>Updated <TitleName title={event.title} />: its details, Profile or following</>;
+      return <>Updated <TitleName title={event.title} /></>;
     case "tag_added":
       return <>{event.by || "someone"} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "tag_removed":
-      return <>{event.by || "someone"} took the tag <b>{event.tag}</b> off <TitleName title={event.title} /></>;
+      return <>{event.by || "someone"} untagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "title_removed":
       return (
         <>
-          Removed <TitleName title={event.title} /> from the library
-          {event.files_deleted ? ", its files deleted" : ""}
+          Removed <TitleName title={event.title} />
+          {event.files_deleted ? ", files deleted" : ""}
         </>
       );
     case "warning_raised":
-      return <><WarningAbout warning={event.warning} />: {event.warning.message}</>;
+      return <><b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
     case "warning_answered":
       return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <WarningAbout warning={event.warning} /></>;
     case "warning_closed":
-      return <>Settled by itself for <WarningAbout warning={event.warning} />: {event.warning.message}</>;
+      return <>Closed <b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
     case "warning_dismissed":
-      return <>Dismissed, not answered, for <WarningAbout warning={event.warning} />: {event.warning.message}</>;
+      return <>Dismissed <b>{WARNING_KIND_LABEL[event.warning.kind]}</b> <WarningAbout warning={event.warning} /></>;
     case "release_chosen":
       return (
         <>
@@ -286,17 +276,16 @@ function describe(event: LoggedEvent) {
       return (
         <>
           Sent <code>{event.release_name}</code> for <TitleName title={event.title} />
-          {partsOf(event.parts)} to the download client
+          {partsOf(event.parts)}
         </>
       );
     case "release_placed":
-      return <>Placed <TitleName title={event.title} />{partsOf(event.parts)} in the library</>;
+      return <>Placed <TitleName title={event.title} />{partsOf(event.parts)}</>;
     case "release_refused":
       return (
         <>
-          Gave up on a release for <TitleName title={event.title} />
+          Gave up on <code>{event.release_name}</code> for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
-          <code className="release muted">{event.release_name}</code>
         </>
       );
     case "part_needs_help":
@@ -309,14 +298,14 @@ function describe(event: LoggedEvent) {
     case "refusal_cleared":
       return (
         <>
-          {event.by || "someone"} cleared the given-up releases of <TitleName title={event.title} />
-          {partsOf([event.part])}, so it is searched again
+          {event.by || "someone"} cleared given-up releases of <TitleName title={event.title} />
+          {partsOf([event.part])}
         </>
       );
     case "part_available":
       return (
         <>
-          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} is in the library
+          <TitleName title={event.title} /> {episodeCode(event.part.season, event.part.number)} in library
         </>
       );
     case "library_scanned":
@@ -334,13 +323,13 @@ function describe(event: LoggedEvent) {
     case "library_ignored":
       return (
         <>
-          Ignoring <code>{event.path}</code> in <b>{event.root_id}</b> from now on
+          Ignoring <code>{event.path}</code> in <b>{event.root_id}</b>
         </>
       );
     case "placement_defaulted":
       return (
         <>
-          <TitleName title={event.title} /> went to <b>{event.root_id}</b>, the default: {event.reason}
+          <TitleName title={event.title} /> to <b>{event.root_id}</b> (default): {event.reason}
         </>
       );
     case "config_applied":
@@ -355,20 +344,19 @@ function describe(event: LoggedEvent) {
     case "feed_gap":
       return (
         <>
-          The feed of indexer <b>{event.indexer_id}</b> moved past where it was left off; searching
-          everything missing sooner for a while
+          Feed gap on <b>{event.indexer_id}</b>: catching up
         </>
       );
     case "indexer_failing":
       return (
         <>
-          Indexer <b>{event.indexer_id}</b> needs attention: {event.reason}. Its downloads wait
+          Indexer <b>{event.indexer_id}</b> failing: {event.reason}
         </>
       );
     case "sink_failing":
       return (
         <>
-          The <b>{configItemWords(event.kind, event.id)}</b> cannot be told: {event.reason}
+          <b>{configItemWords(event.kind, event.id)}</b> failing: {event.reason}
         </>
       );
     case "backup_created":
@@ -388,15 +376,20 @@ function describe(event: LoggedEvent) {
     case "history_pruned":
       return (
         <>
-          Deleted old history: {event.events} events and {event.jobs} finished jobs
+          Pruned history: {event.events} events, {event.jobs} Jobs
         </>
       );
     case "takeover_applied":
       return (
         <>
-          {event.by || "someone"} took over: {event.wants_added} wanted,{" "}
-          {event.wants_changed} changed, {event.titles_set} given a Profile, {event.unchanged} unchanged,{" "}
-          {event.skipped} skipped
+          {event.by || "someone"} took over:{" "}
+          {[
+            `${event.wants_added} wanted`,
+            `${event.wants_changed} changed`,
+            `${event.titles_set} Profiles set`,
+            `${event.unchanged} unchanged`,
+            `${event.skipped} skipped`,
+          ].join(", ")}
         </>
       );
     default: {
@@ -429,20 +422,20 @@ function Feeds() {
               </td>
               <td>
                 {feed.error ? (
-                  <span className="pill pill-trouble">Feed failing</span>
+                  <span className="pill pill-trouble">Failing</span>
                 ) : feed.has_feed ? (
-                  <span className="pill pill-done">Following its feed</span>
+                  <span className="pill pill-done">Feed</span>
                 ) : (
                   <span className="pill pill-wait">Searched daily</span>
                 )}
-                {feed.gap_open && <span className="cell-note">Missed releases; looking through everything missing</span>}
+                {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
                 {feed.error && <span className="cell-note">{feed.error}</span>}
-                {feed.link_error && <span className="cell-note">Turning down release links: {feed.link_error}</span>}
+                {feed.link_error && <span className="cell-note">Links refused: {feed.link_error}</span>}
               </td>
               <td className="muted">
                 {feed.polled_at ? (
                   <>
-                    Last read <Ago at={feed.polled_at} />: {feed.seen} new, {feed.matched} wanted
+                    Read <Ago at={feed.polled_at} /> · {feed.seen} new · {feed.matched} wanted
                   </>
                 ) : (
                   "Not read yet"

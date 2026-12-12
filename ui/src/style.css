@@ -802,24 +802,11 @@ h3 {
   font-size: 0.95rem;
 }
 
-.story-list {
-  display: grid;
-  grid-template-columns: 7rem 1fr;
-  gap: 0.4rem 1rem;
-  margin: 0;
-}
-
-.story-list dt {
+.story h4 {
+  margin: 0.7rem 0 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 500;
   color: var(--muted);
-}
-
-.story-list dd {
-  margin: 0;
-  min-width: 0;
-}
-
-.story-list p {
-  margin: 0.2rem 0 0;
 }
 
 .release {
@@ -831,20 +818,12 @@ code.muted {
   color: var(--muted);
 }
 
-.story-releases,
-.story-steps {
+.story-releases {
   margin: 0;
   padding-left: 1.2rem;
 }
 
-.ruled-out {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.story-releases li + li,
-.story-steps li + li {
+.story-releases li + li {
   margin-top: 0.3rem;
 }
 
@@ -852,15 +831,18 @@ code.muted {
   cursor: pointer;
 }
 
-.story-steps .step-rejected b,
-.story-steps .step-failed b {
-  color: var(--trouble);
+.story-steps .step-word {
+  width: 8rem;
 }
 
-@media (max-width: 40rem) {
-  .story-list {
-    grid-template-columns: 1fr;
-  }
+.story-steps .when {
+  width: 9rem;
+  white-space: nowrap;
+}
+
+.story-steps .step-rejected .step-word,
+.story-steps .step-failed .step-word {
+  color: var(--trouble);
 }
 
 .events .when {
@@ -954,8 +936,7 @@ code.muted {
   font-size: 0.95rem;
 }
 
-.refusals,
-.gave-up {
+.refusals {
   margin: 0.25rem 0 0.75rem;
   padding-left: 1.2rem;
   font-size: 0.9rem;
@@ -969,13 +950,12 @@ code.muted {
   display: block;
 }
 
-.refusals code,
-.gave-up code {
+.refusals code {
   overflow-wrap: anywhere;
 }
 
-.gave-up {
-  margin: 0 1rem 0.7rem 1.5rem;
+.job > .table-scroll {
+  margin: 0 1rem 0.7rem;
 }
 
 .config-text {
@@ -1522,4 +1502,78 @@ tr.arrived {
 
 .list .added {
   white-space: nowrap;
+}
+
+/* Labelled values: a label column and its values. */
+.fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+}
+
+.fields dt {
+  color: var(--muted);
+}
+
+.fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A table of facts; wide ones scroll on a narrow window rather than squeeze. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.data {
+  font-size: 0.85rem;
+}
+
+.data th,
+.data td {
+  padding: 0.3rem 0.5rem;
+  vertical-align: top;
+}
+
+.data code {
+  overflow-wrap: anywhere;
+}
+
+.data .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.data tr.off td {
+  color: var(--muted);
+}
+
+.data tr.picked td {
+  background: color-mix(in srgb, var(--done) 10%, transparent);
+}
+
+.line-answers {
+  display: flex;
+  gap: 0.75rem;
+  flex: none;
+}
+
+.warning-line .line-action {
+  flex: none;
+  color: var(--accent);
+}
+
+.empty a.button {
+  display: inline-block;
+}
+
+.job-phrase {
+  color: var(--muted);
+}
+
+.profile .levels + .toolbar {
+  margin-top: 0.75rem;
 }

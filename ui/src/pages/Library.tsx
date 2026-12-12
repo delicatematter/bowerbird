@@ -18,10 +18,9 @@ import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
 import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } from "../types";
-import { SearchLink } from "../search";
 import { useOnDiskWaiting } from "./OnDisk";
 import { WarningLines } from "./Warnings";
-import { PART_STATE_LABEL, downloadsLabel, helpLabel, inLibraryWords, notOutWords } from "../words";
+import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
 
 const PAGE = 60;
 
@@ -203,7 +202,7 @@ export function Library() {
         <h1>Library</h1>
         {total !== undefined && (
           <span className="count">
-            {total} {filtered ? "matching in the library" : "in the library"}
+            {total} {total === 1 ? "title" : "titles"}
           </span>
         )}
       </div>
@@ -254,23 +253,17 @@ export function Library() {
       {error && <ErrorBox error={error} />}
       {!error && total === 0 && !loading && (
         filtered ? (
-          <Empty title="Nothing matches">
-            <p>
-              Try another name or Tag, or{" "}
-              <button type="button" className="link" onClick={clear}>
-                clear the filters
-              </button>
-              .
-            </p>
+          <Empty title="No matches">
+            <button type="button" onClick={clear}>
+              Clear filters
+            </button>
           </Empty>
         ) : (
-          <Empty title="The library is empty">
+          <Empty title="Library empty">
             <img className="empty-mascot" src={mascot} alt="" />
-            <p>
-              <Link to="/settings/disk">Scan what is on disk</Link> to take in the films and shows already there, or{" "}
-              <SearchLink>search for a film or show</SearchLink> to want it. What is wanted waits on{" "}
-              <Link to="/wants">Wants</Link> until its first file arrives.
-            </p>
+            <Link to="/settings/disk" className="button">
+              Scan disk
+            </Link>
           </Empty>
         )
       )}
@@ -399,7 +392,7 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   const downloading = downloadsLabel(summary.downloads);
   if (out === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
-    return <span className="card-state">{summary.want_count > 0 ? "Not matched yet" : "Not wanted"}</span>;
+    return <span className="card-state">{summary.want_count > 0 ? "Not matched" : "Not wanted"}</span>;
   }
   const help = summary.parts_needs_help;
   if (title.kind === "film") {
@@ -411,12 +404,12 @@ function Completeness({ summary }: { summary: TitleSummary }) {
     <>
       {out > 0 && (
         <span className="card-state">
-          {inLibraryWords(available, out)}
+          {available} of {out} in library
           {downloading && ` · ${downloading}`}
         </span>
       )}
       {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}
-      {unreleased > 0 && <span className="card-state">{notOutWords(unreleased, out)}</span>}
+      {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
     </>
   );
 }
@@ -426,20 +419,19 @@ function UnmatchedPanel() {
   const { files, picks, notFound } = useOnDiskWaiting();
   if (files + picks + notFound === 0) return null;
   const words = [
-    files > 0 && `${files} ${files === 1 ? "file" : "files"} on disk not recognised at the last scan`,
-    picks > 0 && `${picks} ${picks === 1 ? "film or show" : "films and shows"} from disk to pick the right one for`,
-    notFound > 0 &&
-      `${notFound} ${notFound === 1 ? "film or show" : "films and shows"} from disk whose details were not found`,
+    files > 0 && `${files} not recognised`,
+    picks > 0 && `${picks} to pick`,
+    notFound > 0 && `${notFound} not found`,
   ].filter(Boolean);
   // One width and look with the Warning lines above it.
   return (
     <ul className="warning-lines waiting-lines" aria-label="Waiting on disk">
       <li className="warning-line">
         <Link to="/settings/disk">
-          <b>On disk</b> {words.join("; ")}
+          <b>On disk</b> {words.join(" · ")}
         </Link>
         <Link to="/settings/disk" className="line-action">
-          Say what they are
+          Review
         </Link>
       </li>
     </ul>

@@ -33,23 +33,22 @@ import type {
   WouldTake,
 } from "../types";
 import {
+  JOB_STATE_LABEL,
   UNCHECKED_LABEL,
-  UNMATCHABLE_LABEL,
+  UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
   dateLabel,
   episodeCode,
   episodesLabel,
   fileLabel,
   helpLabel,
-  inLibraryWords,
-  notOutWords,
   isShow,
   partNumbers,
   percent,
-  placementWords,
   progressWords,
   qualityLabel,
   seasonLabel,
+  sizeLabel,
   timeLabel,
   wantState,
 } from "../words";
@@ -103,8 +102,8 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
   if (title.removed) {
     return (
-      <Empty title={`${title.name} is not in the library`}>
-        It was removed. <SearchLink>Search for it</SearchLink> and want it again to bring it back.
+      <Empty title={`${title.name} · Removed`}>
+        <SearchLink>Search</SearchLink>
       </Empty>
     );
   }
@@ -143,7 +142,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
               <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
               <span>
                 {want.matched && `${progressWords(want.progress, title.kind)} · `}
-                <Link to={`/wants/${want.id}`}>What is wanted</Link>
+                <Link to={`/wants/${want.id}`}>Want</Link>
               </span>
             </p>
           ) : (
@@ -157,14 +156,12 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       {show ? (
         seasons.length === 0 ? (
-          <Empty title="No episodes known yet">
-            The show's episodes appear once it is matched to the metadata source.
-          </Empty>
+          <Empty title="No episodes known" />
         ) : (
           <>
             {downloads.length > 0 && (
               <section className="panel">
-                <h2>In the download client</h2>
+                <h2>Downloading</h2>
                 <ul className="shared">
                   {downloads.map((download) => (
                     <li key={download.client_download_id}>
@@ -234,29 +231,26 @@ function Unmatched({ title }: { title: Title }) {
     return (
       <p className="want-line">
         <StatePill state="needs_pick" label={WANT_STATE_LABEL.needs_pick} />
-        <span>Several fit its name and year, so its details wait for someone to pick one.</span>
       </p>
     );
   }
   if (attempt?.not_found) {
     return (
       <p className="want-line">
-        <StatePill state="needs_pick" label="Details not found" />
-        <span>
-          The metadata source has nothing called {attempt.name}
-          {attempt.year != null && ` (${attempt.year})`}, so it has no poster or details. Search and pick it below.
+        <StatePill state="needs_pick" label="Not found" />
+        <span className="muted">
+          Searched: {attempt.name}
+          {attempt.year != null && ` (${attempt.year})`}
         </span>
       </p>
     );
   }
   if (attempt) {
     return (
-      <p className="muted">
-        Its details could not be looked up yet ({attempt.reason}); Bowerbird tries again soon.
-      </p>
+      <p className="trouble">Lookup failed: {attempt.reason}</p>
     );
   }
-  return <p className="muted">Nothing is missing or on its way.</p>;
+  return null;
 }
 
 /** Search and pick the match of a Title taken in from disk that has none. */
@@ -266,7 +260,7 @@ function Identify({ title }: { title: Title }) {
   if (!attempt) return null;
   return (
     <section className="panel">
-      <AttemptPick attempt={attempt} head={<h2>Which {isShow(title.kind) ? "show" : "film"} is it?</h2>} />
+      <AttemptPick attempt={attempt} head={<h2>Match</h2>} />
     </section>
   );
 }
@@ -334,7 +328,7 @@ function TagEditor({ title }: { title: Title }) {
       )}
       {added.length > 0 && (
         <div className="tags-added">
-          <span className="muted">Added by people:</span>
+          <span className="muted">Added:</span>
           <Tags tags={added} onRemove={remove} pending={pending} />
         </div>
       )}
@@ -349,7 +343,7 @@ function TagEditor({ title }: { title: Title }) {
   );
 }
 
-/** Which Root its files are in or would go to, and why. */
+/** The Root its files are in, or would go to and why. */
 function Placement({ title }: { title: Title }) {
   const loaded = useLoad(
     `placement_explain:${title.id}:${title.tags.join(",")}`,
@@ -358,10 +352,19 @@ function Placement({ title }: { title: Title }) {
   );
   return (
     <section className="panel">
-      <h2>Where it is on disk</h2>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
-      {loaded.status === "ready" && <p>{placementWords(loaded.value.choice)}</p>}
+      {loaded.status === "ready" && (
+        <dl className="fields">
+          <dt>Root</dt>
+          <dd>
+            {loaded.value.choice.root_id} <code>{loaded.value.choice.path}</code>
+            {!loaded.value.choice.already_there && (
+              <span className="muted"> · not there yet: {loaded.value.choice.reason}</span>
+            )}
+          </dd>
+        </dl>
+      )}
     </section>
   );
 }
@@ -384,7 +387,7 @@ function Follow({ title }: { title: Title }) {
           disabled={action.pending}
           onChange={(event) => toggle(event.target.checked)}
         />
-        <span>Get new episodes when they are announced</span>
+        <span>Get new episodes</span>
       </label>
       {action.error && <ErrorBox error={action.error} />}
     </>
@@ -402,23 +405,21 @@ function Remove({ title }: { title: Title }) {
       () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly }),
       (done) => (planOnly ? setPlan(done) : navigate("/")),
     );
-  const files = (n: number) => (n === 1 ? "Its file" : `Its ${n} files`);
+  const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
   return (
     <section className="panel remove">
-      <h2>Remove from the library</h2>
       {plan ? (
         <p className="confirm" role="alert">
           Remove {title.name}
-          {title.year != null && ` (${title.year})`}? It is hidden, nothing more is fetched for it, and a scan leaves
-          it alone.{" "}
+          {title.year != null && ` (${title.year})`}?{" "}
           {plan.files === 0
-            ? "It has no files on disk."
+            ? "No files on disk."
             : plan.deletes_files
-              ? `${files(plan.files)} will be deleted from disk.`
-              : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk; Bowerbird deletes nothing.`}{" "}
+              ? `Deletes ${files(plan.files)} from disk.`
+              : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk.`}{" "}
           {plan.kept.length > 0 && (
             <>
-              These stay on disk, not provably only this title's:
+              Kept, shared with others:
               <ul>
                 {plan.kept.map((reason) => (
                   <li key={reason}>{reason}</li>
@@ -457,7 +458,7 @@ function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadPro
         </p>
       )}
       {download && <DownloadBar download={download} />}
-      {files.length === 0 ? <p className="muted">No file in the library.</p> : <Files files={files} />}
+      {files.length === 0 ? <p className="muted">No file</p> : <Files files={files} />}
       {files.length > 0 && <ExtraVideos files={files} />}
     </section>
   );
@@ -468,8 +469,10 @@ function WouldTakePanel({ chosen, parts, show }: { chosen: WouldTake[]; parts: P
   if (chosen.length === 0) return null;
   return (
     <section className="panel">
-      <h2>Would take</h2>
-      <p className="muted">Shadow mode is on, so nothing was grabbed. This is what Bowerbird would have taken.</p>
+      <div className="panel-head">
+        <h2>Would take</h2>
+        <span className="pill pill-wait">{JOB_STATE_LABEL.shadowed}</span>
+      </div>
       <ul className="refusals">
         {chosen.map((one) => {
           const which = episodesLabel(partNumbers(one.part_ids.flatMap((id) => parts.find((p) => p.id === id) ?? [])));
@@ -498,19 +501,19 @@ function Unchecked({ files }: { files: MediaFile[] }) {
   if (unchecked.length === 0) return null;
   return (
     <section className="panel">
-      <h2>Went in unchecked</h2>
-      <p className="muted">
-        Bowerbird cannot read inside {unchecked.length === 1 ? "this file" : "these files"}, so it never checked the
-        picture or running time. One it placed itself had only its size checked.
-      </p>
-      <ul className="files">
-        {unchecked.map((file) => (
-          <li key={file.id}>
-            <code>{file.path}</code>
-            <span className="muted">{file.unchecked && UNCHECKED_LABEL[file.unchecked]}</span>
-          </li>
-        ))}
-      </ul>
+      <h2>Unchecked</h2>
+      <table className="data">
+        <tbody>
+          {unchecked.map((file) => (
+            <tr key={file.id}>
+              <td>
+                <code>{file.path}</code>
+              </td>
+              <td className="muted">{file.unchecked && UNCHECKED_LABEL[file.unchecked]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
@@ -540,15 +543,19 @@ function ExtraVideos({ files }: { files: MediaFile[] }) {
   if (skipped.length === 0) return null;
   return (
     <>
-      <h3>Also in the folder, not used</h3>
-      <ul className="files">
-        {skipped.map((unmatched) => (
-          <li key={`${unmatched.root_id}/${unmatched.path}`}>
-            <code>{unmatched.path}</code>
-            <span className="muted">{UNMATCHABLE_LABEL[unmatched.reason]}</span>
-          </li>
-        ))}
-      </ul>
+      <h3>Not used</h3>
+      <table className="data">
+        <tbody>
+          {skipped.map((unmatched) => (
+            <tr key={`${unmatched.root_id}/${unmatched.path}`}>
+              <td>
+                <code>{unmatched.path}</code>
+              </td>
+              <td className="muted">{UNMATCHABLE_SHORT[unmatched.reason]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </>
   );
 }
@@ -567,13 +574,14 @@ function Season(props: {
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
-          {wanted > 0
-            ? inLibraryWords(count("available"), wanted)
-            : unreleased > 0
-              ? notOutWords(unreleased, 0)
-              : "None wanted"}
-          {unreleased > 0 && wanted > 0 && `, ${notOutWords(unreleased, wanted)}`}
-          {help > 0 && `, ${helpLabel(help)}`}
+          {[
+            wanted > 0 && `${count("available")} of ${wanted} in library`,
+            unreleased > 0 && `${unreleased} not out yet`,
+            wanted === 0 && unreleased === 0 && "None wanted",
+            help > 0 && helpLabel(help),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </div>
       <table className="episodes">
@@ -612,9 +620,8 @@ function Season(props: {
 function InClient({ download }: { download: DownloadProgress }) {
   useNow();
   const live = liveDownload(download);
-  if (live.state === "queued") return <span>Queued in the download client</span>;
-  const others = download.part_ids.length > 1 ? ", with other episodes" : "";
-  return <span>{`${percent(live.progress)} downloaded${others}`}</span>;
+  if (live.state === "queued") return <span>Queued</span>;
+  return <span>{percent(live.progress)}</span>;
 }
 
 function ReleaseDate({ part }: { part: Part }) {
@@ -631,15 +638,25 @@ function ReleaseDate({ part }: { part: Part }) {
 
 function Files({ files }: { files: MediaFile[] }) {
   return (
-    <ul className="files">
-      {files.map((file) => (
-        <li key={file.id}>
-          <code>{file.path}</code>
-          <span className="muted">
-            {fileLabel(file)} · in {file.root_id}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <table className="data">
+      <thead>
+        <tr>
+          <th>Path</th>
+          <th>Quality</th>
+          <th>Size</th>
+        </tr>
+      </thead>
+      <tbody>
+        {files.map((file) => (
+          <tr key={file.id}>
+            <td>
+              <code>{file.path}</code>
+            </td>
+            <td>{qualityLabel({ ...file.quality, size: null })}</td>
+            <td className="num">{sizeLabel(file.bytes)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

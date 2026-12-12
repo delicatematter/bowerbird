@@ -95,13 +95,12 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
   );
 }
 
-function Subpage(props: { page: SettingsPage; title: string; words?: ReactNode; children?: ReactNode }) {
+function Subpage(props: { page: SettingsPage; title: string; children?: ReactNode }) {
   return (
     <section>
       <div className="page-head">
         <h1>{props.title}</h1>
       </div>
-      {props.words && <p className="muted">{props.words}</p>}
       {props.children}
       <ConfigItems page={props.page} />
       <SettingValues page={props.page} />
@@ -109,12 +108,12 @@ function Subpage(props: { page: SettingsPage; title: string; words?: ReactNode; 
   );
 }
 
-/** One subpage: what it configures, its Config items, then its settings. */
+/** One subpage: its own blocks, its Config items, then its settings. */
 export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage; user: User; onChanged: () => void }) {
   switch (page) {
     case "library":
       return (
-        <Subpage page={page} title="Library" words="Where the Library's files live, how they get there, and what removing does.">
+        <Subpage page={page} title="Library">
           <Roots />
         </Subpage>
       );
@@ -129,18 +128,12 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
         </>
       );
     case "indexers":
-      return <Subpage page={page} title="Indexers" words="Where Bowerbird searches for releases, and how often." />;
+      return <Subpage page={page} title="Indexers" />;
     case "downloads":
-      return (
-        <Subpage
-          page={page}
-          title="Downloads"
-          words="The download client, what happens to a download once placed, and shadow mode, which decides and grabs nothing."
-        />
-      );
+      return <Subpage page={page} title="Downloads" />;
     case "metadata":
       return (
-        <Subpage page={page} title="Metadata" words="Where names, episodes, posters and Tags come from, and how often they are asked again.">
+        <Subpage page={page} title="Metadata">
           <MetadataNotice />
         </Subpage>
       );
@@ -152,21 +145,15 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
         </>
       );
     case "connections":
-      return <Subpage page={page} title="Connections" words="Jellyfin servers and webhooks told about what happens." />;
+      return <Subpage page={page} title="Connections" />;
     case "backups":
       return (
-        <Subpage page={page} title="Backups" words="Copies of the database and Config, made on their own; docs/restore.md says how to restore one.">
+        <Subpage page={page} title="Backups">
           <BackupList />
         </Subpage>
       );
     case "takeover":
-      return (
-        <Subpage
-          page={page}
-          title="Takeover"
-          words="Radarr and Sonarr, read to take over what they monitor. Agents run it with the takeover operation, planning first."
-        />
-      );
+      return <Subpage page={page} title="Takeover" />;
     case "warnings":
       return (
         <>
@@ -175,7 +162,7 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
         </>
       );
     case "advanced":
-      return <Subpage page={page} title="Advanced" words="Everything else Bowerbird runs with." />;
+      return <Subpage page={page} title="Advanced" />;
   }
 }
 

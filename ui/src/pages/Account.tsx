@@ -54,16 +54,14 @@ function Users() {
     <>
       <h2 className="section-head">Sign-in</h2>
       {methods.status === "ready" && (
-        <p className="muted">
-          People sign in{" "}
-          {[
-            methods.value.password && "with an email and password",
-            methods.value.oidc && `through ${methods.value.oidc} (single sign-on)`,
-          ]
-            .filter(Boolean)
-            .join(", or ")}
-          , as set under <code>auth</code> in the settings file.
-        </p>
+        <dl className="fields">
+          <dt>Methods</dt>
+          <dd>
+            {[methods.value.password && "password", methods.value.oidc && `${methods.value.oidc} (SSO)`]
+              .filter(Boolean)
+              .join(", ")}
+          </dd>
+        </dl>
       )}
       {people.status === "loading" && <Loading />}
       {people.status === "failed" && <ErrorBox error={people.error} />}
@@ -81,8 +79,8 @@ function Users() {
             {people.value.users.map((person) => (
               <tr key={person.id}>
                 <td>{person.email}</td>
-                <td>{person.display_name ?? <span className="muted">not chosen yet</span>}</td>
-                <td>{person.password ? "with a password" : "through single sign-on"}</td>
+                <td>{person.display_name ?? <span className="muted">–</span>}</td>
+                <td>{person.password ? "Password" : "SSO"}</td>
                 <td className="muted">{dateLabel(person.added_at)}</td>
               </tr>
             ))}
@@ -127,12 +125,8 @@ function Tokens() {
   return (
     <>
       <h2 className="section-head">Tokens</h2>
-      <p className="muted">
-        For agents and the command line: send one as <code>Authorization: Bearer …</code>, or set{" "}
-        <code>BOWERBIRD_TOKEN</code> for <code>bowerbird --server</code>. A Token can do anything you can.
-      </p>
       <form className="toolbar" onSubmit={add}>
-        <input placeholder="What it is for" required value={name} onChange={(e) => setName(e.target.value)} />
+        <input placeholder="Name" aria-label="Token name" required value={name} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="primary" disabled={busy || !name.trim()}>
           Create a Token
         </button>
@@ -140,7 +134,7 @@ function Tokens() {
       {created && (
         <div className="token-created" role="status">
           <p>
-            <strong>{created.token.name}</strong>: copy it now, it is not shown again.
+            <strong>{created.token.name}</strong>: copy it now, it is shown once.
           </p>
           <code>{created.value}</code>
         </div>

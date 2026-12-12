@@ -61,7 +61,7 @@ export function MetadataNotice() {
   return (
     <div className="panel attribution">
       <p>
-        Names, episodes, posters and the facts Tags are made from: <Credits sources={sources} />
+        Names, episodes, posters and Tags: <Credits sources={sources} />
       </p>
       <p className="muted">
         Films from {sources.films === "tmdb" ? "TMDB" : "Radarr's metadata service"} (<code>metadata.films</code>), shows from{" "}

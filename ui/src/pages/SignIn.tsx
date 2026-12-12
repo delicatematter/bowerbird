@@ -47,13 +47,11 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
   const { busy, error, submit } = useSubmit(() => setup(email, password), onDone);
   return (
     <Card title="Set up Bowerbird">
-      <p className="muted">Create the first person. They can do everything, adding others included.</p>
       {state.password && (
         <form className="sign-in-form" onSubmit={submit}>
           <label>
             Your email
             <input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-            <span className="hint muted">You sign in with it.</span>
           </label>
           <label>
             Password
@@ -64,7 +62,7 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-            <span className="hint muted">Any password is accepted.</span>
+            <span className="hint muted">Any password works</span>
           </label>
           {error && <ErrorBox error={error} />}
           <button type="submit" className="primary" disabled={busy}>
@@ -78,13 +76,8 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
           <a className="button" href={OIDC_START}>
             Sign in with {state.oidc}
           </a>
-          <p className="hint muted">The first person to sign in through {state.oidc} is added.</p>
         </>
-      ) : (
-        <p className="hint muted">
-          Single sign-on is set in the settings file under <code>auth.oidc</code>.
-        </p>
-      )}
+      ) : null}
     </Card>
   );
 }
@@ -135,9 +128,7 @@ export function ChooseName({ user, onDone }: { user: User; onDone: () => void })
   const { busy, error, submit } = useSubmit(() => call("user_set", { display_name: name }), onDone);
   return (
     <Card title="Welcome">
-      <p className="muted">
-        Signed in as {user.email}. What should Bowerbird call you? You can change it later.
-      </p>
+      <p className="muted">{user.email}</p>
       <form className="sign-in-form" onSubmit={submit}>
         <label>
           Display name

@@ -4,7 +4,14 @@ import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
-import type { ConfigListOutput, Item, KindItems, RootListOutput, RootStatus, SettingsEffectiveOutput } from "../types";
+import type {
+  ConfigListOutput,
+  Item,
+  KindItems,
+  RootListOutput,
+  RootStatus,
+  SettingsEffectiveOutput,
+} from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -44,7 +51,7 @@ function Values({ page }: { page: SettingsPage }) {
   return (
     <>
       <h2 className="section-title">
-        Settings <span className="muted">· settings.yaml, environment and flags; set by the operator</span>
+        Settings <span className="muted">· settings.yaml</span>
       </h2>
       {sections.map(([section, keys]) => (
         <div key={section} className="panel">
@@ -132,7 +139,7 @@ function ItemPanel({ item, folder }: { item: Item; folder: string }) {
         </ul>
       )}
       {item.text == null ? (
-        <p className="muted">Not shown: the file holds a secret's value where its reference belongs.</p>
+        <p className="trouble">Hidden: a secret's value is in the file</p>
       ) : (
         <pre className="config-text">{item.text}</pre>
       )}
@@ -182,7 +189,7 @@ function originOf(key: string, origins: Record<string, string>): string {
   return "default";
 }
 
-/** Each place on disk, and how a file gets there: sharing blocks costs no space, a copy costs all of it. */
+/** Each place on disk, and how a file gets there. */
 export function Roots() {
   const loaded = useLoad("root_list", () => call<RootListOutput>("root_list"), configApplied);
   return (
@@ -201,35 +208,40 @@ function RootPanel({ id, root }: { id: string; root: RootStatus }) {
   const fromConfig = storage.placement_methods != null || storage.filesystem != null;
   // Without Config or a probe the methods are only a default guess: say nothing about them.
   const known = fromConfig || probe?.found != null;
-  const [first, ...rest] = root.effective_methods;
   return (
     <div className="panel">
       <div className="panel-head">
         <h2>{id}</h2>
-        <code>{root.path}</code>
       </div>
-      {known && first && (
-        <p>
-          Placing a file here {PLACEMENT_METHOD_WORDS[first]}.
-          {first !== "copy" && rest.includes("copy") && " When it cannot, as from a download on another disk, it makes a full copy."}
-        </p>
-      )}
-      {(fromConfig || probe?.found) && (
-        <p className="muted">
-          {probe?.found && (
+      <dl className="fields">
+        <dt>Path</dt>
+        <dd>
+          <code>{root.path}</code>
+        </dd>
+        <dt>Filesystem</dt>
+        <dd>
+          {probe?.found ? (
             <>
-              Filesystem {probe.found.filesystem}, checked <Ago at={probe.probed_at} />.{" "}
+              {probe.found.filesystem} <span className="muted">· checked <Ago at={probe.probed_at} /></span>
             </>
+          ) : probe?.error ? (
+            <span className="trouble">
+              Check failed <Ago at={probe.probed_at} />: {probe.error}
+            </span>
+          ) : (
+            <span className="muted">Not checked yet</span>
           )}
-          {fromConfig && "As Config sets it."}
-        </p>
-      )}
-      {probe?.error && (
-        <p className="trouble">
-          Could not try placing a file here (<Ago at={probe.probed_at} />): {probe.error}
-        </p>
-      )}
-      {!probe && !fromConfig && <p className="muted">Not checked yet: Bowerbird tries placing a file here once it runs.</p>}
+        </dd>
+        {known && (
+          <>
+            <dt>Method</dt>
+            <dd>
+              {root.effective_methods.map((method) => PLACEMENT_METHOD_WORDS[method]).join("; then ")}
+              {fromConfig && <span className="muted"> · from Config</span>}
+            </dd>
+          </>
+        )}
+      </dl>
     </div>
   );
 }

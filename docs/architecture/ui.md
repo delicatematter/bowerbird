@@ -41,6 +41,20 @@
 **Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to the initials placeholder when there is none or it fails. A drawn SVG needs no binary asset in the repository. The URL is stored whole, so changing the setting reaches a Title at its next refresh.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
+### Words on pages
+
+The project (#369): pages read like a control panel, not a narrator. A page shows names, states, numbers, times and actions.
+
+- No sentence explains how Bowerbird works, what a page is for, or what a control does in general.
+- One word per state, the same word everywhere.
+- A count says what it counts. A reason is a short phrase with its numbers.
+- A fact that was a sentence becomes a labelled value, a table column or a short reason. When no operation gives the value, the page leaves it out and an issue asks for it.
+- Empty states are one short line and one action. Buttons are a verb and an object.
+- A field may carry a hint of at most eight words when its name alone is ambiguous.
+- Kept as sentences: an error a person must act on, and a destructive action's consequence in one line.
+
+`ui/scripts/copy-check.mjs` runs in CI after the UI build and fails on any string in `ui/src` over twelve words that `ui/scripts/copy-allow.json` does not list with a reason. `--max 5 --list` prints the copy inventory. It sees one literal at a time, so a sentence built with `+` or `.join` slips past it.
+
 ### Words a person reads, not the vocabulary
 **Chose:** labels in `ui/src/words.ts`: film, show, season, episode, "In library"; code and JSON keep Title, Part and the state names.
 **Over:** showing the vocabulary's terms and state names as they are.

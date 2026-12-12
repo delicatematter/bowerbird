@@ -1,19 +1,7 @@
-// A Job's step results told as what happened: what was looked at, ruled out, picked and why,
-// then fetched, checked and placed. Ids and Step names stay in `job_get` for agents.
+// A Job's step results as tables: what was seen, ruled out and picked, then the steps after.
+// Ids and Step names stay in `job_get` for agents.
 import type { RuledOut, StepDetail, StepResult } from "./types";
-import {
-  DECIDED_BY_WORDS,
-  RULE_WORDS,
-  RULED_OUT_WORDS,
-  SAYS_ITSELF,
-  listWords,
-  missedWords,
-  releasesWords,
-  seedersWords,
-  sizeLabel,
-  stepWords,
-  timeLabel,
-} from "./words";
+import { DECIDED_BY_WORDS, RULE_WORDS, SAYS_ITSELF, RULED_OUT_WORDS, listWords, missedWords, sizeLabel, stepWords, timeLabel } from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
 type Chosen = Extract<StepDetail, { name: "chosen" }>;
@@ -25,14 +13,17 @@ type Offered = { name: string; indexers: string[]; step: StepResult; judged: Jud
 /** A Search, its Decide, and what followed, up to the next Search after a give-up. */
 type Attempt = { steps: StepResult[] };
 
+/** Past this many rows, Seen starts folded. */
+const SEEN_OPEN = 12;
+
 export function JobStory({ steps }: { steps: StepResult[] }) {
-  if (steps.length === 0) return <p className="muted story">Nothing has happened yet.</p>;
+  if (steps.length === 0) return <p className="muted story">No steps yet</p>;
   const attempts = split(steps);
   return (
     <div className="story">
       {attempts.map((attempt, index) => (
         <section key={index} className="attempt">
-          {attempts.length > 1 && <h3>{tryWords(index)}</h3>}
+          {attempts.length > 1 && <h3>Try {index + 1}</h3>}
           <AttemptStory steps={attempt.steps} />
         </section>
       ))}
@@ -55,182 +46,243 @@ function split(steps: StepResult[]): Attempt[] {
   return attempts;
 }
 
-const tryWords = (index: number) =>
-  ["First try", "Second try", "Third try", "Fourth try", "Fifth try"][index] ?? `Try ${index + 1}`;
-
 function AttemptStory({ steps }: { steps: StepResult[] }) {
   const offered = gather(steps);
   const chosenStep = steps.find((step) => step.detail?.name === "chosen");
   const chosen = chosenStep?.detail as Chosen | undefined;
   const collecting = steps.find((step) => step.detail?.name === "collecting")?.detail as Collecting | undefined;
   const picked = chosenStep && offered.find((o) => same(o.name, chosenStep.release_name));
-  const accepted = offered.filter((o) => o.step.outcome === "accepted" && o !== picked);
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
   const rest = steps.filter(
     (step) => step.detail == null || step.detail.name === "missed" || step.detail.name === "needs_help",
   );
   return (
-    <dl className="story-list">
-      <Looked steps={steps} distinct={chosen?.distinct || offered.length} />
+    <>
+      <Seen steps={steps} offered={offered} picked={picked} distinct={chosen?.distinct || offered.length} />
       {ruledOut.length > 0 && (
         <>
-          <dt>Ruled out</dt>
-          <dd>
-            <RuledOutGroups offered={ruledOut} />
-          </dd>
+          <h4>Ruled out</h4>
+          <div className="table-scroll">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Release</th>
+                  <th>Why</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ruledOut.map((o) => (
+                  <tr key={o.name}>
+                    <td>
+                      <code className="release">{o.name}</code>
+                    </td>
+                    <td>{whyWords(o)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
       {collecting && (
         <>
-          <dt>Collecting</dt>
-          <dd>
-            {releasesWords(collecting.releases)} better than what is held so far; the best,{" "}
-            <code className="release">{collecting.best}</code>, is {collecting.level_name}. It chooses among what it
-            has collected at {timeLabel(collecting.choose_at)}.
-          </dd>
+          <h4>Choosing</h4>
+          <dl className="fields">
+            <dt>Releases</dt>
+            <dd>{collecting.releases}</dd>
+            <dt>Best</dt>
+            <dd>
+              <code className="release">{collecting.best}</code>
+            </dd>
+            <dt>Level</dt>
+            <dd>{collecting.level_name}</dd>
+            <dt>Chooses</dt>
+            <dd>{timeLabel(collecting.choose_at)}</dd>
+          </dl>
         </>
       )}
       {picked && chosen && (
         <>
-          <dt>Picked</dt>
-          <dd>
-            <code className="release">{picked.name}</code>
-            <span className="muted"> from {listWords(picked.indexers)}</span>
-            <p>
-              {pickedSize(picked.judged)}At level {chosen.level} of {chosen.levels} of its Profile,{" "}
-              {chosen.level_name.replace(/^level \d+, /, "")}
-              {chosen.largest ? ", which takes the largest" : chosen.on_target ? ", on target" : ", off target"}
-              {picked.judged.revision > 1 && `, a PROPER or REPACK`}
-              {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}
-              {`, ${seedersWords(picked.judged.seeders)}`}.{" "}
-              {chosen.decided_by === "only"
-                ? "It was the only acceptable release."
-                : `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable; it won on ${wonOn(chosen)}.`}
-            </p>
-            {accepted.length > 0 && (
-              <details>
-                <summary>Also acceptable</summary>
-                <Releases offered={accepted} />
-              </details>
-            )}
-          </dd>
+          <h4>Picked</h4>
+          <div className="table-scroll">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Release</th>
+                  <th>Size</th>
+                  <th>GB/h</th>
+                  <th>Level</th>
+                  <th>Seeders</th>
+                  <th>Won on</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <code className="release">{picked.name}</code>
+                  </td>
+                  <td className="num">{sizeWords(picked.judged)}</td>
+                  <td className="num">{perHourWords(picked.judged)}</td>
+                  <td>
+                    {chosen.level} of {chosen.levels}
+                    {chosen.largest ? ", largest" : chosen.on_target ? ", on target" : ", off target"}
+                  </td>
+                  <td className="num">{picked.judged.seeders ?? "–"}</td>
+                  <td>{wonWords(chosen)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </>
       )}
-      {rest.length > 0 && (
-        <>
-          <dt>Then</dt>
-          <dd>
-            <ol className="story-steps">
-              {rest.map((step, index) => {
-                const words = stepWords(step.step, step.stage);
-                if (words == null || saidAgain(step, rest.slice(index + 1))) return null;
-                if (step.detail?.name === "missed") {
-                  return (
-                    <li key={index} className={`step-${step.outcome}`}>
-                      <b>Took nothing</b> {missedWords(step.detail.missed)}
-                    </li>
-                  );
-                }
-                if (step.detail?.name === "needs_help") {
-                  return (
-                    <li key={index} className={`step-${step.outcome}`}>
-                      <b>{words}</b> {step.reason}
-                      <details>
-                        <summary>Which releases</summary>
-                        <ul>
-                          {step.detail.release_names.map((name, at) => (
-                            <li key={at}>
-                              <code className="release">{name}</code>
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    </li>
-                  );
-                }
-                if (SAYS_ITSELF.has(step.step)) {
-                  return (
-                    <li key={index} className={`step-${step.outcome}`}>
-                      {step.reason}
-                    </li>
-                  );
-                }
-                if (step.step === "refuse") {
-                  return (
-                    <li key={index} className={`step-${step.outcome}`}>
-                      <b>{words}</b> on <code>{step.release_name}</code>: {step.reason}
-                    </li>
-                  );
-                }
-                return (
-                  <li key={index} className={`step-${step.outcome}`}>
-                    <b>{words}</b> {step.reason}
-                  </li>
-                );
-              })}
-            </ol>
-          </dd>
-        </>
-      )}
-    </dl>
+      {rest.length > 0 && <Steps steps={rest} />}
+    </>
   );
 }
 
-/** "18.0 GB, 9.0 GB/h. ", with "(running time assumed)" when the metadata gave none. */
-function pickedSize(judged: Judged): string {
-  const size = judged.size == null ? null : sizeLabel(judged.size * Math.max(judged.parts, 1));
-  const words = [size, judged.per_hour].filter(Boolean).join(", ");
-  if (!words) return "";
-  return `${words}${judged.per_hour && judged.running_assumed ? " (running time assumed)" : ""}. `;
+/** "only acceptable", or "closer to target, of 4". */
+function wonWords(chosen: Chosen): string {
+  if (chosen.decided_by === "only") return "only acceptable";
+  const largest = chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size");
+  return `${largest ? "largest" : DECIDED_BY_WORDS[chosen.decided_by]}, of ${chosen.acceptable}`;
 }
 
-/** A Level that takes the largest has no target to be closer to. */
-function wonOn(chosen: Chosen): string {
-  if (chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size")) return "being the largest";
-  return DECIDED_BY_WORDS[chosen.decided_by as Exclude<Chosen["decided_by"], "only">];
+/** The whole Release: the size per Part times the Parts it holds. */
+const sizeWords = (judged: Judged) =>
+  judged.size == null ? "–" : sizeLabel(judged.size * Math.max(judged.parts, 1));
+
+/** Marked when the metadata gave no running time and one was assumed. */
+const perHourWords = (judged: Judged) =>
+  judged.per_hour == null ? "–" : `${judged.per_hour.replace(/ GB\/h$/, "")}${judged.running_assumed ? " (assumed)" : ""}`;
+
+/** "1 · 2160p, on target", or "none" for a Release meeting no Level. */
+function levelWords(judged: Judged): string {
+  if (judged.level == null) return "none";
+  const resolution = judged.level_name?.replace(/^level \d+, /, "");
+  return `${judged.level}${resolution ? ` · ${resolution}` : ""}${judged.on_target ? ", on target" : ""}`;
+}
+
+function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; distinct: number }) {
+  const { steps, offered, picked, distinct } = props;
+  const searched = steps.flatMap((step) => (step.detail?.name === "searched" ? [{ step, detail: step.detail }] : []));
+  if (searched.length === 0 && offered.length === 0) return null;
+  const ok = searched.filter(({ step }) => step.outcome === "ok");
+  // Before Decide judged them, the sightings are all there is to count.
+  const total = distinct || ok.reduce((sum, { detail }) => sum + detail.releases, 0);
+  const feed = ok.some(({ detail }) => detail.feed);
+  const failed = searched.filter(({ step }) => step.outcome !== "ok");
+  const table = (
+    <div className="table-scroll">
+      <table className="data">
+        <thead>
+          <tr>
+            <th>Release</th>
+            <th>Size</th>
+            <th>GB/h</th>
+            <th>Level</th>
+            <th>Seeders</th>
+            <th>Indexer</th>
+          </tr>
+        </thead>
+        <tbody>
+          {offered.map((o) => (
+            <tr key={o.name} className={o === picked ? "picked" : o.step.outcome !== "accepted" ? "off" : undefined}>
+              <td>
+                <code className="release">{o.name}</code>
+              </td>
+              <td className="num">{sizeWords(o.judged)}</td>
+              <td className="num">{perHourWords(o.judged)}</td>
+              <td>{levelWords(o.judged)}</td>
+              <td className="num">{o.judged.seeders ?? "–"}</td>
+              <td>{o.indexers.join(", ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+  return (
+    <>
+      <h4>
+        Seen <span className="muted">{total}{feed && " · feed"}</span>
+      </h4>
+      {failed.map(({ step, detail }) => (
+        <p key={detail.indexer_ids.join()} className="trouble">
+          Search failed on {listWords(detail.indexer_ids)}: {step.reason}
+        </p>
+      ))}
+      {offered.length > SEEN_OPEN ? (
+        <details>
+          <summary>{offered.length} releases</summary>
+          {table}
+        </details>
+      ) : (
+        offered.length > 0 && table
+      )}
+    </>
+  );
+}
+
+function Steps({ steps }: { steps: StepResult[] }) {
+  return (
+    <>
+      <h4>Steps</h4>
+      <div className="table-scroll">
+        <table className="data story-steps">
+          <tbody>
+            {steps.map((step, index) => {
+              const words = stepWords(step.step, step.stage);
+              if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
+              return (
+                <tr key={index} className={`step-${step.outcome}`}>
+                  <td className="step-word">{step.detail?.name === "missed" ? "Took nothing" : SAYS_ITSELF.has(step.step) ? "" : words}</td>
+                  <td>
+                    <Outcome step={step} />
+                  </td>
+                  <td className="muted when">{timeLabel(step.happened_at)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Outcome({ step }: { step: StepResult }) {
+  if (step.detail?.name === "missed") return <>{missedWords(step.detail.missed)}</>;
+  if (step.detail?.name === "needs_help") {
+    return (
+      <>
+        {step.reason}
+        <details>
+          <summary>{step.detail.release_names.length} releases</summary>
+          <ul>
+            {step.detail.release_names.map((name, at) => (
+              <li key={at}>
+                <code className="release">{name}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </>
+    );
+  }
+  if (step.step === "refuse") {
+    return (
+      <>
+        <code className="release">{step.release_name}</code> {step.reason}
+      </>
+    );
+  }
+  return <>{step.reason}</>;
 }
 
 /** A Step that refused the Release says why; the give-up after it says it once. */
 const saidAgain = (step: StepResult, later: StepResult[]) =>
   step.outcome === "rejected" && later.some((next) => next.step === "refuse" && next.reason === step.reason);
-
-/**
- * "8 releases from alpha (6) and beta (4)", or what a Feed offered; and who could not be asked.
- * A Release two Indexers offered counts once: `distinct` is from Decide, the sightings per Indexer.
- */
-function Looked({ steps, distinct }: { steps: StepResult[]; distinct: number }) {
-  const searched = steps.flatMap((step) =>
-    step.detail?.name === "searched" ? [{ step, detail: step.detail }] : [],
-  );
-  if (searched.length === 0) return null;
-  const ok = searched.filter(({ step }) => step.outcome === "ok");
-  const sightings = ok.reduce((sum, { detail }) => sum + detail.releases, 0);
-  // Before Decide judged them, the sightings are all there is to count.
-  const total = distinct || sightings;
-  const feed = ok.some(({ detail }) => detail.feed);
-  const from = ok.flatMap(({ detail }) =>
-    detail.indexer_ids.map((id) => (ok.length > 1 && detail.releases !== total ? `${id} (${detail.releases})` : id)),
-  );
-  return (
-    <>
-      <dt>Looked at</dt>
-      <dd>
-        {ok.length > 0 &&
-          (feed
-            ? `${releasesWords(total)} the feed of ${listWords(from)} offered`
-            : `${releasesWords(total)} from ${listWords(from)}`)}
-        {searched
-          .filter(({ step }) => step.outcome !== "ok")
-          .map(({ step, detail }) => (
-            <p key={detail.indexer_ids.join()} className="trouble">
-              Could not search {listWords(detail.indexer_ids)}: {step.reason}
-            </p>
-          ))}
-      </dd>
-    </>
-  );
-}
 
 function gather(steps: StepResult[]): Offered[] {
   const offered: Offered[] = [];
@@ -253,56 +305,13 @@ function gather(steps: StepResult[]): Offered[] {
 
 const same = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();
 
-/** A group per reason, opened to list its Releases. Turned down ones group by the Rule. */
-function RuledOutGroups({ offered }: { offered: Offered[] }) {
-  const groups = new Map<string, Offered[]>();
-  for (const o of offered) {
-    const key = groupWords(o.judged.ruled_out, o);
-    groups.set(key, [...(groups.get(key) ?? []), o]);
-  }
-  return (
-    <ul className="ruled-out">
-      {[...groups].map(([words, members]) => (
-        <li key={words}>
-          <details>
-            <summary>
-              {releasesWords(members.length)}: {words}
-            </summary>
-            <Releases offered={members} why />
-          </details>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function groupWords(ruledOut: RuledOut | null, offered: Offered): string {
+/** Why a Release was ruled out: its Rules' words when Rules turned it down; a failed Rule keeps its error. */
+function whyWords(offered: Offered): string {
+  const ruledOut: RuledOut | null = offered.judged.ruled_out;
+  if (ruledOut === "rule_failed" && offered.step.reason) return `${RULED_OUT_WORDS.rule_failed}: ${offered.step.reason}`;
   if (ruledOut !== "rules") return ruledOut ? RULED_OUT_WORDS[ruledOut] : "turned down";
-  const rules = offered.judged.rules.filter((rule) => rule.verdict === "reject").map((rule) => RULE_WORDS[rule.rule] ?? rule.rule);
+  const rules = offered.judged.rules
+    .filter((rule) => rule.verdict === "reject")
+    .map((rule) => RULE_WORDS[rule.rule] ?? rule.rule);
   return listWords(rules) || RULED_OUT_WORDS.rules;
-}
-
-function Releases({ offered, why }: { offered: Offered[]; why?: boolean }) {
-  return (
-    <ul className="story-releases">
-      {offered.map((o) => (
-        <li key={o.name}>
-          <code className="release">{o.name}</code>
-          <span className="muted">
-            {" "}
-            from {listWords(o.indexers)}
-            {o.judged.level_name && ` · ${o.judged.level_name}${o.judged.on_target ? ", on target" : ""}`}
-            {o.judged.per_hour && ` · ${o.judged.per_hour}`}
-            {why && o.judged.ruled_out !== "rules" && ` · ${o.step.reason}`}
-            {why &&
-              o.judged.ruled_out === "rules" &&
-              ` · ${o.judged.rules
-                .filter((rule) => rule.verdict === "reject")
-                .map((rule) => rule.reason)
-                .join("; ")}`}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
 }

@@ -18,7 +18,7 @@ import type {
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_LABEL, UNMATCHABLE_SHORT, hoursLabel, isShow, scanWords } from "../words";
+import { KIND_LABEL, UNMATCHABLE_SHORT, hoursLabel, isShow, scanWords } from "../words";
 
 const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
@@ -132,9 +132,7 @@ function Unrecognised() {
   const { items, total, roots, reasons } = loaded.value;
   if (Object.keys(roots).length === 0) {
     return (
-      <Empty title="Every file was recognised">
-        Files the last scan could not place show here, so you can say what they are.
-      </Empty>
+      <Empty title="All recognised" />
     );
   }
   const rootIds = Object.keys(roots);
@@ -219,21 +217,15 @@ function Picks() {
     <>
       {details > 0 && (
         <p className="muted" role="status">
-          {details === 1
-            ? "1 film or show taken in from disk still waits for its poster and details"
-            : `${details} films and shows taken in from disk still wait for their poster and details`}
-          ; Bowerbird looks them up a few at a time.
+          {details} waiting for details
         </p>
       )}
       {total > 0 && (
         <div className="panel">
           <div className="panel-head">
-            <h2>Which one is it?</h2>
-            <span className="muted">{total} to pick</span>
+            <h2>To pick</h2>
+            <span className="muted">{total}</span>
           </div>
-          <p className="muted">
-            Each name fits more than one film or show. Pick the right one and Bowerbird fills in the rest.
-          </p>
           <ul className="disk-files picks">
             {attempts.map((attempt) => (
               <PickRow key={attempt.title_id} attempt={attempt} />
@@ -258,20 +250,16 @@ function NotFound() {
   return (
     <div className="panel">
       <div className="panel-head">
-        <h2>Details not found</h2>
-        <span className="muted">{total} not found</span>
+        <h2>Not found</h2>
+        <span className="muted">{total}</span>
       </div>
-      <p className="muted">
-        The metadata source has nothing under these names, so they have no poster or details. Search under another name
-        and pick the right one.
-      </p>
       <ul className="disk-files picks">
         {attempts.map((attempt) => (
           <PickRow key={attempt.title_id} attempt={attempt} />
         ))}
       </ul>
       {total > attempts.length && (
-        <p className="muted">And {total - attempts.length} more, shown once these are settled.</p>
+        <p className="muted">{total - attempts.length} more</p>
       )}
     </div>
   );
@@ -292,7 +280,7 @@ function PickRow({ attempt }: { attempt: MatchAttempt }) {
           <span>
             {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
             <span className="cell-note">
-              {attempt.file && `${attempt.file.root_id} · `}Read from the name: {read}, {KIND_LABEL[attempt.kind]}
+              {attempt.file && `${attempt.file.root_id} · `}read as {read} · {KIND_LABEL[attempt.kind]}
             </span>
           </span>
         }
@@ -314,7 +302,6 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
     setPicked(title);
     pick.run(() => call("title_refresh", { title_id: attempt.title_id, tmdb_id: title.ids.tmdb_id }));
   };
-  const read = `${attempt.name}${attempt.year != null ? ` (${attempt.year})` : ""}`;
   const filling = pick.pending || (picked !== undefined && !pick.error);
   const some = attempt.candidates.length > 0;
   return (
@@ -338,14 +325,14 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
         <TitleSearch
           kinds={[attempt.kind]}
           first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
-          prompt={`Pick what ${read} is:`}
+          prompt="Pick one"
           onPick={choose}
           onBack={() => setSearching(false)}
         />
       ) : (
         some && (
           <>
-            {attempt.not_found && <p className="muted">Close, but none has this name and year:</p>}
+            {attempt.not_found && <p className="muted">Close matches</p>}
             <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} />
           </>
         )
@@ -400,12 +387,12 @@ function Scans() {
           {scan.pending ? "Scanning…" : "Scan everything"}
         </button>
       </div>
-      <p className="muted">
-        A scan takes in new films and episodes, notices files gone from disk, and never moves or renames anything.{" "}
-        {roots.value.scan_interval_hours > 0
-          ? `Bowerbird scans every ${hoursLabel(roots.value.scan_interval_hours)} by itself.`
-          : "Bowerbird does not scan by itself: scans are switched off in the Library settings."}
-      </p>
+      <dl className="fields">
+        <dt>Schedule</dt>
+        <dd>
+          {roots.value.scan_interval_hours > 0 ? `every ${hoursLabel(roots.value.scan_interval_hours)}` : "off"}
+        </dd>
+      </dl>
       <ul className="disk-roots">
         {ids.map((id) => {
           const root = roots.value.roots[id];
@@ -426,7 +413,6 @@ function Scans() {
                   </span>
                 ) : last ? (
                   <>
-                    {last.adopted + last.gone === 0 && "Nothing new: "}
                     {scanWords(last)}{" "}
                     <span className="muted">
                       · scanned <Ago at={last.at} />
@@ -464,49 +450,38 @@ function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean;
   const what: Record<ScanRefusal["cause"], ReactNode> = {
     too_many_gone: (
       <>
-        {refused.gone} of {refused.recorded} files are missing from disk, more than the {refused.max_gone_percent}%
-        limit, so none was marked gone. Check the disk is mounted. If the files were deleted on purpose, scan anyway.
+        {refused.gone} of {refused.recorded} files missing, limit {refused.max_gone_percent}%
       </>
     ),
-    empty: (
-      <>
-        It is empty, yet {refused.recorded} files are recorded there: is the disk mounted? If it really is empty, scan
-        anyway.
-      </>
-    ),
+    empty: <>Empty, {refused.recorded} files recorded</>,
     missing: (
       <>
-        The folder <code>{root.path}</code> is not there: is the disk mounted?
+        Folder missing: <code>{root.path}</code>
       </>
     ),
     unreadable: (
       <>
-        Bowerbird may not read <code>{root.path}</code>: {refused.reason}
+        Unreadable: <code>{root.path}</code>: {refused.reason}
       </>
     ),
-    overlap: (
-      <>
-        Nothing is scanned or placed here: {refused.reason}. Move the place or the folder apart.
-      </>
-    ),
-    failed: <>Scanning it went wrong: {refused.reason}</>,
+    overlap: <>Overlap: {refused.reason}</>,
+    failed: <>Failed: {refused.reason}</>,
   };
   return (
     <div className="disk-root-refused" role="alert">
       <p>
-        <b>Nothing in it changed.</b> {what[refused.cause]}
+        {what[refused.cause]}
         {root.last_scan && (
           <span className="muted">
             {" "}
-            The last scan that went through was <Ago at={root.last_scan.at} />.
+            · last good scan <Ago at={root.last_scan.at} />
           </span>
         )}
       </p>
       {overridable &&
         (confirming ? (
           <p className="confirm">
-            Mark the {refused.gone} missing files gone? Each film or show that lost its file then asks on Warnings
-            whether to fetch it again; nothing is downloaded by itself.{" "}
+            Mark {refused.gone} files gone? Each raises a File gone Warning.{" "}
             <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
               {busy ? "Scanning…" : "Mark them gone"}
             </button>{" "}
@@ -537,7 +512,7 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
           <code>{file.path}</code>
           <span className="cell-note">
             {showRoot && `${rootId} · `}
-            {UNMATCHABLE_LABEL[file.reason]}
+            {UNMATCHABLE_SHORT[file.reason]}
           </span>
         </span>
         {mode === undefined && (
@@ -555,7 +530,7 @@ function FileRow({ rootId, file, showRoot }: { rootId: string; file: Unmatched; 
       </div>
       {mode === "ignore" && (
         <p className="confirm" role="alert">
-          Never list or take in {file.path.includes("/") ? "this file" : "this"} again? Nothing on disk changes.{" "}
+          Ignore it for good? Nothing on disk changes.{" "}
           <button
             type="button"
             className="danger"
@@ -660,7 +635,7 @@ export function TitleSearch(props: {
       {extra?.(kind)}
       {(searching || busy) && <Loading />}
       {error && <ErrorBox error={error} />}
-      {results && results.length === 0 && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
+      {results && results.length === 0 && <p className="muted">Nothing found</p>}
       {results && results.length > 0 && !busy && (
         <>
           <p className="muted">{prompt}</p>
@@ -709,14 +684,14 @@ function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; o
       <TitleSearch
         kinds={KINDS}
         first={guess(file.path)}
-        prompt={`Pick what ${file.path} is:`}
+        prompt="Pick one"
         onPick={adopt}
         onBack={onBack}
         busy={adopting}
         extra={(kind) =>
           isShow(kind) && (
             <p className="toolbar">
-              <span className="muted">Episode, if the file name does not say:</span>
+              <span className="muted">Episode</span>
               <input
                 className="year"
                 inputMode="numeric"

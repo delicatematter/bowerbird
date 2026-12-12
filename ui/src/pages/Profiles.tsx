@@ -16,13 +16,6 @@ export function Profiles() {
       <div className="page-head">
         <h1>Profiles</h1>
       </div>
-      <p className="muted">
-        A Profile is a list of levels, best first. A release is taken only when it meets a level: its resolution, and
-        a size in its range. Once something better than the file appears, Bowerbird collects releases for a while, then
-        takes the highest level on offer, on target first, then the closest to the target. A file on target is never
-        replaced within its level. Sizes are per hour of running time; the two-hour columns are what that comes to for
-        a film.
-      </p>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" && loaded.value.profiles.map((profile) => <ProfileCard key={profile.id} profile={profile} />)}
@@ -34,23 +27,47 @@ function perHourRange(level: LevelSummary): string {
   return gbRange(level.min_gb_per_hour ?? null, level.max_gb_per_hour ?? null, " GB/h");
 }
 
+/** "2160p 16 GB/h · 1080p 5 GB/h": each Level's resolution and target, best first. */
+function levelsLine(profile: ProfileSummary): string {
+  return profile.levels
+    .map((level) => {
+      const size = level.two_hours.largest
+        ? "largest"
+        : level.target_gb_per_hour != null
+          ? `${level.target_gb_per_hour} GB/h`
+          : perHourRange(level);
+      return `${level.resolution === "any" ? "any resolution" : level.resolution} ${size}`;
+    })
+    .join(" · ");
+}
+
 function ProfileCard({ profile }: { profile: ProfileSummary }) {
   return (
     <section className="panel profile">
       <div className="panel-head">
         <h2>{profile.id}</h2>
-        <span className="muted">{profile.origin === "builtin" ? "Built in" : "Yours, in Config"}</span>
+        <span className="muted">{profile.origin === "builtin" ? "Built in" : "Config"}</span>
       </div>
-      {profile.description && <p>{profile.description}</p>}
+      <p>{levelsLine(profile)}</p>
+      <dl className="fields">
+        <dt>Chooses</dt>
+        <dd>
+          {profile.choose_after_hours > 0
+            ? `${hoursWords(profile.choose_after_hours)} after the first better release`
+            : "at once"}
+        </dd>
+        <dt>On target</dt>
+        <dd>within {profile.tolerance_percent}% of the target</dd>
+      </dl>
       <table className="list levels">
         <thead>
           <tr>
             <th>Level</th>
             <th>Resolution</th>
-            <th>Size</th>
+            <th>GB/h</th>
             <th>Target</th>
             <th>Two-hour film</th>
-            <th>On target</th>
+            <th>On target, two hours</th>
           </tr>
         </thead>
         <tbody>
@@ -61,38 +78,29 @@ function ProfileCard({ profile }: { profile: ProfileSummary }) {
               <td>{perHourRange(level)}</td>
               <td>
                 {level.two_hours.largest
-                  ? "the largest on offer"
+                  ? "largest"
                   : level.target_gb_per_hour == null
                     ? "none"
                     : `${level.target_gb_per_hour} GB/h`}
               </td>
               <td>
                 {level.two_hours.largest
-                  ? "the largest on offer"
+                  ? "largest"
                   : gbRange(level.two_hours.min_gb, level.two_hours.max_gb, " GB")}
                 {level.two_hours.target_gb != null && `, target ${level.two_hours.target_gb} GB`}
               </td>
               <td>
-                {level.two_hours.largest
-                  ? "never: it takes the largest on offer, and nothing replaces a file within it"
-                  : level.two_hours.on_target_min_gb == null
-                    ? "never: nothing replaces a file within it"
-                    : gbRange(level.two_hours.on_target_min_gb, level.two_hours.on_target_max_gb, " GB")}
+                {level.two_hours.largest || level.two_hours.on_target_min_gb == null
+                  ? "any size"
+                  : gbRange(level.two_hours.on_target_min_gb, level.two_hours.on_target_max_gb, " GB")}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="muted">
-        {profile.choose_after_hours > 0
-          ? `Chooses ${hoursWords(profile.choose_after_hours)} after the first better release is published`
-          : "Chooses as soon as something better is found"}
-        ; on target within {profile.tolerance_percent}% of the target.
-      </p>
       {profile.except && (
         <details className="profile-details">
           <summary>Except</summary>
-          <p className="muted">A release this matches is refused, whatever its level:</p>
           <pre>
             <code>{profile.except}</code>
           </pre>
@@ -128,7 +136,8 @@ function Check({ profile }: { profile: string }) {
       <form className="toolbar" onSubmit={check}>
         <input
           type="search"
-          placeholder="Try a release name, e.g. Dune.2021.1080p.BluRay.x264-GROUP"
+          placeholder="Release name"
+          aria-label="Release name to check"
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
@@ -157,15 +166,15 @@ function Check({ profile }: { profile: string }) {
       {result && (
         <div className="check-result">
           <p>
-            Read as <b>{qualityLabel(result.quality)}</b>
-            {result.per_hour && `, ${result.per_hour}`}:{" "}
+            <b>{qualityLabel(result.quality)}</b>
+            {result.per_hour && ` · ${result.per_hour}`} ·{" "}
             {result.level != null ? (
               <>
-                taken, at level <b>{result.level}</b>
-                {result.on_target && ", on target"}.
+                Taken, level <b>{result.level}</b>
+                {result.on_target && ", on target"}
               </>
             ) : (
-              `not taken: ${result.lacked ?? "it meets no level"}.`
+              <span className="trouble">Not taken: {result.lacked ?? "no level"}</span>
             )}
           </p>
           <ul className="evaluated">

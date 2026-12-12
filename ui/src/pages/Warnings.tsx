@@ -33,15 +33,11 @@ export function Warnings() {
         <h1>Warnings</h1>
         {loaded.status === "ready" && <span className="count">{loaded.value.total} to answer</span>}
       </div>
-      <p className="muted">
-        Dismissing one only takes it off the top of the Library; it stays here until answered, and shows again if it is
-        raised again.
-      </p>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
         (loaded.value.items.length === 0 ? (
-          <Empty title="Nothing to answer">Bowerbird asks here when it needs a person to decide.</Empty>
+          <Empty title="Nothing to answer" />
         ) : (
           <ul className="warnings">
             {loaded.value.items.map((warning) => (
@@ -121,8 +117,8 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
       ) : removing ? (
         <p className="confirm" role="alert">
           {title?.kind === "film"
-            ? `Remove ${title.name} from the library? Nothing is downloaded for it again.`
-            : `Leave these episodes of ${title?.name} out? With nothing else of it on disk, the show leaves the library.`}{" "}
+            ? `Remove ${title.name}? Nothing more is downloaded for it.`
+            : `Leave ${episodes || "these episodes"} out? With nothing else on disk, the show goes.`}{" "}
           <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
             {WARNING_ANSWER_LABEL.remove}
           </button>{" "}
@@ -131,13 +127,13 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
           </button>
         </p>
       ) : warning.kind === "scan_refused" ? (
-        <p className="muted">
-          It closes by itself once a scan of the place succeeds: <Link to="/settings/disk">On disk</Link> says what to do.
-        </p>
+        <div className="actions">
+          <Link to="/settings/disk">On disk</Link>
+        </div>
       ) : warning.kind === "metadata_unavailable" ? (
-        <p className="muted">
-          It closes by itself once the source answers again; <Link to="/settings/metadata">Metadata</Link> says which sources are in use.
-        </p>
+        <div className="actions">
+          <Link to="/settings/metadata">Metadata</Link>
+        </div>
       ) : (
         <div className="actions">
           {warning.answers.map((choice) => (
@@ -152,9 +148,6 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
               {((choice === "want" && needsProfile) || choice === "remove") && "…"}
             </button>
           ))}
-          {warning.answers.includes("cancel") && (
-            <span className="muted">Stopping cancels the Want; what is already in the library stays.</span>
-          )}
         </div>
       )}
       {action.error && <ErrorBox error={action.error} />}
@@ -171,7 +164,7 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
   const chosen = picked ?? profiles.find((p) => p.id === defaultProfileId)?.id ?? profiles[0]?.id;
   return (
     <div className="profile-pick">
-      <p>It came from disk, so it has no Profile yet. Which quality should Bowerbird look for?</p>
+      <p>Profile</p>
       <div className="choices" role="radiogroup" aria-label="Profile">
         {profiles.map((p) => (
           <label key={p.id} className={p.id === chosen ? "choice on" : "choice"}>
@@ -208,8 +201,8 @@ export function WarningPage({ warningId }: { warningId: string }) {
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" &&
         (loaded.error.kind === "not_found" ? (
-          <Empty title="Nothing to answer here">
-            It was answered, or settled by itself. <Link to="/settings/warnings">Every open Warning</Link>
+          <Empty title="Warning closed">
+            <Link to="/settings/warnings">Open Warnings</Link>
           </Empty>
         ) : (
           <ErrorBox error={loaded.error} />
@@ -257,16 +250,17 @@ export function WarningLines() {
       {lines.map((warning) => (
         <li key={warning.id} className="warning-line">
           <Link to={`/settings/warnings/${warning.id}`}>
-            <b>{WARNING_KIND_LABEL[warning.kind]}</b> {warning.message}
+            <b>{WARNING_KIND_LABEL[warning.kind]}</b> {aboutWords(warning)}
           </Link>
           <span className="muted">
             <Ago at={warning.raised_at} />
           </span>
+          <LineAnswers warning={warning} />
           <button
             type="button"
             className="link dismiss"
-            aria-label={`Dismiss: ${warning.message}`}
-            title="Hide it here; it stays open under Settings"
+            aria-label={`Dismiss ${WARNING_KIND_LABEL[warning.kind]} ${aboutWords(warning)}`}
+            title="Dismiss"
             onClick={() => dismiss(warning)}
           >
             ×
@@ -284,5 +278,61 @@ export function WarningLines() {
         </li>
       )}
     </ul>
+  );
+}
+
+/** "Heat (1995)", "Severance (2022) S01E02", or the Root a refused scan is about. */
+function aboutWords(warning: Warning): string {
+  const { title } = warning;
+  if (!title) return warning.root_id ?? "";
+  const episodes = episodesLabel(partNumbers(warning.parts));
+  return [`${title.name}${title.year != null ? ` (${title.year})` : ""}`, episodes].filter(Boolean).join(" ");
+}
+
+/**
+ * A line's answers as buttons. One that asks first (a Profile to want it with, or a confirmation
+ * to remove) opens the Warning's page, where it is answered as in the list.
+ */
+function LineAnswers({ warning }: { warning: Warning }) {
+  const action = useAction();
+  const asksFirst = (choice: WarningAnswer) =>
+    choice === "remove" || (choice === "want" && warning.title?.profile_id == null);
+  if (warning.kind === "scan_refused") {
+    return (
+      <Link to="/settings/disk" className="line-action">
+        On disk
+      </Link>
+    );
+  }
+  if (warning.kind === "metadata_unavailable") {
+    return (
+      <Link to="/settings/metadata" className="line-action">
+        Metadata
+      </Link>
+    );
+  }
+  return (
+    <span className="line-answers">
+      {warning.answers.map((choice) =>
+        asksFirst(choice) ? (
+          <Link key={choice} to={`/settings/warnings/${warning.id}`} className="line-action">
+            {warningAnswerLabel(warning.kind, choice)}…
+          </Link>
+        ) : (
+          <button
+            key={choice}
+            type="button"
+            className="link line-action"
+            disabled={action.pending}
+            onClick={() =>
+              action.run(() => call("warning_answer", { warning_id: warning.id, answer: choice }))
+            }
+          >
+            {warningAnswerLabel(warning.kind, choice)}
+          </button>
+        ),
+      )}
+      {action.error && <span className="trouble">{action.error.message}</span>}
+    </span>
   );
 }

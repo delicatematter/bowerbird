@@ -1,0 +1,87 @@
+[
+  {
+    "file": "src/attribution.tsx",
+    "text": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+    "reason": "TMDB API terms require this notice (#330)."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "No Profile: it was found on disk, so it is not upgraded until it has one. Choose one here, or give the Library a Profile for what it finds on disk ( x in Config) and the next scan gives it that one.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/TitlePage.tsx",
+    "text": "Changing it may start upgrades: a release at a higher level, or on target where the file is not, replaces the file once it is in place.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "It got everything it asked for, or was cancelled. The x has what arrived.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "better than what is held so far; the best is x , at level x x . Bowerbird chooses at x .",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "It stays with the show or film once everything is in, and decides its upgrades.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "Shadow mode is on, but this one is grabbed, downloaded, unpacked, checked and placed for real. Once everything is in, its upgrades are shadowed again.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "Shadow mode is on: Bowerbird decides what it would take and grabs nothing.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "No release was given up on; a later step failed. Activity has the details.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "Forget these releases and search again? Any of them may be chosen again.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/pages/WantPage.tsx",
+    "text": "Episodes with releases left to try keep the given-up ones skipped; the rest forget theirs, and any of those may be chosen again.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/scope.tsx",
+    "text": "The episodes are known once the show is matched. Until then it takes every episode; you can narrow it from the show's page.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/search.tsx",
+    "text": "matching it failed ( x ); it waits as not matched yet and Bowerbird tries again",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/search.tsx",
+    "text": "The metadata source calls this x : its episodes are known by the day they air, so it may be better wanted as a x .",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/search.tsx",
+    "text": "You can still want it by name: it waits as not matched yet until the source finds it.",
+    "reason": "#368 rewrites this text."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "No title in the name, nor inside the file or an .nfo beside it",
+    "reason": "Lane A (#368) owns words.ts; unused or rewritten there. Remove when #368 lands."
+  },
+  {
+    "file": "src/words.ts",
+    "text": "No year in the name, nor inside the file or an .nfo; remakes share names",
+    "reason": "Lane A (#368) owns words.ts; unused or rewritten there. Remove when #368 lands."
+  }
+]

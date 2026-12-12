@@ -266,7 +266,7 @@ async function main() {
       "the Want page drawn",
       `!document.querySelector('.loading') && document.querySelector('.choices') && [...document.querySelectorAll('h2')].map((h) => h.textContent)`,
     );
-    check(alone.includes("Quality"), `a Want's page stands alone while nothing is held: ${alone.join(", ")}`);
+    check(alone.includes("Profile"), `a Want's page stands alone while nothing is held: ${alone.join(", ")}`);
     check(!(await one.evaluate(`!!document.querySelector('main a[href^="/titles/"]')`)), "nothing held, so no link to the Library");
     await one.shot("want-nothing-held.png");
     await one.evaluate(`document.querySelector('.site-header nav a[href="/"]').click()`);
@@ -325,7 +325,7 @@ async function main() {
     );
     check(narrowed[0] === "The Godfather", `films tagged drama: ${narrowed}`);
     const count = await one.evaluate("document.querySelector('.page-head .count').textContent");
-    check(count === "1 matching in the library", `the count says what matches: ${count}`);
+    check(count === "1 title", `the count says what it counts: ${count}`);
     await one.shot("library-filtered.png");
     await one.evaluate(`document.querySelector('.grid a[href^="/titles/"]').click()`);
     await one.until("The Godfather's page", "location.pathname.startsWith('/titles/')");

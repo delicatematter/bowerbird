@@ -294,12 +294,11 @@ export function scanWords(scan: { adopted: number; known: number; unmatched: num
   return words.join(", ");
 }
 
-/** What placing a file in a place on disk does, by the first method that works there. */
 export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
-  block_share: "is instant and takes no extra space: the file shares the download's blocks",
-  reflink: "is instant and takes no extra space: the file shares the download's blocks",
-  hardlink: "is instant and takes no extra space: the file is a second name for the download",
-  copy: "makes a full copy: it takes as long as copying the file and as much space again",
+  block_share: "block share, no extra space",
+  reflink: "reflink, no extra space",
+  hardlink: "hard link, no extra space",
+  copy: "copy, full size",
 };
 
 /** Config kinds as a person calls them. */
@@ -332,8 +331,8 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
 };
 
 export const UNCHECKED_LABEL: Record<Unchecked, string> = {
-  disc: "A disc image, which Bowerbird cannot read",
-  container: "A format Bowerbird cannot read",
+  disc: "Disc image",
+  container: "Unreadable format",
 };
 
 /**
@@ -451,10 +450,10 @@ export function jobTone(state: JobState): string {
 
 export const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",
-  decide: "Choosing a release",
+  decide: "Choosing",
   fetch: "Downloading",
   process: "Processing",
-  place: "Putting it in the library",
+  place: "Placing",
   announce: "Announcing",
 };
 
@@ -543,20 +542,17 @@ export const RULE_WORDS: Record<string, string> = {
   reject_hardcoded_subs: "hardcoded subtitles",
 };
 
-/**
- * What set the chosen Release above the next best acceptable one, read after "won on": only the
- * rung that decided, so a pick by level says nothing about seeders.
- */
+/** What set the picked Release above the next best. */
 export const DECIDED_BY_WORDS: Record<Exclude<DecidedBy, "only">, string> = {
-  parts: "holding more of the wanted episodes",
-  level: "its level",
-  on_target: "being on target",
-  distance: "being closer to the target",
-  size: "being the larger, as close to the target",
-  revision: "being a PROPER or REPACK",
-  seeders: "seeders",
-  indexer: "its indexer's priority",
-  tie: "release id alone: nothing else set them apart",
+  parts: "more episodes",
+  level: "higher level",
+  on_target: "on target",
+  distance: "closer to target",
+  size: "larger",
+  revision: "PROPER or REPACK",
+  seeders: "more seeders",
+  indexer: "indexer priority",
+  tie: "tie, by release id",
 };
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma". */

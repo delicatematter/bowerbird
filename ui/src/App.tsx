@@ -87,7 +87,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
       </header>
       {down && (
         <p className="live-down" role="status">
-          Lost touch with Bowerbird; reconnecting. Pages still refresh every so often.
+          Reconnecting…
         </p>
       )}
       <main>
