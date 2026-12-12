@@ -7,6 +7,7 @@ import {
   RULED_OUT_WORDS,
   listWords,
   releasesWords,
+  seedersWords,
   stepWords,
 } from "./words";
 
@@ -81,7 +82,8 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
             <p>
               In Tier {chosen.tier} of {chosen.tiers} of its Profile, “{chosen.tier_name}”
               {picked.judged.revision > 1 && `, a PROPER or REPACK`}
-              {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}.{" "}
+              {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}
+              {`, ${seedersWords(picked.judged.seeders)}`}.{" "}
               {chosen.acceptable > 1 && `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable. `}
               {DECIDED_BY_WORDS[chosen.decided_by]}
             </p>

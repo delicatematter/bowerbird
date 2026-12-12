@@ -267,6 +267,7 @@ impl Engine {
         let title = target.title.clone();
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
+        let priorities = decide::priorities(self.inner.plugins.indexers.as_ref());
         // Tier expressions are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
             let wanted = Wanted {
@@ -279,7 +280,14 @@ impl Engine {
                 would_take: &would_take,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases)
+            decide::decide(
+                parser,
+                &profile,
+                &RuleChain::new(),
+                &wanted,
+                &priorities,
+                releases,
+            )
         })
         .await;
         let (judged, best) = match decided {

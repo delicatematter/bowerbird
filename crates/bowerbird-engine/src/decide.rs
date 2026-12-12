@@ -4,12 +4,13 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::PartId;
+use bowerbird_core::id::{IndexerId, PartId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Quality, Release, Title};
-use bowerbird_rules::{ChainDecision, CompiledProfile, RuleChain};
+use bowerbird_rules::{ChainDecision, CompiledProfile, DecidedBy, Rank, RuleChain};
 
-use crate::job::{DecidedBy, RuledOut, StepOutcome};
+use crate::job::{RuledOut, StepOutcome};
+use crate::plugins::Indexers;
 use crate::refusal::Refused;
 
 /// One Release after the rule chain.
@@ -34,11 +35,16 @@ pub(crate) struct Judged {
 }
 
 impl Judged {
-    /// Decide's order, highest best: Parts held, so a pack beats the singles it covers,
-    /// then Tier, then revision.
-    fn rank(&self) -> (usize, std::cmp::Reverse<usize>, u8) {
-        let tier = std::cmp::Reverse(self.tier.unwrap_or(usize::MAX));
-        (self.held.len(), tier, self.revision)
+    fn rank(&self, priorities: &IndexerPriorities) -> Rank {
+        Rank {
+            parts: self.held.len(),
+            tier: self.tier,
+            revision: self.revision,
+            seeders: self.release.seeders,
+            indexer_priority: priorities.get(&self.release.indexer_id).copied(),
+            size: self.quality.size,
+            release_id: self.release.id.clone(),
+        }
     }
 
     fn same_release(&self, other: &Judged) -> bool {
@@ -63,35 +69,52 @@ pub(crate) struct Wanted<'a> {
     pub would_take: &'a HashMap<PartId, Quality>,
 }
 
-/// Judges every Release and returns the index of the winner among the accepted: the best
-/// by `Judged::rank`, then the first found.
+/// Each Indexer's `priority`, where it set one.
+pub(crate) type IndexerPriorities = HashMap<IndexerId, u32>;
+
+/// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
+/// pick and a search's agree.
+pub(crate) fn priorities(indexers: &dyn Indexers) -> IndexerPriorities {
+    let mut priorities = IndexerPriorities::new();
+    for (id, indexer) in indexers.indexers() {
+        if let Some(priority) = indexer.priority() {
+            priorities.insert(id, priority);
+        }
+    }
+    priorities
+}
+
+/// Judges every Release and returns the index of the best accepted by `Rank`, which does
+/// not depend on the order the Releases came in.
 pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &CompiledProfile,
     chain: &RuleChain,
     wanted: &Wanted<'_>,
+    priorities: &IndexerPriorities,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<usize>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
         judged.push(judge(parser, profile, chain, wanted, release));
     }
-    let mut best: Option<usize> = None;
-    for (index, candidate) in judged.iter().enumerate() {
-        if candidate.outcome != StepOutcome::Accepted {
-            continue;
-        }
-        if best.is_none_or(|best| candidate.rank() > judged[best].rank()) {
-            best = Some(index);
-        }
-    }
+    let best = judged
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
+        .max_by_key(|(_, candidate)| candidate.rank(priorities))
+        .map(|(index, _)| index);
     (judged, best)
 }
 
-/// The first ranking on which `judged[best]` beat the next best accepted Release, and how
+/// The first rung on which `judged[best]` beat the next best accepted Release, and how
 /// many distinct Releases were accepted. The same name from another Indexer is the same
 /// Release, not a rival.
-pub(crate) fn decided_by(judged: &[Judged], best: usize) -> (DecidedBy, usize) {
+pub(crate) fn decided_by(
+    judged: &[Judged],
+    best: usize,
+    priorities: &IndexerPriorities,
+) -> (DecidedBy, usize) {
     let chosen = &judged[best];
     let mut rivals: Vec<&Judged> = Vec::new();
     for candidate in judged {
@@ -102,20 +125,10 @@ pub(crate) fn decided_by(judged: &[Judged], best: usize) -> (DecidedBy, usize) {
             rivals.push(candidate);
         }
     }
-    let Some(next) = rivals.iter().map(|rival| rival.rank()).max() else {
+    let Some(next) = rivals.iter().map(|rival| rival.rank(priorities)).max() else {
         return (DecidedBy::Only, 1);
     };
-    let ours = chosen.rank();
-    let by = if ours.0 != next.0 {
-        DecidedBy::Parts
-    } else if ours.1 != next.1 {
-        DecidedBy::Tier
-    } else if ours.2 != next.2 {
-        DecidedBy::Revision
-    } else {
-        DecidedBy::FirstFound
-    };
-    (by, rivals.len() + 1)
+    (chosen.rank(priorities).decided_by(&next), rivals.len() + 1)
 }
 
 fn judge(
@@ -461,7 +474,40 @@ mod tests {
             refused,
             would_take: &HashMap::new(),
         };
-        decide(&FilmParser, profile, &RuleChain::new(), &wanted, releases)
+        decide(
+            &FilmParser,
+            profile,
+            &RuleChain::new(),
+            &wanted,
+            &IndexerPriorities::new(),
+            releases,
+        )
+    }
+
+    /// Releases for the film on `BY_RESOLUTION`, nothing on disk.
+    fn run_ranked(
+        priorities: &IndexerPriorities,
+        releases: Vec<Release>,
+    ) -> (Vec<Judged>, Option<usize>) {
+        let film = part(1, None, None, PartState::Searching);
+        let wanted = Wanted {
+            title: &title(),
+            job_parts: std::slice::from_ref(&film.id),
+            parts: std::slice::from_ref(&film),
+            on_disk: &HashMap::new(),
+            sharing: &HashMap::new(),
+            refused: &HashMap::new(),
+            would_take: &HashMap::new(),
+        };
+        let profile = profile(BY_RESOLUTION);
+        decide(
+            &FilmParser,
+            &profile,
+            &RuleChain::new(),
+            &wanted,
+            priorities,
+            releases,
+        )
     }
 
     /// Season 4 of a show, both episodes the Job's; the best Release by `tiers` among `names`.
@@ -503,6 +549,7 @@ mod tests {
             &profile(tiers),
             &RuleChain::new(),
             &wanted,
+            &IndexerPriorities::new(),
             releases,
         )
     }
@@ -685,7 +732,7 @@ mod tests {
     }
 
     #[test]
-    fn the_highest_tier_wins_then_the_revision_then_the_first_found() {
+    fn the_highest_tier_wins_then_the_revision() {
         let (judged, best) = run(
             BY_RESOLUTION,
             &[
@@ -697,9 +744,11 @@ mod tests {
                 "Dune.2021.REPACK.720p.WEB-DL-F",
             ],
         );
-        assert_eq!(best, Some(1), "{judged:?}");
+        let best = best.unwrap();
+        assert!([1, 2].contains(&best), "{judged:?}");
         assert_eq!(judged[1].reason, "1080p");
-        assert_eq!(decided_by(&judged, 1), (DecidedBy::FirstFound, 4));
+        let by = decided_by(&judged, best, &IndexerPriorities::new());
+        assert_eq!(by, (DecidedBy::Tie, 4), "nothing else sets B and C apart");
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert!(
             judged[3]
@@ -724,14 +773,23 @@ mod tests {
             &["Dune.2021.720p.WEB-DL-A", "Dune.2021.REPACK.720p.WEB-DL-B"],
         );
         assert_eq!(best, Some(1), "{judged:?}");
-        assert_eq!(decided_by(&judged, 1), (DecidedBy::Revision, 2));
+        assert_eq!(
+            decided_by(&judged, 1, &IndexerPriorities::new()),
+            (DecidedBy::Revision, 2)
+        );
         let (judged, best) = run(
             BY_RESOLUTION,
             &["Dune.2021.720p.WEB-DL-A", "Dune.2021.1080p.WEB-DL-B"],
         );
-        assert_eq!(decided_by(&judged, best.unwrap()), (DecidedBy::Tier, 2));
+        assert_eq!(
+            decided_by(&judged, best.unwrap(), &IndexerPriorities::new()),
+            (DecidedBy::Tier, 2)
+        );
         let (judged, best) = run(BY_RESOLUTION, &["Dune.2021.720p.WEB-DL-A"]);
-        assert_eq!(decided_by(&judged, best.unwrap()), (DecidedBy::Only, 1));
+        assert_eq!(
+            decided_by(&judged, best.unwrap(), &IndexerPriorities::new()),
+            (DecidedBy::Only, 1)
+        );
     }
 
     #[test]
@@ -750,7 +808,7 @@ mod tests {
             HashMap::from([(part_id(1), refused.collect())])
         };
         let (_, best) = run_refused(BY_RESOLUTION, &names, &HashMap::new());
-        assert_eq!(best, Some(1));
+        assert!(matches!(best, Some(1 | 2)), "the two 1080p tie");
         let (judged, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..2]));
         assert_eq!(best, Some(2), "{judged:?}");
         assert_eq!(
@@ -833,5 +891,139 @@ mod tests {
             "{}",
             judged[0].reason
         );
+    }
+
+    fn offered(indexer: &str, name: &str, seeders: Option<u32>, gb: Option<u64>) -> Release {
+        let indexer_id = IndexerId::new(indexer);
+        Release {
+            id: ReleaseId::of(&indexer_id, name),
+            indexer_id,
+            seeders,
+            bytes: gb.map(|gb| gb * 1_000_000_000),
+            ..release(name)
+        }
+    }
+
+    #[test]
+    fn among_equals_seeders_then_the_indexer_then_the_smaller_file_decide() {
+        let priorities = IndexerPriorities::from([(IndexerId::new("first"), 1)]);
+        let a = "Dune.2021.1080p.WEB-DL-A";
+        let b = "Dune.2021.1080p.WEB-DL-B";
+        // Two equal Releases but for the given; the one that wins and why.
+        type Case = (Release, Release, usize, DecidedBy);
+        let cases: Vec<Case> = vec![
+            (
+                offered("x", a, Some(40), Some(10)),
+                offered("x", b, Some(400), Some(10)),
+                1,
+                DecidedBy::Seeders,
+            ),
+            (
+                offered("x", a, None, Some(10)),
+                offered("x", b, Some(1), Some(10)),
+                1,
+                DecidedBy::Seeders,
+            ),
+            (
+                offered("x", a, Some(400), Some(12)),
+                offered("first", b, Some(410), Some(12)),
+                1,
+                DecidedBy::Indexer,
+            ),
+            (
+                offered("first", a, Some(400), Some(12)),
+                offered("x", b, Some(4000), Some(8)),
+                1,
+                DecidedBy::Seeders,
+            ),
+            (
+                offered("x", a, Some(51), Some(12)),
+                offered("x", b, Some(50), Some(8)),
+                1,
+                DecidedBy::Size,
+            ),
+            (
+                offered("x", a, Some(50), Some(8)),
+                offered("x", b, Some(50), None),
+                0,
+                DecidedBy::Size,
+            ),
+            (
+                offered("x", a, Some(500), Some(10)),
+                offered("x", "Dune.2021.REPACK.1080p.WEB-DL-B", Some(5), Some(20)),
+                1,
+                DecidedBy::Revision,
+            ),
+        ];
+        for (first, second, winner, by) in cases {
+            let names = [first.name.clone(), second.name.clone()];
+            let (judged, best) = run_ranked(&priorities, vec![first, second]);
+            assert_eq!(best, Some(winner), "{names:?}: {judged:?}");
+            assert_eq!(
+                decided_by(&judged, winner, &priorities),
+                (by, 2),
+                "{names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_releases_in_any_order_give_the_same_pick() {
+        let releases = vec![
+            offered("x", "Dune.2021.1080p.WEB-DL-A", Some(50), Some(10)),
+            offered("y", "Dune.2021.1080p.WEB-DL-B", Some(60), Some(10)),
+            offered("x", "Dune.2021.1080p.WEB-DL-C", Some(70), Some(10)),
+            offered("y", "Dune.2021.1080p.BluRay-D", None, None),
+            offered("x", "Dune.2021.720p.WEB-DL-E", Some(900), Some(4)),
+        ];
+        let pick = |releases: Vec<Release>| {
+            let (judged, best) = run_ranked(&IndexerPriorities::new(), releases);
+            let best = best.unwrap();
+            let by = decided_by(&judged, best, &IndexerPriorities::new()).0;
+            (judged[best].release.name.clone(), by)
+        };
+        let expected = pick(releases.clone());
+        assert_eq!(
+            expected.1,
+            DecidedBy::Tie,
+            "A, B and C are equal: {expected:?}"
+        );
+        let mut rotated = releases;
+        for _ in 0..4 {
+            rotated.rotate_left(1);
+            assert_eq!(pick(rotated.clone()), expected);
+            rotated.reverse();
+            assert_eq!(pick(rotated.clone()), expected);
+        }
+    }
+
+    /// Invariant 5: only a better Tier replaces a placed file. Seeders, the Indexer, the
+    /// size and a REPACK only choose among Releases.
+    #[test]
+    fn a_release_that_wins_only_below_the_tier_is_no_upgrade() {
+        let profile = profile(BY_RESOLUTION);
+        let on_disk = HashMap::from([(
+            part_id(1),
+            FilmParser
+                .parse("Dune.2021.1080p.WEB-DL-OLD")
+                .quality
+                .with_size(Some(20_000_000_000)),
+        )]);
+        let releases = vec![
+            offered("x", "Dune.2021.REPACK.1080p.WEB-DL-A", Some(5000), Some(2)),
+            offered("y", "Dune.2021.1080p.BluRay-B", Some(5000), Some(2)),
+        ];
+        let (judged, best) = run_film(&profile, &on_disk, &HashMap::new(), releases);
+        assert_eq!(best, None, "{judged:?}");
+        for judged in &judged {
+            assert_eq!(judged.ruled_out, Some(RuledOut::NotUpgrade), "{judged:?}");
+        }
+        let releases = vec![offered("x", "Dune.2021.1080p.WEB-DL-C", Some(1), Some(20))];
+        let on_720p = HashMap::from([(
+            part_id(1),
+            FilmParser.parse("Dune.2021.720p.WEB-DL-OLD").quality,
+        )]);
+        let (_, best) = run_film(&profile, &on_720p, &HashMap::new(), releases);
+        assert_eq!(best, Some(0), "a better Tier is");
     }
 }

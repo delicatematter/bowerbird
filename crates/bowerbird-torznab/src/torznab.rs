@@ -159,6 +159,10 @@ impl IndexerProtocol for Torznab {
         self.indexer.feed_interval_minutes
     }
 
+    fn priority(&self) -> Option<u32> {
+        self.indexer.priority
+    }
+
     fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {
         async move { Ok(self.feed(page).await?) }.boxed()
     }
@@ -509,6 +513,7 @@ mod tests {
                 rate_limit: None,
                 feed: true,
                 feed_interval_minutes: None,
+                priority: None,
             };
             let torznab = Torznab::new(IndexerId::new("x"), indexer, http.clone()).unwrap();
             assert_eq!(torznab.api_url.as_str(), expected, "{url}");
@@ -540,6 +545,7 @@ mod tests {
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
+            priority: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let error = torznab.capabilities().await.unwrap_err();
@@ -588,6 +594,7 @@ mod tests {
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
+            priority: None,
         };
         let torznab = Torznab::new(IndexerId::new("prowlarr"), indexer, http).unwrap();
         let query = query(Kind::Film, "The Matrix", Some(1999), matrix_ids());

@@ -452,8 +452,11 @@ export const DECIDED_BY_WORDS: Record<DecidedBy, string> = {
   parts: "It holds more of the wanted episodes than the others, and that comes first.",
   tier: "No other acceptable release reached as good a Tier.",
   revision: "Others reached the same Tier; this one is a PROPER or REPACK, which comes first.",
-  first_found:
-    "Others reached the same Tier and none was a newer PROPER or REPACK. Among equals Bowerbird takes the first found: by Indexer id, then in the order the Indexer listed them.",
+  seeders:
+    "Others were equal on Tier and PROPER or REPACK; this one has more seeders, counted by tens, hundreds and thousands so a near-equal count decides nothing. A release whose indexer does not say counts above one with none and below one with a few.",
+  indexer: "Others were equal on Tier, PROPER or REPACK and seeders; this one is from the indexer with the lower `priority` number (an indexer without one comes last).",
+  size: "Others were equal on Tier, PROPER or REPACK, seeders and indexer; this one is the smaller file.",
+  tie: "Others were equal on everything Bowerbird weighs: Tier, PROPER or REPACK, seeders, indexer and size. It takes the one with the lowest release id, so the same releases always give the same pick.",
 };
 
 /** "alpha", "alpha and beta", "alpha, beta and gamma". */
@@ -461,6 +464,10 @@ export function listWords(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
+
+/** "40 seeders", or that the indexer did not say. */
+export const seedersWords = (n: number | null) =>
+  n == null ? "seeders not reported by its indexer" : `${n} ${n === 1 ? "seeder" : "seeders"}`;
 
 /** "1 release", "3 releases". */
 export const releasesWords = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;

@@ -3,7 +3,8 @@
 //! `/busy/<seconds>/api` answers its first call 429 with that Retry-After, then as `/api`.
 //! A search with no query is the Feed, which gains a Release every `feed_every`.
 //! `/quiet/api` answers every search with nothing but has the same Feed, so a Want can
-//! only be found through it.
+//! only be found through it. `/few/api` answers as `/api` with a hundredth of the seeders:
+//! a second Indexer offering the same Releases, less well seeded.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -41,17 +42,17 @@ const QUALITIES: &[(&str, f64, u32)] = &[
     ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
 ];
 const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
-/// A misbehaving film's extra Release: PLUME's twin, listed first so it wins the tie.
-const MISBEHAVING_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 220);
+/// A misbehaving film's extra Release: PLUME's twin, with more seeders so Decide takes it.
+const MISBEHAVING_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 2200);
 /// Group, tags, size of an episode in GiB, seeders: anime is named `[Group] Name - 28 (tags)`.
 const ANIME_QUALITIES: &[(&str, &str, f64, u32)] = &[
     ("NESTLE", "1080p WEB-DL x264", 1.4, 300),
     ("PLUME", "1080p BluRay x264", 2.2, 120),
 ];
 /// The same for a show's first alias, without ids, as a tracker that names a show by its
-/// romaji title offers it: only the Title's aliases tie these to it. Listed first, so it
-/// wins a tie with PLUME.
-const ALIAS_QUALITY: (&str, &str, f64, u32) = ("KAZE", "1080p BluRay x264", 2.1, 80);
+/// romaji title offers it: only the Title's aliases tie these to it. The most seeders, so
+/// Decide takes it.
+const ALIAS_QUALITY: (&str, &str, f64, u32) = ("KAZE", "1080p BluRay x264", 2.1, 3000);
 const ANIME_CATEGORY: u32 = 5070;
 
 const CAPS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -116,6 +117,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
     Router::new()
         .route("/api", get(api))
         .route("/quiet/api", get(quiet))
+        .route("/few/api", get(few))
         .fallback(not_found)
         .with_state(stub)
         .merge(busy)
@@ -144,7 +146,7 @@ async fn busy(
         )
             .into_response();
     }
-    answer(&busy.stub, &params, false)
+    answer(&busy.stub, &params, Answer::Full)
 }
 
 struct TorznabStub {
@@ -248,14 +250,30 @@ async fn api(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, false)
+    answer(&stub, &params, Answer::Full)
 }
 
 async fn quiet(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
-    answer(&stub, &params, true)
+    answer(&stub, &params, Answer::Quiet)
+}
+
+async fn few(
+    State(stub): State<Arc<TorznabStub>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    answer(&stub, &params, Answer::FewSeeders)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Full,
+    /// Searches find nothing.
+    Quiet,
+    /// A hundredth of the seeders.
+    FewSeeders,
 }
 
 /// No query, no ids: what an Indexer's Feed is asked.
@@ -268,7 +286,7 @@ fn is_feed(mode: &str, params: &HashMap<String, String>) -> bool {
     mode == "search" && !["q", "imdbid", "tmdbid", "tvdbid"].into_iter().any(asked)
 }
 
-fn answer(stub: &TorznabStub, params: &HashMap<String, String>, quiet: bool) -> Response {
+fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> Response {
     let mode = params.get("t").map_or("search", String::as_str);
     if mode == "caps" {
         return xml(CAPS.to_owned());
@@ -294,11 +312,16 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, quiet: bool) -> 
         let page = stub.feed(stub.clock.now(stub.started), offset, limit);
         return xml(rss(&page.iter().collect::<Vec<_>>()));
     }
-    let releases = if quiet {
+    let mut releases = if how == Answer::Quiet {
         Vec::new()
     } else {
         search(&stub.catalogue, mode, params)
     };
+    if how == Answer::FewSeeders {
+        for release in &mut releases {
+            release.seeders /= 100;
+        }
+    }
     let page: Vec<&StubRelease> = releases.iter().skip(offset).take(limit).collect();
     xml(rss(&page))
 }

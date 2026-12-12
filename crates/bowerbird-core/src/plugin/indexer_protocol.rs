@@ -25,6 +25,11 @@ pub trait IndexerProtocol: Send + Sync {
         None
     }
 
+    /// Its place among Indexers when Releases are otherwise equal: lower first, unset last.
+    fn priority(&self) -> Option<u32> {
+        None
+    }
+
     /// One page of the Feed, newest Release first; page 0 is the newest. An empty page
     /// means there is no more.
     fn feed_page(&self, page: u32) -> BoxFuture<'_, Result<Vec<Release>, OperationError>> {

@@ -12,7 +12,7 @@ use bowerbird_core::{Event, Library, LoggedEvent, PartState, Release, WouldTake,
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
-use bowerbird_rules::RuleDecision;
+use bowerbird_rules::{DecidedBy, RuleDecision};
 use bowerbird_store::{Migrations, StoreError, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
@@ -127,6 +127,10 @@ pub enum StepDetail {
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
         revision: u8,
+        /// Absent when the Indexer did not say.
+        seeders: Option<u32>,
+        /// Bytes per Part it holds; absent when the Indexer did not say.
+        size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,
         /// Every Rule's Decision, rejects included.
@@ -161,22 +165,6 @@ text_enum! {
         NotUpgrade = "not_upgrade",
         /// A Rule failed rather than decide.
         RuleFailed = "rule_failed",
-    }
-}
-
-text_enum! {
-    /// The first of Decide's rankings on which the chosen Release beat the next best.
-    pub enum DecidedBy ("decided by") {
-        /// No other Release was acceptable.
-        Only = "only",
-        /// It holds more Parts: a season pack over single episodes.
-        Parts = "parts",
-        /// A better Tier of the Profile.
-        Tier = "tier",
-        /// A PROPER or REPACK over the first release.
-        Revision = "revision",
-        /// Equal on all of those: the first found, by Indexer id and then the Indexer's order.
-        FirstFound = "first_found",
     }
 }
 

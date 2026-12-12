@@ -108,8 +108,8 @@ export type ConfigChange = {
  */
 export type ConfigItemId = string;
 
-/** The first of Decide's rankings on which the chosen Release beat the next best. */
-export type DecidedBy = "only" | "parts" | "tier" | "revision" | "first_found";
+/** The first rung of the ranking on which the chosen Release beat the next best. */
+export type DecidedBy = "only" | "parts" | "tier" | "revision" | "seeders" | "indexer" | "size" | "tie";
 
 /** Where a Placement puts the file, replacing what is there. */
 export type DestinationPath = string;
@@ -1134,6 +1134,10 @@ export type StepDetail = {
   ruled_out: RuledOut | null;
   /** Every Rule's Decision, rejects included. */
   rules: RuleDecision[];
+  /** Absent when the Indexer did not say. */
+  seeders: number | null;
+  /** Bytes per Part it holds; absent when the Indexer did not say. */
+  size: number | null;
   /** The Profile's Tier it falls in, 1 being best; absent in none. */
   tier: number | null;
   tier_name: string | null;
@@ -1674,7 +1678,10 @@ export type RefusalListOutput = {
 
 export type ReleaseExplainOutput = {
   profile: string;
-  /** Best first: the takeable by Tier then revision (a PROPER or REPACK first), then the rest. */
+  /**
+   * Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
+   * then the rest.
+   */
   releases: ExplainedRelease[];
 };
 

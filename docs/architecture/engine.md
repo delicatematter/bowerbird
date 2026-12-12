@@ -18,11 +18,17 @@
 **Because:** the Activity page groups Releases and says why one won; parsing reasons would tie it to their wording, and the UI types are generated from the schema.
 **Revisit if:** Fetch, Process or Place need grouping too.
 
-### Among equals, the first found
-**Chose:** after Parts held, Tier and Revision, Decide takes the first found: Indexers in id order, each in its own listing order.
-**Over:** a meaningful last tie-break.
-**Because:** nothing else was chosen yet; the Activity page says so rather than inventing a reason. #294 picks one.
-**Revisit if:** that issue lands.
+### Among equals: seeders, the Indexer, the smaller file, the Release id
+**Chose:** after Parts held, Tier and Revision, `bowerbird_rules::Rank` takes more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then fewer bytes per Part, then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
+**Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
+**Because:** a healthy torrent finishes, and near-identical quality is not worth the bytes (invariant 5). Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order and the size still matter. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
+**Revisit if:** people want a size sweet spot per Tier rather than the smaller file.
+
+### An Indexer's order is a `priority` number, not its file name
+**Chose:** an optional `priority` on the Indexer kind, lower first, unset after every set one.
+**Over:** file name order.
+**Because:** the file name is the Indexer's id, which Release ids, Refusals and Feed state key on; reordering by renaming would orphan them. Unset by default keeps every Indexer equal until a person says otherwise.
+**Revisit if:** Config gains an ordered list of Indexers.
 
 ### Shadow mode is fixed when a Job starts
 **Chose:** `job.shadow` copies `engine.shadow` when the Job starts; off for a live Want.

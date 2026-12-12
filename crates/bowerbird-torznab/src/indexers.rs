@@ -125,6 +125,7 @@ mod tests {
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
+            priority: None,
         };
         let id = IndexerId::new("prowlarr");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
@@ -149,6 +150,7 @@ mod tests {
                 rate_limit,
                 feed: true,
                 feed_interval_minutes: None,
+                priority: None,
             };
             Arc::new(BTreeMap::from([(id.clone(), indexer)]))
         };
@@ -183,6 +185,7 @@ mod tests {
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
+            priority: None,
         };
         let id = IndexerId::new("prowlarr");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));

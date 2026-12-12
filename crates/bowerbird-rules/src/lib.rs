@@ -11,6 +11,7 @@ mod operations;
 mod profile_check;
 mod profile_list;
 mod profiles;
+mod rank;
 mod release_explain;
 mod rule_chain;
 
@@ -20,6 +21,7 @@ pub use operations::register;
 pub use profile_check::{ProfileCheck, ProfileCheckInput, ProfileCheckOutput};
 pub use profile_list::{ProfileList, ProfileListOutput, ProfileSummary};
 pub use profiles::{ProfileOrigin, Profiles};
+pub use rank::{DecidedBy, Rank};
 pub use release_explain::{
     ExplainedRelease, ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput,
 };

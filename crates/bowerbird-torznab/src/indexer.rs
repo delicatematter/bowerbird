@@ -36,6 +36,10 @@ pub struct Indexer {
     /// How often to poll the Feed, over `indexers.feed_interval_minutes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed_interval_minutes: Option<f64>,
+    /// Among Releases equal on Parts, Tier, Revision and seeders, one from the Indexer with
+    /// the lower number is taken. Unset ranks after every Indexer that sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u32>,
 }
 
 fn default_feed() -> bool {

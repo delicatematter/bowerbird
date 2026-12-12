@@ -1194,6 +1194,7 @@ impl Engine {
     ) -> Transition {
         let plugins = &self.inner.plugins;
         let query = search_query(title, held, &parts);
+        let priorities = decide::priorities(plugins.indexers.as_ref());
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let indexers = if offered.is_empty() {
@@ -1314,15 +1315,21 @@ impl Engine {
                 refused: &refused,
                 would_take: &would_take,
             };
-            let (judged, best) =
-                decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases);
+            let (judged, best) = decide::decide(
+                parser,
+                &profile,
+                &RuleChain::new(),
+                &wanted,
+                &priorities,
+                releases,
+            );
             let steps: Vec<NewStepResult> = judged
                 .iter()
                 .map(|judged| judged_step(judged, &profile))
                 .collect();
             let chosen = best.map(|best| {
                 let tier = judged[best].tier.unwrap_or_default();
-                let (decided_by, acceptable) = decide::decided_by(&judged, best);
+                let (decided_by, acceptable) = decide::decided_by(&judged, best, &priorities);
                 StepDetail::Chosen {
                     found,
                     acceptable,
@@ -3172,6 +3179,8 @@ fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
         tier_name: judged.tier.map(|tier| profile.tier_name(tier).to_owned()),
         parts: judged.held.len(),
         revision: judged.revision,
+        seeders: judged.release.seeders,
+        size: judged.quality.size,
         ruled_out: judged.ruled_out,
         rules: judged
             .decision

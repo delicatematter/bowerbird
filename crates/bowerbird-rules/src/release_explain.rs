@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::compiled_profile::{CompiledProfile, Upgrade};
 use crate::profiles::Profiles;
+use crate::rank::{DecidedBy, Rank};
 use crate::rule_chain::{ChainDecision, RuleChain};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -51,7 +52,8 @@ pub struct ReleaseInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
     pub profile: ProfileId,
-    /// Best first: the takeable by Tier then revision (a PROPER or REPACK first), then the rest.
+    /// Best first: the takeable as Decide ranks them, less the Indexer rung (no Indexer here),
+    /// then the rest.
     pub releases: Vec<ExplainedRelease>,
 }
 
@@ -75,6 +77,8 @@ pub struct ExplainedRelease {
     pub parsed: ParsedRelease,
     #[serde(skip)]
     tier_index: Option<usize>,
+    #[serde(skip)]
+    ranked: Rank,
 }
 
 pub struct ReleaseExplain {
@@ -168,6 +172,15 @@ fn explain(
             .quality
             .with_size(release.bytes.map(|bytes| bytes / part_count));
         let tier_index = profile.tier(&quality);
+        let ranked = Rank {
+            parts: part_count as usize,
+            tier: tier_index,
+            revision: parsed.revision.version,
+            seeders: release.seeders,
+            indexer_priority: None,
+            size: quality.size,
+            release_id: release.id.clone(),
+        };
         let decision = chain.decide(&Candidate {
             release: &release,
             parsed: &parsed,
@@ -186,6 +199,7 @@ fn explain(
             upgrade,
             parsed,
             tier_index,
+            ranked,
         });
     }
     rank(&mut explained);
@@ -200,16 +214,27 @@ impl ExplainedRelease {
     }
 }
 
-/// Takeable first, then by Tier, then by revision, as Decide ranks; ties keep the order
-/// given.
+/// Takeable first, each part best first.
 fn rank(releases: &mut [ExplainedRelease]) {
-    releases.sort_by_key(|r| {
-        (
-            !r.takeable(),
-            r.tier_index.unwrap_or(usize::MAX),
-            std::cmp::Reverse(r.parsed.revision.version),
-        )
+    releases.sort_by(|a, b| {
+        b.takeable()
+            .cmp(&a.takeable())
+            .then_with(|| b.ranked.cmp(&a.ranked))
     });
+    // Tier and revision are already in `why`.
+    let won_on = match releases {
+        [best, next, ..] if best.takeable() && next.takeable() => {
+            match best.ranked.decided_by(&next.ranked) {
+                DecidedBy::Parts => ", holds more Parts",
+                DecidedBy::Seeders => ", more seeders",
+                DecidedBy::Indexer => ", from the Indexer with the lower priority",
+                DecidedBy::Size => ", the smaller file",
+                DecidedBy::Tie => ", equal on every count: the lower Release id",
+                DecidedBy::Only | DecidedBy::Tier | DecidedBy::Revision => "",
+            }
+        }
+        _ => "",
+    };
     for (index, release) in releases.iter_mut().enumerate() {
         release.rank = index + 1;
         let revision = match release.parsed.revision.version {
@@ -230,7 +255,7 @@ fn rank(releases: &mut [ExplainedRelease]) {
         } else if let Some(refusal) = refusal {
             refusal
         } else if index == 0 {
-            format!("best: {tier}{revision}")
+            format!("best: {tier}{revision}{won_on}")
         } else {
             format!("{tier}{revision}")
         };
@@ -365,13 +390,52 @@ mod tests {
     }
 
     #[test]
-    fn ties_keep_the_order_given() {
+    fn among_equals_more_seeders_then_the_smaller_file_then_the_release_id() {
         let names = [
             "Alien.1979.1080p.BluRay.x264-AAA",
             "Alien.1979.1080p.BluRay.x264-BBB",
         ];
-        let ranked = run("1080p", &names);
-        assert_eq!(ranked[0].name, names[0], "stable sort");
-        assert_eq!(ranked[1].name, names[1], "stable sort");
+        let with = |seeders: [u32; 2], gb: [u64; 2]| {
+            let id = ProfileId::new("1080p");
+            let profile = builtin_profiles().remove(&id).unwrap();
+            let scripts = Arc::new(ScriptHost::new(Default::default()));
+            let compiled = CompiledProfile::new(&id, &profile, &scripts).unwrap();
+            let releases = (0..2)
+                .map(|i| ReleaseInput {
+                    name: names[i].to_owned(),
+                    bytes: Some(gb[i] * GB),
+                    seeders: Some(seeders[i]),
+                    part_count: None,
+                })
+                .collect();
+            let input = ReleaseExplainInput {
+                profile: id,
+                title: "Alien".to_owned(),
+                year: Some(1979),
+                kind: None,
+                releases,
+                on_disk_name: None,
+                on_disk_bytes: None,
+            };
+            explain(&compiled, &input).unwrap()
+        };
+        let ranked = with([40, 400], [10, 12]);
+        assert_eq!(ranked[0].name, names[1], "{ranked:#?}");
+        assert_eq!(ranked[0].why, "best: 1080p Blu-ray, more seeders");
+        let ranked = with([400, 410], [10, 12]);
+        assert_eq!(ranked[0].name, names[0], "400 against 410 decides nothing");
+        assert_eq!(ranked[0].why, "best: 1080p Blu-ray, the smaller file");
+        let first = with([50, 50], [10, 10]);
+        assert!(first[0].why.ends_with("the lower Release id"), "{first:#?}");
+        let reversed = {
+            let mut ranked = with([50, 50], [10, 10]);
+            ranked.reverse();
+            rank(&mut ranked);
+            ranked
+        };
+        assert_eq!(
+            first[0].name, reversed[0].name,
+            "the order given does not matter"
+        );
     }
 }

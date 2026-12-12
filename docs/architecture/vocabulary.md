@@ -39,14 +39,15 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Placement script | `PlacementScript`, `RootChoice` | `placement_script`, `placement_explain` | The Library's Rhai switch over a Title's `tags`, `kind`, `year` and `title` that names the Root its files go to. Nothing named means the default Root; a failure or an unknown Root also means the default, with a warning and Event `placement_defaulted`. A Title with files already in a Root stays there (`RootChoice.already_there`). `placement_explain` says which Root and why (`RootChoice`). |
 | Media file | `MediaFile`, `MediaFileId` | `media_file`, `media_file_id` | A file in a Root that stores a Part. |
 | Piece | `Piece`, `Pieces`, `Joined` | `piece`, `joined` | One file of a film stored in several (`cd1`, `cd2`, `part1`): each is a media file of the one Part, numbered in `piece`; Decide weighs them as one file (`media_file::on_disk`), and an upgrade retires the joined ones. Joined only when certain, and `joined` says why: `disc` (a disc number, no two pieces feature length) or `length` (`part`/`pt`, every piece read under 45 minutes). A piece without it is never deleted: an upgrade drops its row and leaves the file; a scan splits a join it no longer finds certain (`media_file::split`). |
-| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases, and usually has a Feed. Defined in config. |
+| Indexer | `Indexer`, `IndexerId` | `indexer`, `indexer_id` | A source that answers a query with Releases, and usually has a Feed. Defined in config; its optional `priority` (lower first) ranks its Releases among equals. |
 | Release | `Release` | `release` | One offering found by an Indexer; may contain several Parts. |
+| Rank | `Rank` | `decided_by` | How Decide orders acceptable Releases, best first: Parts held, Tier, Revision, seeders by order of magnitude, the Indexer's `priority`, the smaller file, the Release id. Only the Tier makes an upgrade. |
 | Release id | `ReleaseId` | `release_id` | A Release's stable id, `release_<17 letters and digits>`, hashed from the Indexer's name and the Release's file name: the same Release has it wherever it is seen (Search results, Jobs, Refusals, Events). |
 | Download | | `download` | A Release grabbed and handed to a download client; the client names it by its Client download id. |
 | Job | `Job`, `JobId`, `JobSummary` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). `JobSummary` is a Job in `job_list`, with its Title and its Parts' `part_numbers`. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step in a Job. |
-| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `ruled_out`, `decided_by`, `refusals` | The typed facts of a Search or Decide step result: what an Indexer or Feed returned; each Release's Indexer, Tier, Parts held, Revision and why it was ruled out; the chosen Release's Tier and the first of Decide's rankings that set it above the next best (`only`, `parts`, `tier`, `revision`, `first_found`). `job_list` gives each Job its `refusals` (see Refusal). |
+| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `ruled_out`, `decided_by`, `refusals` | The typed facts of a Search or Decide step result: what an Indexer or Feed returned; each Release's Indexer, Tier, Parts held, Revision and why it was ruled out; the chosen Release's Tier and the first rung of the Rank that set it above the next best (`only`, `parts`, `tier`, `revision`, `seeders`, `indexer`, `size`, `tie`). `job_list` gives each Job its `refusals` (see Refusal). |
 
 ## Kinds
 
@@ -119,7 +120,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Stage | snake_case | Meaning |
 |---|---|---|
 | Search | `search` | Ask Indexers for Releases. |
-| Decide | `decide` | Parse Releases, run the Rule chain, and choose: most Parts held (a season pack first), then the best Tier, then the highest Revision, then the first found. |
+| Decide | `decide` | Parse Releases, run the Rule chain, and choose: most Parts held (a season pack first), then the best Tier, then the highest Revision, then the tie-breaks of the Rank (seeders by order of magnitude, the Indexer's `priority`, the smaller file, the Release id). |
 | Fetch | `fetch` | Hand the chosen Release to a download client. |
 | Process | `process` | Run the Processor chain over the finished Download. |
 | Place | `place` | Match files to Parts, verify them, and put them in the Library. |

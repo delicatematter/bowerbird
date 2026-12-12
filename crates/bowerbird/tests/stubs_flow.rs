@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
     GeneratedCatalogue, JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs,
@@ -541,6 +542,45 @@ async fn a_film_want_is_placed_from_the_stubs() {
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
     assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
+}
+
+/// #294: two Indexers offer the same Releases; the better seeded one's is taken, though the
+/// other is listed first by id and sets a `priority`, since seeders rank above both.
+#[tokio::test]
+async fn of_two_indexers_offering_the_same_release_the_better_seeded_is_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let stubs = bowerbird
+        .call("config_get", json!({"kind": "indexer", "id": "stubs"}))
+        .await;
+    let few = format!("{}few/", stubs["item"]["url"].as_str().unwrap());
+    bowerbird
+        .config_apply(json!([{"kind": "indexer", "id": "a-few",
+                              "item": {"url": few, "feed": false, "priority": 1}}]))
+        .await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    bowerbird.placed(&want["id"]).await;
+
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let job = &jobs["jobs"][0];
+    let name = job["release_name"].as_str().unwrap();
+    let from = |indexer: &str| ReleaseId::of(&IndexerId::new(indexer), name);
+    assert_eq!(job["release_id"], json!(from("stubs")), "{job:#}");
+    let got = bowerbird
+        .call("job_get", json!({"job_id": job["id"]}))
+        .await;
+    let steps = got["steps"].as_array().unwrap();
+    let seeders = |indexer: &str| {
+        let judged = steps
+            .iter()
+            .find(|step| step["release_name"] == name && step["detail"]["indexer_id"] == indexer);
+        judged.map(|step| step["detail"]["seeders"].clone())
+    };
+    assert_eq!(seeders("stubs"), Some(json!(220)), "{got:#}");
+    assert_eq!(seeders("a-few"), Some(json!(2)), "{got:#}");
 }
 
 /// Announce: Jellyfin hears of a placed film's folder in one call, and of a whole season
