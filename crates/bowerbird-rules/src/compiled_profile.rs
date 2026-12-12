@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::{
-    Audio, Codec, Hdr, Modifier, Profile, Quality, Resolution, Source, ValidationError,
+    Audio, Codec, Hdr, Lacked, Modifier, Profile, Quality, Resolution, Source, ValidationError,
 };
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use schemars::JsonSchema;
@@ -257,6 +257,38 @@ impl CompiledProfile {
             .collect();
         let cutoff = self.cutoff.as_ref().map(|c| self.evaluate(c, quality));
         Explained { tiers, cutoff }
+    }
+
+    /// For a Quality in no Tier, what the nearest Tier lacked: the Tier with the fewest
+    /// false parts, the better on a tie, and its first false part. `None` when it is in a
+    /// Tier, or no part of any Tier could be judged.
+    pub fn lacked(&self, quality: &Quality) -> Option<Lacked> {
+        if self.tier(quality).is_some() {
+            return None;
+        }
+        let mut nearest: Option<(usize, &Compiled, &str)> = None;
+        for tier in &self.tiers {
+            let false_parts: Vec<&str> = expression::conjuncts(&tier.matches)
+                .into_iter()
+                .filter(|part| {
+                    compile(&self.host, part)
+                        .and_then(|script| self.call(&script, quality))
+                        .is_ok_and(|matched| !matched)
+                })
+                .collect();
+            let Some(first) = false_parts.first() else {
+                continue;
+            };
+            if nearest.is_none_or(|(fewest, ..)| false_parts.len() < fewest) {
+                nearest = Some((false_parts.len(), tier, first));
+            }
+        }
+        let (_, tier, false_part) = nearest?;
+        Some(Lacked {
+            tier: tier.name.clone(),
+            false_part: false_part.to_owned(),
+            words: expression::lacked_words(false_part),
+        })
     }
 
     fn evaluate(&self, compiled: &Compiled, quality: &Quality) -> Evaluated {
@@ -662,6 +694,32 @@ mod tests {
         let profile = compiled("unknown size", &profile).unwrap();
         let unsized_ = FilmParser.parse("Dune.2021.1080p.BluRay.x264-A").quality;
         assert_eq!(profile.tier(&unsized_), Some(1), "no size, no match");
+    }
+
+    #[test]
+    fn what_the_nearest_tier_lacked_is_said_in_words_where_it_can_be() {
+        let profile = builtin("4k-bluray");
+        let remux = quality("Dune.2021.2160p.BluRay.REMUX.HEVC-A", 66);
+        let lacked = profile.lacked(&remux).unwrap();
+        assert_eq!(lacked.false_part, "quality.size < 55GB");
+        assert_eq!(lacked.words.as_deref(), Some("over this Profile's 55 GB"));
+        let starved = profile
+            .lacked(&quality("Dune.2021.2160p.BluRay.x265-A", 9))
+            .unwrap();
+        assert_eq!(starved.words.as_deref(), Some("under this Profile's 22 GB"));
+        assert_eq!(
+            profile.lacked(&quality("Dune.2021.2160p.BluRay.x265-A", 30)),
+            None
+        );
+
+        // 720p web lacks only its resolution for the 1080p web Tier, two parts for the rest.
+        let hd = builtin("1080p");
+        let lacked = hd
+            .lacked(&quality("Dune.2021.2160p.WEB-DL.x265-A", 9))
+            .unwrap();
+        assert_eq!(lacked.tier, "1080p web");
+        assert_eq!(lacked.false_part, r#"quality.resolution == "1080p""#);
+        assert_eq!(lacked.words, None, "no words: the UI shows the expression");
     }
 
     #[test]

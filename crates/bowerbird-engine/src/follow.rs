@@ -278,6 +278,7 @@ impl Engine {
                 sharing: &sharing,
                 refused: &refused,
                 would_take: &would_take,
+                by_hand: false,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
             decide::decide(

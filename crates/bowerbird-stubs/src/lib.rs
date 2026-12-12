@@ -24,3 +24,4 @@ pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
 pub use library_tree::{LibraryTree, write_library_tree};
 pub use qbittorrent::QbittorrentStubSettings;
 pub use stubs::{BindError, REQUESTS_PATH, StubSettings, Stubs, today};
+pub use torznab::PACK_SEQUENCE;

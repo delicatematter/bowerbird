@@ -27,7 +27,8 @@ pub(crate) struct Judged {
     pub ruled_out: Option<RuledOut>,
     /// `None` when a Rule failed or the Release holds none of the Job's Parts.
     pub decision: Option<ChainDecision>,
-    /// The Parts it holds; empty when refused before the rule chain.
+    /// The Parts it would bring, which the Job keeps if it wins; empty when refused before
+    /// the rule chain. A season pack's are the episodes it fills and those it upgrades.
     pub held: Vec<PartId>,
     /// The Profile's Tier it falls in, best being 0.
     pub tier: Option<usize>,
@@ -79,6 +80,9 @@ pub(crate) struct Wanted<'a> {
     /// While shadow mode applies, the Quality of what a shadowed Job chose for a Part. It
     /// stands in for the Part's file, so the same choice is never decided twice.
     pub would_take: &'a HashMap<PartId, Quality>,
+    /// A person named the Release (`want_search` with `release_name`): a season pack is
+    /// taken even for one missing episode.
+    pub by_hand: bool,
 }
 
 /// Each Indexer's `priority`, where it set one.
@@ -159,7 +163,7 @@ pub(crate) fn missed(
     judged: &[Judged],
     job_id: &JobId,
     job_parts: &[PartId],
-    profile: &ProfileId,
+    profile: &CompiledProfile,
     unsearched: Vec<IndexerId>,
 ) -> Missed {
     let mut distinct: Vec<&Judged> = Vec::new();
@@ -207,11 +211,14 @@ pub(crate) fn missed(
             ruled_out: candidate.ruled_out.unwrap_or(RuledOut::Rules),
             rule: candidate.rule(),
             reason: candidate.reason.clone(),
+            lacked: (candidate.ruled_out == Some(RuledOut::NoTier))
+                .then(|| profile.lacked(&candidate.quality))
+                .flatten(),
         });
     Missed {
         job_id: job_id.clone(),
         part_ids: job_parts.to_vec(),
-        profile_id: profile.clone(),
+        profile_id: profile.id().clone(),
         releases: distinct.len(),
         causes,
         best,
@@ -223,8 +230,19 @@ pub(crate) fn missed(
 pub(crate) fn missed_words(missed: &Missed) -> String {
     let releases = releases_words(missed.releases);
     let profile = &missed.profile_id;
+    let holding: Vec<&MissCause> = (missed.causes.iter())
+        .filter(|cause| cause.ruled_out != RuledOut::Parts)
+        .collect();
     let mut words = match missed.causes.as_slice() {
         _ if missed.releases == 0 => "Nothing on offer".to_owned(),
+        _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
+            if holding[0].releases == 1 {
+                "The only Release is a full season, and one episode is missing"
+            } else {
+                "The only Releases are full seasons, and one episode is missing"
+            }
+            .to_owned()
+        }
         [only] if only.ruled_out == RuledOut::NoTier => {
             format!("{releases}, none in a Tier of {profile}")
         }
@@ -246,6 +264,9 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
     };
     if let Some(best) = &missed.best {
         words.push_str(&format!("; the best was {}", best.quality));
+        if let Some(lacked) = best.lacked.as_ref().and_then(|l| l.words.as_ref()) {
+            words.push_str(&format!(", {lacked}"));
+        }
     }
     if !missed.unsearched.is_empty() {
         let ids: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
@@ -271,6 +292,7 @@ fn cause_words(ruled_out: RuledOut, rule: Option<&str>, profile: &ProfileId) -> 
         RuledOut::NoTier => format!("in no Tier of {profile}"),
         RuledOut::NotUpgrade => "no better than the file already there".to_owned(),
         RuledOut::RuleFailed => "could not be judged".to_owned(),
+        RuledOut::OneMissing => "for a season with one episode missing".to_owned(),
         RuledOut::Rules => match rule {
             Some("title_match") => "another title",
             Some("min_seeders") => "too few seeders",
@@ -290,7 +312,7 @@ fn judge(
     release: Release,
 ) -> Judged {
     let parsed = parser.parse(&release.name);
-    let held = match held(&parsed, wanted.job_parts, wanted.parts) {
+    let mut held = match held(&parsed, wanted.job_parts, wanted.parts) {
         Ok(held) => held,
         Err(reason) => {
             return Judged {
@@ -346,6 +368,43 @@ fn judge(
             if revision > 1 {
                 reason.push_str(&format!(", revision {revision}"));
             }
+            let pack = parsed
+                .is_season_pack()
+                .then(|| PackParts::of(wanted, &held));
+            if let Some(pack) = &pack
+                && !pack.missing.is_empty()
+            {
+                let filled = (pack.fills_season() || wanted.by_hand)
+                    .then(|| fill(profile, wanted, &held, pack, &quality));
+                let (outcome, reason, ruled_out) = match filled {
+                    Some((taking, why)) => {
+                        held = taking;
+                        (StepOutcome::Accepted, format!("{reason}, {why}"), None)
+                    }
+                    None => (
+                        StepOutcome::Rejected,
+                        format!(
+                            "a full season, and only {} is missing: its own Release is waited for",
+                            labels(wanted, &pack.missing)
+                        ),
+                        Some(RuledOut::OneMissing),
+                    ),
+                };
+                return Judged {
+                    release,
+                    outcome,
+                    reason,
+                    ruled_out,
+                    decision: Some(decision),
+                    held,
+                    tier,
+                    revision,
+                    quality,
+                };
+            }
+            if let Some(pack) = pack {
+                held = pack.with_file;
+            }
             match upgrades(profile, wanted, &held, &quality) {
                 Err(refusal) => (
                     StepOutcome::Rejected,
@@ -394,6 +453,83 @@ fn judge(
     }
 }
 
+/// A season pack's Parts but those held by another Job: the missing ones, and those with
+/// a file (or, in shadow mode, a choice that stands for one).
+struct PackParts {
+    missing: Vec<PartId>,
+    with_file: Vec<PartId>,
+    /// Missing Parts another Job is still searching for: they count toward "more than one
+    /// missing", as that Job has found nothing, but stay with it, as one Part has one Job.
+    searched_elsewhere: usize,
+}
+
+impl PackParts {
+    fn of(wanted: &Wanted<'_>, held: &[PartId]) -> Self {
+        let mut pack = Self {
+            missing: Vec::new(),
+            with_file: Vec::new(),
+            searched_elsewhere: 0,
+        };
+        for part in wanted.parts.iter().filter(|part| held.contains(&part.id)) {
+            if part.state == PartState::Available || wanted.would_take.contains_key(&part.id) {
+                pack.with_file.push(part.id.clone());
+            } else if !elsewhere(part, wanted.job_parts) {
+                pack.missing.push(part.id.clone());
+            } else if part.state == PartState::Searching {
+                pack.searched_elsewhere += 1;
+            }
+        }
+        pack
+    }
+
+    /// More than one episode is missing, so a full season wins.
+    fn fills_season(&self) -> bool {
+        self.missing.len() + self.searched_elsewhere > 1
+    }
+}
+
+/// Another Job holds the Part: it is searching, downloading or being placed.
+fn elsewhere(part: &Part, job_parts: &[PartId]) -> bool {
+    !job_parts.contains(&part.id)
+        && matches!(
+            part.state,
+            PartState::Searching | PartState::Downloading | PartState::Processing
+        )
+}
+
+/// A full season wins, so a pack takes every missing episode; of those with a file it
+/// takes only what it upgrades, and the rest keep theirs. Returns the Parts and why.
+fn fill(
+    profile: &CompiledProfile,
+    wanted: &Wanted<'_>,
+    held: &[PartId],
+    pack: &PackParts,
+    quality: &Quality,
+) -> (Vec<PartId>, String) {
+    let mut taking = pack.missing.clone();
+    let mut why = vec![format!("fills {}", labels(wanted, &pack.missing))];
+    for part_id in &pack.with_file {
+        if let Ok(Some(reason)) = upgrade(profile, wanted, held, part_id, quality) {
+            taking.push(part_id.clone());
+            why.push(format!("upgrade: {reason}"));
+        }
+    }
+    taking.sort_unstable();
+    (taking, why.join("; "))
+}
+
+/// "S10E04 and S10E05".
+fn labels(wanted: &Wanted<'_>, part_ids: &[PartId]) -> String {
+    let labels: Vec<String> = (wanted.parts.iter())
+        .filter(|part| part_ids.contains(&part.id))
+        .map(label)
+        .collect();
+    match labels.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => labels.concat(),
+    }
+}
+
 /// Why each held Part with a file is upgraded, `None` when none has one, or the refusal
 /// for the first that would not be: a pack must better every file it replaces, and must
 /// hold every Part a multi-episode file it replaces holds, or the others lose their file.
@@ -403,43 +539,57 @@ fn upgrades(
     held: &[PartId],
     quality: &Quality,
 ) -> Result<Option<String>, String> {
-    let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
     let mut reasons = Vec::new();
     for part_id in held {
-        let shadowed = wanted.would_take.get(part_id);
-        let Some(on_disk) = shadowed.or_else(|| wanted.on_disk.get(part_id)) else {
-            continue;
-        };
-        let named = |reason: String| {
-            let reason = if shadowed.is_some() {
-                format!("{reason} (shadow mode: the Release it chose stands for the file)")
-            } else {
-                reason
-            };
-            match find(part_id) {
-                Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
-                _ => reason,
-            }
-        };
-        let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
-        if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
-            let other = find(other).map_or_else(|| format!("part {other}"), label);
-            return Err(named(format!("its file also holds {other}")));
+        if let Some(reason) = upgrade(profile, wanted, held, part_id, quality)? {
+            reasons.push(reason);
         }
-        let upgrade = profile.upgrade(on_disk, quality);
-        if let Some(refusal) = upgrade.refusal() {
-            return Err(named(refusal));
-        }
-        reasons.push(named(upgrade.reason));
     }
     Ok((!reasons.is_empty()).then(|| reasons.join("; ")))
 }
 
+/// Why the Part's file is upgraded, `None` when it has none, or why it is not.
+fn upgrade(
+    profile: &CompiledProfile,
+    wanted: &Wanted<'_>,
+    held: &[PartId],
+    part_id: &PartId,
+    quality: &Quality,
+) -> Result<Option<String>, String> {
+    let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
+    let shadowed = wanted.would_take.get(part_id);
+    let Some(on_disk) = shadowed.or_else(|| wanted.on_disk.get(part_id)) else {
+        return Ok(None);
+    };
+    let named = |reason: String| {
+        let reason = if shadowed.is_some() {
+            format!("{reason} (shadow mode: the Release it chose stands for the file)")
+        } else {
+            reason
+        };
+        match find(part_id) {
+            Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
+            _ => reason,
+        }
+    };
+    let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
+    if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
+        let other = find(other).map_or_else(|| format!("part {other}"), label);
+        return Err(named(format!("its file also holds {other}")));
+    }
+    let upgrade = profile.upgrade(on_disk, quality);
+    if let Some(refusal) = upgrade.refusal() {
+        return Err(named(refusal));
+    }
+    Ok(Some(named(upgrade.reason)))
+}
+
 /// The Parts a Release holds, at least one of the Job's among them, or why it is
 /// refused. A film Release holds the film. Every Part it holds must be wanted or
-/// available, and one outside the Job must not be another Job's: a file that also holds
-/// a skipped episode brings back what the operator left out, so a pack over a season with
-/// skipped episodes loses to the singles.
+/// available, and one outside the Job must not be another Job's, but a season pack leaves
+/// those on their way to that Job: a file that also holds a skipped episode brings back
+/// what the operator left out, so a pack over a season with skipped episodes loses to the
+/// singles.
 pub(crate) fn held(
     parsed: &ParsedRelease,
     job_parts: &[PartId],
@@ -488,6 +638,7 @@ pub(crate) fn held(
         let refused = match part.state {
             PartState::Skipped => true,
             PartState::Missing | PartState::Available => false,
+            _ if pack && elsewhere(part, job_parts) => false,
             // The Job's own Parts are `searching`; anyone else's belong to another Job.
             _ => !in_job,
         };
@@ -624,6 +775,7 @@ mod tests {
             sharing: &HashMap::new(),
             refused,
             would_take: &HashMap::new(),
+            by_hand: false,
         };
         decide(
             &FilmParser,
@@ -649,6 +801,7 @@ mod tests {
             sharing: &HashMap::new(),
             refused: &HashMap::new(),
             would_take: &HashMap::new(),
+            by_hand: false,
         };
         let profile = profile(BY_RESOLUTION);
         decide(
@@ -694,6 +847,7 @@ mod tests {
             sharing,
             refused: &HashMap::new(),
             would_take: &HashMap::new(),
+            by_hand: false,
         };
         decide(
             &ShowParser,
@@ -763,8 +917,10 @@ mod tests {
                 Err("also holds S01E03, which is skipped"),
             ),
             ("Show.S02.1080p.WEB-DL-G", &[5], Ok(&[4, 5])),
+            // S03E03 is on its way: `judge` leaves it to its Job.
+            ("Show.S03.1080p.WEB-DL-G", &[6, 7], Ok(&[6, 7, 8])),
             (
-                "Show.S03.1080p.WEB-DL-G",
+                "Show.S03E02E03.1080p.WEB-DL-G",
                 &[6, 7],
                 Err("also holds S03E03, which is downloading"),
             ),
@@ -827,10 +983,15 @@ mod tests {
     #[test]
     fn a_pack_upgrades_only_if_it_betters_every_file() {
         let file = |name: &str| ShowParser.parse(name).quality;
-        let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
+        let both = |tag: &str| {
+            HashMap::from([
+                (part_id(9), file(&format!("Show.S04E01.{tag}.WEB-DL-A"))),
+                (part_id(10), file(&format!("Show.S04E02.{tag}.WEB-DL-A"))),
+            ])
+        };
         let (judged, best) = run_show(
             BY_RESOLUTION,
-            &one_720p,
+            &both("720p"),
             &HashMap::new(),
             &["Show.S04.1080p.WEB-DL-B"],
         );
@@ -841,19 +1002,33 @@ mod tests {
             judged[0].reason
         );
 
-        let one_1080p = HashMap::from([(part_id(9), file("Show.S04E01.1080p.WEB-DL-A"))]);
+        let mixed = HashMap::from([
+            (part_id(9), file("Show.S04E01.720p.WEB-DL-A")),
+            (part_id(10), file("Show.S04E02.1080p.WEB-DL-A")),
+        ]);
         let (judged, best) = run_show(
             BY_RESOLUTION,
-            &one_1080p,
+            &mixed,
             &HashMap::new(),
             &["Show.S04.1080p.WEB-DL-B"],
         );
         assert_eq!(best, None, "{judged:?}");
         assert!(
-            judged[0].reason.starts_with("S04E01: not an upgrade: "),
+            judged[0].reason.starts_with("S04E02: not an upgrade: "),
             "{}",
             judged[0].reason
         );
+
+        // Better than the one file, but only one episode missing: not taken (#325).
+        let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
+        let (judged, best) = run_show(
+            BY_RESOLUTION,
+            &one_720p,
+            &HashMap::new(),
+            &["Show.S04.1080p.WEB-DL-B"],
+        );
+        assert_eq!(best, None, "{judged:?}");
+        assert_eq!(judged[0].ruled_out, Some(RuledOut::OneMissing));
 
         // One S04E01E02 file holds both: a single would delete S04E02's file with it.
         let both_720p = HashMap::from([
@@ -986,6 +1161,46 @@ mod tests {
         let (judged, best) = run(tiers, &["Dune.2021.1080p.WEB-DL-A"]);
         assert_eq!(best, None, "no size, so no Tier: {judged:?}");
         assert_eq!(judged[0].outcome, StepOutcome::Rejected);
+    }
+
+    /// #323: the best near miss says what it lacked, in words where it can be.
+    #[test]
+    fn a_miss_says_what_the_best_release_lacked() {
+        let id = ProfileId::new("4k-bluray");
+        let builtin = bowerbird_rules::builtin_profiles().remove(&id).unwrap();
+        let scripts = Arc::new(ScriptHost::new(Default::default()));
+        let profile = CompiledProfile::new(&id, &builtin, &scripts).unwrap();
+        let sized = |name: &str, bytes: u64| Release {
+            bytes: Some(bytes),
+            ..release(name)
+        };
+        let releases = vec![
+            sized(
+                "Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A",
+                65_800_000_000,
+            ),
+            sized("Dune.2021.1080p.WEB-DL-B", 8_000_000_000),
+        ];
+        let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
+        assert_eq!(best, None, "{judged:?}");
+        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
+        let words = missed_words(&miss);
+        assert!(
+            words.ends_with("65.8 GB, over this Profile's 55 GB"),
+            "{words}"
+        );
+
+        // Wordless: the expression is left for the UI's Details.
+        let (judged, _) = run_film(
+            &profile,
+            &HashMap::new(),
+            &HashMap::new(),
+            vec![sized("Dune.2021.1080p.WEB-DL-B", 30_000_000_000)],
+        );
+        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
+        let lacked = miss.best.and_then(|best| best.lacked).unwrap();
+        assert_eq!(lacked.false_part, r#"quality.resolution == "2160p""#);
+        assert_eq!(lacked.words, None);
     }
 
     /// #181: a film held in 1080p on `4k-preferred` is replaced

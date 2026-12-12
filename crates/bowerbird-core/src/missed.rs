@@ -20,6 +20,9 @@ text_enum! {
         NotUpgrade = "not_upgrade",
         /// A Rule failed rather than decide.
         RuleFailed = "rule_failed",
+        /// A season pack while only one episode of its season is missing: that episode's
+        /// own Release is waited for.
+        OneMissing = "one_missing",
     }
 }
 
@@ -62,4 +65,19 @@ pub struct BestMissed {
     pub rule: Option<String>,
     /// In words, as its `rule chain` step says it.
     pub reason: String,
+    /// When it fell in no Tier: what the nearest Tier wanted that it lacked.
+    #[serde(default)]
+    pub lacked: Option<Lacked>,
+}
+
+/// The first false part of the nearest Tier's expression for a Release in no Tier: the
+/// Tier whose expression had the fewest false parts, the better Tier on a tie.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Lacked {
+    pub tier: String,
+    /// As written in the Profile, e.g. `quality.size < 55GB`.
+    pub false_part: String,
+    /// For people, read after the Release's Quality: `over this Profile's 55 GB`. Absent
+    /// when the part has no wording; the UI then shows `false_part`.
+    pub words: Option<String>,
 }

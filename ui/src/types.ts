@@ -40,6 +40,8 @@ export type BackupName = string;
  * resolution, then the largest.
  */
 export type BestMissed = {
+  /** When it fell in no Tier: what the nearest Tier wanted that it lacked. */
+  lacked: Lacked | null;
   /** Size per Part. */
   quality: Quality;
   /** In words, as its `rule chain` step says it. */
@@ -397,6 +399,21 @@ export type Known = {
   title_id: TitleId;
   /** Its Want, while anything of it is still missing. */
   want_id: WantId | null;
+};
+
+/**
+ * The first false part of the nearest Tier's expression for a Release in no Tier: the
+ * Tier whose expression had the fewest false parts, the better Tier on a tie.
+ */
+export type Lacked = {
+  /** As written in the Profile, e.g. `quality.size < 55GB`. */
+  false_part: string;
+  tier: string;
+  /**
+   * For people, read after the Release's Quality: `over this Profile's 55 GB`. Absent
+   * when the part has no wording; the UI then shows `false_part`.
+   */
+  words: string | null;
 };
 
 /** An audio language a release names. */
@@ -1069,7 +1086,7 @@ export type RuleDecision = {
 };
 
 /** Why Decide rejected a Release. */
-export type RuledOut = "parts" | "refused" | "rules" | "no_tier" | "not_upgrade" | "rule_failed";
+export type RuledOut = "parts" | "refused" | "rules" | "no_tier" | "not_upgrade" | "rule_failed" | "one_missing";
 
 /** Why a scan refused a Root, changing nothing in it. */
 export type ScanRefusal = {
@@ -2862,6 +2879,11 @@ export type WantRescopeInput = {
 };
 
 export type WantSearchInput = {
+  /**
+   * Take this Release by its name, as a Job's steps list it: one Job searches for it and
+   * judges it alone, and a season pack is taken even for one missing episode.
+   */
+  release_name?: string | null;
   want_id: WantId;
 };
 

@@ -271,6 +271,10 @@ impl Operation for FeedList {
 #[serde(deny_unknown_fields)]
 pub struct WantSearchInput {
     pub want_id: WantId,
+    /// Take this Release by its name, as a Job's steps list it: one Job searches for it and
+    /// judges it alone, and a season pack is taken even for one missing episode.
+    #[serde(default)]
+    pub release_name: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -287,7 +291,9 @@ impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
     const DESCRIPTION: &'static str = "Start a Job now for each missing Part of a Want, \
         and for each available Part whose Profile still wants better: search, decide and, unless \
-        in shadow mode, grab. The worker does the same on its own schedule. Follow it with job_get.";
+        in shadow mode, grab. The worker does the same on its own schedule. With release_name, \
+        take that one Release by hand, e.g. a full season Bowerbird will not take for one \
+        missing episode. Follow it with job_get.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -296,7 +302,10 @@ impl Operation for WantSearch {
         _: CallContext,
         input: WantSearchInput,
     ) -> Result<WantSearchOutput, OperationError> {
-        let jobs = self.engine.search(input.want_id).await?;
+        let jobs = match input.release_name {
+            Some(name) => self.engine.take(input.want_id, name).await?,
+            None => self.engine.search(input.want_id).await?,
+        };
         Ok(WantSearchOutput { jobs })
     }
 }

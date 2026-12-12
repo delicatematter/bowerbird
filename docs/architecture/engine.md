@@ -127,10 +127,16 @@
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
 
 ### A Job takes every Part its Release holds
-**Chose:** a Job holds a set of Parts (`job_part`). A whole season missing and due is one Job that searches for the season. Decide ranks accepted Releases by Parts held, then Tier, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
+**Chose:** a Job holds a set of Parts (`job_part`). A season's missing, due episodes are one Job that searches for the season when there is more than one. Decide ranks accepted Releases by Parts held, then Tier, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
 **Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
 **Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Root, path, Part) gets in a rescan's way.
+
+### A full season wins, but never for one missing episode
+**Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file or shadowed choice, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
+**Over:** refusing a pack that holds another Job's episode; cancelling those Jobs; replacing every file of the season with the pack's.
+**Because:** the project's ruling (#325), for simplicity: a full season wins, but a season's download for one episode is not worth it. A Download in flight may be nearly done, and leaving it costs only the overlap in the pack. A file the pack does not better would be a near-identical download.
+**Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken (today it is not).
 
 ### Show refresh times live in memory
 **Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `engine.refresh_interval_hours` (24), or `engine.ended_refresh_interval_hours` (a week) once it has ended, paced with matches through the same spacing. After a restart every show is due once more.

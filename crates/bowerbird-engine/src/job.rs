@@ -215,6 +215,8 @@ pub(crate) struct JobRow {
     pub release: Option<Release>,
     /// What a Feed offered it; Search asks the Indexers when empty.
     pub offered: Vec<Release>,
+    /// The one Release a person asked for by name.
+    pub take: Option<String>,
 }
 
 /// Where one advance leaves the Job, its Parts and the event log, written together.
@@ -267,14 +269,15 @@ pub(crate) struct Applied {
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
 /// other state, are left out of their group. `offered` is what a Feed found for them,
-/// judged instead of a search. `shadow` is `engine.shadow`; a live Want's Jobs are not
-/// shadowed.
+/// judged instead of a search, `take` the one Release a person asked for. `shadow` is
+/// `engine.shadow`; a live Want's Jobs are not shadowed.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
     groups: &[Vec<PartId>],
     shadow: bool,
     offered: &[Release],
+    take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let offered = (!offered.is_empty())
         .then(|| serde_json::to_string(offered))
@@ -299,8 +302,8 @@ pub(crate) fn start(
         }
         let id = JobId::generate();
         transaction.execute(
-            "INSERT INTO job (id, title_id, want_id, stage, state, shadow, offered)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO job (id, title_id, want_id, stage, state, shadow, offered, take)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             (
                 &id,
                 title_id,
@@ -309,6 +312,7 @@ pub(crate) fn start(
                 JobState::Running.as_str(),
                 shadow,
                 &offered,
+                take,
             ),
         )?;
         for (part_id, state) in parts {
@@ -694,7 +698,7 @@ pub(crate) fn download_shared(
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
-        offered, searches
+        offered, searches, take
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -953,6 +957,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
         },
         release,
         offered,
+        take: row.get(13)?,
     })
 }
 

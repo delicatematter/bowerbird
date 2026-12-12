@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
-    GeneratedCatalogue, JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs, wait,
+    GeneratedCatalogue, JELLYFIN_CALLS_PATH, PACK_SEQUENCE, QbittorrentStubSettings, StubSettings,
+    Stubs, wait,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,8 @@ enum Indexer {
     Searched,
     /// `/quiet/`: every search finds nothing, so only its Feed can bring a Release.
     QuietFeed,
+    /// `/packs/`: as `/quiet/`, with the season-pack sequence for its Feed.
+    PacksFeed,
 }
 
 struct Bowerbird {
@@ -47,6 +50,7 @@ struct Bowerbird {
     bystanders: Vec<(PathBuf, Vec<u8>)>,
     /// Releases in a round of the Stub's Feed.
     feed_len: usize,
+    stubs: Stubs,
 }
 
 /// Files in every Root before Bowerbird starts that no scenario names, some beside where
@@ -179,6 +183,7 @@ indexers: {{feed_interval_minutes: 0.01{comb}}}
         let indexer = match indexer {
             Indexer::Searched => format!("url: '{}'\nfeed: false\n", stubs.torznab_url()),
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
+            Indexer::PacksFeed => format!("url: '{}packs/'\n", stubs.torznab_url()),
         };
         write("config/indexers/stubs.yaml", &indexer);
         write(
@@ -245,6 +250,7 @@ placement_script: |
             jellyfin: stubs.jellyfin_url(),
             bystanders,
             feed_len: stubs.feed_len(),
+            stubs,
         };
         bowerbird.startup_scan_finished().await;
         bowerbird
@@ -1893,6 +1899,105 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
         "{feeds:#}"
     );
     assert!(feed["polled_at"].is_string(), "{feeds:#}");
+}
+
+/// The project's example (#325) end to end through the Torznab Stub's Feed: each episode
+/// is placed as it comes, the season pack that comes with one episode missing is not
+/// taken, and that episode's own Release is.
+#[tokio::test]
+async fn a_season_pack_is_not_taken_for_one_missing_episode() {
+    const SEEN: &str = r#"bowerbird_feed_releases_seen_total{indexer="stubs"}"#;
+    let dir = tempfile::tempdir().unwrap();
+    let stubs = Stubs::start(stub_settings(dir.path(), QUICK))
+        .await
+        .unwrap();
+    stubs.hold_feed(Duration::ZERO);
+    let bowerbird = Bowerbird::start_against(
+        dir.path(),
+        stubs,
+        Indexer::PacksFeed,
+        AfterPlacing::Keep,
+        false,
+        false,
+    )
+    .await;
+    let add = json!({"kind": "show", "name": "Game of Thrones",
+                     "scope": {"selection": {"seasons": [8]}, "future": false},
+                     "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let title_id = bowerbird
+        .until("the search on add found nothing", async || {
+            let jobs = bowerbird
+                .call(
+                    "job_list",
+                    json!({"want_id": want["id"], "state": "failed"}),
+                )
+                .await;
+            match jobs["items"].as_array().unwrap().first() {
+                Some(job) => Ok(job["title"]["id"].clone()),
+                None => Err(format!("{jobs:#}")),
+            }
+        })
+        .await;
+
+    let mut singles = 0;
+    for (step, entry) in (1u32..).zip(PACK_SEQUENCE) {
+        let seen = bowerbird.metric(SEEN).await;
+        bowerbird.stubs.hold_feed(FEED_EVERY * step);
+        bowerbird
+            .until(&format!("the Feed's entry {step} judged"), async || {
+                let now = bowerbird.metric(SEEN).await;
+                if now > seen {
+                    Ok(())
+                } else {
+                    Err(format!("{now} seen"))
+                }
+            })
+            .await;
+        let Some(number) = entry else {
+            let jobs = bowerbird
+                .call("job_list", json!({"want_id": want["id"]}))
+                .await;
+            let pack = jobs["items"].as_array().unwrap().iter().find(|job| {
+                job["release_name"]
+                    .as_str()
+                    .is_some_and(|n| n.contains(".S08."))
+            });
+            assert_eq!(pack, None, "only S08E06 is missing: {jobs:#}");
+            continue;
+        };
+        singles += 1;
+        bowerbird
+            .until(&format!("S08E{number:02} placed"), async || {
+                let files = bowerbird.media_files(&title_id).await;
+                if files.len() == singles {
+                    Ok(())
+                } else {
+                    Err(format!("{files:?}"))
+                }
+            })
+            .await;
+    }
+    bowerbird.placed(&want["id"]).await;
+    let files = bowerbird.media_files(&title_id).await;
+    assert_eq!(files.len(), 6, "{files:?}");
+    let jobs = bowerbird
+        .call(
+            "job_list",
+            json!({"want_id": want["id"], "state": "succeeded"}),
+        )
+        .await;
+    let mut taken: Vec<&str> = jobs["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|job| job["release_name"].as_str().unwrap())
+        .collect();
+    taken.sort_unstable();
+    let singles: Vec<String> = (1..=6)
+        .map(|n| format!("Game.of.Thrones.S08E{n:02}.1080p.BluRay.x264-PLUME"))
+        .collect();
+    assert_eq!(taken, singles, "six singles and no pack");
 }
 
 /// What an agent does with MCP alone: find the right "Dune" among same-named films, see

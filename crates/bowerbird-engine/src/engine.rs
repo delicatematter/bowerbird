@@ -951,7 +951,7 @@ impl Engine {
         let Some(first) = queue.first() else {
             return Ok(());
         };
-        // With the rest of its Title in the queue, so a whole missing season is one search.
+        // With the rest of its Title in the queue, so a season's missing episodes are one search.
         let same: Vec<WantedPart> = queue
             .iter()
             .filter(|w| w.part.title_id == first.part.title_id)
@@ -1019,7 +1019,7 @@ impl Engine {
             .call(move |c| {
                 let mut started = Vec::new();
                 for (title_id, parts) in starts {
-                    started.extend(job::start(c, &title_id, &[parts], shadow, &offered)?);
+                    started.extend(job::start(c, &title_id, &[parts], shadow, &offered, None)?);
                 }
                 Ok(started)
             })
@@ -1038,6 +1038,11 @@ impl Engine {
 
     /// [`Engine::search_title`] for a matched Want's Title.
     pub async fn search(&self, want_id: WantId) -> Result<Vec<Job>, OperationError> {
+        let title_id = self.matched_title(want_id).await?;
+        self.search_title(title_id).await
+    }
+
+    async fn matched_title(&self, want_id: WantId) -> Result<TitleId, OperationError> {
         let id = want_id.clone();
         let want = self.inner.store.call(move |c| want::get(c, &id)).await?;
         if !want.matched {
@@ -1046,10 +1051,61 @@ impl Engine {
                 format!("want {want_id} is not matched to a Title yet"),
             ));
         }
-        self.search_title(want.title.id).await
+        Ok(want.title.id)
     }
 
-    /// Starts a Job for each `missing` Part, or each whole missing season, and for each
+    /// One Job for the Want's missing Parts in the seasons the Release's name gives, which
+    /// searches and judges only that Release. It goes the usual way from there; only the
+    /// rule that a season pack is not taken for one missing episode is lifted.
+    pub async fn take(
+        &self,
+        want_id: WantId,
+        release_name: String,
+    ) -> Result<Vec<Job>, OperationError> {
+        let title_id = self.matched_title(want_id).await?;
+        let shadow = self.inner.settings.shadow;
+        let id = title_id.clone();
+        let (title, parts) = self
+            .inner
+            .store
+            .call(move |c| Ok((want::title(c, &id)?, want::parts(c, &id)?)))
+            .await?;
+        let parsed = bowerbird_parser::for_kind(title.kind).parse(&release_name);
+        let missing: Vec<PartId> = parts
+            .iter()
+            .filter(|part| part.state == PartState::Missing)
+            .filter(|part| {
+                parsed.seasons.is_empty()
+                    || part.season.is_some_and(|s| parsed.seasons.contains(&s))
+            })
+            .map(|part| part.id.clone())
+            .collect();
+        if missing.is_empty() {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                format!(
+                    "no missing Part of {} that {release_name} would hold",
+                    title.name
+                ),
+            ));
+        }
+        let jobs = self
+            .inner
+            .store
+            .call(move |c| job::start(c, &title_id, &[missing], shadow, &[], Some(&release_name)))
+            .await?;
+        for job in &jobs {
+            self.inner.bus.nudge(Nudge::Job {
+                job_id: job.id.clone(),
+            });
+        }
+        if !jobs.is_empty() {
+            self.inner.wake.notify_one();
+        }
+        Ok(jobs)
+    }
+
+    /// Starts a Job for each `missing` Part, or a season's missing Parts together, and for each
     /// `available` Part whose Profile still wants better, now: the upgrade interval does
     /// not apply. A Title without a Profile gets no upgrades.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
@@ -1097,7 +1153,7 @@ impl Engine {
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, &title_id, &groups, shadow, &[]))
+            .call(move |connection| job::start(connection, &title_id, &groups, shadow, &[], None))
             .await?;
         for job in &jobs {
             self.inner.bus.nudge(Nudge::Job {
@@ -1131,10 +1187,9 @@ impl Engine {
         };
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
-            (_, Stage::Search | Stage::Decide, _, _) => Some(
-                self.search_and_decide(job, &running.offered, &title, &held, parts)
-                    .await,
-            ),
+            (_, Stage::Search | Stage::Decide, _, _) => {
+                Some(self.search_and_decide(running, &title, &held, parts).await)
+            }
             (_, Stage::Fetch, Some(release), None) => self.fetch(job, &title, &held, release).await,
             (_, Stage::Fetch, release, Some(id)) => {
                 self.watch(job, &title, &held, release.as_ref(), id).await
@@ -1192,14 +1247,19 @@ impl Engine {
     /// results of a half-done run were never written.
     async fn search_and_decide(
         &self,
-        job: &Job,
-        offered: &[Release],
+        running: &JobRow,
         title: &Title,
         held: &[Part],
         parts: Vec<Part>,
     ) -> Transition {
+        let (job, offered, take) = (&running.job, &running.offered, running.take.clone());
         let plugins = &self.inner.plugins;
-        let query = search_query(title, held, &parts);
+        let mut query = search_query(title, held, &parts);
+        if take.is_some() {
+            // A named Release may be a season pack, which an episode's search can miss.
+            query.number = None;
+            query.absolute = None;
+        }
         let priorities = decide::priorities(plugins.indexers.as_ref());
         let mut steps = Vec::new();
         let mut releases = Vec::new();
@@ -1302,9 +1362,19 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        if let Some(name) = &take {
+            releases.retain(|release| release.name.eq_ignore_ascii_case(name));
+            steps.push(NewStepResult::new(
+                Stage::Search,
+                "by hand",
+                StepOutcome::Ok,
+                format!("{name}, {} found", decide::releases_words(releases.len())),
+            ));
+        }
         let found = releases.len();
         let parser = bowerbird_parser::for_kind(title.kind);
         let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
+        let missed_job = job.id.clone();
         let all_parts = parts.clone();
         // Tier expressions are CPU-bound up to their wall-time limit.
         let decided = tokio::task::spawn_blocking(move || {
@@ -1316,6 +1386,7 @@ impl Engine {
                 sharing: &sharing,
                 refused: &refused,
                 would_take: &would_take,
+                by_hand: take.is_some(),
             };
             let (judged, best) = decide::decide(
                 parser,
@@ -1329,6 +1400,9 @@ impl Engine {
                 .iter()
                 .map(|judged| judged_step(judged, &profile))
                 .collect();
+            let missed = best
+                .is_none()
+                .then(|| decide::missed(&judged, &missed_job, &job_parts, &profile, unsearched));
             let chosen = best.map(|best| {
                 let tier = judged[best].tier.unwrap_or_default();
                 let (decided_by, acceptable) = decide::decided_by(&judged, best, &priorities);
@@ -1342,10 +1416,10 @@ impl Engine {
                     decided_by,
                 }
             });
-            (judged, best, steps, chosen)
+            (judged, best, steps, chosen, missed)
         })
         .await;
-        let (judged, best, judged_steps, chosen_detail) = match decided {
+        let (judged, best, judged_steps, chosen_detail, missed) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1359,7 +1433,9 @@ impl Engine {
         };
         steps.extend(judged_steps);
         let (Some(best), Some(chosen_detail)) = (best, chosen_detail) else {
-            let missed = decide::missed(&judged, &job.id, &job.part_ids, profile_id, unsearched);
+            let Some(missed) = missed else {
+                return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
+            };
             let mut choose = NewStepResult::new(
                 Stage::Decide,
                 "choose",

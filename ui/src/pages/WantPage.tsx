@@ -115,10 +115,23 @@ export function WantPage({ wantId }: { wantId: string }) {
               ? episodesLabel(partNumbers(missed.part_ids.flatMap((id) => parts.find((part) => part.id === id) ?? [])))
               : "";
             return (
-              <p key={missed.job_id}>
-                {which && <b>{which}: </b>}
-                {missedWords(missed)}.
-              </p>
+              <div key={missed.job_id}>
+                <p>
+                  {which && <b>{which}: </b>}
+                  {missedWords(missed)}.
+                </p>
+                {missed.best?.lacked && !missed.best.lacked.words && (
+                  <details className="profile-details">
+                    <summary>Details</summary>
+                    <p className="muted">
+                      The nearest Tier, {missed.best.lacked.tier}, needs what it lacked:
+                    </p>
+                    <pre>
+                      <code>{missed.best.lacked.false_part}</code>
+                    </pre>
+                  </details>
+                )}
+              </div>
             );
           })}
           {want.matched && (

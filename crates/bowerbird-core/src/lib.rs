@@ -34,7 +34,7 @@ pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent, Nudge};
 pub use language::Language;
 pub use library::{Library, NamingScheme, NamingToken, Root};
-pub use missed::{BestMissed, MissCause, Missed, RuledOut};
+pub use missed::{BestMissed, Lacked, MissCause, Missed, RuledOut};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,

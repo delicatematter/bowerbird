@@ -167,9 +167,9 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
 }
 
 /// The Parts each Job searches for, in the order of `due`, a Title's Parts due now. A
-/// season whose every Part is missing and due is one Job, so Search asks for the season
-/// and a pack can win; any other Part is a Job of its own. Never specials or a one-episode
-/// season, and never a daily show, whose releases name air dates.
+/// season's missing, due Parts are one Job when there is more than one, so Search asks
+/// for the season and a pack can fill them; any other Part is a Job of its own. Never
+/// specials, and never a daily show, whose releases name air dates.
 pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<Vec<PartId>> {
     let packs = matches!(kind, Kind::Show | Kind::Anime);
     let mut groups: Vec<Vec<PartId>> = Vec::new();
@@ -182,15 +182,17 @@ pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<V
             .find(|part| part.id == *id)
             .and_then(|part| part.season)
             .filter(|season| packs && *season > 0);
-        let whole: Option<Vec<PartId>> = season.and_then(|season| {
-            let of_season: Vec<&Part> = parts.iter().filter(|p| p.season == Some(season)).collect();
-            let missing = of_season
+        let of_season: Option<Vec<PartId>> = season.and_then(|season| {
+            let missing: Vec<PartId> = parts
                 .iter()
-                .all(|p| p.state == PartState::Missing && due.contains(&p.id));
-            (missing && of_season.len() > 1)
-                .then(|| of_season.iter().map(|p| p.id.clone()).collect())
+                .filter(|p| {
+                    p.season == Some(season) && p.state == PartState::Missing && due.contains(&p.id)
+                })
+                .map(|p| p.id.clone())
+                .collect();
+            (missing.len() > 1).then_some(missing)
         });
-        groups.push(whole.unwrap_or_else(|| vec![id.clone()]));
+        groups.push(of_season.unwrap_or_else(|| vec![id.clone()]));
     }
     groups
 }
@@ -384,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_missing_season_is_one_search() {
+    fn a_season_s_missing_episodes_are_one_search() {
         use PartState::{Available, Missing};
         let episode = |id, season, number, state| Part {
             id: part_id(id),
@@ -405,11 +407,14 @@ mod tests {
             episode(7, 3, 1, Missing),
             episode(8, 3, 2, Missing),
             episode(9, 4, 1, Missing),
+            episode(10, 5, 1, Available),
+            episode(11, 5, 2, Missing),
+            episode(12, 5, 3, Missing),
         ];
         let ids = |ids: &[i64]| ids.iter().map(|id| part_id(*id)).collect::<Vec<_>>();
         // S03E02 is not due yet.
-        let due = ids(&[6, 1, 2, 4, 5, 7, 9]);
-        let groups: Vec<Vec<PartId>> = [&[5, 6][..], &[1], &[2], &[4], &[7], &[9]]
+        let due = ids(&[6, 1, 2, 4, 5, 7, 9, 12, 11]);
+        let groups: Vec<Vec<PartId>> = [&[5, 6][..], &[1], &[2], &[4], &[7], &[9], &[11, 12]]
             .into_iter()
             .map(ids)
             .collect();

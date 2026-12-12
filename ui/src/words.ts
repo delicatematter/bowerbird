@@ -496,6 +496,7 @@ const STEP_WORDS: Record<string, string> = {
   guard: "Kept a file safe",
   placer: "Placed",
   "needs help": "Needs help",
+  "by hand": "Asked for by hand",
   cancel: "Stopped",
   engine: "Stopped",
 };
@@ -508,6 +509,7 @@ export const RULED_OUT_WORDS: Record<RuledOut, string> = {
   no_tier: "in no Tier of the Profile",
   not_upgrade: "no better than the file already there",
   rule_failed: "could not be judged",
+  one_missing: "for a season with one episode missing",
 };
 
 /** The fixed Rules every Release passes, by name; `cause_words` in the engine says the same. */
@@ -558,8 +560,14 @@ export function causeWords(cause: { ruled_out: RuledOut; rule: string | null }, 
  */
 export function missedWords(missed: Missed): string {
   const { releases, causes, best, profile_id } = missed;
+  const holding = causes.filter((cause) => cause.ruled_out !== "parts");
   let words: string;
   if (releases === 0) words = "Nothing on offer";
+  else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing")
+    words =
+      holding[0].releases === 1
+        ? "The only Release is a full season, and one episode is missing"
+        : "The only Releases are full seasons, and one episode is missing";
   else if (causes.length === 1 && causes[0]) {
     const only = causes[0];
     words =
@@ -571,6 +579,7 @@ export function missedWords(missed: Missed): string {
     words = `${releasesWords(releases)}, none taken: ${groups.join(", ")}`;
   }
   if (best) words += `; the best was ${qualityLabel(best.quality)}`;
+  if (best?.lacked?.words) words += `, ${best.lacked.words}`;
   if (missed.unsearched.length > 0) words += `; could not search ${listWords(missed.unsearched)}`;
   return words;
 }

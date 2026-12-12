@@ -2,6 +2,8 @@
 //! has the same handful of made-up Releases, so Profiles and Rules have choices to make.
 //! `/busy/<seconds>/api` answers its first call 429 with that Retry-After, then as `/api`.
 //! A search with no query is the Feed, which gains a Release every `feed_every`.
+//! `/packs/api` finds nothing either, and its Feed is a season-pack sequence
+//! (#325), once: see [`PACK_SEQUENCE`].
 //! `/quiet/api` answers every search with nothing but has the same Feed, so a Want can
 //! only be found through it. `/few/api` answers as `/api` with a hundredth of the seeders:
 //! a second Indexer offering the same Releases, less well seeded. `/week/api` brings what
@@ -124,6 +126,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
     Router::new()
         .route("/api", get(api))
         .route("/quiet/api", get(quiet))
+        .route("/packs/api", get(packs))
         .route("/few/api", get(few))
         .route("/week/api", get(week))
         .fallback(not_found)
@@ -170,6 +173,29 @@ impl TorznabStub {
     fn feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
         let entries = feed_entries(&self.catalogue);
         self.published(now, offset, limit, |k, _| cycled(&entries, k))
+    }
+
+    /// [`PACK_SEQUENCE`] newest first: entry 0 is nothing, so a Feed read before a Want
+    /// exists marks nothing seen.
+    fn packs_feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
+        let Some(show) = self.catalogue.show(PACK_SHOW) else {
+            return Vec::new();
+        };
+        let Some(season) = show.season(PACK_SEASON) else {
+            return Vec::new();
+        };
+        self.published(now, offset, limit, |k, _| {
+            let release = match PACK_SEQUENCE.get(k.checked_sub(1)?)? {
+                Some(number) => {
+                    let episode = season.episodes.iter().find(|e| e.number == *number)?;
+                    let mut release = episode_releases(show, episode).into_iter().nth(2)?;
+                    release.seeders = 50;
+                    release
+                }
+                None => pack(show, season),
+            };
+            Some(release)
+        })
     }
 
     /// What searches take as today: the catalogue's, unless a Playground clock moves it.
@@ -348,6 +374,21 @@ async fn quiet(
     answer(&stub, &params, Answer::Quiet)
 }
 
+async fn packs(
+    State(stub): State<Arc<TorznabStub>>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    answer(&stub, &params, Answer::Packs)
+}
+
+/// Game of Thrones season 8, six episodes, in the order `/packs/api`'s Feed brings them:
+/// an episode by number, `None` for the season pack. The project's example, one episode
+/// longer: the pack comes with only the last episode missing.
+pub const PACK_SEQUENCE: &[Option<u32>] =
+    &[Some(1), Some(2), Some(4), Some(3), Some(5), None, Some(6)];
+const PACK_SHOW: u64 = 1399;
+const PACK_SEASON: u32 = 8;
+
 async fn few(
     State(stub): State<Arc<TorznabStub>>,
     Query(params): Query<HashMap<String, String>>,
@@ -379,6 +420,8 @@ enum Answer {
     FewSeeders,
     /// The week's Feed.
     Week,
+    /// Searches find nothing; the Feed is [`PACK_SEQUENCE`].
+    Packs,
 }
 
 /// No query, no ids: what an Indexer's Feed is asked.
@@ -415,14 +458,14 @@ fn answer(stub: &TorznabStub, params: &HashMap<String, String>, how: Answer) -> 
         .min(PAGE);
     if is_feed(mode, params) {
         let at = stub.clock.now(stub.started);
-        let page = if how == Answer::Week {
-            stub.week_feed(at, offset, limit)
-        } else {
-            stub.feed(at, offset, limit)
+        let page = match how {
+            Answer::Week => stub.week_feed(at, offset, limit),
+            Answer::Packs => stub.packs_feed(at, offset, limit),
+            _ => stub.feed(at, offset, limit),
         };
         return xml(rss(&page.iter().collect::<Vec<_>>()));
     }
-    let mut releases = if how == Answer::Quiet {
+    let mut releases = if matches!(how, Answer::Quiet | Answer::Packs) {
         Vec::new()
     } else {
         search(&stub.catalogue, stub.today(), mode, params)

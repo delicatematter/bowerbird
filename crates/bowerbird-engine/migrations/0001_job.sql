@@ -16,6 +16,10 @@ CREATE TABLE job (
     -- Releases a Feed offered, as a JSON array: Search judges these instead of asking the
     -- Indexers. Cleared once a Release is chosen, so a Refusal searches for real.
     offered TEXT,
+    -- The name of the one Release a person asked for (`want_search` with `release_name`):
+    -- Search judges only that, and a season pack is taken even for one missing episode.
+    -- Kept after a choice: if that Release is refused, the Job ends rather than search wider.
+    take TEXT,
     client_download_id TEXT,
     -- Set when the Job ends with files placed from a Download left in the client; cleared
     -- once Bowerbird removes it or the client no longer has it.

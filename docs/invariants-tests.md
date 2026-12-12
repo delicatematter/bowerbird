@@ -41,6 +41,7 @@ A change that moves one of these behaviours updates its row.
 | 4.2 | | `a_release_matches_by_name_alias_or_id` | |
 | 4.3 | `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `schedule.rs` season grouping | `each_rung_decides_only_when_those_above_are_equal`; `among_equals_seeders_then_the_indexer_then_the_smaller_file_decide`; `a_pack_beats_singles_only_when_the_profile_takes_it`; `a_whole_missing_season_is_one_search` | Parts rung made equal |
 | 4.4 | | `a_release_holds_the_parts_it_names` | skipped Parts allowed in a pack |
+| 4.5 (pending in #159: a full season wins, never for one missing episode) | `decide::fill`, `PackParts` (`bowerbird-engine/src/decide.rs`) | `five_singles_beat_the_pack`; `a_pack_with_two_missing_fills_them_and_keeps_the_rest`; `a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest`; `a_season_pack_is_not_taken_for_one_missing_episode` | more than one missing made one or more |
 | 5.1 | | `a_torrent_held_outside_the_category_is_not_claimed` | category check removed |
 | 5.2 | | `a_failed_download_is_refused_and_the_next_release_placed`; `a_download_stalls_after_its_limit_without_progress`; `a_link_that_answers_4xx_refuses_the_release` | |
 | 5.3 | `live::run` (`bowerbird-events/src/live.rs`) | `a_running_download_reports_progress_and_each_step_an_event`; `a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log`; `a_reconnect_resumes_after_the_last_event_seen_in_order` | Events no longer wake the stream |
