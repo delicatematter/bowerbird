@@ -256,6 +256,25 @@ const SHOWS: &[ShowRow] = &[
         &[8, 8, 8],
         false,
     ),
+    // Two shows of one name: a show folder without a year fits both. Seasons stop early.
+    (
+        "The Office",
+        2316,
+        73244,
+        "tt99038667",
+        "2005-03-24",
+        &[6, 22],
+        false,
+    ),
+    (
+        "The Office",
+        2996,
+        78107,
+        "tt0290978",
+        "2001-07-09",
+        &[6, 6],
+        false,
+    ),
     // Its last season is made up: half aired, half still to come.
     (
         "Severance",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
 import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
+import { Link } from "./router";
 import type {
   DownloadProgress,
   Kind,
@@ -301,6 +302,20 @@ export function Poster({ name, url, small }: { name: string; url?: string | null
       aria-hidden="true"
     >
       <span>{initials}</span>
+    </div>
+  );
+}
+
+/** Previous and next for a list read a page at a time; `page` counts from 0, the URL's from 1. */
+export function Pager({ path, page, pages }: { path: string; page: number; pages: number }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="more">
+      {page > 0 && <Link to={page === 1 ? path : `${path}?page=${page}`}>Previous</Link>}{" "}
+      <span className="muted">
+        Page {page + 1} of {pages}
+      </span>{" "}
+      {page + 1 < pages && <Link to={`${path}?page=${page + 2}`}>Next</Link>}
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { call, type OperationError } from "../api";
-import { Ago, Empty, ErrorBox, Loading, announceChange, toOperationError, useAction, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useLoad } from "../common";
 import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
+import { navigate, useLocation } from "../router";
 import type {
   EventListOutput,
   Kind,
@@ -10,6 +11,8 @@ import type {
   LibraryScanOutput,
   LibraryUnmatchedOutput,
   LoggedEvent,
+  MatchAttempt,
+  MatchAttemptListOutput,
   RootListOutput,
   TitleMetadata,
   TitleSearchOutput,
@@ -30,6 +33,8 @@ const IDENTIFIABLE: Unmatchable[] = [
   "auto_import_off",
 ];
 
+const PICKS_PAGE = 20;
+
 export const unmatchedChanged = (change: LiveMessage) =>
   change.kind === "event" && ["library_scanned", "library_adopted", "library_ignored"].includes(change.event.name);
 
@@ -37,23 +42,52 @@ export function loadUnmatched() {
   return call<LibraryUnmatchedOutput>("library_unmatched");
 }
 
-/** The places on disk: scanning them, and what the last scans could not place. */
+/** A file whose Title was removed is there on purpose: nobody needs to say what it is. */
+export function unrecognised(output: LibraryUnmatchedOutput): number {
+  return Object.values(output.roots).reduce((n, files) => n + files.filter((f) => f.reason !== "removed").length, 0);
+}
+
+// A match or a pick writes title_changed; a scan adds more to fill in.
+export const picksChanged = (change: LiveMessage) =>
+  change.kind === "event" &&
+  ["title_changed", "title_removed", "want_added", "library_scanned", "library_adopted"].includes(change.event.name);
+
+export function loadPicks(page: number, limit = PICKS_PAGE) {
+  return call<MatchAttemptListOutput>("match_attempt_list", { needs_pick: true, offset: page * limit, limit });
+}
+
+/** What waits on a person here: files not recognised, and films or shows to pick for. */
+export function useOnDiskWaiting(): { files: number; picks: number } {
+  const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
+  const picks = useLoad("match_attempt_list:count", () => loadPicks(0, 1), picksChanged);
+  return {
+    files: unmatched.status === "ready" ? unrecognised(unmatched.value) : 0,
+    picks: picks.status === "ready" ? picks.value.total : 0,
+  };
+}
+
+/** The places on disk: scanning them, what needs a pick, and what the last scans could not place. */
 export function OnDisk() {
   const unmatched = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
-  const waiting =
-    unmatched.status === "ready" ? Object.values(unmatched.value.roots).reduce((n, files) => n + files.length, 0) : 0;
+  const { files, picks } = useOnDiskWaiting();
   return (
     <section>
       <div className="page-head">
         <h1>On disk</h1>
-        {unmatched.status === "ready" && <span className="count">{waiting} not recognised</span>}
+        {unmatched.status === "ready" && (
+          <span className="count">
+            {picks > 0 && `${picks} to pick · `}
+            {files} not recognised
+          </span>
+        )}
       </div>
       <Scans />
+      <Picks />
       <h2 className="section-title">Not recognised</h2>
       {unmatched.status === "loading" && <Loading />}
       {unmatched.status === "failed" && <ErrorBox error={unmatched.error} />}
       {unmatched.status === "ready" &&
-        (waiting === 0 ? (
+        (Object.values(unmatched.value.roots).every((files) => files.length === 0) ? (
           <Empty title="Everything on disk is recognised">
             Files the last scan could not place show here, so you can say what they are.
           </Empty>
@@ -75,6 +109,107 @@ export function OnDisk() {
             ))
         ))}
     </section>
+  );
+}
+
+/** Films and shows taken in from disk whose name fits several in the catalogue. */
+function Picks() {
+  const { query } = useLocation();
+  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const loaded = useLoad(`match_attempt_list:${page}`, () => loadPicks(page), picksChanged);
+  // Picking the last row of a later page empties it: go to the page that is now last.
+  const pages = loaded.status === "ready" ? Math.ceil(loaded.value.total / PICKS_PAGE) : 0;
+  useEffect(() => {
+    if (loaded.status === "ready" && page > 0 && page >= pages) {
+      navigate(pages <= 1 ? "/disk" : `/disk?page=${pages}`);
+    }
+  }, [loaded.status, page, pages]);
+  if (loaded.status === "loading") return <Loading />;
+  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
+  const { match_attempts: attempts, total, adopted_waiting: waiting, adopted_needs_pick: picks } = loaded.value;
+  const details = waiting - picks;
+  return (
+    <>
+      {details > 0 && (
+        <p className="muted" role="status">
+          {details === 1
+            ? "1 film or show taken in from disk still waits for its poster and details"
+            : `${details} films and shows taken in from disk still wait for their poster and details`}
+          ; Bowerbird looks them up a few at a time.
+        </p>
+      )}
+      {total > 0 && (
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Which one is it?</h2>
+            <span className="muted">{total} to pick</span>
+          </div>
+          <p className="muted">
+            Each name fits more than one film or show. Pick the right one and Bowerbird fills in the rest.
+          </p>
+          <ul className="disk-files picks">
+            {attempts.map((attempt) => (
+              <PickRow key={attempt.title_id} attempt={attempt} />
+            ))}
+          </ul>
+          <Pager path="/disk" page={page} pages={pages} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The folder a Title's file names: a film's or show's own folder, or the file at a Root's top. */
+function folderOf(path: string): string {
+  return path.split("/")[0] ?? path;
+}
+
+function PickRow({ attempt }: { attempt: MatchAttempt }) {
+  const [searching, setSearching] = useState(false);
+  const pick = useAction();
+  const [picked, setPicked] = useState<TitleMetadata>();
+  const choose = (title: TitleMetadata) => {
+    if (title.ids.tmdb_id == null) return;
+    setPicked(title);
+    pick.run(() => call("title_refresh", { title_id: attempt.title_id, tmdb_id: title.ids.tmdb_id }));
+  };
+  const read = `${attempt.name}${attempt.year != null ? ` (${attempt.year})` : ""}`;
+  const filling = pick.pending || (picked !== undefined && !pick.error);
+  return (
+    <li className="disk-file">
+      <div className="disk-file-head">
+        <span>
+          {attempt.file ? <code>{folderOf(attempt.file.path)}</code> : <b>{read}</b>}
+          <span className="cell-note">
+            {attempt.file && `${attempt.file.root_id} · `}Read from the name: {read}, {KIND_LABEL[attempt.kind]}
+          </span>
+        </span>
+        {!searching && !filling && (
+          <span className="disk-file-actions">
+            <button type="button" onClick={() => setSearching(true)}>
+              Search for another…
+            </button>
+          </span>
+        )}
+      </div>
+      {filling ? (
+        <p className="muted" role="status">
+          Filling in {picked?.name}
+          {picked?.year != null && ` (${picked.year})`}…
+        </p>
+      ) : searching ? (
+        <TitleSearch
+          kinds={[attempt.kind]}
+          first={{ kind: attempt.kind, name: attempt.name, year: attempt.year?.toString() ?? "" }}
+          prompt={`Pick what ${read} is:`}
+          onPick={choose}
+          onBack={() => setSearching(false)}
+        />
+      ) : (
+        <Candidates found={attempt.candidates.map((title) => ({ title, known: null }))} onPick={choose} />
+      )}
+      {pick.error && <ErrorBox error={pick.error} />}
+    </li>
   );
 }
 
@@ -238,18 +373,25 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
   return { name, year, kind: episode ? "series" : "film" };
 }
 
-/** Search as on the add page, pick, and the file is adopted as that film or show. */
-function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; onBack: () => void }) {
-  const first = guess(file.path);
+/** Search the catalogue as on the add page, searching at once for the first guess, and pick. */
+function TitleSearch(props: {
+  kinds: Kind[];
+  first: { kind: Kind; name: string; year: string };
+  prompt: string;
+  onPick: (title: TitleMetadata) => void;
+  onBack: () => void;
+  /** Hides the results while a pick is being taken. */
+  busy?: boolean;
+  /** Kept on screen between the search and its results, given the Kind searched for. */
+  extra?: (kind: Kind) => ReactNode;
+}) {
+  const { kinds, first, prompt, onPick, onBack, busy, extra } = props;
   const [kind, setKind] = useState<Kind>(first.kind);
   const [name, setName] = useState(first.name);
   const [year, setYear] = useState(first.year);
-  const [season, setSeason] = useState("");
-  const [episode, setEpisode] = useState("");
   const [results, setResults] = useState<TitleSearchOutput["titles"]>();
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<OperationError>();
-  const [adopting, setAdopting] = useState(false);
   const typedYear = /^\d{4}$/.test(year.trim()) ? Number(year.trim()) : undefined;
 
   const search = (event?: FormEvent) => {
@@ -263,8 +405,62 @@ function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; o
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setSearching(false));
   };
-  // The guess is usually right: search at once.
   useEffect(() => search(), []);
+
+  return (
+    <div className="identify">
+      <form className="toolbar" onSubmit={search}>
+        {kinds.length > 1 && (
+          <div className="segmented" role="group" aria-label="Kind">
+            {kinds.map((k) => (
+              <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
+                {KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        )}
+        <input
+          type="search"
+          aria-label="Name"
+          placeholder={`${KIND_LABEL[kind]} name`}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <input
+          className="year"
+          inputMode="numeric"
+          aria-label="Year"
+          placeholder="Year"
+          value={year}
+          onChange={(event) => setYear(event.target.value)}
+        />
+        <button type="submit" disabled={!name.trim() || searching}>
+          Search
+        </button>
+        <button type="button" className="link" onClick={onBack}>
+          Back
+        </button>
+      </form>
+      {extra?.(kind)}
+      {(searching || busy) && <Loading />}
+      {error && <ErrorBox error={error} />}
+      {results && results.length === 0 && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
+      {results && results.length > 0 && !busy && (
+        <>
+          <p className="muted">{prompt}</p>
+          <Candidates found={results} onPick={onPick} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Search, pick, and the file is adopted as that film or show. */
+function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; onBack: () => void }) {
+  const [season, setSeason] = useState("");
+  const [episode, setEpisode] = useState("");
+  const [error, setError] = useState<OperationError>();
+  const [adopting, setAdopting] = useState(false);
 
   const numbered = /^\d+$/.test(season.trim()) && /^\d+$/.test(episode.trim());
   const adopt = (title: TitleMetadata) => {
@@ -293,67 +489,39 @@ function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; o
   };
 
   return (
-    <div className="identify">
-      <form className="toolbar" onSubmit={search}>
-        <div className="segmented" role="group" aria-label="Kind">
-          {KINDS.map((k) => (
-            <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
-              {KIND_LABEL[k]}
-            </button>
-          ))}
-        </div>
-        <input
-          type="search"
-          aria-label="Name"
-          placeholder={`${KIND_LABEL[kind]} name`}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <input
-          className="year"
-          inputMode="numeric"
-          aria-label="Year"
-          placeholder="Year"
-          value={year}
-          onChange={(event) => setYear(event.target.value)}
-        />
-        <button type="submit" disabled={!name.trim() || searching}>
-          Search
-        </button>
-        <button type="button" className="link" onClick={onBack}>
-          Back
-        </button>
-      </form>
-      {isShow(kind) && (
-        <p className="toolbar">
-          <span className="muted">Episode, if the file name does not say:</span>
-          <input
-            className="year"
-            inputMode="numeric"
-            aria-label="Season"
-            placeholder="Season"
-            value={season}
-            onChange={(e) => setSeason(e.target.value)}
-          />
-          <input
-            className="year"
-            inputMode="numeric"
-            aria-label="Episode"
-            placeholder="Episode"
-            value={episode}
-            onChange={(e) => setEpisode(e.target.value)}
-          />
-        </p>
-      )}
-      {(searching || adopting) && <Loading />}
+    <>
+      <TitleSearch
+        kinds={KINDS}
+        first={guess(file.path)}
+        prompt={`Pick what ${file.path} is:`}
+        onPick={adopt}
+        onBack={onBack}
+        busy={adopting}
+        extra={(kind) =>
+          isShow(kind) && (
+            <p className="toolbar">
+              <span className="muted">Episode, if the file name does not say:</span>
+              <input
+                className="year"
+                inputMode="numeric"
+                aria-label="Season"
+                placeholder="Season"
+                value={season}
+                onChange={(e) => setSeason(e.target.value)}
+              />
+              <input
+                className="year"
+                inputMode="numeric"
+                aria-label="Episode"
+                placeholder="Episode"
+                value={episode}
+                onChange={(e) => setEpisode(e.target.value)}
+              />
+            </p>
+          )
+        }
+      />
       {error && <ErrorBox error={error} />}
-      {results && results.length === 0 && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
-      {results && results.length > 0 && !adopting && (
-        <>
-          <p className="muted">Pick what {file.path} is:</p>
-          <Candidates found={results} onPick={adopt} />
-        </>
-      )}
-    </div>
+    </>
   );
 }

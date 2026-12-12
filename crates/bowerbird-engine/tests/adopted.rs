@@ -289,6 +289,11 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     assert_eq!(attempt["want_id"], Value::Null);
     assert_eq!(attempt["reason"], "2 results have this name and year");
     assert_eq!(attempt["candidates"].as_array().map(Vec::len), Some(2));
+    assert!(attempt["file"]["path"].is_string(), "{attempt:#}");
+    let picks = call(&registry, "match_attempt_list", json!({"needs_pick": true}))
+        .await
+        .unwrap();
+    assert_eq!(picks["total"], 1, "{picks:#}");
 
     // Asking again only asks the same question: no second try, even a day later.
     engine.schedule_at(now() + 86_400).await;

@@ -3,8 +3,10 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{TitleId, WantId};
+use bowerbird_core::Kind;
+use bowerbird_core::id::{RootId, TitleId, WantId};
 use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_library::LibraryPath;
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -18,9 +20,12 @@ pub struct MatchAttempt {
     pub title_id: TitleId,
     /// The pending Want; absent for a Title a scan adopted, which has none.
     pub want_id: Option<WantId>,
+    pub kind: Kind,
     /// The Title as named.
     pub name: String,
     pub year: Option<u16>,
+    /// One of its files on disk, for a Title a scan adopted.
+    pub file: Option<AttemptFile>,
     /// Tries in a row; the wait before the next grows with it.
     pub attempts: u32,
     pub reason: String,
@@ -29,6 +34,21 @@ pub struct MatchAttempt {
     pub candidates: Vec<TitleMetadata>,
     /// RFC 3339, UTC.
     pub attempted_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct AttemptFile {
+    pub root_id: RootId,
+    pub path: LibraryPath,
+}
+
+/// Which rows [`list`] returns.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Filter {
+    /// Only Titles a scan adopted that wait for a person's pick.
+    pub needs_pick: bool,
+    pub offset: u32,
+    pub limit: u32,
 }
 
 /// The last try, as the schedule reads it.
@@ -91,30 +111,66 @@ pub(crate) fn tried(connection: &Connection) -> Result<HashMap<TitleId, Tried>, 
     Ok(rows.collect::<Result<HashMap<TitleId, Tried>, rusqlite::Error>>()?)
 }
 
-/// For Titles still unmatched, oldest first: one matched since is no longer a question.
-pub(crate) fn list(connection: &Connection) -> Result<Vec<MatchAttempt>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT title.id, want.id, title.name, title.year, attempts, reason, candidates,
-             attempted_at
-         FROM match_attempt JOIN title ON title.id = match_attempt.title_id
-         LEFT JOIN want ON want.title_id = title.id
-         WHERE title.removed_at IS NULL AND (want.matched_at IS NULL AND want.id IS NOT NULL
-             OR want.id IS NULL AND title.metadata_at IS NULL)
-         ORDER BY title.id",
-    )?;
-    let rows = statement.query_map([], |row| {
+/// For Titles still unmatched: one matched since is no longer a question. Ordered by
+/// Title id so pages stay stable. Returns a page and the total across pages.
+pub(crate) fn list(
+    connection: &Connection,
+    filter: Filter,
+) -> Result<(Vec<MatchAttempt>, u32), StoreError> {
+    let picks = if filter.needs_pick {
+        "AND want.id IS NULL AND title.needs_pick = 1"
+    } else {
+        ""
+    };
+    let from = "FROM match_attempt JOIN title ON title.id = match_attempt.title_id
+         LEFT JOIN want ON want.title_id = title.id";
+    let filter_sql = format!(
+        "WHERE title.removed_at IS NULL AND (want.matched_at IS NULL AND want.id IS NOT NULL
+             OR want.id IS NULL AND title.metadata_at IS NULL) {picks}"
+    );
+    let total =
+        connection.query_row(&format!("SELECT count(*) {from} {filter_sql}"), [], |row| {
+            row.get(0)
+        })?;
+    // The first live file by path: for a show, any episode names the show's folder.
+    let mut statement = connection.prepare(&format!(
+        "SELECT title.id, want.id, title.kind, title.name, title.year, attempts, reason,
+             candidates, attempted_at, file.root_id, file.path
+         {from}
+         LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
+             JOIN media_file ON media_file.part_id = part.id
+             WHERE part.title_id = title.id AND want.id IS NULL
+                 AND media_file.replaced_by IS NULL AND media_file.gone_at IS NULL
+             ORDER BY media_file.root_id, media_file.path LIMIT 1)
+         {filter_sql}
+         ORDER BY title.id LIMIT ?1 OFFSET ?2"
+    ))?;
+    let rows = statement.query_map((filter.limit, filter.offset), |row| {
+        let kind: Kind = crate::job::parsed(row, 2)?;
+        let file = match (
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, Option<String>>(10)?,
+        ) {
+            (Some(root), Some(path)) => Some(AttemptFile {
+                root_id: RootId::new(root),
+                path: LibraryPath::new(path),
+            }),
+            _ => None,
+        };
         Ok((
             MatchAttempt {
                 title_id: row.get(0)?,
                 want_id: row.get(1)?,
-                name: row.get(2)?,
-                year: row.get(3)?,
-                attempts: row.get(4)?,
-                reason: row.get(5)?,
+                kind,
+                name: row.get(3)?,
+                year: row.get(4)?,
+                file,
+                attempts: row.get(5)?,
+                reason: row.get(6)?,
                 candidates: Vec::new(),
-                attempted_at: row.get(7)?,
+                attempted_at: row.get(8)?,
             },
-            row.get::<_, String>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
     let mut attempts = Vec::new();
@@ -123,5 +179,5 @@ pub(crate) fn list(connection: &Connection) -> Result<Vec<MatchAttempt>, StoreEr
         attempt.candidates = serde_json::from_str(&candidates)?;
         attempts.push(attempt);
     }
-    Ok(attempts)
+    Ok((attempts, total))
 }

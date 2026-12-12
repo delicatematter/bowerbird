@@ -163,9 +163,25 @@ impl Operation for RefusalClear {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MatchAttemptListInput {
+    /// Only Titles a scan adopted whose name fits several Titles.
+    #[serde(default)]
+    pub needs_pick: bool,
+    /// Skip this many; with `limit`, pages through the list.
+    #[serde(default)]
+    pub offset: u32,
+    /// At most this many, up to 500. Default 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MatchAttemptListOutput {
     pub match_attempts: Vec<MatchAttempt>,
+    /// Match attempts across every page.
+    pub total: u32,
     /// Titles a scan adopted that have no metadata yet; the worker matches a few at a time,
     /// oldest first.
     pub adopted_waiting: u32,
@@ -184,20 +200,33 @@ impl Operation for MatchAttemptList {
         candidates, and how many adopted Titles still wait for metadata. Pass a candidate's \
         tmdb_id to want_match, or for a Title with no Want to title_refresh.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = MatchAttemptListInput;
     type Output = MatchAttemptListOutput;
 
     async fn call(
         &self,
         _: CallContext,
-        _: NoInput,
+        input: MatchAttemptListInput,
     ) -> Result<MatchAttemptListOutput, OperationError> {
+        if input.limit == 0 || input.limit > MAX_LIMIT {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("limit must be 1 to {MAX_LIMIT}"),
+            ));
+        }
+        let filter = match_attempt::Filter {
+            needs_pick: input.needs_pick,
+            offset: input.offset,
+            limit: input.limit,
+        };
         let output = self
             .store
-            .call(|c| {
+            .call(move |c| {
                 let adopted = want::adopted_unmatched(c)?;
+                let (match_attempts, total) = match_attempt::list(c, filter)?;
                 Ok(MatchAttemptListOutput {
-                    match_attempts: match_attempt::list(c)?,
+                    match_attempts,
+                    total,
                     adopted_waiting: adopted.waiting,
                     adopted_needs_pick: adopted.needs_pick,
                 })

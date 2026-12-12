@@ -39,16 +39,24 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting again a Title only a scan adopted needs a Profile to look for.
   const [choosing, setChoosing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const needsProfile = warning.title.profile_id == null;
   const answer = (choice: WarningAnswer, profile_id?: string) => {
     if (choice === "want" && needsProfile && !profile_id) {
       setChoosing(true);
       return;
     }
+    if (choice === "remove" && !removing) {
+      setRemoving(true);
+      return;
+    }
     setSent(choice);
     action.run(
       () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
-      () => setChoosing(false),
+      () => {
+        setChoosing(false);
+        setRemoving(false);
+      },
     );
   };
   // Failed: the answers come back, with the error beside them.
@@ -77,18 +85,30 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
         <p className="muted">Answered “{WARNING_ANSWER_LABEL[answered]}”…</p>
       ) : choosing ? (
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
+      ) : removing ? (
+        <p className="confirm" role="alert">
+          {title.kind === "film"
+            ? `Remove ${title.name} from the library? Nothing is downloaded for it again.`
+            : `Leave these episodes of ${title.name} out? With nothing else of it on disk, the show leaves the library.`}{" "}
+          <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
+            {WARNING_ANSWER_LABEL.remove}
+          </button>{" "}
+          <button type="button" disabled={action.pending} onClick={() => setRemoving(false)}>
+            Back
+          </button>
+        </p>
       ) : (
         <div className="actions">
           {warning.answers.map((choice) => (
             <button
               key={choice}
               type="button"
-              className={choice === "cancel" ? "danger" : "primary"}
+              className={choice === "cancel" ? "danger" : choice === "remove" ? undefined : "primary"}
               disabled={action.pending}
               onClick={() => answer(choice)}
             >
               {WARNING_ANSWER_LABEL[choice]}
-              {choice === "want" && needsProfile && "…"}
+              {((choice === "want" && needsProfile) || choice === "remove") && "…"}
             </button>
           ))}
           {warning.answers.includes("cancel") && (

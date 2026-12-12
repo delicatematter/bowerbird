@@ -73,7 +73,7 @@ A Want has no state column: it exists while something it asked for is missing.
 
 **Known** (`Known`, field `known` of `title_search` and `title_lookup`): a candidate that is already a Title in the Library, with its Want if it has one. A Removed Title is not known. `title_search` returns each candidate as `Found {title, known}`.
 
-**Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a Title on its own, a pending Want's or one a scan adopted, with the reason and the candidates for an agent to pick from.
+**Match attempt** (`MatchAttempt`, table `match_attempt`, operation `match_attempt_list`): the worker's last failed try to match a Title on its own, a pending Want's or one a scan adopted, with the reason, the candidates for an agent or person to pick from, and for an adopted Title one of its files (`file`, `AttemptFile`). `needs_pick: true` lists only adopted Titles waiting for a pick, a page at a time; the On disk page shows those.
 
 **Refresh** (operation `title_refresh`, `want::refresh_title`): asking the Metadata source again for a matched Title, adding Parts announced since and updating changed release dates. The Want's Scope decides whether new Parts are wanted, or Follow when there is no Want; existing Parts keep their state. `title_id` picks one Title; without it every followed show is refreshed. For a Title a scan adopted that has no metadata yet (`title.metadata_at` unset), it matches instead, as the worker does (`bowerbird_metadata::find`); `tmdb_id` picks when its name fits several. The worker refreshes each matched show every `engine.refresh_interval_hours`, an ended one every `engine.ended_refresh_interval_hours`.
 

@@ -10,13 +10,12 @@ import {
   remember,
   remembered,
   toOperationError,
-  useLoad,
 } from "../common";
 import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, TitleListOutput, TitleSummary } from "../types";
-import { loadUnmatched, unmatchedChanged } from "./OnDisk";
+import { useOnDiskWaiting } from "./OnDisk";
 import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
 
 const PAGE = 60;
@@ -275,16 +274,17 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   );
 }
 
-/** A film missing from the grid may be one the last scan could not place. */
+/** A film missing from the grid, or without a poster, may be waiting on a person. */
 function UnmatchedPanel() {
-  const loaded = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
-  if (loaded.status !== "ready") return null;
-  const count = Object.values(loaded.value.roots).reduce((n, files) => n + files.length, 0);
-  if (count === 0) return null;
+  const { files, picks } = useOnDiskWaiting();
+  if (files + picks === 0) return null;
+  const words = [
+    files > 0 && `${files} ${files === 1 ? "file" : "files"} on disk not recognised at the last scan`,
+    picks > 0 && `${picks} ${picks === 1 ? "film or show" : "films and shows"} from disk to pick the right one for`,
+  ].filter(Boolean);
   return (
     <p className="notice">
-      {count} {count === 1 ? "file" : "files"} on disk not recognised at the last scan.{" "}
-      <Link to="/disk">Say what they are</Link>
+      {words.join("; ")}. <Link to="/disk">Say what they are</Link>
     </p>
   );
 }

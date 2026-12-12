@@ -13,6 +13,11 @@ export type Adopted = {
 
 export type AllWord = "all";
 
+export type AttemptFile = {
+  path: LibraryPath;
+  root_id: string;
+};
+
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
@@ -567,6 +572,9 @@ export type MatchAttempt = {
    * title_refresh.
    */
   candidates: TitleMetadata[];
+  /** One of its files on disk, for a Title a scan adopted. */
+  file: AttemptFile | null;
+  kind: Kind;
   /** The Title as named. */
   name: string;
   reason: string;
@@ -1427,6 +1435,8 @@ export type MatchAttemptListOutput = {
    */
   adopted_waiting: number;
   match_attempts: MatchAttempt[];
+  /** Match attempts across every page. */
+  total: number;
 };
 
 export type PlaceFileOutput = {
@@ -2034,7 +2044,14 @@ export type LibraryScanInput = {
 
 export type LibraryUnmatchedInput = Record<string, never>;
 
-export type MatchAttemptListInput = Record<string, never>;
+export type MatchAttemptListInput = {
+  /** At most this many, up to 500. Default 100. */
+  limit?: number;
+  /** Only Titles a scan adopted whose name fits several Titles. */
+  needs_pick?: boolean;
+  /** Skip this many; with `limit`, pages through the list. */
+  offset?: number;
+};
 
 export type PlaceFileInput = {
   /** Replaced atomically if it exists. */

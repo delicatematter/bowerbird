@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { Empty, ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
 import type { Token, TokenAddOutput, TokenListOutput, User } from "../types";
+import { dateLabel } from "../words";
 
 /** Your display name, and your Tokens: create, revoke, the value shown once. */
 export function Account({ user, onChanged }: { user: User; onChanged: () => void }) {
@@ -114,7 +115,7 @@ function Tokens() {
               {loaded.value.tokens.map((token) => (
                 <tr key={token.id}>
                   <td>{token.name}</td>
-                  <td className="muted">{new Date(token.added_at).toLocaleString()}</td>
+                  <td className="muted">{dateLabel(token.added_at)}</td>
                   <td>
                     <button type="button" className="danger" disabled={busy} onClick={() => revoke(token)}>
                       Revoke

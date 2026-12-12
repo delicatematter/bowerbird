@@ -1,5 +1,5 @@
 import { MAX_PAGE, call } from "../api";
-import { Ago, Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, KindTag, Loading, Pager, StatePill, useChoices, useLoad } from "../common";
 import { liveDownload, useNow } from "../live";
 import { Link, useLocation } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
@@ -111,7 +111,7 @@ export function Wants() {
             </tbody>
           </table>
         ))}
-      {loaded.status === "ready" && <Pager page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
+      {loaded.status === "ready" && <Pager path="/wants" page={page} pages={Math.ceil(loaded.value.total / PAGE)} />}
     </section>
   );
 }
@@ -121,15 +121,3 @@ function Downloading({ downloads }: { downloads: DownloadProgress[] }) {
   return <>{downloadsLabel(downloads.map(liveDownload))}</>;
 }
 
-function Pager({ page, pages }: { page: number; pages: number }) {
-  if (pages <= 1) return null;
-  return (
-    <div className="more">
-      {page > 0 && <Link to={page === 1 ? "/wants" : `/wants?page=${page}`}>Previous</Link>}{" "}
-      <span className="muted">
-        Page {page + 1} of {pages}
-      </span>{" "}
-      {page + 1 < pages && <Link to={`/wants?page=${page + 2}`}>Next</Link>}
-    </div>
-  );
-}

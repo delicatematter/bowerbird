@@ -9,7 +9,7 @@ import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
 import { Config } from "./pages/Config";
 import { Library } from "./pages/Library";
-import { OnDisk, loadUnmatched, unmatchedChanged } from "./pages/OnDisk";
+import { OnDisk, useOnDiskWaiting } from "./pages/OnDisk";
 import { Profiles } from "./pages/Profiles";
 import { ChooseName, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage } from "./pages/TitlePage";
@@ -68,7 +68,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           </Link>
           <Link to="/disk" className={on("/disk")}>
             On disk
-            <UnmatchedCount />
+            <OnDiskCount />
           </Link>
           <Link to="/warnings" className={on("/warnings")}>
             Warnings
@@ -133,11 +133,9 @@ function WarningCount() {
   return <Waiting count={loaded.status === "ready" ? loaded.value.warnings.length : 0} what="to answer" />;
 }
 
-function UnmatchedCount() {
-  const loaded = useLoad("library_unmatched", loadUnmatched, unmatchedChanged);
-  const count =
-    loaded.status === "ready" ? Object.values(loaded.value.roots).reduce((n, files) => n + files.length, 0) : 0;
-  return <Waiting count={count} what="not recognised" />;
+function OnDiskCount() {
+  const { files, picks } = useOnDiskWaiting();
+  return <Waiting count={files + picks} what="on disk to say what they are" />;
 }
 
 function Page({ path }: { path: string }) {

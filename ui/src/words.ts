@@ -207,7 +207,7 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
   no_show_folder: "An episode outside a show folder",
   not_utf8: "The name is not UTF-8",
   unreadable: "Bowerbird may not read the folder",
-  auto_import_off: "New, and auto_import is off",
+  auto_import_off: "New, and taking in new files is switched off",
   removed: "Its title was removed from the library",
 };
 
@@ -236,13 +236,14 @@ export function placementWords(choice: RootChoice): string {
   return `${choice.root_id} (${choice.path}): ${choice.reason}`;
 }
 
-/** "3 of 8 episodes in the library · 1 on its way · 4 not out yet". */
+/** "3 of 4 episodes in the library · 1 on its way · 4 not out yet": "of" counts those out, as Library cards do. */
 export function progressWords(progress: WantProgress, kind: Kind): string {
   const { parts, available, in_progress, missing, needs_help, unreleased } = progress;
   if (parts === 0) return "Nothing known yet";
   const film = !isShow(kind);
+  const out = parts - unreleased;
   const words = [
-    film ? (available > 0 ? "In the library" : undefined) : `${available} of ${parts} episodes in the library`,
+    film || out === 0 ? (available > 0 ? "In the library" : undefined) : `${available} of ${out} episodes in the library`,
     in_progress > 0 ? (film ? "On its way" : `${in_progress} on the way`) : undefined,
     missing > 0 ? (film ? "Missing" : `${missing} missing`) : undefined,
     unreleased > 0 ? (film ? "Not out yet" : `${unreleased} not out yet`) : undefined,

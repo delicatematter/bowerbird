@@ -378,16 +378,19 @@ function Season(props: {
 }) {
   const { group, filesByPart, downloadByPart } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
-  // Counts episodes not out yet, as #176 asked ("4 of 8 in library, 4 not out yet"). The
-  // Library card's parts_wanted leaves them out, so the two "of" numbers differ.
-  const wanted = group.parts.filter((part) => part.state !== "skipped").length;
+  // "4 of 4 in library, 4 not out yet": "of" counts those out, as the Library card does.
   const [unreleased, help] = [count("unreleased"), count("needs_help")];
+  const wanted = group.parts.filter((part) => part.state !== "skipped").length - unreleased;
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
-          {count("available")} of {wanted} in library
+          {wanted > 0
+            ? `${count("available")} of ${wanted} in library`
+            : unreleased > 0
+              ? "None out yet"
+              : "None wanted"}
           {unreleased > 0 && `, ${unreleased} not out yet`}
           {help > 0 && `, ${helpLabel(help)}`}
         </span>
