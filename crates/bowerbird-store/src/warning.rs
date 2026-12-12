@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 
 use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId, WarningId};
+use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
     WarningAnswer, WarningKind, date,
@@ -25,6 +26,8 @@ pub struct NewWarning {
     pub title_id: Option<TitleId>,
     /// For a `scan_refused`, instead of a Title.
     pub root_id: Option<RootId>,
+    /// For a `metadata_unavailable`, instead of a Title.
+    pub metadata_source: Option<MetadataSourceName>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     pub message: String,
@@ -35,17 +38,19 @@ pub struct NewWarning {
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
     connection.execute(
         "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
-         WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND dismissed_at IS NOT NULL",
+         WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND metadata_source IS ?4
+         AND dismissed_at IS NOT NULL",
         (
             new.kind.as_str(),
             new.title_id.as_ref().map(TitleId::as_str),
             new.root_id.as_ref().map(RootId::as_str),
+            new.metadata_source.map(MetadataSourceName::as_str),
         ),
     )?;
     let id = WarningId::generate();
     connection.execute(
-        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         (
             &id,
             new.kind.as_str(),
@@ -54,6 +59,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
             new.want_id.as_ref().map(WantId::as_str),
             serde_json::to_string(&new.part_ids)?,
             &new.message,
+            new.metadata_source.map(MetadataSourceName::as_str),
         ),
     )?;
     let warning = get(connection, &id)?;
@@ -114,7 +120,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     let row = connection
         .query_row(
             "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at,
-                 dismissed_by, dismissed_at
+                 dismissed_by, dismissed_at, metadata_source
              FROM warning WHERE id = ?1",
             [id],
             WarningRow::read,
@@ -133,6 +139,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             .map(|title_id| want::title(connection, &title_id))
             .transpose()?,
         root_id: row.root_id,
+        metadata_source: row.metadata_source,
         want_id: row.want_id,
         parts,
         message: row.message,
@@ -151,6 +158,7 @@ struct WarningRow {
     message: String,
     raised_at: String,
     dismissed: Option<Dismissal>,
+    metadata_source: Option<MetadataSourceName>,
 }
 
 impl WarningRow {
@@ -168,6 +176,10 @@ impl WarningRow {
             dismissed: match (row.get(7)?, row.get(8)?) {
                 (Some(by), Some(at)) => Some(Dismissal { by, at }),
                 _ => None,
+            },
+            metadata_source: match row.get::<_, Option<String>>(9)? {
+                Some(source) => Some(source.parse().map_err(|e| want::invalid(9, e))?),
+                None => None,
             },
         })
     }
@@ -293,6 +305,69 @@ pub fn of_root(
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+/// Raises a `metadata_unavailable` about `source` and publishes it, unless one is open.
+pub fn source_unavailable(
+    connection: &mut Connection,
+    bus: &EventBus,
+    source: MetadataSourceName,
+    message: String,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    if !of_metadata_source(&transaction, source)?.is_empty() {
+        return Ok(());
+    }
+    let logged = raise(
+        &transaction,
+        &NewWarning {
+            kind: WarningKind::MetadataUnavailable,
+            metadata_source: Some(source),
+            title_id: None,
+            root_id: None,
+            want_id: None,
+            part_ids: Vec::new(),
+            message,
+        },
+    )?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(())
+}
+
+/// `source` answered: closes its `metadata_unavailable`, if open. Whether one was.
+pub fn source_available(
+    connection: &mut Connection,
+    bus: &EventBus,
+    source: MetadataSourceName,
+) -> Result<bool, StoreError> {
+    let transaction = connection.transaction()?;
+    let open = of_metadata_source(&transaction, source)?;
+    let logged = open
+        .iter()
+        .map(|warning| close(&transaction, &warning.id))
+        .collect::<Result<Vec<_>, _>>()?;
+    transaction.commit()?;
+    let closed = !logged.is_empty();
+    for logged in logged {
+        bus.publish(logged);
+    }
+    Ok(closed)
+}
+
+fn of_metadata_source(
+    connection: &Connection,
+    source: MetadataSourceName,
+) -> Result<Vec<Warning>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT id FROM warning WHERE metadata_source = ?1 AND kind = ?2 ORDER BY id")?;
+    let ids = statement
+        .query_map(
+            (source.as_str(), WarningKind::MetadataUnavailable.as_str()),
+            |row| row.get::<_, WarningId>(0),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| get(connection, id)).collect()
+}
+
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
 /// is for `want` on a Title that has no Profile yet, as one only a scan adopted.
 pub fn answer(
@@ -336,6 +411,14 @@ pub fn answer(
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(want_id)) => {
             let want = want::get(&transaction, want_id)?;
             logged.extend(want::cancel_in(&transaction, &want)?);
+        }
+        (WarningKind::PartsUnlisted, WarningAnswer::Keep, _) => {
+            for part in &warning.parts {
+                transaction.execute(
+                    "UPDATE part SET unlisted_kept = 1 WHERE id = ?1",
+                    [&part.id],
+                )?;
+            }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
             logged.extend(want_again(&transaction, &warning, profile_id)?);
@@ -502,6 +585,7 @@ pub fn ask_still_wanted(
             &transaction,
             &NewWarning {
                 kind: WarningKind::StillWanted,
+                metadata_source: None,
                 title_id: Some(want.title.id),
                 root_id: None,
                 want_id: Some(want_id),

@@ -1,6 +1,6 @@
 # Playground
 
-Bowerbird against the Stubs: TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Radarr and Sonarr stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
+Bowerbird against the Stubs: TMDB, Skyhook, Radarr's metadata service, a Torznab Indexer, qBittorrent, Jellyfin, Radarr and Sonarr stand-ins, no keys and no network. Add a Want and a few minutes later a tiny Matroska file (headers, no frames) sits in the Library.
 
 ```sh
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose up --build   # from playground/; builds both images from this checkout
@@ -16,7 +16,7 @@ The first open lands on the setup page, and so does every start with the data wi
 | Port | Host port variable | Service | Setting it answers |
 |---|---|---|---|
 | 7979 | `BOWERBIRD_PORT` | Bowerbird: UI, REST at `/api/v1/operations/<name>`, MCP at `/mcp` | |
-| 7980 | `TMDB_PORT` | TMDB Stub, and a drawn poster per film and show | `tmdb.url: http://127.0.0.1:7980/3`, `tmdb.image_url: http://127.0.0.1:7980/t/p/w342`, any `tmdb.api_key` |
+| 7980 | `TMDB_PORT` | TMDB Stub, and a drawn poster per film and show; Skyhook and Radarr's metadata service under `/skyhook/v1/tvdb` and `/radarr/v1` | `tmdb.url: http://127.0.0.1:7980/3`, `tmdb.image_url: http://127.0.0.1:7980/t/p/w342`, any `tmdb.api_key`; or with no key, `metadata: {films: radarr_metadata, shows: skyhook}`, `skyhook.url: http://127.0.0.1:7980/skyhook/v1/tvdb`, `radarr_metadata.url: http://127.0.0.1:7980/radarr/v1` |
 | 7981 | `TORZNAB_PORT` | Torznab Indexer Stub | Indexer `url: http://127.0.0.1:7981/` |
 | 7982 | `QBITTORRENT_PORT` | qBittorrent Stub | `qbittorrent.url: http://127.0.0.1:7982`, any or no login |
 | 7983 | `RADARR_PORT` | Radarr Stub | `takeover.radarr.url: http://127.0.0.1:7983`, any `api_key` |

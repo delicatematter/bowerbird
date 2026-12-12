@@ -23,8 +23,8 @@ pub use indexer_protocol::{
 };
 pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{
-    MetadataSource, PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
-    TitleQuery,
+    MetadataSource, MetadataSourceName, PartMetadata, ReleaseDates, ShowStatus, ShowType,
+    TitleFacts, TitleMetadata, TitleQuery,
 };
 pub use parser::Parser;
 pub use placer::{

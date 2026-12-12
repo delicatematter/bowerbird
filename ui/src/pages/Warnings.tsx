@@ -5,6 +5,7 @@ import type { LiveMessage } from "../live";
 import { Link, useLocation } from "../router";
 import type { Warning, WarningAnswer, WarningListOutput } from "../types";
 import {
+  METADATA_SOURCE_LABEL,
   WARNING_ANSWER_LABEL,
   WARNING_KIND_LABEL,
   episodesLabel,
@@ -96,6 +97,8 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
                 {title.name}
                 {title.year != null && ` (${title.year})`}
               </Link>
+            ) : warning.metadata_source ? (
+              <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>
             ) : (
               <Link to="/settings/disk">{warning.root_id}</Link>
             ))}
@@ -130,6 +133,10 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
       ) : warning.kind === "scan_refused" ? (
         <p className="muted">
           It closes by itself once a scan of the place succeeds: <Link to="/settings/disk">On disk</Link> says what to do.
+        </p>
+      ) : warning.kind === "metadata_unavailable" ? (
+        <p className="muted">
+          It closes by itself once the source answers again; <Link to="/settings/metadata">Metadata</Link> says which sources are in use.
         </p>
       ) : (
         <div className="actions">

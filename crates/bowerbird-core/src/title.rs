@@ -122,6 +122,35 @@ pub fn comparable(name: &str) -> String {
     out
 }
 
+/// The original-language name, unless [`comparable`] takes it for `name`.
+pub fn original_name(name: &str, original: Option<&str>) -> Option<String> {
+    let original = original?.trim();
+    (!original.is_empty() && comparable(original) != comparable(name)).then(|| original.to_owned())
+}
+
+/// The names besides `name` a release could carry: Latin script only, as release names
+/// are, and one per spelling [`comparable`] tells apart. Sources list dozens per film,
+/// mostly other scripts and spellings that differ only in punctuation.
+pub fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = vec![comparable(name)];
+    let mut aliases = Vec::new();
+    for other in others {
+        let other = other.trim().to_owned();
+        let key = comparable(&other);
+        if key.is_empty() || seen.contains(&key) || !other.chars().all(latin) {
+            continue;
+        }
+        seen.push(key);
+        aliases.push(other);
+    }
+    aliases
+}
+
+/// Below U+0250: Latin letters with their accents.
+fn latin(c: char) -> bool {
+    !c.is_alphanumeric() || u32::from(c) < 0x250
+}
+
 /// Latin letters with no decomposition, as release names write them.
 fn ascii_spelling(c: char) -> Option<&'static str> {
     Some(match c {

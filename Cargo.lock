@@ -323,10 +323,12 @@ dependencies = [
  "bowerbird-placer",
  "bowerbird-process",
  "bowerbird-qbittorrent",
+ "bowerbird-radarr-metadata",
  "bowerbird-rest",
  "bowerbird-rules",
  "bowerbird-script",
  "bowerbird-settings",
+ "bowerbird-skyhook",
  "bowerbird-store",
  "bowerbird-stubs",
  "bowerbird-takeover",
@@ -568,13 +570,17 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-library",
+ "bowerbird-settings",
  "bowerbird-store",
+ "futures",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -663,6 +669,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bowerbird-radarr-metadata"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-cache",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-settings",
+ "bowerbird-stubs",
+ "futures",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "bowerbird-rest"
 version = "0.1.0"
 dependencies = [
@@ -714,6 +739,29 @@ dependencies = [
  "serde_path_to_error",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "bowerbird-skyhook"
+version = "0.1.0"
+dependencies = [
+ "bowerbird-cache",
+ "bowerbird-core",
+ "bowerbird-engine",
+ "bowerbird-http",
+ "bowerbird-library",
+ "bowerbird-metadata",
+ "bowerbird-settings",
+ "bowerbird-store",
+ "bowerbird-stubs",
+ "futures",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]

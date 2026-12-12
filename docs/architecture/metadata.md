@@ -91,3 +91,45 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Over:** a table of search answers in SQLite; searching TMDB's File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
 **Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are TMDB's, gone at a restart and kept no longer than their File cache.
 **Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms), or the offline index lands and needs a search structure of its own.
+
+## Sources
+
+Films come from `metadata.films` (`tmdb` or `radarr_metadata`), shows from `metadata.shows` (`tmdb` or `skyhook`); both default to `tmdb`. Bowerbird needs a TMDB key only while either choice is `tmdb`.
+
+| Field | TMDB | Skyhook (shows) | Radarr's metadata service (films) |
+| --- | --- | --- | --- |
+| Key | yes | no | no |
+| Ids | TMDB, IMDb, TVDB | TVDB, plus TMDB and IMDb when TheTVDB has them | TMDB, IMDb |
+| Look up by | TMDB id; IMDb or TVDB via `find` | TVDB id; TMDB or IMDb via a `tmdb:`/`imdb:` search term | TMDB id; IMDb id |
+| Original name | yes | absent | yes |
+| Aliases | alternative titles | `alternativeTitles` (may be `null`) | `AlternativeTitles` |
+| Poster | yes | TheTVDB artwork URL | TMDB image, sized to `w342` |
+| Overview, genres | yes | yes; TheTVDB's genre names (`Anime`, `Talk Show`), so genre Tags differ from TMDB's | yes, TMDB's names |
+| Keywords | yes | absent | yes |
+| Studios | production companies / networks | the one network | the one `Studio` |
+| Countries | yes | `originalCountry`, alpha-3 mapped to alpha-2 | absent |
+| Original language | yes | ISO 639-2 mapped to 639-1 | yes |
+| Show type | TMDB `type` | from genres: `Talk Show`, `News`, `Mini-Series`, `Reality`, `Documentary`; scripted is never told | n/a |
+| Episodes | TMDB's numbering | TheTVDB's aired order; carries absolute numbers, not stored yet | n/a |
+| Film dates | earliest per release type, any country | n/a | the service's `InCinema`, `DigitalRelease`, `PhysicalRelease` |
+| Collection | not read | n/a | not read |
+
+Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Using them is an interim choice (#363) until the approach to metadata is settled; Bowerbird sends an honest user agent, keeps their rate limits and File caches, and credits them where TMDB's notice shows.
+
+### Skyhook and Radarr's metadata service as interim sources
+**Chose:** two more `MetadataSource`s behind one dispatcher (`Sources`), chosen per Kind group in settings, mapped onto the same `TitleMetadata`; a field a source lacks stays absent. Each is wrapped in `Watched`, which raises one `metadata_unavailable` Warning when the source refuses or is down and closes it on its next answer. Their 429s and 5xx pause the source (`RateLimitKey::Metadata`); TMDB keeps its own handling. The Stubs serve both on the TMDB Stub's port.
+**Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
+**Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
+**Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided. Making Skyhook and Radarr the defaults would take: a default change in `MetadataSettings`, the credit line made the only one, and a test pass over TheTVDB genre Tags.
+
+### Switching sources keeps one Title
+**Chose:** a Title is found by any shared id (TVDB, TMDB or IMDb, per Kind group), then by Kind, comparable name and year. A refresh from the new source adds the ids it brings and re-reads episodes by season and number: a held Part keeps its file where the number still exists; a held Part the new source does not list stays, with a `parts_unlisted` Warning naming its episodes; answering `keep` marks those Parts so later refreshes stop asking.
+**Over:** a second Title per source; deleting Parts the new source lacks; matching episodes by name.
+**Because:** Wants, Jobs and files hang off Title and Part ids. Episode names differ in punctuation between sources ("2000" and "2,000" in Attack on Titan), so numbers are the only stable key.
+**Revisit if:** a source renumbers a show whole (e.g. absolute-only anime), where numbers stop being comparable.
+
+### Source answers recorded once, by hand
+**Chose:** 27 real calls (18 to Skyhook, 9 to Radarr's metadata service) made once with curl, one second apart, trimmed and stored under each crate's `tests/fixtures/recorded`, whose README names every call. The Stubs embed them for titles their catalogue lacks.
+**Over:** a recording test like TMDB's `record.rs`.
+**Because:** neither service needs a key, and a recording test that runs again is a load on those services.
+**Revisit if:** the clients start reading a field the trim drops.

@@ -9,13 +9,19 @@ publish.workspace = true
 bowerbird-cache.workspace = true
 bowerbird-core.workspace = true
 bowerbird-library.workspace = true
+bowerbird-settings.workspace = true
 bowerbird-store.workspace = true
+futures.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -3325,6 +3325,7 @@ impl Engine {
         );
         let new = NewWarning {
             kind: WarningKind::VideosBeside,
+            metadata_source: None,
             title_id: Some(title.id.clone()),
             root_id: None,
             want_id: None,

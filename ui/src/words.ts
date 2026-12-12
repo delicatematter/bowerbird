@@ -7,6 +7,7 @@ import type {
   JobState,
   Kind,
   MediaFile,
+  MetadataSourceName,
   Missed,
   Part,
   PartState,
@@ -403,6 +404,14 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   file_gone: "File gone",
   videos_beside: "Other videos beside",
   scan_refused: "Scan refused",
+  metadata_unavailable: "Metadata source not answering",
+  parts_unlisted: "Episodes no longer listed",
+};
+
+export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
+  tmdb: "TMDB",
+  skyhook: "Skyhook",
+  radarr_metadata: "Radarr's metadata service",
 };
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
@@ -412,9 +421,9 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   remove: "Remove",
 };
 
-/** `keep` means "keep looking" only for `still_wanted`; on `videos_beside` it leaves the files be. */
+/** `keep` means "keep looking" only for `still_wanted`; on `videos_beside` and `parts_unlisted` it leaves the files be. */
 export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): string {
-  return kind === "videos_beside" && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
+  return (kind === "videos_beside" || kind === "parts_unlisted") && answer === "keep" ? "Keep them" : WARNING_ANSWER_LABEL[answer];
 }
 
 export const JOB_STATE_LABEL: Record<JobState, string> = {

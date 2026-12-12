@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { call } from "../api";
-import { TmdbNotice } from "../attribution";
+import { MetadataNotice } from "../attribution";
 import { Ago, Empty, ErrorBox, Loading, useLoad } from "../common";
 import { Link } from "../router";
 import type { BackupListOutput, User, WarningListOutput } from "../types";
@@ -141,7 +141,7 @@ export function SettingsSubpage({ page, user, onChanged }: { page: SettingsPage;
     case "metadata":
       return (
         <Subpage page={page} title="Metadata" words="Where names, episodes, posters and Tags come from, and how often they are asked again.">
-          <TmdbNotice />
+          <MetadataNotice />
         </Subpage>
       );
     case "account":

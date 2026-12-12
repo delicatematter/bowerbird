@@ -4,6 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use bowerbird_core::id::IndexerId;
+use bowerbird_core::plugin::MetadataSourceName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -47,6 +48,8 @@ impl RateLimit {
 pub enum RateLimitKey {
     Indexer(IndexerId),
     Tmdb,
+    /// Skyhook or Radarr's metadata service. TMDB keeps its own key.
+    Metadata(MetadataSourceName),
     /// A Takeover source, by its display name: `Radarr`, `Sonarr`.
     Takeover(&'static str),
 }
@@ -68,6 +71,10 @@ impl RateLimitKey {
                     .increment(1);
             }
             Self::Tmdb => metrics::counter!("bowerbird_tmdb_rate_limit_waits_total").increment(1),
+            Self::Metadata(source) => {
+                metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => source.as_str())
+                    .increment(1);
+            }
             Self::Takeover(source) => {
                 // A label is one lowercase word, as the source's settings key spells it.
                 let source = source.to_ascii_lowercase();
@@ -79,6 +86,12 @@ impl RateLimitKey {
 
     pub fn takeover(source: &'static str) -> Self {
         Self::Takeover(source)
+    }
+
+    /// Services that publish no limit of their own: a 5xx pauses them as a 429 would,
+    /// so a struggling one is not asked again at once.
+    pub(crate) fn backs_off_on_server_error(&self) -> bool {
+        matches!(self, Self::Metadata(_))
     }
 
     /// Radarr and Sonarr run on the person's own network: their Rate limit alone paces
@@ -94,6 +107,7 @@ impl fmt::Display for RateLimitKey {
         match self {
             Self::Indexer(id) => write!(f, "Indexer {id}"),
             Self::Tmdb => f.write_str("TMDB"),
+            Self::Metadata(source) => f.write_str(source.label()),
             Self::Takeover(source) => f.write_str(source),
         }
     }

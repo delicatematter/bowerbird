@@ -24,6 +24,29 @@ pub trait MetadataSource: Send + Sync {
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>>;
 }
 
+text_enum! {
+    /// Which service a Metadata source asks.
+    pub enum MetadataSourceName ("metadata source") {
+        /// The Movie Database: films and shows.
+        Tmdb = "tmdb",
+        /// Sonarr's Skyhook, TheTVDB's data: shows.
+        Skyhook = "skyhook",
+        /// Radarr's metadata service: films.
+        RadarrMetadata = "radarr_metadata",
+    }
+}
+
+impl MetadataSourceName {
+    /// As people call it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tmdb => "TMDB",
+            Self::Skyhook => "Skyhook",
+            Self::RadarrMetadata => "Radarr's metadata service",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TitleQuery {
     pub kind: Kind,
@@ -128,6 +151,10 @@ pub struct PartMetadata {
     /// What a Level's sizes per hour are measured against.
     #[serde(default)]
     pub running_minutes: Option<u32>,
+    /// The episode's number counted across seasons, when the source gives one (Skyhook).
+    /// Not stored yet: Absolute numbers are still counted from season and number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absolute: Option<u32>,
 }
 
 /// `YYYY-MM-DD`, `None` when not announced. A fresh cinema date alone means only cams

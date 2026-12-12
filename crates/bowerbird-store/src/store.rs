@@ -26,6 +26,7 @@ pub const MIGRATIONS: Migrations = Migrations {
     steps: &[
         include_str!("../migrations/0001_model.sql"),
         include_str!("../migrations/0002_title_metadata.sql"),
+        include_str!("../migrations/0003_metadata_sources.sql"),
     ],
 };
 

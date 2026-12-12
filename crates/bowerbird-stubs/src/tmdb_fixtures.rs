@@ -98,7 +98,7 @@ fn digits(text: &str) -> Option<&str> {
 }
 
 /// Lowercase ASCII letters and digits, anything else one `_`.
-fn slug(text: &str) -> String {
+pub(crate) fn slug(text: &str) -> String {
     let mut slug = String::with_capacity(text.len());
     for c in text.chars().flat_map(char::to_lowercase) {
         if c.is_ascii_alphanumeric() {

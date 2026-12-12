@@ -3,7 +3,7 @@
 use bowerbird_core::plugin::{
     PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::comparable;
+use bowerbird_core::title::{aliases, original_name as original};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
@@ -363,6 +363,7 @@ impl Show {
                     ..ReleaseDates::default()
                 },
                 running_minutes: episode.runtime.filter(|m| *m > 0),
+                absolute: None,
             })
             .collect();
         parts.sort_by_key(|part| (part.season, part.number));
@@ -417,35 +418,6 @@ fn film(
         status: None,
         facts: Default::default(),
     }
-}
-
-/// The original-language name, unless the title match would take it for `name`.
-fn original(name: &str, original: Option<&str>) -> Option<String> {
-    let original = original?.trim();
-    (!original.is_empty() && comparable(original) != comparable(name)).then(|| original.to_owned())
-}
-
-/// The names besides `name` a release could carry: Latin script only, as release names
-/// are, and one per spelling the title match tells apart. TMDB lists dozens per film,
-/// mostly other scripts and spellings that differ only in punctuation.
-fn aliases(name: &str, others: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen = vec![comparable(name)];
-    let mut aliases = Vec::new();
-    for other in others {
-        let other = other.trim().to_owned();
-        let key = comparable(&other);
-        if key.is_empty() || seen.contains(&key) || !other.chars().all(latin) {
-            continue;
-        }
-        seen.push(key);
-        aliases.push(other);
-    }
-    aliases
-}
-
-/// Below U+0250: Latin letters with their accents.
-fn latin(c: char) -> bool {
-    !c.is_alphanumeric() || u32::from(c) < 0x250
 }
 
 fn show_status(status: &str) -> Option<ShowStatus> {

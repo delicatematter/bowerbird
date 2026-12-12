@@ -1,6 +1,6 @@
-//! Stubs: very dumb HTTP stand-ins for TMDB, a Torznab Indexer and tracker-shaped sites,
-//! qBittorrent, Jellyfin, Radarr and Sonarr, so Bowerbird's real clients run the whole
-//! flow with no keys and no network.
+//! Stubs: very dumb HTTP stand-ins for TMDB, Skyhook, Radarr's metadata service, a
+//! Torznab Indexer and tracker-shaped sites, qBittorrent, Jellyfin, Radarr and Sonarr, so
+//! Bowerbird's real clients run the whole flow with no keys and no network.
 
 mod arr;
 pub mod avi;
@@ -13,8 +13,11 @@ pub mod mkv;
 mod not_found;
 mod poster;
 mod qbittorrent;
+mod radarr_metadata;
 pub mod rar;
+mod recorded_metadata;
 mod sites;
+mod skyhook;
 mod stubs;
 mod tmdb;
 pub mod tmdb_fixtures;

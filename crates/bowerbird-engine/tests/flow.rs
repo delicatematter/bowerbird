@@ -896,6 +896,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 
 fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
     let episode = |number| PartMetadata {
+        absolute: None,
         running_minutes: None,
         season: Some(1),
         number: Some(number),

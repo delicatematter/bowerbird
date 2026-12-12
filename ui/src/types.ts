@@ -782,6 +782,9 @@ export type MediaFile = {
 /** A media file's id, `media_file_` and 17 letters or digits. */
 export type MediaFileId = string;
 
+/** Which service a Metadata source asks. */
+export type MetadataSourceName = "tmdb" | "skyhook" | "radarr_metadata";
+
 /** Distinct Releases ruled out for one reason. */
 export type MissCause = {
   releases: number;
@@ -869,6 +872,11 @@ export type PartGroup = {
 export type PartId = string;
 
 export type PartMetadata = {
+  /**
+   * The episode's number counted across seasons, when the source gives one (Skyhook).
+   * Not stored yet: Absolute numbers are still counted from season and number.
+   */
+  absolute?: number | null;
   name: string | null;
   number: number | null;
   release_dates: ReleaseDates;
@@ -1007,6 +1015,11 @@ export type RefreshedTitle = {
   /** Parts whose release dates changed; their states did not. */
   redated: PartId[];
   title_id: TitleId;
+  /**
+   * Parts held on disk the source no longer lists, as after switching sources; their
+   * files stay, and a `parts_unlisted` Warning names them.
+   */
+  unlisted: PartId[];
   /** The Want a followed show got for its new episodes. */
   wanted: WantId | null;
 };
@@ -1766,6 +1779,8 @@ export type Warning = {
   id: WarningId;
   kind: WarningKind;
   message: string;
+  /** The Metadata source a `metadata_unavailable` is about. */
+  metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /** RFC 3339, UTC. */
@@ -1783,7 +1798,7 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted";
 
 /**
  * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
@@ -2612,6 +2627,8 @@ export type WarningAnswerOutput = {
   id: WarningId;
   kind: WarningKind;
   message: string;
+  /** The Metadata source a `metadata_unavailable` is about. */
+  metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /** RFC 3339, UTC. */
@@ -2632,6 +2649,8 @@ export type WarningDismissOutput = {
   id: WarningId;
   kind: WarningKind;
   message: string;
+  /** The Metadata source a `metadata_unavailable` is about. */
+  metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /** RFC 3339, UTC. */
@@ -2652,6 +2671,8 @@ export type WarningGetOutput = {
   id: WarningId;
   kind: WarningKind;
   message: string;
+  /** The Metadata source a `metadata_unavailable` is about. */
+  metadata_source?: MetadataSourceName | null;
   /** The Parts it is about; empty for the whole Title. */
   parts: Part[];
   /** RFC 3339, UTC. */
@@ -3007,12 +3028,18 @@ export type TitleListInput = {
 };
 
 export type TitleLookupInput = {
+  /** With the `tt` prefix. */
+  imdb_id?: string | null;
   kind: Kind;
-  /** From title_search. */
-  tmdb_id: number;
+  /** From title_search. Pass any one of the three ids; at least one is needed. */
+  tmdb_id?: number | null;
+  /** TheTVDB's, which Skyhook knows every show by. */
+  tvdb_id?: number | null;
 };
 
 export type TitleRefreshInput = {
+  /** Instead of tmdb_id, with the `tt` prefix. */
+  imdb_id?: string | null;
   /**
    * Refresh this Title, or match it if a scan adopted it unmatched (see `tmdb_id`).
    * Without it, every matched show that is followed or has a Want.
@@ -3025,6 +3052,8 @@ export type TitleRefreshInput = {
    * and year.
    */
   tmdb_id?: number | null;
+  /** Instead of tmdb_id, as the source for shows may know a show only by it. */
+  tvdb_id?: number | null;
 };
 
 export type TitleRemoveInput = {
@@ -3153,6 +3182,8 @@ export type WantLiveInput = {
 };
 
 export type WantMatchInput = {
+  /** Instead of tmdb_id, with the `tt` prefix. */
+  imdb_id?: string | null;
   /**
    * The Title to match, from title_search. Without it the Title's own ids are looked
    * up, as the worker does; failing those its name and year are searched, and only the
@@ -3160,6 +3191,8 @@ export type WantMatchInput = {
    * leave the Want needing a pick.
    */
   tmdb_id?: number | null;
+  /** Instead of tmdb_id, as the source for shows may know a show only by it. */
+  tvdb_id?: number | null;
   want_id: WantId;
 };
 

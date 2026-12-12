@@ -929,6 +929,7 @@ fn warn_gone(
             connection,
             &NewWarning {
                 kind: WarningKind::FileGone,
+                metadata_source: None,
                 title_id: Some(title_id),
                 root_id: None,
                 want_id: None,
@@ -2531,6 +2532,7 @@ mod tests {
 
     fn episode(season: u32, number: u32, air: &str) -> PartMetadata {
         PartMetadata {
+            absolute: None,
             running_minutes: None,
             season: Some(season),
             number: Some(number),

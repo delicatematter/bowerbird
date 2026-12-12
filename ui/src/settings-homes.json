@@ -23,7 +23,10 @@
   },
   "metadata": {
     "settings": [
+      "metadata",
       "tmdb",
+      "skyhook",
+      "radarr_metadata",
       "engine.match_interval_minutes",
       "engine.match_max_interval_minutes",
       "engine.refresh_interval_hours",

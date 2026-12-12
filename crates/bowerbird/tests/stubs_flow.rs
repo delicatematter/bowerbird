@@ -50,6 +50,14 @@ enum Indexer {
     Keyed { in_path: bool },
 }
 
+/// Which Metadata sources Bowerbird asks.
+#[derive(Clone, Copy)]
+enum Sources {
+    Tmdb,
+    /// Shows from Skyhook, films from Radarr's metadata service, and no TMDB key at all.
+    SkyhookAndRadarr,
+}
+
 /// Secrets no answer, Event, row, log line or metric may hold: each distinct enough that
 /// finding it is never a coincidence.
 const INDEXER_KEY: &str = "idx-key-Q7vR2mZ9";
@@ -159,7 +167,7 @@ impl Bowerbird {
         shadow: bool,
     ) -> Self {
         let options = (indexer, after_placing, comb_always, shadow);
-        Self::launch(dir, stubs, options, None).await
+        Self::launch(dir, stubs, options, None, Sources::Tmdb).await
     }
 
     /// Searched and followed, on the Playground clock [`CLOCK_RATE`] times real time from
@@ -171,7 +179,15 @@ impl Bowerbird {
             false,
             false,
         );
-        Self::launch(dir, stubs, options, Some(since)).await
+        Self::launch(dir, stubs, options, Some(since), Sources::Tmdb).await
+    }
+
+    /// As [`Bowerbird::start`], with shows from Skyhook and films from Radarr's metadata
+    /// service, and no TMDB key.
+    async fn start_on_keyless_sources(dir: &Path) -> Self {
+        let stubs = Stubs::start(stub_settings(dir, QUICK)).await.unwrap();
+        let options = (Indexer::Searched, AfterPlacing::Keep, false, false);
+        Self::launch(dir, stubs, options, None, Sources::SkyhookAndRadarr).await
     }
 
     async fn launch(
@@ -179,6 +195,7 @@ impl Bowerbird {
         stubs: Stubs,
         (indexer, after_placing, comb_always, shadow): (Indexer, AfterPlacing, bool, bool),
         clock_since: Option<i64>,
+        sources: Sources,
     ) -> Self {
         let write = |path: &str, body: &str| {
             let path = dir.join(path);
@@ -203,8 +220,7 @@ serve: {{listen: '127.0.0.1:0'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
 observability: {{log_level: '{log_level}'}}
 auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
-tmdb: {{url: '{tmdb}', image_url: '{images}', api_key: {{file: '{data}/tmdb_key'}},
-       rate_limit: {{per_minute: 6000, burst: 100}}}}
+{metadata}
 qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
            sonarr: {{url: '{sonarr}', api_key: {{file: '{data}/arr_key'}}}},
@@ -213,8 +229,21 @@ engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: {give_up}, after_placing: {after_placing}}}
 indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
-                tmdb = stubs.tmdb_url(),
-                images = stubs.tmdb_image_url(),
+                metadata = match sources {
+                    Sources::Tmdb => format!(
+                        "tmdb: {{url: '{}', image_url: '{}', api_key: {{file: '{data}/tmdb_key'}},
+       rate_limit: {{per_minute: 6000, burst: 100}}}}",
+                        stubs.tmdb_url(),
+                        stubs.tmdb_image_url(),
+                    ),
+                    Sources::SkyhookAndRadarr => format!(
+                        "metadata: {{films: radarr_metadata, shows: skyhook}}
+skyhook: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}
+radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
+                        stubs.skyhook_url(),
+                        stubs.radarr_metadata_url(),
+                    ),
+                },
                 qbittorrent = stubs.qbittorrent_url(),
                 radarr = stubs.radarr_url(),
                 sonarr = stubs.sonarr_url(),
@@ -1770,6 +1799,71 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
     assert_eq!(jobs["items"], json!([]), "nothing downloaded twice");
+}
+
+/// #363: shows from Skyhook and films from Radarr's metadata service, with no TMDB key at
+/// all: search, want, match, download, place and refresh.
+#[tokio::test]
+async fn keyless_sources_take_a_show_and_a_film_from_search_to_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start_on_keyless_sources(dir.path()).await;
+
+    let shows = bowerbird
+        .call(
+            "title_search",
+            json!({"kind": "show", "name": "Breaking Bad"}),
+        )
+        .await;
+    let show = &shows["titles"][0]["title"];
+    assert_eq!(show["ids"]["tvdb_id"], 81189, "{shows:#}");
+    let looked = bowerbird
+        .call(
+            "title_lookup",
+            json!({"kind": "show", "tvdb_id": show["ids"]["tvdb_id"]}),
+        )
+        .await;
+    assert_eq!(looked["title"]["parts"].as_array().unwrap().len(), 62);
+    let want = bowerbird
+        .call(
+            "want_add",
+            json!({"kind": "show", "name": "Breaking Bad", "ids": show["ids"],
+                   "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
+                   "profile_id": "1080p"}),
+        )
+        .await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let show_id = placed["want"]["title"]["id"].clone();
+    let files = bowerbird.media_files(&show_id).await;
+    assert!(files[0].contains("S01E01"), "{files:?}");
+
+    let films = bowerbird
+        .call(
+            "title_search",
+            json!({"kind": "film", "name": "Dune", "year": 2021}),
+        )
+        .await;
+    assert_eq!(
+        films["titles"][0]["title"]["ids"]["tmdb_id"], 438631,
+        "{films:#}"
+    );
+    // Matched by the worker, by name and year, from Radarr's metadata service.
+    let film = bowerbird
+        .call(
+            "want_add",
+            json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"}),
+        )
+        .await;
+    let placed = bowerbird.placed(&film["id"]).await;
+    let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
+    assert_eq!(files, ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"]);
+
+    let refreshed = bowerbird
+        .call("title_refresh", json!({"title_id": show_id}))
+        .await;
+    assert_eq!(refreshed["failed"], json!([]), "{refreshed:#}");
+    assert_eq!(refreshed["refreshed"][0]["title_id"], show_id);
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    assert_eq!(warnings["items"], json!([]), "{warnings:#}");
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{RootId, WantId, WarningId};
 use crate::part::Part;
+use crate::plugin::MetadataSourceName;
 use crate::text_enum;
 use crate::title::Title;
 
@@ -18,6 +19,9 @@ pub struct Warning {
     /// The Root a `scan_refused` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root_id: Option<RootId>,
+    /// The Metadata source a `metadata_unavailable` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_source: Option<MetadataSourceName>,
     /// The Want it asks about, if any; answering may change it.
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
@@ -55,6 +59,13 @@ text_enum! {
         /// Root empty, missing or unreadable. It takes no answer: a later scan of the Root
         /// that succeeds closes it.
         ScanRefused = "scan_refused",
+        /// A Metadata source refused Bowerbird or did not answer. It takes no answer: the
+        /// next call it answers closes it.
+        MetadataUnavailable = "metadata_unavailable",
+        /// A refresh found episodes held on disk that the Metadata source no longer lists,
+        /// as after switching sources: their files stay with them. `keep` stops refreshes
+        /// asking about them again.
+        PartsUnlisted = "parts_unlisted",
     }
 }
 
@@ -78,8 +89,8 @@ impl WarningKind {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
-            Self::VideosBeside => &[WarningAnswer::Keep],
-            Self::ScanRefused => &[],
+            Self::VideosBeside | Self::PartsUnlisted => &[WarningAnswer::Keep],
+            Self::ScanRefused | Self::MetadataUnavailable => &[],
         }
     }
 }

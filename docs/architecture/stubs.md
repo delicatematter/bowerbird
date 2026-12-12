@@ -71,3 +71,9 @@
 **Over:** short intervals for every schedule; replacing SQLite's VFS clock; binding the time into every statement.
 **Because:** short intervals skip the real ones (the 15-minute Feed, the daily search, the comb, retention by days, six-month still-wanted) and several are not settings. The VFS needs `unsafe`, and binding touches every table's defaults in five crates. Without the flag nothing is overridden, so a normal run pays nothing.
 **Revisit if:** a timer measured with `Instant` and not `date::instant` (rate limits, sink retries, the Root probe's retry) starts to matter to a soak; those still run in real time.
+
+### Skyhook and Radarr's metadata service share the TMDB Stub's port
+**Chose:** their routes nest under `/skyhook/v1/tvdb` and `/radarr/v1` on the TMDB Stub's server, answering from the catalogue first and then from the answers recorded from the real services, built into the binary.
+**Over:** two more ports and flags.
+**Because:** one address for metadata keeps `StubSettings`, the Playground's compose file and every test's port list as they are; the recorded answers ship in the image without a mounted folder.
+**Revisit if:** a test needs one metadata service down while the other answers.

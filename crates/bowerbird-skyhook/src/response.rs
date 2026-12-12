@@ -1,0 +1,279 @@
+//! Skyhook's JSON, read into the crossing types. Only the fields we use; serde skips the
+//! rest. Lists may come as `null`, so each is an `Option`.
+
+use bowerbird_core::plugin::{
+    PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
+};
+use bowerbird_core::title::aliases;
+use bowerbird_core::{ExternalIds, Kind};
+use serde::Deserialize;
+
+use crate::codes;
+
+/// `GET /search/en/?term=` answers a list of these without episodes; `GET /shows/en/{id}`
+/// one with them.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Show {
+    pub tvdb_id: u64,
+    pub title: String,
+    #[serde(default)]
+    pub overview: Option<String>,
+    #[serde(default)]
+    pub first_aired: Option<String>,
+    #[serde(default)]
+    pub tmdb_id: Option<u64>,
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    /// `Continuing`, `Ended` or `Upcoming`.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Minutes, the show's usual.
+    #[serde(default)]
+    pub runtime: Option<u32>,
+    #[serde(default)]
+    pub network: Option<String>,
+    /// ISO 639-2, e.g. `eng`.
+    #[serde(default)]
+    pub original_language: Option<String>,
+    /// ISO 3166-1 alpha-3, lowercase.
+    #[serde(default)]
+    pub original_country: Option<String>,
+    #[serde(default)]
+    pub genres: Option<Vec<String>>,
+    #[serde(default)]
+    pub images: Option<Vec<Image>>,
+    #[serde(default)]
+    pub alternative_titles: Option<Vec<AlternativeTitle>>,
+    #[serde(default)]
+    pub episodes: Option<Vec<Episode>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    pub cover_type: String,
+    pub url: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AlternativeTitle {
+    pub title: String,
+}
+
+/// Numbered as TheTVDB airs them; specials are season 0.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Episode {
+    pub season_number: u32,
+    pub episode_number: u32,
+    #[serde(default)]
+    pub absolute_episode_number: Option<u32>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub air_date: Option<String>,
+    /// Minutes.
+    #[serde(default)]
+    pub runtime: Option<u32>,
+}
+
+impl Show {
+    /// One Part per episode, in season and episode order. An episode with no running time
+    /// takes the show's.
+    pub fn into_metadata(self, kind: Kind) -> TitleMetadata {
+        let usual = self.runtime.filter(|m| *m > 0);
+        let mut parts: Vec<PartMetadata> = self
+            .episodes
+            .unwrap_or_default()
+            .into_iter()
+            .map(|episode| PartMetadata {
+                season: Some(episode.season_number),
+                number: Some(episode.episode_number),
+                name: non_empty(episode.title).filter(|name| name != "TBA"),
+                release_dates: ReleaseDates {
+                    air: non_empty(episode.air_date).as_deref().and_then(date),
+                    ..ReleaseDates::default()
+                },
+                running_minutes: episode.runtime.filter(|m| *m > 0).or(usual),
+                absolute: episode.absolute_episode_number.filter(|n| *n > 0),
+            })
+            .collect();
+        parts.sort_by_key(|part| (part.season, part.number));
+        parts.dedup_by_key(|part| (part.season, part.number));
+        let genres = self.genres.unwrap_or_default();
+        let show_type = show_type(&genres);
+        let poster = self
+            .images
+            .unwrap_or_default()
+            .into_iter()
+            .find(|image| image.cover_type.eq_ignore_ascii_case("poster"))
+            .map(|image| image.url);
+        let others = self
+            .alternative_titles
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| t.title);
+        let original_language = self
+            .original_language
+            .as_deref()
+            .and_then(codes::language)
+            .map(str::to_owned);
+        let countries = self
+            .original_country
+            .as_deref()
+            .and_then(codes::country)
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        TitleMetadata {
+            kind,
+            // Skyhook names a show in English; its original name is not given.
+            original_name: None,
+            overview: non_empty(self.overview),
+            aliases: aliases(&self.title, others),
+            year: year(non_empty(self.first_aired).as_deref()),
+            name: self.title,
+            ids: ExternalIds {
+                tvdb_id: Some(self.tvdb_id),
+                tmdb_id: self.tmdb_id.filter(|id| *id > 0),
+                imdb_id: non_empty(self.imdb_id),
+            },
+            parts,
+            poster,
+            status: self.status.as_deref().and_then(show_status),
+            facts: TitleFacts {
+                genres,
+                keywords: Vec::new(),
+                studios: non_empty(self.network).into_iter().collect(),
+                original_language,
+                countries,
+                show_type,
+            },
+        }
+    }
+}
+
+fn show_status(status: &str) -> Option<ShowStatus> {
+    match status {
+        "Ended" => Some(ShowStatus::Ended),
+        "Continuing" | "Upcoming" => Some(ShowStatus::Continuing),
+        _ => None,
+    }
+}
+
+/// TheTVDB has no show type, only genres; these name one. None for the rest: Skyhook
+/// cannot tell a scripted show.
+fn show_type(genres: &[String]) -> Option<ShowType> {
+    let has = |name: &str| genres.iter().any(|genre| genre == name);
+    if has("Talk Show") {
+        Some(ShowType::TalkShow)
+    } else if has("News") {
+        Some(ShowType::News)
+    } else if has("Mini-Series") {
+        Some(ShowType::Miniseries)
+    } else if has("Reality") {
+        Some(ShowType::Reality)
+    } else if has("Documentary") {
+        Some(ShowType::Documentary)
+    } else {
+        None
+    }
+}
+
+fn year(date: Option<&str>) -> Option<u16> {
+    date?.get(0..4)?.parse().ok()
+}
+
+fn non_empty(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.trim().is_empty())
+}
+
+/// The `YYYY-MM-DD` of a date.
+fn date(text: &str) -> Option<String> {
+    bowerbird_core::date::days(text)?;
+    text.get(0..10).map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recorded(name: &str) -> Show {
+        let path = format!(
+            "{}/tests/fixtures/recorded/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn friends_has_236_episodes_as_thetvdb_airs_them() {
+        let friends = recorded("show_79168.json").into_metadata(Kind::Show);
+        let aired: Vec<&PartMetadata> = friends
+            .parts
+            .iter()
+            .filter(|part| part.season != Some(0))
+            .collect();
+        assert_eq!(aired.len(), 236);
+        assert_eq!(friends.ids.tvdb_id, Some(79168));
+        assert_eq!(friends.ids.tmdb_id, Some(1668));
+        assert_eq!(friends.ids.imdb_id.as_deref(), Some("tt0108778"));
+        assert_eq!(friends.year, Some(1994));
+        assert_eq!(friends.status, Some(ShowStatus::Ended));
+        assert_eq!(friends.facts.studios, ["NBC"]);
+        assert_eq!(friends.facts.original_language.as_deref(), Some("en"));
+        assert_eq!(friends.facts.countries, ["US"]);
+        assert_eq!(friends.aliases, ["Six of One"]);
+        assert!(
+            friends
+                .poster
+                .as_deref()
+                .is_some_and(|p| p.contains("posters"))
+        );
+        let first = aired[0];
+        assert_eq!((first.season, first.number), (Some(1), Some(1)));
+        assert_eq!(first.release_dates.air.as_deref(), Some("1994-09-22"));
+        assert!(first.name.is_some());
+        assert!(first.running_minutes.is_some());
+        assert_eq!(first.absolute, Some(1));
+    }
+
+    #[test]
+    fn an_anime_keeps_its_absolute_numbers() {
+        let titan = recorded("show_267440.json").into_metadata(Kind::Anime);
+        let last = titan.parts.last().unwrap();
+        assert_eq!((last.season, last.number), (Some(4), Some(30)));
+        assert_eq!(last.absolute, Some(89));
+        assert_eq!(titan.facts.original_language.as_deref(), Some("ja"));
+        assert_eq!(titan.facts.countries, ["JP"]);
+    }
+
+    #[test]
+    fn genres_tell_a_talk_show_and_nothing_else_is_guessed() {
+        let daily = recorded("show_71256.json").into_metadata(Kind::DailyShow);
+        assert_eq!(daily.facts.show_type, Some(ShowType::TalkShow));
+        let severance = recorded("show_371980.json").into_metadata(Kind::Show);
+        assert_eq!(severance.facts.show_type, None, "scripted is not told");
+        assert!(
+            daily
+                .parts
+                .iter()
+                .all(|part| part.name.as_deref() != Some("TBA")),
+            "a placeholder name is no name"
+        );
+    }
+
+    #[test]
+    fn a_show_thetvdb_alone_knows_has_only_its_tvdb_id() {
+        let looney = recorded("show_72514.json").into_metadata(Kind::Show);
+        assert_eq!(
+            looney.ids,
+            ExternalIds {
+                tvdb_id: Some(72514),
+                ..ExternalIds::default()
+            }
+        );
+        assert!(looney.parts.len() > 1000);
+    }
+}

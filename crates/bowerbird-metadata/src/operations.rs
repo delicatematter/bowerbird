@@ -116,8 +116,8 @@ impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
         (what every search operation calls it), and `year` if known. Same-named results \
-        differ in year, original_name and overview. Pass the chosen one's ids.tmdb_id to \
-        title_lookup (its Tags and where it would be placed) and to want_add. `known` means \
+        differ in year, original_name and overview. Pass the chosen one's ids (tmdb_id, or tvdb_id for a show \
+        the source knows only by it) to title_lookup (its Tags and where it would be placed) and to want_add. `known` means \
         it is a Title Bowerbird has, `held` that it is in the Library. `local: true` asks \
         only what Bowerbird already knows, at once: its Titles and recent search answers.";
     const READ_ONLY: bool = true;
@@ -177,10 +177,7 @@ impl Operation for TitleSearch {
 }
 
 fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>, StoreError> {
-    let Some(tmdb_id) = title.ids.tmdb_id else {
-        return Ok(None);
-    };
-    let known = want::by_tmdb_id(connection, title.kind, tmdb_id)?;
+    let known = want::by_ids(connection, title.kind, &title.ids)?;
     Ok(known.map(|known| Known {
         title_id: known.title.id,
         want_id: known.want_id,
@@ -192,8 +189,15 @@ fn known(connection: &Connection, title: &TitleMetadata) -> Result<Option<Known>
 #[serde(deny_unknown_fields)]
 pub struct TitleLookupInput {
     pub kind: Kind,
-    /// From title_search.
-    pub tmdb_id: u64,
+    /// From title_search. Pass any one of the three ids; at least one is needed.
+    #[serde(default)]
+    pub tmdb_id: Option<u64>,
+    /// TheTVDB's, which Skyhook knows every show by.
+    #[serde(default)]
+    pub tvdb_id: Option<u64>,
+    /// With the `tt` prefix.
+    #[serde(default)]
+    pub imdb_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -230,10 +234,9 @@ impl Operation for TitleLookup {
         _: CallContext,
         input: TitleLookupInput,
     ) -> Result<TitleLookupOutput, OperationError> {
-        let ids = ExternalIds {
-            tmdb_id: Some(input.tmdb_id),
-            ..ExternalIds::default()
-        };
+        let ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id).ok_or_else(|| {
+            OperationError::new(ErrorKind::InvalidInput, "pass tmdb_id, tvdb_id or imdb_id")
+        })?;
         let title = self.source.lookup(input.kind, &ids).await?;
         let tags: Vec<Tag> = classify(title.kind, title.year, &title.facts)
             .into_iter()
@@ -289,6 +292,12 @@ pub struct WantMatchInput {
     /// leave the Want needing a pick.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
+    /// Instead of tmdb_id, as the source for shows may know a show only by it.
+    #[serde(default)]
+    pub tvdb_id: Option<u64>,
+    /// Instead of tmdb_id, with the `tt` prefix.
+    #[serde(default)]
+    pub imdb_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -328,11 +337,8 @@ impl Operation for WantMatch {
             ));
         }
         let known = &current.title.ids;
-        let ids = match input.tmdb_id {
-            Some(id) => ExternalIds {
-                tmdb_id: Some(id),
-                ..ExternalIds::default()
-            },
+        let ids = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
+            Some(ids) => ids,
             None if known.tmdb_id.is_some()
                 || known.imdb_id.is_some()
                 || known.tvdb_id.is_some() =>
@@ -402,6 +408,12 @@ pub struct TitleRefreshInput {
     /// and year.
     #[serde(default)]
     pub tmdb_id: Option<u64>,
+    /// Instead of tmdb_id, as the source for shows may know a show only by it.
+    #[serde(default)]
+    pub tvdb_id: Option<u64>,
+    /// Instead of tmdb_id, with the `tt` prefix.
+    #[serde(default)]
+    pub imdb_id: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -419,6 +431,9 @@ pub struct RefreshedTitle {
     pub redated: Vec<PartId>,
     /// The Want a followed show got for its new episodes.
     pub wanted: Option<WantId>,
+    /// Parts held on disk the source no longer lists, as after switching sources; their
+    /// files stay, and a `parts_unlisted` Warning names them.
+    pub unlisted: Vec<PartId>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -435,7 +450,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id when its name fits several.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id (or tvdb_id or imdb_id) when its name fits several.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -444,6 +459,7 @@ impl Operation for TitleRefresh {
         _: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
+        let picked_ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id);
         if let Some(title_id) = &input.title_id {
             let id = title_id.clone();
             let adopted = self
@@ -451,15 +467,15 @@ impl Operation for TitleRefresh {
                 .call(move |connection| want::is_adopted_unmatched(connection, &id))
                 .await?;
             if adopted {
-                return self.match_adopted(title_id, input.tmdb_id).await;
+                return self.match_adopted(title_id, picked_ids).await;
             }
         }
-        if input.tmdb_id.is_some() {
+        if picked_ids.is_some() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
-                "tmdb_id picks the match of a Title a scan adopted, and this is not one",
+                "tmdb_id, tvdb_id or imdb_id picks the match of a Title a scan adopted, and this is not one",
             )
-            .with_hint("for a Want, want_match takes tmdb_id"));
+            .with_hint("for a Want, want_match takes tmdb_id, tvdb_id or imdb_id"));
         }
         refresh(self.source.as_ref(), &self.store, &self.bus, input.title_id).await
     }
@@ -471,21 +487,15 @@ impl TitleRefresh {
     async fn match_adopted(
         &self,
         title_id: &TitleId,
-        tmdb_id: Option<u64>,
+        picked_ids: Option<ExternalIds>,
     ) -> Result<TitleRefreshOutput, OperationError> {
         let id = title_id.clone();
         let title = self
             .store
             .call(move |connection| want::title(connection, &id))
             .await?;
-        let found = match tmdb_id {
-            Some(tmdb_id) => {
-                let ids = ExternalIds {
-                    tmdb_id: Some(tmdb_id),
-                    ..ExternalIds::default()
-                };
-                self.source.lookup(title.kind, &ids).await?
-            }
+        let found = match picked_ids {
+            Some(ids) => self.source.lookup(title.kind, &ids).await?,
             None => match find(self.source.as_ref(), &title).await {
                 Ok(found) => found,
                 Err(unmatched) => {
@@ -529,6 +539,7 @@ impl TitleRefresh {
                 added,
                 redated: Vec::new(),
                 wanted: None,
+                unlisted: Vec::new(),
             }],
             failed: Vec::new(),
         })
@@ -540,13 +551,17 @@ fn suggest(found: &[TitleMetadata]) -> String {
     let mut seen = Vec::new();
     for title in found.iter().take(5) {
         let year = title.year.map(|y| format!(" ({y})")).unwrap_or_default();
-        let id = title.ids.tmdb_id.unwrap_or_default();
+        let id = match (title.ids.tmdb_id, title.ids.tvdb_id) {
+            (Some(id), _) => format!("tmdb_id {id}"),
+            (None, Some(id)) => format!("tvdb_id {id}"),
+            (None, None) => continue,
+        };
         seen.push(format!("{}{year}: {id}", title.name));
     }
     if seen.is_empty() {
-        "check the name and year, or pass tmdb_id".into()
+        "check the name and year, or pass tmdb_id, tvdb_id or imdb_id".into()
     } else {
-        format!("pass tmdb_id; the source suggests {}", seen.join(", "))
+        format!("pass its id; the source suggests {}", seen.join(", "))
     }
 }
 
@@ -611,7 +626,22 @@ pub async fn refresh(
             added: refreshed.added,
             redated: refreshed.redated,
             wanted: refreshed.wanted,
+            unlisted: refreshed.unlisted,
         });
     }
     Ok(output)
+}
+
+/// The ids a caller picked a Title by; `None` when it gave none.
+fn picked(
+    tmdb_id: Option<u64>,
+    tvdb_id: Option<u64>,
+    imdb_id: Option<String>,
+) -> Option<ExternalIds> {
+    let ids = ExternalIds {
+        tmdb_id,
+        imdb_id: imdb_id.filter(|id| !id.trim().is_empty()),
+        tvdb_id,
+    };
+    (ids != ExternalIds::default()).then_some(ids)
 }

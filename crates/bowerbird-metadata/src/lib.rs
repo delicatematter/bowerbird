@@ -1,12 +1,16 @@
 //! The operations over a Metadata source: search, lookup, match and refresh, for any
-//! source behind `bowerbird_core::plugin::MetadataSource`.
+//! source behind `bowerbird_core::plugin::MetadataSource`, and which source serves films
+//! and which shows.
 
 mod attempt;
 mod local;
+mod metadata_settings;
 mod operations;
 mod pick;
+mod sources;
 
 pub use attempt::{leave_adopted_unmatched, record_attempt};
+pub use metadata_settings::{FilmSource, MetadataSettings, ShowSource};
 pub use operations::{
     Found, Known, RefreshFailure, RefreshedTitle, RegisterError, TitleLookup, TitleLookupInput,
     TitleLookupOutput, TitleRefresh, TitleRefreshInput, TitleRefreshOutput, TitleSearch,
@@ -14,3 +18,4 @@ pub use operations::{
     register,
 };
 pub use pick::{NoMatch, Pick, calls, find, pick};
+pub use sources::{Sources, Watched};

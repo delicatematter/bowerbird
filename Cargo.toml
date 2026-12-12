@@ -25,10 +25,12 @@ bowerbird-parser = { path = "crates/bowerbird-parser" }
 bowerbird-placer = { path = "crates/bowerbird-placer" }
 bowerbird-process = { path = "crates/bowerbird-process" }
 bowerbird-qbittorrent = { path = "crates/bowerbird-qbittorrent" }
+bowerbird-radarr-metadata = { path = "crates/bowerbird-radarr-metadata" }
 bowerbird-rest = { path = "crates/bowerbird-rest" }
 bowerbird-rules = { path = "crates/bowerbird-rules" }
 bowerbird-script = { path = "crates/bowerbird-script" }
 bowerbird-settings = { path = "crates/bowerbird-settings" }
+bowerbird-skyhook = { path = "crates/bowerbird-skyhook" }
 bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-stubs = { path = "crates/bowerbird-stubs" }
 bowerbird-takeover = { path = "crates/bowerbird-takeover" }

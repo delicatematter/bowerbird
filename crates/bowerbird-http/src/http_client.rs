@@ -280,8 +280,9 @@ impl HttpClient {
     }
 
     /// [`HttpClient::send`] after `key`'s turn; a service on the person's own network skips
-    /// the per-host interval. A 429, or a 503 with Retry-After, pauses `key` and comes back
-    /// as [`HttpError::RateLimited`].
+    /// the per-host interval. A 429, a 503 with Retry-After, or for a
+    /// [`RateLimitKey::Metadata`] any 5xx, pauses `key` and comes back as
+    /// [`HttpError::RateLimited`].
     pub async fn send_limited(
         &self,
         key: &RateLimitKey,
@@ -305,6 +306,7 @@ impl HttpClient {
             (_, Some(Duration::ZERO)) => return Ok(response),
             (StatusCode::TOO_MANY_REQUESTS, wait) => wait,
             (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
+            (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => wait,
             _ => return Ok(response),
         };
         let paused = self.rate_limiter.pause(key, pause);

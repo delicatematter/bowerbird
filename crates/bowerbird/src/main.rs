@@ -15,7 +15,7 @@ mod writes;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
-use bowerbird_core::plugin::{DownloadClient, MetadataSource};
+use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::{Engine, Indexers, Named, Plugins};
 use bowerbird_events::Events;
@@ -73,11 +73,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     bowerbird_events::register(&mut registry, &store)?;
     bowerbird_placer::register(&mut registry, &store)?;
-    let metadata_source: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
-        settings.section()?,
-        http.clone(),
-        &caches,
-    )?);
+    let (metadata_source, metadata_keys) =
+        metadata_source(&mut settings, &http, &caches, &store, &bus)?;
     let auth = Auth::new(settings.section()?, store.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
@@ -127,8 +124,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         anyhow::bail!("wants.default_profile: {}", error.message);
     }
     bowerbird_rules::register(&mut registry, &profiles, &wants.default_profile)?;
-    // Adopted Titles never queue the metadata source's limit past what it allows.
-    let metadata_limit = http.rate_limit(&RateLimitKey::tmdb()).per_minute.max(1);
+    // Adopted Titles never queue a metadata source's limit past what it allows.
+    let metadata_limit = metadata_keys
+        .iter()
+        .map(|key| http.rate_limit(key).per_minute.max(1))
+        .min()
+        .unwrap_or(1);
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let shadow = engine_settings.shadow;
@@ -218,6 +219,57 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         housekeeping,
         store,
     })
+}
+
+/// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
+/// they call under. Every source's section is claimed, used or not, so a switch back
+/// keeps its settings valid. A source with no key of its own raises a
+/// `metadata_unavailable` Warning while it refuses or is down.
+fn metadata_source(
+    settings: &mut Settings,
+    http: &HttpClient,
+    caches: &bowerbird_cache::Caches,
+    store: &Store,
+    bus: &EventBus,
+) -> anyhow::Result<(Arc<dyn MetadataSource>, Vec<RateLimitKey>)> {
+    use bowerbird_metadata::{FilmSource, MetadataSettings, ShowSource, Sources, Watched};
+    let chosen: MetadataSettings = settings.section()?;
+    let tmdb: bowerbird_tmdb::TmdbSettings = settings.section()?;
+    let skyhook: bowerbird_skyhook::SkyhookSettings = settings.section()?;
+    let radarr: bowerbird_radarr_metadata::RadarrMetadataSettings = settings.section()?;
+    let tmdb: Arc<dyn MetadataSource> =
+        Arc::new(bowerbird_tmdb::Tmdb::new(tmdb, http.clone(), caches)?);
+    let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
+        Arc::new(Watched::new(name, source, store.clone(), bus.clone()))
+    };
+    let key = |name| match name {
+        MetadataSourceName::Tmdb => RateLimitKey::tmdb(),
+        other => RateLimitKey::Metadata(other),
+    };
+    let films = match chosen.films {
+        FilmSource::Tmdb => Arc::clone(&tmdb),
+        FilmSource::RadarrMetadata => watched(
+            MetadataSourceName::RadarrMetadata,
+            Arc::new(bowerbird_radarr_metadata::RadarrMetadata::new(
+                radarr,
+                http.clone(),
+                caches,
+            )?),
+        ),
+    };
+    let shows = match chosen.shows {
+        ShowSource::Tmdb => tmdb,
+        ShowSource::Skyhook => watched(
+            MetadataSourceName::Skyhook,
+            Arc::new(bowerbird_skyhook::Skyhook::new(
+                skyhook,
+                http.clone(),
+                caches,
+            )?),
+        ),
+    };
+    let keys = vec![key(chosen.films.name()), key(chosen.shows.name())];
+    Ok((Arc::new(Sources { films, shows }), keys))
 }
 
 /// The one place plugins are chosen.

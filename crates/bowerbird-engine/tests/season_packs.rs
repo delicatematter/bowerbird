@@ -557,6 +557,7 @@ impl Script {
         };
         let mut parts: Vec<PartMetadata> = (1..=self.episodes)
             .map(|number| PartMetadata {
+                absolute: None,
                 running_minutes: None,
                 season: Some(10),
                 number: Some(number),
@@ -568,6 +569,7 @@ impl Script {
             parts.insert(
                 0,
                 PartMetadata {
+                    absolute: None,
                     running_minutes: None,
                     season: Some(0),
                     number: Some(1),

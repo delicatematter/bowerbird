@@ -99,6 +99,17 @@ impl Stubs {
     ) -> Result<Self, BindError> {
         let catalogue = Arc::new(catalogue);
         let tmdb = tmdb.unwrap_or_else(|| crate::tmdb::router(Arc::clone(&catalogue)));
+        // Skyhook and Radarr's metadata service share TMDB's port: one address for metadata.
+        let tmdb = Router::new()
+            .nest(
+                crate::skyhook::PREFIX,
+                crate::skyhook::router(Arc::clone(&catalogue)),
+            )
+            .nest(
+                crate::radarr_metadata::PREFIX,
+                crate::radarr_metadata::router(Arc::clone(&catalogue)),
+            )
+            .merge(tmdb);
         let qbittorrent = QbittorrentStub::new(settings.qbittorrent);
         let host = settings.host;
         let feed_clock = FeedClock::default();
@@ -171,6 +182,16 @@ impl Stubs {
     /// `tmdb.image_url`: the TMDB Stub draws a poster for each catalogue entry.
     pub fn tmdb_image_url(&self) -> String {
         format!("http://{}/t/p/w342", self.tmdb)
+    }
+
+    /// What `skyhook.url` points at.
+    pub fn skyhook_url(&self) -> String {
+        format!("http://{}{}", self.tmdb, crate::skyhook::PREFIX)
+    }
+
+    /// What `radarr_metadata.url` points at.
+    pub fn radarr_metadata_url(&self) -> String {
+        format!("http://{}{}", self.tmdb, crate::radarr_metadata::PREFIX)
     }
 
     /// An Indexer's `url`.

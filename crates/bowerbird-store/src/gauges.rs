@@ -135,6 +135,7 @@ mod tests {
                 ..ExternalIds::default()
             },
             parts: vec![PartMetadata {
+                absolute: None,
                 running_minutes: None,
                 season: None,
                 number: None,

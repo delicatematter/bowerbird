@@ -5,11 +5,12 @@
 // agent calls the same way.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { call, type OperationError } from "./api";
-import { TmdbLine } from "./attribution";
+import { MetadataLine } from "./attribution";
 import { ErrorBox, KindTag, Loading, Poster, Tags, announceChange, toOperationError, useChoices, useLoad } from "./common";
 import { Link, navigate, useLocation } from "./router";
 import { ScopePicker, ScopePreview, inScope, type Episode } from "./scope";
 import type {
+  ExternalIds,
   Found,
   Known,
   Kind,
@@ -48,17 +49,24 @@ function parse(text: string): { name: string; year?: number } {
 }
 
 /** A search result, or a name typed by hand that waits to be matched. */
-type Pick = { kind: Kind; name: string; year?: number; tmdb_id?: number; poster?: string | null };
+type Pick = { kind: Kind; name: string; year?: number; ids?: ExternalIds; poster?: string | null };
 
 const pickOf = (title: TitleMetadata): Pick => ({
   kind: title.kind,
   name: title.name,
   year: title.year ?? undefined,
-  tmdb_id: title.ids.tmdb_id ?? undefined,
+  ids: title.ids,
   poster: title.poster,
 });
 
-const keyOf = (pick: Pick) => `${isShow(pick.kind) ? "show" : "film"}:${pick.tmdb_id ?? pick.name}`;
+/** The ids a lookup or match is asked by: every one the source gave. */
+const idsOf = (pick: Pick) => {
+  const { tmdb_id, tvdb_id, imdb_id } = pick.ids ?? { tmdb_id: null, tvdb_id: null, imdb_id: null };
+  return tmdb_id == null && tvdb_id == null && imdb_id == null ? undefined : { tmdb_id, tvdb_id, imdb_id };
+};
+
+const keyOf = (pick: Pick) =>
+  `${isShow(pick.kind) ? "show" : "film"}:${pick.ids?.tmdb_id ?? pick.ids?.tvdb_id ?? pick.ids?.imdb_id ?? pick.name}`;
 
 type Added = { status: "adding" } | { status: "added"; want: Want; note?: string } | { status: "failed"; error: OperationError };
 
@@ -68,13 +76,14 @@ async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{
     kind: pick.kind,
     name: pick.name,
     year: pick.year,
-    ids: pick.tmdb_id != null ? { tmdb_id: pick.tmdb_id } : {},
+    ids: idsOf(pick) ?? {},
     scope: isShow(pick.kind) ? scope : undefined,
     profile_id: profileId,
   });
-  if (pick.tmdb_id == null || want.matched) return { want };
+  const ids = idsOf(pick);
+  if (ids == null || want.matched) return { want };
   try {
-    const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, tmdb_id: pick.tmdb_id });
+    const matched = await call<WantMatchOutput>("want_match", { want_id: want.id, ...ids });
     return { want: matched.want };
   } catch (e) {
     return {
@@ -97,7 +106,11 @@ function comparable(name: string): string {
 
 const group = (kind: Kind) => (isShow(kind) ? "show" : "film");
 const idKey = (title: TitleMetadata) =>
-  title.ids.tmdb_id != null ? `tmdb:${group(title.kind)}:${title.ids.tmdb_id}` : undefined;
+  title.ids.tmdb_id != null
+    ? `tmdb:${group(title.kind)}:${title.ids.tmdb_id}`
+    : title.ids.tvdb_id != null
+      ? `tvdb:${group(title.kind)}:${title.ids.tvdb_id}`
+      : undefined;
 const nameKey = (title: TitleMetadata) => `name:${group(title.kind)}:${comparable(title.name)}:${title.year ?? ""}`;
 
 /** A result, under the key it first showed with, and which answers listed it. */
@@ -106,7 +119,7 @@ type Row = { key: string; result: Found; from: "local" | "metadata" | "both" };
 /**
  * The local answer in its order, then the metadata source's titles it lacks. A metadata
  * result for a listed title fills that row in where it is, so nothing moves under the
- * pointer. One title: the same TMDB id, else Kind, name and year for a Title not matched yet.
+ * pointer. One title: the same TMDB or TVDB id, else Kind, name and year for a Title not matched yet.
  */
 function merge(local: Found[], found: Found[]): Row[] {
   const rows: Row[] = local.map((result) => ({
@@ -118,7 +131,7 @@ function merge(local: Found[], found: Found[]): Row[] {
     const id = idKey(result.title);
     const same = rows.find(
       ({ result: { title } }) =>
-        (id !== undefined && idKey(title) === id) || (title.ids.tmdb_id == null && nameKey(title) === nameKey(result.title)),
+        (id !== undefined && idKey(title) === id) || (idKey(title) === undefined && nameKey(title) === nameKey(result.title)),
     );
     if (!same) {
       rows.push({ key: id ?? nameKey(result.title), result, from: "metadata" });
@@ -284,12 +297,12 @@ export function SearchBar() {
           {name.length < 2 && rows.length === 0 && local.settled && (
             <p className="muted">Type a little more of the name.</p>
           )}
-          {asking && <p className="muted search-asking">Searching TMDB…</p>}
+          {asking && <p className="muted search-asking">Searching…</p>}
           {found.status === "failed" && (
             <FoundFailed error={found.error} name={name} year={year} added={added} onAdd={add} />
           )}
           {nothing && <p className="muted">Nothing found. Try another spelling, or leave the year out.</p>}
-          <TmdbLine />
+          <MetadataLine />
         </div>
       )}
     </div>
@@ -442,7 +455,7 @@ function Suggested({ kind, title, onTake }: { kind: Kind; title: TitleMetadata; 
   const label = KIND_LABEL[kind].toLowerCase();
   return (
     <p className="notice">
-      TMDB calls this {what}: its episodes are known by the day they air, so it may be better wanted as a {label}.{" "}
+      The metadata source calls this {what}: its episodes are known by the day they air, so it may be better wanted as a {label}.{" "}
       <button type="button" className="link" onClick={() => onTake(kind)}>
         Want it as a {label}
       </button>
@@ -490,8 +503,11 @@ function WantOptions(props: { pick: Pick; adding: boolean; onAdd: (pick: Pick, p
   const show = isShow(kind);
   const choices = useChoices();
   const lookup = useLoad<TitleLookupOutput | undefined>(
-    `title_lookup:${kind}:${pick.tmdb_id}`,
-    async () => (pick.tmdb_id == null ? undefined : call<TitleLookupOutput>("title_lookup", { kind, tmdb_id: pick.tmdb_id })),
+    `title_lookup:${kind}:${keyOf(pick)}`,
+    async () => {
+      const ids = idsOf(pick);
+      return ids == null ? undefined : call<TitleLookupOutput>("title_lookup", { kind, ...ids });
+    },
     false,
   );
   const [profile, setProfile] = useState<string>();

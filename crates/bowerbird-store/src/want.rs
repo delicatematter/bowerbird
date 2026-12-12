@@ -14,7 +14,7 @@ use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, Kind, LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Resolution,
-    Scope, Selection, Tag, Title, Want, WantProgress, WouldTake,
+    Scope, Selection, Tag, Title, Want, WantProgress, WarningKind, WouldTake,
 };
 use rusqlite::ToSql;
 use rusqlite::types::Type;
@@ -243,7 +243,7 @@ pub fn match_title(
     tag::classify_title(&transaction, &want.title.id, metadata)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
     // Parts, skipped under its Scope rather than this one's.
-    merge_parts(
+    let merged = merge_parts(
         &transaction,
         &want.title.id,
         &want.scope,
@@ -251,6 +251,7 @@ pub fn match_title(
         Announced::Before,
         today,
     )?;
+    let unlisted = warn_unlisted(&transaction, &want.title.id, Some(id), &merged.unlisted)?;
     apply_scope(&transaction, &want.title.id, &want.scope, today)?;
     transaction.execute(
         "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
@@ -261,6 +262,7 @@ pub fn match_title(
         &transaction,
         &Event::WantMatched { want: matched },
     )?];
+    logged.extend(unlisted);
     logged.extend(fulfil(&transaction, &want.title.id)?);
     let want = snapshot(&transaction, id, &logged)?;
     transaction.commit()?;
@@ -589,6 +591,9 @@ pub struct Refreshed {
     pub redated: Vec<PartId>,
     /// The Want a followed show got for its new episodes.
     pub wanted: Option<WantId>,
+    /// Parts with a file on disk the metadata no longer lists; a `parts_unlisted`
+    /// Warning names them.
+    pub unlisted: Vec<PartId>,
 }
 
 /// Brings a matched Title's Parts up to date with its metadata. A Part the metadata has
@@ -659,7 +664,8 @@ fn refresh_in(
     };
     let scope = want.as_ref().map_or(&followed, |want| &want.scope);
     let mut refreshed = merge_parts(transaction, title_id, scope, metadata, announced, today)?;
-    let mut logged = Vec::new();
+    let want_id = want.as_ref().map(|want| &want.id);
+    let mut logged = warn_unlisted(transaction, title_id, want_id, &refreshed.unlisted)?;
     if want.is_none() && !title.removed {
         let new = parts(transaction, title_id)?
             .into_iter()
@@ -952,7 +958,91 @@ fn merge_parts(
         refreshed.redated.push(known.id.clone());
     }
     set_part_names(connection, title_id, &metadata.parts)?;
+    // Numbered only: a seasonless Part a scan adopted waits for a match, not a person.
+    let numbered = existing
+        .iter()
+        .filter(|part| part.season.is_some() && part.number.is_some());
+    for part in numbered.filter(|part| !taken.contains(&part.id)) {
+        if part_has_live_file(connection, &part.id)? && !unlisted_kept(connection, &part.id)? {
+            refreshed.unlisted.push(part.id.clone());
+        }
+    }
     Ok(refreshed)
+}
+
+fn unlisted_kept(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT unlisted_kept FROM part WHERE id = ?1",
+        [part_id],
+        |row| row.get(0),
+    )?)
+}
+
+fn part_has_live_file(connection: &Connection, part_id: &PartId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1
+             AND replaced_by IS NULL AND gone_at IS NULL)",
+        [part_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Raises a `parts_unlisted` Warning naming `unlisted`, in the caller's transaction, unless
+/// an open one already names them all; it replaces any other open one. A source switch or
+/// renumbering must not drop a held file's link without saying so.
+fn warn_unlisted(
+    connection: &Connection,
+    title_id: &TitleId,
+    want_id: Option<&WantId>,
+    unlisted: &[PartId],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    if unlisted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked: BTreeSet<&PartId> = unlisted.iter().collect();
+    let open = warning::of_title(connection, title_id, WarningKind::PartsUnlisted)?;
+    let covers = |warning: &bowerbird_core::Warning| {
+        let named: BTreeSet<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
+        asked.is_subset(&named)
+    };
+    if open.iter().any(covers) {
+        return Ok(Vec::new());
+    }
+    let mut logged = open
+        .iter()
+        .map(|warning| warning::close(connection, &warning.id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut names = Vec::new();
+    for id in unlisted {
+        let part = part(connection, id)?;
+        names.push(match (part.season, part.number) {
+            (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
+            _ => part.name.unwrap_or_else(|| part.id.to_string()),
+        });
+    }
+    let message = format!(
+        "The metadata source no longer lists {} held on disk: {}. Their files stay with them; \
+         check they are the episodes their names say, then answer keep.",
+        if unlisted.len() == 1 {
+            "an episode"
+        } else {
+            "episodes"
+        },
+        names.join(", "),
+    );
+    logged.push(warning::raise(
+        connection,
+        &warning::NewWarning {
+            kind: WarningKind::PartsUnlisted,
+            metadata_source: None,
+            title_id: Some(title_id.clone()),
+            root_id: None,
+            want_id: want_id.cloned(),
+            part_ids: unlisted.to_vec(),
+            message,
+        },
+    )?);
+    Ok(logged)
 }
 
 /// Matched shows still in the Library that are followed or have a matched Want, oldest
@@ -960,7 +1050,9 @@ fn merge_parts(
 pub fn followed_shows(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let mut statement = connection.prepare(&format!(
         "SELECT {TITLE_COLUMNS} FROM title WHERE title.kind != ?1
-         AND title.tmdb_id IS NOT NULL AND title.removed_at IS NULL
+         AND (title.tmdb_id IS NOT NULL OR title.tvdb_id IS NOT NULL
+             OR title.imdb_id IS NOT NULL)
+         AND title.removed_at IS NULL
          AND (title.follow OR EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id
              AND want.matched_at IS NOT NULL))
          ORDER BY title.id"
@@ -1509,22 +1601,32 @@ fn read_known(row: &Row<'_>) -> rusqlite::Result<KnownTitle> {
     })
 }
 
-/// The Title with this TMDB id. Show Kinds count as one, as in [`is_same`]; a removed
-/// Title is absent.
-pub fn by_tmdb_id(
+/// The Title sharing any of these ids, whichever Metadata source gave them. Show Kinds
+/// count as one, as in [`is_same`]; a removed Title is absent.
+pub fn by_ids(
     connection: &Connection,
     kind: Kind,
-    tmdb_id: u64,
+    ids: &ExternalIds,
 ) -> Result<Option<KnownTitle>, StoreError> {
+    if ids.tmdb_id.is_none() && ids.imdb_id.is_none() && ids.tvdb_id.is_none() {
+        return Ok(None);
+    }
     Ok(connection
         .query_row(
             &format!(
-                "{} WHERE title.tmdb_id = ?1 AND title.removed_at IS NULL
-                 AND (title.kind = ?2 OR (?3 AND title.kind != 'film'))
+                "{} WHERE (title.tmdb_id = ?1 OR title.imdb_id = ?2 OR title.tvdb_id = ?3)
+                 AND title.removed_at IS NULL
+                 AND (title.kind = ?4 OR (?5 AND title.kind != 'film'))
                  ORDER BY title.id LIMIT 1",
                 known_select()
             ),
-            (sql_id(Some(tmdb_id))?, kind.as_str(), kind.is_show()),
+            (
+                sql_id(ids.tmdb_id)?,
+                &ids.imdb_id,
+                sql_id(ids.tvdb_id)?,
+                kind.as_str(),
+                kind.is_show(),
+            ),
             read_known,
         )
         .optional()?)
@@ -2487,6 +2589,7 @@ mod tests {
 
     fn episode(season: u32, number: u32, digital: &str) -> PartMetadata {
         PartMetadata {
+            absolute: None,
             running_minutes: None,
             season: Some(season),
             number: Some(number),
@@ -2536,6 +2639,7 @@ mod tests {
                 ..ExternalIds::default()
             },
             parts: vec![PartMetadata {
+                absolute: None,
                 running_minutes: None,
                 season: None,
                 number: None,
@@ -2956,6 +3060,7 @@ mod tests {
                     connection,
                     &warning::NewWarning {
                         kind: WarningKind::FileGone,
+                        metadata_source: None,
                         title_id: Some(title_id.clone()),
                         root_id: None,
                         want_id: None,
