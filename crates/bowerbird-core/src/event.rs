@@ -34,9 +34,12 @@ pub enum Event {
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    /// The Want's Profile changed, and with it its Title's.
+    /// The Want changed: its Profile (and with it its Title's), live, or needs a pick.
     WantChanged {
         want: Want,
+        /// What changed and what it did, e.g. `profile 4k → hd · choosing at …`.
+        #[serde(default)]
+        change: String,
     },
     /// The last Part the Want asked for is in the Library and the Want is gone. `parts`
     /// are what it got, as they are now.

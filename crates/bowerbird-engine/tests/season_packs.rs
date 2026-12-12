@@ -639,7 +639,7 @@ impl Script {
             steps: self.steps.to_vec(),
         };
         // Matched, and searched once as a new Want: nothing is out yet.
-        run.engine.schedule_at(run.now).await;
+        run.engine.pace_at(run.now).await;
         run.tick().await;
         for &number in self.held {
             run.feed(&[&format!("S10E{number:02}.1080p.HELD")]).await;

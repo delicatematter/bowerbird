@@ -222,7 +222,7 @@ fn harness_reading(
     let settings = EngineSettings {
         shadow,
         workspace_dir: dir.path().join("workspaces"),
-        // Every due Want and Part in one `schedule`.
+        // Every due Want and Part in one `pace`.
         start_spacing_seconds: 1,
         place_unchecked,
         ..EngineSettings::default()
@@ -740,7 +740,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
     }
     let (dated, undated) = (ids[0].clone(), ids[1].clone());
 
-    h.engine.schedule().await;
+    h.engine.pace().await;
     h.engine.tick().await.unwrap();
     assert!(!h.want(undated.clone()).await.unwrap().matched, "ambiguous");
     assert!(h.want(dated.clone()).await.unwrap().matched);
@@ -989,7 +989,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         .await
         .unwrap();
 
-    engine.schedule().await;
+    engine.pace().await;
     assert!(h.want(want.id.clone()).await.unwrap().matched);
     engine.tick().await.unwrap();
     let query = &indexer.queries()[0];
@@ -1028,7 +1028,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         .refresh_followed(bowerbird_core::date::now_seconds())
         .await
         .unwrap();
-    later.schedule().await;
+    later.pace().await;
     let title_id = want.title.id;
     let parts = h
         .store
@@ -1099,7 +1099,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .await
         .unwrap();
 
-    engine.schedule().await;
+    engine.pace().await;
     engine.tick().await.unwrap();
     let queries = indexer.queries();
     assert_eq!(queries.len(), 1, "one search for the season: {queries:?}");
@@ -1207,7 +1207,7 @@ async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
     let h = harness(true, false);
     let want_id = h.matched_want().await;
     let now = bowerbird_core::date::now_seconds();
-    h.engine.schedule_at(now).await;
+    h.engine.pace_at(now).await;
     h.engine.tick().await.unwrap();
     let jobs = |h: &Harness| {
         let store = h.store.clone();
@@ -1222,7 +1222,7 @@ async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
     assert_eq!(h.want(want_id.clone()).await.unwrap().would_take.len(), 1);
 
     for day in 1..=5 {
-        h.engine.schedule_at(now + day * 24 * 3600).await;
+        h.engine.pace_at(now + day * 24 * 3600).await;
         h.engine.tick().await.unwrap();
     }
     assert_eq!(jobs(&h).await, 1, "neither search_due nor the comb");
@@ -1243,7 +1243,7 @@ async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
         .call(move |c| want::set_live(c, &bus, &id, true))
         .await
         .unwrap();
-    h.engine.schedule_at(now + 6 * 24 * 3600).await;
+    h.engine.pace_at(now + 6 * 24 * 3600).await;
     h.engine.tick().await.unwrap();
     assert_eq!(h.client.added().len(), 1, "live: searched for real at once");
 }
@@ -1252,7 +1252,7 @@ impl Harness {
     /// A matched Want searched once in shadow mode, so its Part carries what it chose.
     async fn shadow_decided(&self, now: i64) -> (WantId, TitleId) {
         let want_id = self.matched_want().await;
-        self.engine.schedule_at(now).await;
+        self.engine.pace_at(now).await;
         self.engine.tick().await.unwrap();
         assert_eq!(self.shadow_choices().await, 1, "decided once in shadow");
         let title_id = self.title_of(want_id.clone()).await;
@@ -1321,7 +1321,7 @@ async fn a_cancelled_want_takes_its_shadowed_choice_with_it() {
         .await
         .unwrap();
     assert!(again.would_take.is_empty());
-    h.engine.schedule_at(now + 24 * 3600).await;
+    h.engine.pace_at(now + 24 * 3600).await;
     h.engine.tick().await.unwrap();
     assert_eq!(h.jobs().await, 2, "the new Want is searched");
 }
@@ -1399,7 +1399,7 @@ async fn shadow_mode_off_clears_what_a_shadow_run_chose() {
         },
         placement("films", h._dir.path().join("films")),
     );
-    restarted.schedule_at(now).await;
+    restarted.pace_at(now).await;
     assert_eq!(h.shadow_choices().await, 0);
 }
 
@@ -1421,7 +1421,7 @@ async fn a_shadowed_part_with_a_broken_profile_stays_wanted() {
         .await
         .unwrap();
     for day in 1..=5 {
-        h.engine.schedule_at(now + day * 24 * 3600).await;
+        h.engine.pace_at(now + day * 24 * 3600).await;
         h.engine.tick().await.unwrap();
     }
     assert!(h.jobs().await > 1, "the comb looked again");

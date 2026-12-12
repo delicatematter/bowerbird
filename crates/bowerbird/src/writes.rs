@@ -9,7 +9,10 @@ const WRITES: &[(&str, &str)] = &[
     ("want_add", "event want_added"),
     ("want_live", "event want_changed"),
     ("want_rescope", "event want_rescoped"),
-    ("want_set", "event want_changed"),
+    (
+        "want_set",
+        "event want_changed, or title_changed once the Want is fulfilled; nudge job, per Job judged or started",
+    ),
     ("want_cancel", "event want_cancelled"),
     (
         "want_match",

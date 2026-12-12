@@ -63,7 +63,7 @@
 ### A search that finds nothing again folds into the last Job
 **Chose:** a Job that ends `failed` without ever choosing a Release, for exactly the Parts the previous Job for them held, which ended the same way, replaces it: the count of `searches` carries over, and the earlier Job and its step results go. When the Search ran, each Part's `searched_at` is stamped.
 **Over:** a failed Job per search, bounded by Retention; a search record on the Part and no Job until something is chosen.
-**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and the schedule already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still schedules from Job history, which also knows a Job is running or that its search was shadowed; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
+**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still paces from Job history, which also knows a Job is running or that its search was shadowed; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
 **Revisit if:** people need each fruitless search's results, e.g. to see when an Indexer started failing.
 
 ### Matching is not a Job Step
@@ -147,7 +147,7 @@
 ### Show refresh times live in memory
 **Chose:** the worker remembers when it last refreshed each matched show in memory, with the show status that lookup returned, refreshing each once per `title_refresh` run (daily by default), or at most once a week once it has ended, paced with matches through the same spacing. After a restart nothing is due until the next run.
 **Over:** a table of refresh times; storing the status on the Title.
-**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy the schedule nothing.
+**Because:** a refresh is idempotent and cheap behind the TMDB cache, and the pacer spreads the post-restart round. The status matters only between two refreshes, and the first refresh after a restart learns it again, so a column would buy pacing nothing.
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
 
 ### Download progress lives on the Part rows, written each poll

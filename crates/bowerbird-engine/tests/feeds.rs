@@ -298,7 +298,7 @@ fn now() -> i64 {
 }
 
 /// Schedules and runs every Job as far as it goes at `now`, and dates the Jobs that ended
-/// to `now`, so the schedule reads them on the test's clock.
+/// to `now`, so pacing reads them on the test's clock.
 async fn run(engine: &Engine, store: &Store, now: i64) {
     let last = || {
         store.call(|c| {
@@ -308,7 +308,7 @@ async fn run(engine: &Engine, store: &Store, now: i64) {
         })
     };
     let before = last().await.unwrap();
-    engine.schedule_at(now).await;
+    engine.pace_at(now).await;
     engine.tick().await.unwrap();
     store
         .call(move |c| {

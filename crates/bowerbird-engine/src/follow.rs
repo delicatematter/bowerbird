@@ -16,7 +16,7 @@ use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read};
 use crate::indexer_settings::IndexerSettings;
-use crate::job::{self, Collect, Collected, JobRow, StepOutcome};
+use crate::job::{self, Collect, CollectMode, Collected, JobRow, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -300,6 +300,7 @@ impl Engine {
                             })
                         })
                         .collect(),
+                    mode: CollectMode::Add,
                 };
                 let (job_id, parts) = (job_id.clone(), target.wanted.clone());
                 self.inner

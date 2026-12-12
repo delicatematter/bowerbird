@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Registry, RegistryError, Title, WouldTake, date,
+    Part, PartNumber, Registry, RegistryError, Title, Want, WouldTake, date,
 };
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -22,6 +22,9 @@ pub fn register(
     store: &Store,
 ) -> Result<(), RegistryError> {
     registry
+        .register(WantSet {
+            engine: engine.clone(),
+        })?
         .register(WantSearch {
             engine: engine.clone(),
         })?
@@ -297,6 +300,34 @@ impl Operation for FeedList {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<FeedListOutput, OperationError> {
         let feeds = self.engine.feeds().await?;
         Ok(FeedListOutput { feeds })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WantSetInput {
+    pub want_id: WantId,
+    /// The Profile to look for; its Title keeps it after the Want is gone.
+    pub profile_id: ProfileId,
+}
+
+pub struct WantSet {
+    engine: Engine,
+}
+
+impl Operation for WantSet {
+    const NAME: &'static str = "want_set";
+    const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's, in \
+        effect at once: a choice being collected for is judged again under the new Profile, \
+        and missing Parts are searched. A running download keeps going. For a Want already \
+        fulfilled, its Title takes the Profile. want_changed says what it did.";
+    type Input = WantSetInput;
+    type Output = Want;
+
+    async fn call(&self, _: CallContext, input: WantSetInput) -> Result<Want, OperationError> {
+        self.engine
+            .set_profile(input.want_id, input.profile_id)
+            .await
     }
 }
 

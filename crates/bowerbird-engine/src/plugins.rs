@@ -12,7 +12,7 @@ use bowerbird_rules::Profiles;
 /// `bowerbird_parser::for_kind` picks it by the Title's Kind.
 #[derive(Clone)]
 pub struct Plugins {
-    /// Matches pending Wants on the worker's schedule.
+    /// Matches pending Wants as the worker paces them.
     pub metadata_source: Arc<dyn MetadataSource>,
     pub indexers: Arc<dyn Indexers>,
     pub profiles: Profiles,

@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, Profile, Release, Root,
-    Scope, Storage, date,
+    Scope, Storage, Want, date,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
@@ -126,7 +126,8 @@ struct Harness {
     bus: EventBus,
     client: Arc<FakeDownloadClient>,
     tracker: Arc<Tracker>,
-    profile: Value,
+    /// Profiles by id; Dune has `p`.
+    profiles: Value,
     shadow: bool,
     engine: Engine,
     title_id: TitleId,
@@ -135,6 +136,10 @@ struct Harness {
 
 impl Harness {
     async fn new(way: Way, profile: Value, shadow: bool) -> Self {
+        Self::with_profiles(way, json!({ "p": profile }), shadow).await
+    }
+
+    async fn with_profiles(way: Way, profiles: Value, shadow: bool) -> Self {
         let dir = TempDir::new().unwrap();
         std::fs::create_dir_all(dir.path().join("films")).unwrap();
         let store = Store::new(
@@ -146,7 +151,7 @@ impl Harness {
         let bus = EventBus::default();
         let client = Arc::new(FakeDownloadClient::default());
         let tracker = Arc::new(Tracker::default());
-        let engine = engine(&dir, &store, &bus, &client, &tracker, &profile, shadow);
+        let engine = engine(&dir, &store, &bus, &client, &tracker, &profiles, shadow);
         let title_id = wanted(&store, &bus).await;
         Self {
             dir,
@@ -154,7 +159,7 @@ impl Harness {
             bus,
             client,
             tracker,
-            profile,
+            profiles,
             shadow,
             engine,
             title_id,
@@ -170,7 +175,7 @@ impl Harness {
             &self.bus,
             &self.client,
             &self.tracker,
-            &self.profile,
+            &self.profiles,
             self.shadow,
         );
     }
@@ -285,6 +290,58 @@ impl Harness {
             .await
             .unwrap()
     }
+
+    /// `want_set` to `profile_id`, as the Want page does; the Want it answers.
+    async fn set_profile(&self, profile_id: &str) -> Want {
+        let want_id: String = self
+            .store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.want.id') FROM event
+                     WHERE name = 'want_added'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        let input = json!({ "want_id": want_id, "profile_id": profile_id });
+        let output = registry.call(context, "want_set", input).await.unwrap();
+        serde_json::from_value(output).unwrap()
+    }
+
+    /// What the last `want_changed` says the change did.
+    async fn last_change(&self) -> String {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.change') FROM event
+                     WHERE name = 'want_changed' ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// The Want as its page shows it.
+    async fn want(&self) -> Want {
+        let title_id = self.title_id.clone();
+        self.store
+            .call(move |c| {
+                let mut want = want::of_title(c, &title_id)?.unwrap();
+                want::with_collecting(c, std::slice::from_mut(&mut want))?;
+                Ok(want)
+            })
+            .await
+            .unwrap()
+    }
 }
 
 /// A film Want for Dune (2021), matched, of two hours.
@@ -325,14 +382,14 @@ fn engine(
     bus: &EventBus,
     client: &Arc<FakeDownloadClient>,
     tracker: &Arc<Tracker>,
-    profile: &Value,
+    profiles: &Value,
     shadow: bool,
 ) -> Engine {
     let protocol: Arc<dyn IndexerProtocol> = tracker.clone();
     let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
     let indexers: Arc<dyn Indexers> = Arc::new(move || all.clone());
-    let profile: Profile = serde_json::from_value(profile.clone()).unwrap();
-    let (_, config) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("p"), profile)])));
+    let profiles: BTreeMap<ProfileId, Profile> = serde_json::from_value(profiles.clone()).unwrap();
+    let (_, config) = watch::channel(Arc::new(profiles));
     let scripts = Arc::new(ScriptHost::new(Default::default()));
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource::default()),
@@ -685,4 +742,95 @@ async fn the_edge_of_the_tolerance_is_on_target() {
         Some("A"),
     )
     .await;
+}
+
+/// `uhd` with its target at 15 GB/h, chosen after half an hour: a 30 GB film is on target.
+fn lean() -> Value {
+    profile(
+        json!([{"resolution": "2160p", "min_gb_per_hour": 10, "max_gb_per_hour": 30,
+                "target_gb_per_hour": 15}]),
+        0.5,
+    )
+}
+
+/// While collecting, a new Profile judges what was collected at once with its own Levels
+/// and `choose_after_hours`, and the Want shows it straight away (#370).
+#[tokio::test]
+async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
+    for way in [Way::Feed, Way::Search] {
+        let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": lean() });
+        let h = Harness::with_profiles(way, profiles, false).await;
+        let start = now();
+        h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+        assert_eq!(h.choose_at().await, Some(start + HOUR), "{way:?}");
+        let [before] = h.want().await.collecting.try_into().unwrap();
+        assert!(!before.on_target, "{way:?}: 15 GB/h is off p's target");
+
+        let want = h.set_profile("q").await;
+        assert_eq!(want.title.profile_id, Some(ProfileId::new("q")), "{way:?}");
+        let choose_at = start + 30 * MINUTE;
+        assert_eq!(h.choose_at().await, Some(choose_at), "{way:?}");
+        let [after] = h.want().await.collecting.try_into().unwrap();
+        assert!(after.on_target, "{way:?}: on q's target");
+        assert_eq!(after.choose_at, date::timestamp(choose_at), "{way:?}");
+        assert_eq!(
+            h.last_change().await,
+            format!("profile p → q · choosing at {}", date::timestamp(choose_at)),
+            "{way:?}"
+        );
+
+        h.tick(choose_at - 1).await;
+        assert_eq!(h.taken(), Vec::<String>::new(), "{way:?}");
+        h.tick(choose_at).await;
+        assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
+    }
+}
+
+/// A missing film is searched again at once under the new Profile, which takes what the
+/// old one turned down.
+#[tokio::test]
+async fn a_profile_change_while_missing_searches_at_once() {
+    let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
+                     "target_gb_per_hour": 5}]);
+    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(hd, 1.0) });
+    let h = Harness::with_profiles(Way::Search, profiles, false).await;
+    let start = now();
+    h.at(start, vec![offer("A", "1080p", 10, start - WEEK)])
+        .await;
+    assert_eq!(h.taken(), Vec::<String>::new(), "p takes no 1080p");
+    assert_eq!(h.jobs("failed").await, 1);
+
+    h.set_profile("q").await;
+    assert_eq!(h.jobs("running").await, 1, "searching now");
+    assert_eq!(h.last_change().await, "profile p → q · searching 1 missing");
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+}
+
+/// The Want is gone once its film is placed; a Profile picked on its page, still open,
+/// goes to the Title instead of failing.
+#[tokio::test]
+async fn a_profile_picked_just_after_placing_goes_to_the_title() {
+    let profiles = json!({ "p": profile(json!([uhd()]), 0.0), "q": lean() });
+    let h = Harness::with_profiles(Way::Search, profiles, false).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    h.place(start, 30).await;
+    let title_id = h.title_id.clone();
+    let gone = h
+        .store
+        .call(move |c| want::of_title(c, &title_id))
+        .await
+        .unwrap();
+    assert!(gone.is_none(), "fulfilled");
+
+    let want = h.set_profile("q").await;
+    assert_eq!(want.title.profile_id, Some(ProfileId::new("q")));
+    let title_id = h.title_id.clone();
+    let title = h
+        .store
+        .call(move |c| want::title(c, &title_id))
+        .await
+        .unwrap();
+    assert_eq!(title.profile_id, Some(ProfileId::new("q")));
 }

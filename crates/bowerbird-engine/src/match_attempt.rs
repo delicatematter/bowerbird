@@ -54,7 +54,7 @@ pub(crate) struct Filter {
     pub limit: u32,
 }
 
-/// The last try, as the schedule reads it.
+/// The last try, as pacing reads it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Tried {
     pub attempts: u32,

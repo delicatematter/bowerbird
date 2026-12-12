@@ -26,7 +26,7 @@ impl Backoff {
     }
 }
 
-/// One of a Part's Jobs, as the schedule reads it; Unix seconds.
+/// One of a Part's Jobs, as pacing reads it; Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PastJob {
     pub state: JobState,

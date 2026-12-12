@@ -80,7 +80,7 @@
 
 ### A file gone from disk is a Warning, not a download
 **Chose:** a recorded media file whose path no longer exists (`NotFound` only) gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts go `missing` under the Title's Want, or a new Want for just them) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
-**Over:** `missing` again so the schedule fetches it; deleting the rows.
+**Over:** `missing` again so the worker fetches it; deleting the rows.
 **Because:** people delete files on purpose (#159 8.4). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
 **Revisit if:** people want a Part kept `available` while its Warning is open.
 

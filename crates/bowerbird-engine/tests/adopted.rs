@@ -223,7 +223,7 @@ async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
     let id = h.adopt("dune", 2021, ExternalIds::default()).await;
     let mut events = h.bus.subscribe();
 
-    engine.schedule_at(now()).await;
+    engine.pace_at(now()).await;
 
     let title = h.title(&id).await;
     assert_eq!(title.name, "Dune");
@@ -263,7 +263,7 @@ async fn an_id_read_from_the_file_is_looked_up_whatever_the_name() {
     };
     let id = h.adopt("stirb langsam", 1988, ids).await;
 
-    engine.schedule_at(now()).await;
+    engine.pace_at(now()).await;
 
     let title = h.title(&id).await;
     assert_eq!(title.name, "Die Hard");
@@ -277,7 +277,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     let registry = h.registry(&engine);
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
 
-    engine.schedule_at(now()).await;
+    engine.pace_at(now()).await;
 
     let title = h.title(&id).await;
     assert!(title.needs_pick, "{title:?}");
@@ -306,7 +306,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     assert_eq!(not_found["total"], 0, "a pick is not a miss: {not_found:#}");
 
     // Asking again only asks the same question: no second try, even a day later.
-    engine.schedule_at(now() + 86_400).await;
+    engine.pace_at(now() + 86_400).await;
     let listed = call(&registry, "match_attempt_list", json!({}))
         .await
         .unwrap();
@@ -352,7 +352,7 @@ async fn a_want_with_ids_on_a_title_waiting_for_a_pick_is_matched() {
     let h = Harness::new(1);
     let engine = h.engine();
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    engine.schedule_at(now()).await;
+    engine.pace_at(now()).await;
     assert!(h.title(&id).await.needs_pick);
 
     let bus = h.bus.clone();
@@ -379,7 +379,7 @@ async fn a_want_with_ids_on_a_title_waiting_for_a_pick_is_matched() {
         .unwrap();
     assert_eq!(added.title.id, id, "the adopted Title is reused");
 
-    engine.schedule_at(now() + 1).await;
+    engine.pace_at(now() + 1).await;
 
     let title = h.title(&id).await;
     assert!(title.poster.is_some(), "matched: {title:?}");
@@ -398,9 +398,9 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     let before = h.title(&id).await;
     let at = now();
 
-    engine.schedule_at(at).await;
+    engine.pace_at(at).await;
     // Not due again until the match backoff has passed.
-    engine.schedule_at(at + 1).await;
+    engine.pace_at(at + 1).await;
 
     assert_eq!(h.title(&id).await, before);
     let listed = call(&registry, "match_attempt_list", json!({}))
@@ -472,7 +472,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     let mut want = None;
     let mut done = None;
     for second in 0..=20 * 60 {
-        engine.schedule_at(at + second).await;
+        engine.pace_at(at + second).await;
         if second == 60 {
             assert!(waiting().await > 500, "a burst, then the budget's pace");
             want = Some(h.want_dune().await);

@@ -36,14 +36,14 @@ use crate::engine_settings::EngineSettings;
 use crate::feed;
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{
-    self, Collect, Collected, Job, JobRow, JobState, NewStepResult, Stage, StepDetail, StepOutcome,
-    Transition,
+    self, Collect, CollectMode, Collected, Job, JobRow, JobState, NewStepResult, Stage, StepDetail,
+    StepOutcome, Transition,
 };
 use crate::match_attempt;
+use crate::pacing::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
 use crate::placing;
 use crate::plugins::Plugins;
 use crate::refusal::{self, NewRefusal, Refused};
-use crate::schedule::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
 use crate::seeding;
 use crate::stall::{self, Watch};
 use crate::verify;
@@ -153,6 +153,19 @@ struct Refusing {
     placed: Option<Transition>,
 }
 
+/// What [`Engine::search_and_decide`] judges and whether it may go on collecting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Judging {
+    /// The Indexers' or the Feed's Releases with what was collected; collects when
+    /// something better appeared.
+    Search,
+    /// `choose_at` has come: chooses from what was collected.
+    Choose,
+    /// The Profile changed while collecting: judges what was collected under the new one
+    /// and chooses, or collects on with `choose_at` from its `choose_after_hours`.
+    NewProfile,
+}
+
 /// How Place ended.
 enum Placing {
     Done(Transition),
@@ -238,7 +251,7 @@ impl Engine {
         tokio::spawn(async move {
             engine.remove_placing_leftovers().await;
             loop {
-                engine.schedule().await;
+                engine.pace().await;
                 if let Err(error) = engine.tick().await {
                     tracing::error!(%error, "reading Jobs");
                 }
@@ -569,12 +582,12 @@ impl Engine {
 
     /// What the worker does unasked: match pending Wants, search Parts that are due and
     /// comb, as far as the pacers allow. Errors are logged; the next run retries.
-    pub async fn schedule(&self) {
-        self.schedule_at(bowerbird_core::date::now_seconds()).await;
+    pub async fn pace(&self) {
+        self.pace_at(bowerbird_core::date::now_seconds()).await;
     }
 
-    /// `schedule` at `now`, Unix seconds, so tests can run the clock.
-    pub async fn schedule_at(&self, now: i64) {
+    /// `pace` at `now`, Unix seconds, so tests can run the clock.
+    pub async fn pace_at(&self, now: i64) {
         if let Err(error) = self.forget_shadow_run().await {
             tracing::error!(%error, "clearing what shadowed Jobs chose");
         }
@@ -631,11 +644,11 @@ impl Engine {
                 Ok((pending, match_attempt::tried(c)?))
             })
             .await?;
-        let due = schedule::due(
+        let due = pacing::due(
             now,
             pending.into_iter().map(|want| {
                 let at = tried.get(&want.title.id).map_or(0, |tried| {
-                    schedule::match_due_at(tried.attempted_at, tried.attempts, backoff)
+                    pacing::match_due_at(tried.attempted_at, tried.attempts, backoff)
                 });
                 (want, Some(at))
             }),
@@ -707,12 +720,12 @@ impl Engine {
     }
 
     /// Titles a scan adopted get their metadata as a Want's would, oldest first, as fast as
-    /// their own call budget allows. Wants and show refreshes ask first in `schedule_at`, and
+    /// their own call budget allows. Wants and show refreshes ask first in `pace_at`, and
     /// the budget stays below the source's rate limit, so they are never queued behind a
     /// library. A Title that failed waits out its own backoff; the rest go on. Who still
     /// waits is in the store, so a restart resumes where it stopped.
     async fn match_adopted(&self, now: i64) -> Result<(), StoreError> {
-        // The worker's own loop and `schedule_at` both call this; one at a time.
+        // The worker's own loop and `pace_at` both call this; one at a time.
         let Ok(mut budget) = self.inner.adopted_budget.try_lock() else {
             return Ok(());
         };
@@ -731,7 +744,7 @@ impl Engine {
         // was taken in.
         let due = adopted.into_iter().filter(|title| {
             tried.get(&title.id).is_none_or(|tried| {
-                schedule::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
+                pacing::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
             })
         });
         for title in due {
@@ -830,10 +843,10 @@ impl Engine {
         let shows = self.inner.store.call(|c| want::followed_shows(c)).await?;
         let mut refreshed = self.inner.refreshed.lock().await;
         refreshed.retain(|id, _| shows.iter().any(|title| title.id == *id));
-        let due = schedule::due(
+        let due = pacing::due(
             now,
             shows.into_iter().map(|title| {
-                let at = schedule::refresh_due_at(refreshed.get(&title.id).copied(), since, now);
+                let at = pacing::refresh_due_at(refreshed.get(&title.id).copied(), since, now);
                 (title, at)
             }),
         );
@@ -928,10 +941,10 @@ impl Engine {
             .await?;
         let searched =
             |id: &PartId| Searched::for_real(history.get(id).map_or(&[][..], Vec::as_slice));
-        let due = schedule::due(
+        let due = pacing::due(
             now,
             missing.into_iter().map(|wanted| {
-                let at = schedule::search_due_at(searched(&wanted.part.id), since);
+                let at = pacing::search_due_at(searched(&wanted.part.id), since);
                 (wanted, at)
             }),
         );
@@ -972,7 +985,7 @@ impl Engine {
             })
             .await?;
         let searched = |id: &PartId| Searched::of(history.get(id).map_or(&[][..], Vec::as_slice));
-        let queue = schedule::comb_queue(
+        let queue = pacing::comb_queue(
             now,
             wanted.iter().map(|w| (w, searched(&w.part.id))),
             settings.comb_min_interval(),
@@ -1171,7 +1184,7 @@ impl Engine {
                 Ok(on_disk_by_part)
             })
             .await?;
-        let mut groups = schedule::search_groups(title.kind, &parts, &missing);
+        let mut groups = pacing::search_groups(title.kind, &parts, &missing);
         for (below, part_id) in wanting_better(&self.inner.plugins.profiles, on_disk)
             .await
             .map_err(StoreError::from)?
@@ -1196,6 +1209,159 @@ impl Engine {
         Ok(jobs)
     }
 
+    /// Gives the Want's Title `profile_id`, in effect at once: a Job collecting for it is
+    /// judged again under the new Profile, which chooses now or moves `choose_at`, and its
+    /// missing Parts are searched like any search, through the Indexers' rate limits. A
+    /// fulfilled Want's Title only takes the Profile. Left to the project (#370): whether a
+    /// running Download the new Profile refuses is stopped, and whether a held file that
+    /// meets no Level is replaced; until then neither is touched.
+    pub async fn set_profile(
+        &self,
+        want_id: WantId,
+        profile_id: ProfileId,
+    ) -> Result<Want, OperationError> {
+        bowerbird_store::check_profile(&self.inner.plugins.profiles, &profile_id)?;
+        let id = want_id.clone();
+        let open = self
+            .inner
+            .store
+            .call(move |c| match want::get(c, &id) {
+                Ok(want) => Ok(Some(want)),
+                Err(StoreError::NotFound(_)) => Ok(None),
+                Err(error) => Err(error),
+            })
+            .await?;
+        let Some(want) = open else {
+            let bus = self.inner.bus.clone();
+            return Ok(self
+                .inner
+                .store
+                .call(move |c| want::set_fulfilled_profile(c, &bus, &want_id, &profile_id))
+                .await?);
+        };
+        let from = want.title.profile_id.clone();
+        if from.as_ref() == Some(&profile_id) {
+            return Ok(want);
+        }
+        let now = date::now_seconds();
+        let mut title = want.title;
+        title.profile_id = Some(profile_id.clone());
+        let title_id = title.id.clone();
+        let (collecting, parts) = self
+            .inner
+            .store
+            .call(move |c| {
+                let collecting: Vec<JobRow> = job::collecting(c)?
+                    .into_iter()
+                    .filter(|row| row.job.title_id == title_id)
+                    .collect();
+                Ok((collecting, want::parts(c, &title_id)?))
+            })
+            .await?;
+        let mut rejudged = Vec::new();
+        for running in collecting {
+            let held: Vec<Part> = parts
+                .iter()
+                .filter(|part| running.job.part_ids.contains(&part.id))
+                .cloned()
+                .collect();
+            let transition = self
+                .search_and_decide(
+                    &running,
+                    &title,
+                    &held,
+                    parts.clone(),
+                    now,
+                    Judging::NewProfile,
+                )
+                .await;
+            rejudged.push((running, transition));
+        }
+        let search = !self.inner.plugins.indexers.indexers().is_empty();
+        let shadow = self.inner.settings.shadow;
+        let library = self.inner.placement.library();
+        let (kind, title_id) = (title.kind, title.id);
+        let changed = self
+            .inner
+            .store
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                want::set_profile_in(&transaction, &want_id, &profile_id)?;
+                let mut did = Vec::new();
+                let mut events = Vec::new();
+                let mut nudges = Vec::new();
+                for (running, transition) in rejudged {
+                    // The worker may have chosen meanwhile; its choice stands.
+                    let latest = job::get(&transaction, &running.job.id)?;
+                    if !latest.job.collecting() || latest.choose_at != running.choose_at {
+                        continue;
+                    }
+                    did.push(rejudged_words(&transition));
+                    // A Decide transition places nothing, so retires no file.
+                    let applied =
+                        job::apply_in(&transaction, &running.job, transition, library.as_ref())?;
+                    events.extend(applied.events);
+                    nudges.extend(applied.folded);
+                    nudges.push(running.job.id);
+                }
+                let parts = want::parts(&transaction, &title_id)?;
+                let missing: Vec<PartId> = parts
+                    .iter()
+                    .filter(|part| part.state == PartState::Missing)
+                    .map(|part| part.id.clone())
+                    .collect();
+                if search && !missing.is_empty() {
+                    let groups = pacing::search_groups(kind, &parts, &missing);
+                    let started =
+                        job::start_in(&transaction, &title_id, &groups, shadow, &[], None)?;
+                    let searching: usize = started.iter().map(|job| job.part_ids.len()).sum();
+                    if searching > 0 {
+                        did.push(format!("searching {searching} missing"));
+                    }
+                    nudges.extend(started.into_iter().map(|job| job.id));
+                }
+                let downloading = job::running(&transaction)?
+                    .iter()
+                    .filter(|row| {
+                        row.job.title_id == title_id
+                            && !matches!(row.job.stage, Stage::Search | Stage::Decide)
+                    })
+                    .count();
+                if downloading > 0 {
+                    did.push(format!("{downloading} downloading, unchanged"));
+                }
+                if did.is_empty() {
+                    did.push("nothing to do".into());
+                }
+                let from = from.as_ref().map_or("none", ProfileId::as_str);
+                let change = format!("profile {from} → {profile_id} · {}", did.join(" · "));
+                let want = want::get(&transaction, &want_id)?;
+                events.push(event_log::append(
+                    &transaction,
+                    &Event::WantChanged {
+                        want: want.clone(),
+                        change,
+                    },
+                )?);
+                transaction.commit()?;
+                Ok((want, events, nudges))
+            })
+            .await?;
+        let (want, events, nudges) = changed;
+        for event in events {
+            self.inner.bus.publish(event);
+        }
+        for job_id in &nudges {
+            self.inner.bus.nudge(Nudge::Job {
+                job_id: job_id.clone(),
+            });
+        }
+        if !nudges.is_empty() {
+            self.inner.wake.notify_one();
+        }
+        Ok(want)
+    }
+
     async fn advance(&self, running: &JobRow, now: i64) -> Result<Advanced, StoreError> {
         let job = &running.job;
         let title_id = job.title_id.clone();
@@ -1218,11 +1384,13 @@ impl Engine {
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
             (_, Stage::Search | Stage::Decide, _, _) => {
-                if running.choose_at.is_some_and(|at| at > now) {
-                    return Ok(Advanced::Waiting);
-                }
+                let judging = match running.choose_at {
+                    Some(at) if at > now => return Ok(Advanced::Waiting),
+                    Some(_) => Judging::Choose,
+                    None => Judging::Search,
+                };
                 Some(
-                    self.search_and_decide(running, &title, &held, parts, now)
+                    self.search_and_decide(running, &title, &held, parts, now, judging)
                         .await,
                 )
             }
@@ -1289,6 +1457,7 @@ impl Engine {
         held: &[Part],
         parts: Vec<Part>,
         now: i64,
+        judging: Judging,
     ) -> Transition {
         let (job, offered, take) = (&running.job, &running.offered, running.take.clone());
         let plugins = &self.inner.plugins;
@@ -1296,7 +1465,6 @@ impl Engine {
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
-        let choosing = running.choose_at.is_some();
         let job_parts = job.part_ids.clone();
         let collected = match self
             .inner
@@ -1319,7 +1487,7 @@ impl Engine {
             .iter()
             .map(|kept| (kept.release.id.clone(), kept.published_at))
             .collect();
-        if choosing {
+        if judging != Judging::Search {
             steps.push(NewStepResult::new(
                 Stage::Search,
                 "collected",
@@ -1361,6 +1529,14 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
+        if judging == Judging::NewProfile {
+            steps.push(NewStepResult::new(
+                Stage::Decide,
+                "profile",
+                StepOutcome::Ok,
+                format!("now {profile_id}"),
+            ));
+        }
         let choose_after = profile.choose_after_seconds();
         let shadowed = job.shadow;
         let read = self
@@ -1475,7 +1651,7 @@ impl Engine {
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
         let chosen = &judged[best];
-        if !choosing && !by_hand {
+        if judging != Judging::Choose && !by_hand {
             let published = |judged: &Judged| {
                 (judged.release.published_at.as_deref())
                     .and_then(date::seconds)
@@ -1506,6 +1682,11 @@ impl Engine {
                             })
                         })
                         .collect(),
+                    mode: if judging == Judging::NewProfile {
+                        CollectMode::Replace
+                    } else {
+                        CollectMode::Add
+                    },
                 };
                 let distinct = match &chosen_detail {
                     StepDetail::Chosen { acceptable, .. } => *acceptable,
@@ -3370,7 +3551,7 @@ impl Engine {
 
 /// A show's Part by its season and number, a daily show's by its air date, an anime's
 /// by its absolute number too: what release names give for it. Several `held` Parts are
-/// one season (`schedule::search_groups`), asked for whole. `parts` are all the Title's.
+/// one season (`pacing::search_groups`), asked for whole. `parts` are all the Title's.
 fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
     let part = held.first();
     let single = part.filter(|_| held.len() == 1);
@@ -3391,7 +3572,7 @@ fn search_query(title: &Title, held: &[Part], parts: &[Part]) -> SearchQuery {
 }
 
 /// Due Parts as Jobs to start, in queue order: a Title's missing Parts grouped by
-/// `schedule::search_groups`, the rest alone.
+/// `pacing::search_groups`, the rest alone.
 fn job_starts(
     due: &[WantedPart],
     titles: &HashMap<TitleId, (Kind, Vec<Part>)>,
@@ -3410,7 +3591,7 @@ fn job_starts(
         .map(|((title_id, state), ids)| {
             let groups = match titles.get(&title_id) {
                 Some((kind, parts)) if state == PartState::Missing => {
-                    schedule::search_groups(*kind, parts, &ids)
+                    pacing::search_groups(*kind, parts, &ids)
                 }
                 _ => ids.iter().map(|id| vec![id.clone()]).collect(),
             };
@@ -3649,6 +3830,18 @@ fn stop_reason(held: &[Part]) -> Option<&'static str> {
     held.iter()
         .all(|part| part.state == PartState::Skipped)
         .then_some("no Part it holds is wanted any more")
+}
+
+/// What judging a collecting Job again did, for `want_changed`.
+fn rejudged_words(transition: &Transition) -> String {
+    if let Some(collect) = &transition.collect {
+        return format!("choosing at {}", date::timestamp(collect.choose_at));
+    }
+    match (transition.state, &transition.release) {
+        (JobState::Shadowed, Some(release)) => format!("would take {}", release.name),
+        (JobState::Running, Some(release)) => format!("taking {}", release.name),
+        _ => "nothing collected fits".into(),
+    }
 }
 
 fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {

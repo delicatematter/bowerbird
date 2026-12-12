@@ -46,11 +46,6 @@ pub fn register(
             store: store.clone(),
             bus: bus.clone(),
         })?
-        .register(WantSet {
-            store: store.clone(),
-            bus: bus.clone(),
-            profiles: profiles.clone(),
-        })?
         .register(WantCancel {
             store: store.clone(),
             bus: bus.clone(),
@@ -430,39 +425,6 @@ impl Operation for WantRescope {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WantSetInput {
-    pub want_id: WantId,
-    /// The Profile to look for; its Title keeps it after the Want is gone.
-    pub profile_id: ProfileId,
-}
-
-pub struct WantSet {
-    store: Store,
-    bus: EventBus,
-    profiles: Profiles,
-}
-
-impl Operation for WantSet {
-    const NAME: &'static str = "want_set";
-    const DESCRIPTION: &'static str = "Change a Want's Profile, and with it its Title's. Jobs \
-        already running keep theirs.";
-    type Input = WantSetInput;
-    type Output = Want;
-
-    async fn call(&self, _: CallContext, input: WantSetInput) -> Result<Want, OperationError> {
-        check_profile(&self.profiles, &input.profile_id)?;
-        let bus = self.bus.clone();
-        Ok(self
-            .store
-            .call(move |connection| {
-                want::set_profile(connection, &bus, &input.want_id, &input.profile_id)
-            })
-            .await?)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct WantCancelInput {
     pub want_id: WantId,
 }
@@ -718,7 +680,8 @@ impl Operation for WarningAnswerOp {
 }
 
 /// A typo would otherwise surface only later, as a failed Job.
-fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), OperationError> {
+/// `invalid_input` for a Profile that is not configured.
+pub fn check_profile(profiles: &Profiles, profile_id: &ProfileId) -> Result<(), OperationError> {
     match profiles.get(profile_id) {
         Ok(_) => Ok(()),
         Err(error) if error.kind == ErrorKind::NotFound => Err(OperationError {

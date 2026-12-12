@@ -33,7 +33,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at `tmdb.rate_limit.per_minute`; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `schedule_at`.
+**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at `tmdb.rate_limit.per_minute`; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone.
 **Because:** a show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** a second Metadata source has a different request shape: `calls` then belongs to the source.

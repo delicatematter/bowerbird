@@ -23,8 +23,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
-use crate::schedule::PastJob;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "engine",
@@ -281,6 +281,16 @@ pub(crate) struct Collected {
 pub(crate) struct Collect {
     pub choose_at: i64,
     pub releases: Vec<Collected>,
+    pub mode: CollectMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CollectMode {
+    /// Adds to what was kept; `choose_at` only moves earlier.
+    Add,
+    /// Re-judged under a new Profile: what was kept and when it chooses are replaced, since
+    /// a later `choose_after_hours` must move the choice later too.
+    Replace,
 }
 
 /// Where one advance leaves the Job, its Parts and the event log, written together.
@@ -346,20 +356,34 @@ pub(crate) fn start(
     offered: &[Release],
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
+    let transaction = connection.transaction()?;
+    let jobs = start_in(&transaction, title_id, groups, shadow, offered, take)?;
+    transaction.commit()?;
+    Ok(jobs)
+}
+
+/// [`start`] in the caller's transaction.
+pub(crate) fn start_in(
+    transaction: &Connection,
+    title_id: &TitleId,
+    groups: &[Vec<PartId>],
+    shadow: bool,
+    offered: &[Release],
+    take: Option<&str>,
+) -> Result<Vec<Job>, StoreError> {
     let offered = (!offered.is_empty())
         .then(|| serde_json::to_string(offered))
         .transpose()?;
-    let transaction = connection.transaction()?;
-    let want = want::of_title(&transaction, title_id)?;
+    let want = want::of_title(transaction, title_id)?;
     let shadow = shadow && !want.as_ref().is_some_and(|want| want.live);
     let want_id = want.map(|want| want.id);
     let mut ids = Vec::new();
     for group in groups {
         let mut parts = Vec::new();
         for part_id in group {
-            let state = want::part(&transaction, part_id)?.state;
+            let state = want::part(transaction, part_id)?.state;
             if matches!(state, PartState::Missing | PartState::Available)
-                && held_elsewhere(&transaction, None, part_id)?.is_none()
+                && held_elsewhere(transaction, None, part_id)?.is_none()
             {
                 parts.push((part_id, state));
             }
@@ -383,18 +407,17 @@ pub(crate) fn start(
             ),
         )?;
         for (part_id, state) in parts {
-            hold(&transaction, &id, part_id)?;
+            hold(transaction, &id, part_id)?;
             if state == PartState::Missing {
-                want::set_part_state(&transaction, part_id, PartState::Searching)?;
+                want::set_part_state(transaction, part_id, PartState::Searching)?;
             }
         }
         ids.push(id);
     }
     let mut jobs = Vec::new();
     for id in &ids {
-        jobs.push(get(&transaction, id)?.job);
+        jobs.push(get(transaction, id)?.job);
     }
-    transaction.commit()?;
     metrics::counter!("bowerbird_jobs_started_total").increment(jobs.len() as u64);
     Ok(jobs)
 }
@@ -435,6 +458,19 @@ pub(crate) fn apply(
     transition: Transition,
     library: Option<&Library>,
 ) -> Result<Applied, StoreError> {
+    let transaction = connection.transaction()?;
+    let applied = apply_in(&transaction, job, transition, library)?;
+    transaction.commit()?;
+    Ok(applied)
+}
+
+/// [`apply`] in the caller's transaction.
+pub(crate) fn apply_in(
+    transaction: &Connection,
+    job: &Job,
+    transition: Transition,
+    library: Option<&Library>,
+) -> Result<Applied, StoreError> {
     let release = transition
         .release
         .as_ref()
@@ -457,7 +493,6 @@ pub(crate) fn apply(
     let seeding = ended
         && !transition.media_files.is_empty()
         && (transition.client_download_id.is_some() || job.client_download_id.is_some());
-    let transaction = connection.transaction()?;
     // An ended Job keeps its Download's id even when refused: one it placed from may
     // still be removed later.
     transaction.execute(
@@ -487,21 +522,21 @@ pub(crate) fn apply(
         ),
     )?;
     match &transition.collect {
-        Some(collect) => self::collect(&transaction, &job.id, &job.part_ids, collect)?,
-        None => forget_collected(&transaction, &job.part_ids)?,
+        Some(collect) => self::collect(transaction, &job.id, &job.part_ids, collect)?,
+        None => forget_collected(transaction, &job.part_ids)?,
     }
     if let Some(refused) = &transition.refused {
-        refusal::record(&transaction, &job.id, refused)?;
+        refusal::record(transaction, &job.id, refused)?;
     }
     let mut parts = job.part_ids.clone();
     if let Some(now) = &transition.parts {
         for part_id in now {
-            if let Some(other) = held_elsewhere(&transaction, Some(&job.id), part_id)? {
+            if let Some(other) = held_elsewhere(transaction, Some(&job.id), part_id)? {
                 return Err(StoreError::Conflict(format!(
                     "part {part_id} is held by job {other}"
                 )));
             }
-            hold(&transaction, &job.id, part_id)?;
+            hold(transaction, &job.id, part_id)?;
         }
         for part_id in &parts {
             if now.contains(part_id) {
@@ -511,22 +546,22 @@ pub(crate) fn apply(
                 "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
                 (&job.id, &part_id),
             )?;
-            settle(&transaction, part_id, PartState::Missing)?;
+            settle(transaction, part_id, PartState::Missing)?;
         }
         parts.clone_from(now);
     }
     let mut retired = Vec::new();
     let mut refused = Vec::new();
     for file in &transition.media_files {
-        let id = media_file::record(&transaction, file)?;
+        let id = media_file::record(transaction, file)?;
         if !transition.retire {
             continue;
         }
-        let going = media_file::retiring(&transaction, &file.part_id, &id)?;
+        let going = media_file::retiring(transaction, &file.part_id, &id)?;
         let ids: Vec<MediaFileId> = going.iter().map(|old| old.id.clone()).collect();
         for old in going {
             let clearance = match library {
-                Some(library) => guard::clear(&transaction, library, &old.id, &old.part_id, &ids)?,
+                Some(library) => guard::clear(transaction, library, &old.id, &old.part_id, &ids)?,
                 None => Clearance::Refused(format!("{}: no Library in config", old.path)),
             };
             match clearance {
@@ -538,7 +573,7 @@ pub(crate) fn apply(
                     continue;
                 }
             }
-            media_file::replace(&transaction, &old.id, &id)?;
+            media_file::replace(transaction, &old.id, &id)?;
         }
     }
     let upgraded = if transition.retire {
@@ -547,10 +582,10 @@ pub(crate) fn apply(
         Vec::new()
     };
     for part_id in parts {
-        settle(&transaction, &part_id, transition.part_state)?;
+        settle(transaction, &part_id, transition.part_state)?;
     }
     for part_id in &transition.needs_help {
-        settle(&transaction, part_id, PartState::NeedsHelp)?;
+        settle(transaction, part_id, PartState::NeedsHelp)?;
     }
     // Settling would leave a Part with a file `available`; a refusal is for a person.
     let guarded = transition
@@ -558,20 +593,20 @@ pub(crate) fn apply(
         .iter()
         .any(|step| step.step == GUARD_STEP && step.outcome == StepOutcome::Failed);
     for part_id in refused.iter().map(|(part_id, _)| part_id) {
-        want::set_part_state(&transaction, part_id, PartState::NeedsHelp)?;
+        want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
     }
     if guarded {
         for part_id in &job.part_ids {
-            want::set_part_state(&transaction, part_id, PartState::NeedsHelp)?;
+            want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
         }
     }
     // A Job finishing after its Want was cancelled can leave a choice no Want owns; it
     // shows nowhere and the next `ask_in` for the Title clears it.
     if let Some(would_take) = &transition.would_take {
-        want::set_would_take(&transaction, would_take)?;
+        want::set_would_take(transaction, would_take)?;
     }
     for step in &transition.steps {
-        record_step(&transaction, &job.id, step)?;
+        record_step(transaction, &job.id, step)?;
     }
     for (_, reason) in &refused {
         let step = NewStepResult::new(
@@ -580,22 +615,21 @@ pub(crate) fn apply(
             StepOutcome::Failed,
             format!("the old file was kept: {reason}"),
         );
-        record_step(&transaction, &job.id, &step)?;
+        record_step(transaction, &job.id, &step)?;
     }
     if searched {
-        want::set_searched(&transaction, &job.part_ids)?;
+        want::set_searched(transaction, &job.part_ids)?;
     }
     let folded = if fruitless {
-        fold(&transaction, job)?
+        fold(transaction, job)?
     } else {
         None
     };
     let mut events = Vec::new();
     for event in &transition.events {
-        events.push(event_log::append(&transaction, event)?);
+        events.push(event_log::append(transaction, event)?);
     }
-    events.extend(want::fulfil(&transaction, &job.title_id)?);
-    transaction.commit()?;
+    events.extend(want::fulfil(transaction, &job.title_id)?);
     if ended {
         metrics::counter!("bowerbird_jobs_finished_total", "state" => transition.state.as_str())
             .increment(1);
@@ -1052,18 +1086,23 @@ fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) 
 const COLLECTED_PER_PART: u32 = 100;
 
 /// Keeps `collect`'s Releases for each of `parts` and moves the Job's choice to
-/// `choose_at`, or leaves it where it was if that is earlier.
+/// `choose_at`, or leaves it where it was if that is earlier. [`CollectMode::Replace`] replaces both.
 pub(crate) fn collect(
     connection: &Connection,
     job_id: &JobId,
     parts: &[PartId],
     collect: &Collect,
 ) -> Result<(), StoreError> {
+    let replace = collect.mode == CollectMode::Replace;
+    if replace {
+        forget_collected(connection, parts)?;
+    }
     connection.execute(
-        "UPDATE job SET choose_at = CASE WHEN choose_at IS NULL OR unixepoch(choose_at) > ?2
+        "UPDATE job SET choose_at = CASE
+             WHEN ?3 OR choose_at IS NULL OR unixepoch(choose_at) > ?2
              THEN strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch') ELSE choose_at END
          WHERE id = ?1",
-        (job_id, collect.choose_at),
+        (job_id, collect.choose_at, replace),
     )?;
     let mut insert = connection.prepare(
         "INSERT INTO collected_release (part_id, release_id, release, indexer_id, published_at,

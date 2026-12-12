@@ -566,6 +566,8 @@ export type LoggedEvent = {
   unskipped: PartChange[];
   want: Want;
 } | {
+  /** What changed and what it did, e.g. `profile 4k → hd · choosing at …`. */
+  change: string;
   name: "want_changed";
   want: Want;
 } | {

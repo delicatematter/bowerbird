@@ -99,7 +99,10 @@ pub(crate) fn add_in(
     let event = if asked.created {
         Event::WantAdded { want }
     } else {
-        Event::WantChanged { want }
+        Event::WantChanged {
+            want,
+            change: "asked again".into(),
+        }
     };
     let mut logged = vec![event_log::append(transaction, &event)?];
     if !asked.created {
@@ -317,7 +320,13 @@ pub fn mark_needs_pick(
         return Ok(());
     }
     let want = get(&transaction, id)?;
-    let logged = event_log::append(&transaction, &Event::WantChanged { want })?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::WantChanged {
+            want,
+            change: "needs a pick".into(),
+        },
+    )?;
     transaction.commit()?;
     bus.publish(logged);
     Ok(())
@@ -342,7 +351,14 @@ pub fn set_live(
         forget_would_take_of(&transaction, &want_title(&transaction, id)?)?;
     }
     let want = get(&transaction, id)?;
-    let logged = event_log::append(&transaction, &Event::WantChanged { want: want.clone() })?;
+    let change = if live { "live" } else { "shadowed" };
+    let logged = event_log::append(
+        &transaction,
+        &Event::WantChanged {
+            want: want.clone(),
+            change: change.into(),
+        },
+    )?;
     transaction.commit()?;
     bus.publish(logged);
     Ok(want)
@@ -1454,21 +1470,56 @@ pub(crate) fn cancel_in(
     Ok(logged)
 }
 
-/// Sets the Want's Profile, which is its Title's, and publishes `want_changed`.
-pub fn set_profile(
+/// Sets an open Want's Profile, which is its Title's, in the caller's transaction, which
+/// logs `want_changed` with what the change did.
+pub fn set_profile_in(
+    transaction: &Connection,
+    id: &WantId,
+    profile_id: &ProfileId,
+) -> Result<(), StoreError> {
+    let title_id = want_title(transaction, id)?;
+    transaction.execute(
+        "UPDATE title SET profile_id = ?2 WHERE id = ?1",
+        (&title_id, profile_id.as_str()),
+    )?;
+    Ok(())
+}
+
+/// A fulfilled Want is gone while its page may still be open: the Profile picked there
+/// goes to its Title through [`set_title_in`], publishing `title_changed`. Returns the
+/// Want as `want_fulfilled` left it, with its Title as it is now; `not_found` for a Want
+/// that never was or was cancelled.
+pub fn set_fulfilled_profile(
     connection: &mut Connection,
     bus: &EventBus,
     id: &WantId,
     profile_id: &ProfileId,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let title_id = want_title(&transaction, id)?;
-    transaction.execute(
-        "UPDATE title SET profile_id = ?2 WHERE id = ?1",
-        (&title_id, profile_id.as_str()),
+    let payload: String = transaction
+        .query_row(
+            "SELECT payload FROM event WHERE name = 'want_fulfilled'
+                 AND json_extract(payload, '$.want.id') = ?1
+             ORDER BY seq DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("want {id}")))?;
+    let Event::WantFulfilled { mut want, .. } = serde_json::from_str(&payload)? else {
+        return Err(StoreError::NotFound(format!("want {id}")));
+    };
+    let change = TitleChange {
+        profile_id: Some(profile_id.clone()),
+        ..TitleChange::default()
+    };
+    want.title = set_title_in(&transaction, &want.title.id, &change)?;
+    let logged = event_log::append(
+        &transaction,
+        &Event::TitleChanged {
+            title: want.title.clone(),
+        },
     )?;
-    let want = get(&transaction, id)?;
-    let logged = event_log::append(&transaction, &Event::WantChanged { want: want.clone() })?;
     transaction.commit()?;
     bus.publish(logged);
     Ok(want)
