@@ -6,7 +6,8 @@ import type { Schedule, ScheduleListOutput, Weekday, When } from "../types";
 import { timeLabel, whenLabel } from "../words";
 
 export const schedulesChanged = (change: LiveMessage) =>
-  change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name);
+  (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
+  (change.kind === "nudge" && change.nudge.name === "schedule");
 
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 

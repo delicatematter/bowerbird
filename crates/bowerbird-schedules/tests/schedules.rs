@@ -9,14 +9,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::{ScheduleName, TimeOfDay, UtcOffset, Weekday, When};
-use bowerbird_core::{ErrorKind, EventBus, date};
-use bowerbird_schedules::{BUILT_IN, Run, Schedule, ScheduleSettings, Schedules, work};
+use bowerbird_core::{ErrorKind, EventBus, OperationError, date};
+use bowerbird_schedules::{
+    BUILT_IN, Outcome, Run, Schedule, ScheduleRun, ScheduleSettings, Schedules, work,
+};
 use bowerbird_store::{Store, StoreSettings};
 use tempfile::TempDir;
 use tokio::sync::Semaphore;
 
 struct Harness {
-    _dir: TempDir,
+    dir: Arc<TempDir>,
+    store: Store,
     schedules: Schedules,
     /// Runs of each built-in Schedule, by its place in `BUILT_IN`.
     runs: Arc<Vec<AtomicU32>>,
@@ -25,7 +28,11 @@ struct Harness {
 }
 
 fn harness(offset: &str) -> Harness {
-    let dir = TempDir::new().unwrap();
+    harness_in(Arc::new(TempDir::new().unwrap()), offset)
+}
+
+/// Another process's view: its own store connection and Schedules on `dir`'s database.
+fn harness_in(dir: Arc<TempDir>, offset: &str) -> Harness {
     let store = Store::new(
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
@@ -36,12 +43,13 @@ fn harness(offset: &str) -> Harness {
         utc_offset: offset.parse().unwrap(),
         ..ScheduleSettings::default()
     };
-    let schedules = Schedules::new(store, EventBus::default(), settings).unwrap();
+    let schedules = Schedules::new(store.clone(), EventBus::default(), settings).unwrap();
     let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
     let gate = Arc::new(Semaphore::new(1000));
     for (index, built_in) in BUILT_IN.iter().enumerate() {
         let (runs, gate) = (Arc::clone(&runs), Arc::clone(&gate));
         let gated = built_in.name == ScheduleName::LibraryScan;
+        let nothing = built_in.name == ScheduleName::Retention;
         schedules.attach(
             built_in.name,
             work(move |_: Run| {
@@ -51,14 +59,19 @@ fn harness(offset: &str) -> Harness {
                         let _permit = gate.acquire().await.map_err(|e| e.to_string())?;
                     }
                     runs[index].fetch_add(1, Ordering::SeqCst);
-                    Ok("done".to_owned())
+                    Ok(if nothing {
+                        Outcome::nothing("0 pruned")
+                    } else {
+                        Outcome::did("done")
+                    })
                 }
             }),
         );
     }
     assert!(schedules.unattached().is_empty(), "every Schedule has work");
     Harness {
-        _dir: dir,
+        dir,
+        store,
         schedules,
         runs,
         gate,
@@ -81,6 +94,37 @@ impl Harness {
             .set(id, on, when, None, "test".into())
             .await
             .unwrap()
+    }
+
+    async fn schedule_rans(&self) -> i64 {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM event WHERE name = 'schedule_ran'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Starts a held library scan and answers once it shows running.
+    async fn hold_a_scan(&self) -> tokio::task::JoinHandle<Result<ScheduleRun, OperationError>> {
+        let scan = self.schedule(ScheduleName::LibraryScan).await;
+        let first = {
+            let (schedules, id) = (self.schedules.clone(), scan.id.clone());
+            tokio::spawn(async move { schedules.run(&id, "test".into()).await })
+        };
+        while self
+            .schedule(ScheduleName::LibraryScan)
+            .await
+            .running_since
+            .is_none()
+        {
+            tokio::task::yield_now().await;
+        }
+        first
     }
 
     async fn next_run(&self, name: ScheduleName) -> Option<i64> {
@@ -248,6 +292,106 @@ async fn two_runs_of_one_schedule_never_overlap() {
             .await
             .running_since
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn two_processes_on_one_store_never_overlap_a_run() {
+    let serve = harness("+00:00");
+    let cli = harness_in(Arc::clone(&serve.dir), "+00:00");
+    let held = serve.gate.acquire_many(1000).await.unwrap();
+    let first = serve.hold_a_scan().await;
+    let scan = cli.schedule(ScheduleName::LibraryScan).await;
+    assert!(scan.running_since.is_some(), "seen running from the other");
+
+    let refused = cli
+        .schedules
+        .run(&scan.id, "test".into())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, ErrorKind::Conflict, "{refused:?}");
+    cli.schedules
+        .run_due_at(date::now_seconds() + 30 * 86_400)
+        .await
+        .unwrap();
+    assert_eq!(
+        cli.runs_of(ScheduleName::LibraryScan),
+        0,
+        "the due run waits"
+    );
+    // Off, so cli's own loop cannot take the lock before the asked run below.
+    cli.set(&scan.id, Some(false), None).await;
+    cli.schedules.start().await;
+    let going = serve.schedule(ScheduleName::LibraryScan).await;
+    assert!(
+        going.runs[0].finished_at.is_none(),
+        "a start-up does not end the other's run: {:?}",
+        going.runs[0]
+    );
+
+    drop(held);
+    let run = first.await.unwrap().unwrap();
+    assert_eq!((run.failed, run.outcome.as_deref()), (false, Some("done")));
+    let run = cli.schedules.run(&scan.id, "test".into()).await.unwrap();
+    assert_eq!(run.outcome.as_deref(), Some("done"), "free once it ended");
+    assert_eq!(
+        (
+            serve.runs_of(ScheduleName::LibraryScan),
+            cli.runs_of(ScheduleName::LibraryScan)
+        ),
+        (1, 1)
+    );
+}
+
+#[tokio::test]
+async fn a_run_whose_process_died_ends_interrupted_at_the_next_run() {
+    let h = harness("+00:00");
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let id = scan.id.clone();
+    let dead = bowerbird_core::id::ScheduleRunId::generate();
+    let dead_id = dead.clone();
+    h.store
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO schedule_run (id, schedule_id, started_at) VALUES (?1, ?2, ?3)",
+                (dead_id.as_str(), id.as_str(), date::now_seconds() - 60),
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    assert_eq!(scan.running_since, None, "nobody holds its lock");
+
+    h.schedules.run(&scan.id, "test".into()).await.unwrap();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let ended = scan.runs.iter().find(|run| run.id == dead).unwrap();
+    assert_eq!(
+        (ended.failed, ended.outcome.as_deref()),
+        (true, Some("interrupted: Bowerbird stopped"))
+    );
+}
+
+#[tokio::test]
+async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
+    let h = harness("+00:00");
+    let retention = h.schedule(ScheduleName::Retention).await;
+    let run = h.schedules.run(&retention.id, "test".into()).await.unwrap();
+    assert_eq!(run.outcome.as_deref(), Some("0 pruned"));
+    let retention = h.schedule(ScheduleName::Retention).await;
+    assert_eq!(
+        retention.runs[0].id, run.id,
+        "the last run is the one that did nothing"
+    );
+    assert!(retention.runs[0].finished_at.is_some());
+    assert_eq!(h.schedule_rans().await, 0);
+
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    h.schedules.run(&scan.id, "test".into()).await.unwrap();
+    assert_eq!(
+        h.schedule_rans().await,
+        1,
+        "a run that did something logs one"
     );
 }
 

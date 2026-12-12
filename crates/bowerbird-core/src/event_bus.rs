@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::event::Event;
-use crate::id::{ConfigItemId, EventId, IndexerId, JobId, RootId, TitleId};
+use crate::id::{ConfigItemId, EventId, IndexerId, JobId, RootId, ScheduleId, TitleId};
 use crate::plugin::DownloadProgress;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
@@ -35,6 +35,11 @@ pub enum Nudge {
     /// A Sink's state in `sink_list` changed without a `sink_failing`: it sent again, or
     /// fell back to a full refresh.
     Sink { kind: String, id: ConfigItemId },
+    /// A Schedule's run started, or ended without a `schedule_ran` (it did nothing).
+    Schedule {
+        schedule_id: ScheduleId,
+        running: bool,
+    },
 }
 
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should

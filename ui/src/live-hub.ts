@@ -11,7 +11,8 @@ export type Nudge =
   | { name: "feed"; indexer_id: string }
   | { name: "title"; title_id: string }
   | { name: "scan"; root_id: string; running: boolean }
-  | { name: "sink"; kind: string; id: string };
+  | { name: "sink"; kind: string; id: string }
+  | { name: "schedule"; schedule_id: string; running: boolean };
 
 /** `reload`: re-read everything; the stream cannot say what changed. */
 export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge"; nudge: Nudge } | { kind: "reload" };

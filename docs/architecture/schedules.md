@@ -29,11 +29,18 @@
 **Revisit if:** someone times something where the hour matters.
 
 ### No overlap, one catch-up, run now regardless
-**Chose:** a Schedule running is not started again: `schedule_run` answers Conflict and an on-time run waits. Due while Bowerbird was down, it runs once at start and its next run counts from then. An off Schedule never runs by itself; `schedule_run` runs it and leaves it off. A new `every` Schedule runs at first start, as the loops it replaced did; `daily` and `weekly` wait for their time. Running state is per process: a run cut off by a restart is marked failed (`interrupted: Bowerbird stopped`) at start.
+**Chose:** a Schedule running is not started again: `schedule_run` answers Conflict and an on-time run waits. Due while Bowerbird was down, it runs once at start and its next run counts from then. An off Schedule never runs by itself; `schedule_run` runs it and leaves it off. A new `every` Schedule runs at first start, as the loops it replaced did; `daily` and `weekly` wait for their time.
 **Over:** queueing a second run, or replaying every missed slot.
 **Because:** each Schedule's work covers everything due, so a second run or a replay does the same work twice.
 
-### Each run an Event
-**Chose:** a run that ends logs `schedule_ran` with its `outcome` in a few words; `schedule_set` logs `schedule_changed`. Retention prunes them with the rest.
-**Over:** run history only in the `schedule_run` table.
-**Because:** Activity and the UI's live updates read Events; the table keeps only the last 10 for the Schedules page.
+### A lock file per Schedule keeps runs apart across processes
+**Chose:** a run holds an OS lock on `<database>-<schedule>.lock`, taken without waiting (`File::try_lock`). Taken elsewhere, `schedule_run` answers Conflict and an on-time run waits; a run still going in another process shows in `running_since`. An unfinished run whose lock is free belonged to a process that died: it is ended `interrupted: Bowerbird stopped` when `serve` starts or the Schedule next runs.
+**Over:** routing the CLI's `schedule_run` to `serve`, refusing it while `serve` is up, or a lease row in the database with a heartbeat.
+**Because:** the store already leans on SQLite's file locks for one writer at a time, and an OS lock is released however its holder exits, so no heartbeat or expiry to tune. The CLI keeps working without `serve`, and beside it for every other Schedule.
+**Revisit if:** the database moves to a filesystem without working locks; SQLite breaks there too.
+
+### An Event only for a run that did something
+**Chose:** a run that failed or changed something logs `schedule_ran` with its `outcome`; one that did nothing (`Outcome::nothing`) only writes its `schedule_run` row, which the Schedules page shows as its last run, and sends a `schedule` Nudge so an open page re-reads. A `feed_poll` match starts a Job, which logs its own. `schedule_set` logs `schedule_changed`.
+**Over:** an Event for every run.
+**Because:** `feed_poll` alone ran 96 times a day, burying Activity in runs that changed nothing. The table keeps the last 10 runs, so the history of a Schedule that mostly does nothing is short but its last run is always there.
+**Revisit if:** someone needs proof such a Schedule ran on a given day.

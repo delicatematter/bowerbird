@@ -2,7 +2,7 @@
 
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_engine::{Engine, Polls};
-use bowerbird_schedules::{Run, Schedules, work};
+use bowerbird_schedules::{Outcome, Run, Schedules, work};
 use bowerbird_store::Housekeeping;
 
 pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeeping) {
@@ -21,8 +21,11 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
             let engine = e.clone();
             async move {
                 match engine.search_missing(run.started_at, run.asked).await {
-                    Ok(Some(due)) => Ok(format!("{} due", count(due, "missing Part"))),
-                    Ok(None) => Ok("skipped: every Indexer has a Feed".to_owned()),
+                    Ok(Some(due)) => Ok(Outcome::nothing_if(
+                        due == 0,
+                        format!("{} due", count(due, "missing Part")),
+                    )),
+                    Ok(None) => Ok(Outcome::nothing("skipped: every Indexer has a Feed")),
                     Err(error) => Err(error.to_string()),
                 }
             }
@@ -35,7 +38,7 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
             let engine = e.clone();
             async move {
                 let Some(scanned) = engine.scan_library().await.map_err(|e| e.message)? else {
-                    return Ok("no Root".to_owned());
+                    return Ok(Outcome::nothing("no Root"));
                 };
                 let roots = scanned.roots.values();
                 let (mut adopted, mut gone, mut unmatched, mut refused) = (0, 0, 0, 0);
@@ -52,7 +55,10 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
                 if refused > 0 {
                     said.push_str(&format!(", {refused} refused"));
                 }
-                Ok(said)
+                Ok(Outcome::nothing_if(
+                    adopted == 0 && gone == 0 && refused == 0,
+                    said,
+                ))
             }
         }),
     );
@@ -66,7 +72,10 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
                     .refresh_followed(run.started_at)
                     .await
                     .map_err(|e| e.to_string())?;
-                Ok(format!("{} due", count(shows, "followed show")))
+                Ok(Outcome::nothing_if(
+                    shows == 0,
+                    format!("{} due", count(shows, "followed show")),
+                ))
             }
         }),
     );
@@ -84,7 +93,7 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
                 if !made.let_go.is_empty() {
                     said.push_str(&format!(", let {} go", made.let_go.len()));
                 }
-                Ok(said)
+                Ok(Outcome::did(said))
             }
         }),
     );
@@ -98,29 +107,34 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
                     .prune(run.started_at)
                     .await
                     .map_err(|e| e.to_string())?;
-                Ok(format!(
+                let said = format!(
                     "{} and {} pruned",
                     count(
                         usize::try_from(pruned.events).unwrap_or(usize::MAX),
                         "Event"
                     ),
                     count(usize::try_from(pruned.jobs).unwrap_or(usize::MAX), "Job")
-                ))
+                );
+                Ok(Outcome::nothing_if(pruned.events + pruned.jobs == 0, said))
             }
         }),
     );
 }
 
-fn polled(polls: Polls) -> Result<String, String> {
+fn polled(polls: Polls) -> Result<Outcome, String> {
     let Polls { read, failed } = polls;
     match (read, failed) {
-        (0, 0) => Ok("no Feed due".to_owned()),
+        (0, 0) => Ok(Outcome::nothing("no Feed due")),
         (0, _) => Err(format!("{} failed", count(failed as usize, "Feed"))),
-        (_, 0) => Ok(format!("{} read", count(read as usize, "Feed"))),
-        _ => Ok(format!(
+        // A match starts a Job, which logs its own Events.
+        (_, 0) => Ok(Outcome::nothing(format!(
+            "{} read",
+            count(read as usize, "Feed")
+        ))),
+        _ => Ok(Outcome::did(format!(
             "{} read, {failed} failed",
             count(read as usize, "Feed")
-        )),
+        ))),
     }
 }
 

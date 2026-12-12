@@ -38,7 +38,10 @@ const WRITES: &[(&str, &str)] = &[
     ("root_add", "event config_applied"),
     ("onboarding_skip", "event onboarding_skipped"),
     ("schedule_set", "event schedule_changed"),
-    ("schedule_run", "event schedule_ran, when the run ends"),
+    (
+        "schedule_run",
+        "event schedule_ran when the run ends, unless it did nothing; nudge schedule",
+    ),
     ("backup_create", "event backup_created"),
     ("backup_remove", "event backup_removed"),
     (

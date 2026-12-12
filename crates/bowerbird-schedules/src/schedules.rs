@@ -1,12 +1,14 @@
 use std::collections::HashMap;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{ScheduleName, UtcOffset, When};
-use bowerbird_core::{ErrorKind, Event, EventBus, OperationError, date};
+use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -31,14 +33,45 @@ pub struct Run {
     pub asked: bool,
 }
 
-/// A Schedule's work: what it did in a few words, or why it failed.
+/// What a run did, in a few words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub said: String,
+    /// It changed nothing: the run keeps its `schedule_run` row but logs no `schedule_ran`.
+    pub nothing: bool,
+}
+
+impl Outcome {
+    pub fn did(said: impl Into<String>) -> Self {
+        Self {
+            said: said.into(),
+            nothing: false,
+        }
+    }
+
+    pub fn nothing(said: impl Into<String>) -> Self {
+        Self {
+            said: said.into(),
+            nothing: true,
+        }
+    }
+
+    pub fn nothing_if(nothing: bool, said: impl Into<String>) -> Self {
+        Self {
+            said: said.into(),
+            nothing,
+        }
+    }
+}
+
+/// A Schedule's work: what it did, or why it failed.
 pub type Work =
-    Arc<dyn Fn(Run) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> + Send + Sync>;
+    Arc<dyn Fn(Run) -> Pin<Box<dyn Future<Output = Result<Outcome, String>> + Send>> + Send + Sync>;
 
 pub fn work<F, Fut>(f: F) -> Work
 where
     F: Fn(Run) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<String, String>> + Send + 'static,
+    Fut: Future<Output = Result<Outcome, String>> + Send + 'static,
 {
     Arc::new(move |run| Box::pin(f(run)))
 }
@@ -91,6 +124,7 @@ struct Row {
 
 struct Running {
     started_at: i64,
+    _lock: File,
 }
 
 /// Every built-in Schedule, its work, and what runs now. Cheap to clone.
@@ -105,9 +139,11 @@ struct Inner {
     offset: UtcOffset,
     defaults: Vec<BuiltIn>,
     works: Mutex<HashMap<ScheduleName, Work>>,
-    /// By name. In memory: only this process's runs are kept apart, and `serve` is the
-    /// one process that runs Schedules on time.
+    /// This process's runs, by name, each holding its Schedule's lock file, which keeps
+    /// out any other run, in this process or another on the same store.
     running: Mutex<HashMap<ScheduleName, Running>>,
+    /// The database's path: a Schedule's lock file sits beside it.
+    database: PathBuf,
     wake: Notify,
 }
 
@@ -133,6 +169,7 @@ impl Schedules {
         }
         Ok(Self {
             inner: Arc::new(Inner {
+                database: store.path().to_owned(),
                 store,
                 bus,
                 offset: settings.utc_offset,
@@ -160,9 +197,8 @@ impl Schedules {
             .collect()
     }
 
-    /// For the life of the process; only `serve` starts it, before it answers a call, so
-    /// ending interrupted runs cannot catch a `schedule_run` just begun. A Schedule due
-    /// while Bowerbird was down runs once now, not once per slot it missed.
+    /// For the life of the process; only `serve` starts it, before it answers a call. A
+    /// Schedule due while Bowerbird was down runs once now, not once per slot it missed.
     pub async fn start(&self) {
         if let Err(error) = self.end_interrupted().await {
             tracing::error!(%error, "ending interrupted Schedule runs");
@@ -225,6 +261,10 @@ impl Schedules {
             }
             match self.begin(&row, now, None).await {
                 Ok(handle) => started.push(handle),
+                // Running already, here or elsewhere; looked at again within `LOOK_AGAIN`.
+                Err(error) if error.kind == ErrorKind::Conflict => {
+                    tracing::debug!(schedule = %row.name, %error, "due, running already");
+                }
                 Err(error) => tracing::error!(schedule = %row.name, %error, "starting a run"),
             }
         }
@@ -256,60 +296,53 @@ impl Schedules {
                 OperationError::new(ErrorKind::Internal, format!("{}: no work", row.name))
             })?;
         let run_id = ScheduleRunId::generate();
-        {
-            let mut running = self
-                .inner
-                .running
-                .lock()
-                .map_err(|_| OperationError::new(ErrorKind::Internal, "running: poisoned"))?;
-            if let Some(going) = running.get(&row.name) {
-                return Err(OperationError::new(
-                    ErrorKind::Conflict,
-                    format!(
-                        "{} is running since {}; two runs never overlap",
-                        row.name,
-                        date::timestamp(going.started_at)
-                    ),
-                )
-                .with_hint("schedule_get says when it ends"));
-            }
-            running.insert(row.name, Running { started_at: now });
-        }
+        // The lock alone keeps runs apart, in this process too: each take opens the file anew.
+        let Some(lock) = self.take_lock(row.name).await? else {
+            let since = self.unfinished_since(row.id.clone()).await;
+            return Err(overlap(row.name, since));
+        };
         let asked = by.is_some();
         let next = (!asked && row.on).then(|| row.when.next_after(now, self.inner.offset));
         let timing = serde_json::to_string(&row.when)
-            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()));
-        let timing = match timing {
-            Ok(timing) => timing,
-            Err(error) => {
-                self.forget_running(row.name);
-                return Err(error);
-            }
-        };
+            .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let (schedule_id, id, recorded_by) = (row.id.clone(), run_id.clone(), by.clone());
         let recorded = self
             .inner
             .store
             .call(move |c| {
-                c.execute(
+                let transaction = c.transaction()?;
+                // Holding the lock, an unfinished run is one whose process died.
+                end_unfinished(&transaction, &schedule_id, now)?;
+                transaction.execute(
                     "INSERT INTO schedule_run (id, schedule_id, started_at, by) VALUES (?1, ?2, ?3, ?4)",
                     params![id.as_str(), schedule_id.as_str(), now, recorded_by],
                 )?;
                 // Guarded: a `schedule_set` since `rows()` read the row keeps its own timing.
                 if let Some(next) = next {
-                    c.execute(
+                    transaction.execute(
                         "UPDATE schedule SET next_run_at = ?2 \
                          WHERE id = ?1 AND enabled = 1 AND timing = ?3",
                         params![schedule_id.as_str(), next, timing],
                     )?;
                 }
+                transaction.commit()?;
                 Ok(())
             })
             .await;
-        if let Err(error) = recorded {
-            self.forget_running(row.name);
-            return Err(error.into());
+        recorded?;
+        if let Ok(mut running) = self.inner.running.lock() {
+            running.insert(
+                row.name,
+                Running {
+                    started_at: now,
+                    _lock: lock,
+                },
+            );
         }
+        self.inner.bus.nudge(Nudge::Schedule {
+            schedule_id: row.id.clone(),
+            running: true,
+        });
         let schedules = self.clone();
         let (schedule_id, name) = (row.id.clone(), row.name);
         Ok(tokio::spawn(async move {
@@ -334,12 +367,12 @@ impl Schedules {
         run_id: ScheduleRunId,
         started_at: i64,
         by: Option<String>,
-        result: Result<String, String>,
+        result: Result<Outcome, String>,
     ) -> ScheduleRun {
         let finished_at = date::now_seconds();
-        let (failed, outcome) = match result {
-            Ok(outcome) => (false, outcome),
-            Err(why) => (true, why),
+        let (failed, outcome, nothing) = match result {
+            Ok(Outcome { said, nothing }) => (false, said, nothing),
+            Err(why) => (true, why, false),
         };
         if failed {
             tracing::warn!(schedule = %name, %outcome, "a Schedule's run failed");
@@ -354,7 +387,7 @@ impl Schedules {
             outcome: Some(outcome.clone()),
             by: by.clone(),
         };
-        let event = Event::ScheduleRan {
+        let event = (!nothing).then(|| Event::ScheduleRan {
             schedule_id: schedule_id.clone(),
             schedule: name,
             run_id: run_id.clone(),
@@ -362,6 +395,10 @@ impl Schedules {
             started_at: run.started_at.clone(),
             failed,
             outcome: outcome.clone(),
+        });
+        let nudge = Nudge::Schedule {
+            schedule_id: schedule_id.clone(),
+            running: false,
         };
         let logged = self
             .inner
@@ -378,14 +415,17 @@ impl Schedules {
                       ORDER BY started_at DESC, id DESC LIMIT ?2)",
                     params![schedule_id.as_str(), KEEP_RUNS],
                 )?;
-                let logged = event_log::append(&transaction, &event)?;
+                let logged = event
+                    .map(|event| event_log::append(&transaction, &event))
+                    .transpose()?;
                 transaction.commit()?;
                 Ok(logged)
             })
             .await;
         self.forget_running(name);
         match logged {
-            Ok(logged) => self.inner.bus.publish(logged),
+            Ok(Some(logged)) => self.inner.bus.publish(logged),
+            Ok(None) => self.inner.bus.nudge(nudge),
             Err(error) => tracing::error!(schedule = %name, %error, "recording a run"),
         }
         self.inner.wake.notify_one();
@@ -399,19 +439,72 @@ impl Schedules {
     }
 
     /// Runs a process stopped in the middle of: ended as failed, so none shows running.
-    async fn end_interrupted(&self) -> Result<(), StoreError> {
-        let now = date::now_seconds();
+    /// One whose lock another process holds is still going and stays.
+    async fn end_interrupted(&self) -> Result<(), OperationError> {
+        for row in self.rows().await? {
+            let Some(lock) = self.take_lock(row.name).await? else {
+                continue;
+            };
+            let now = date::now_seconds();
+            self.inner
+                .store
+                .call(move |c| end_unfinished(c, &row.id, now))
+                .await?;
+            drop(lock);
+        }
+        Ok(())
+    }
+
+    /// The Schedule's lock file, taken without waiting: `None` while another holds it. The
+    /// OS lets go when the holder exits, however it exits.
+    async fn take_lock(&self, name: ScheduleName) -> Result<Option<File>, OperationError> {
+        let mut path = self.inner.database.clone().into_os_string();
+        path.push(format!("-{name}.lock"));
+        let taken = tokio::task::spawn_blocking(move || {
+            let file = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)?;
+            match file.try_lock() {
+                Ok(()) => Ok(Some(file)),
+                Err(TryLockError::WouldBlock) => Ok(None),
+                Err(TryLockError::Error(error)) => Err(error),
+            }
+        })
+        .await;
+        let internal = |error: String| {
+            OperationError::new(ErrorKind::Internal, format!("{name} lock: {error}"))
+        };
+        taken
+            .map_err(|error| internal(error.to_string()))?
+            .map_err(|error| internal(error.to_string()))
+    }
+
+    /// When the Schedule's unfinished run started, if it has one.
+    async fn unfinished_since(&self, id: ScheduleId) -> Option<i64> {
         self.inner
             .store
             .call(move |c| {
-                c.execute(
-                    "UPDATE schedule_run SET finished_at = ?1, failed = 1, \
-                     outcome = 'interrupted: Bowerbird stopped' WHERE finished_at IS NULL",
-                    [now],
-                )?;
-                Ok(())
+                Ok(c.query_row(
+                    "SELECT max(started_at) FROM schedule_run \
+                     WHERE schedule_id = ?1 AND finished_at IS NULL",
+                    [id.as_str()],
+                    |r| r.get::<_, Option<i64>>(0),
+                )?)
             })
             .await
+            .ok()
+            .flatten()
+    }
+
+    /// When a run of it started that another process is running now.
+    async fn running_elsewhere(&self, name: ScheduleName, runs: &[ScheduleRun]) -> Option<i64> {
+        let unfinished = runs.first().filter(|run| run.finished_at.is_none())?;
+        match self.take_lock(name).await {
+            Ok(None) => date::seconds(&unfinished.started_at),
+            _ => None,
+        }
     }
 
     /// Every built-in Schedule, seeded on first sight, in [`BUILT_IN`]'s order.
@@ -508,13 +601,17 @@ impl Schedules {
     async fn schedule(&self, row: Row) -> Result<Schedule, StoreError> {
         let id = row.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
-        let running_since = self
+        let here = self
             .inner
             .running
             .lock()
             .ok()
-            .and_then(|running| running.get(&row.name).map(|going| going.started_at))
-            .map(date::timestamp);
+            .and_then(|running| running.get(&row.name).map(|going| going.started_at));
+        let since = match here {
+            Some(since) => Some(since),
+            None => self.running_elsewhere(row.name, &runs).await,
+        };
+        let running_since = since.map(date::timestamp);
         let description = self
             .inner
             .defaults
@@ -609,6 +706,26 @@ fn seed(c: &Connection, default: &BuiltIn, now: i64, offset: UtcOffset) -> Resul
         ],
     )?;
     Ok(())
+}
+
+/// Call only holding the Schedule's lock: then no unfinished run is still going.
+fn end_unfinished(c: &Connection, id: &ScheduleId, now: i64) -> Result<(), StoreError> {
+    c.execute(
+        "UPDATE schedule_run SET finished_at = ?2, failed = 1, \
+         outcome = 'interrupted: Bowerbird stopped' \
+         WHERE schedule_id = ?1 AND finished_at IS NULL",
+        params![id.as_str(), now],
+    )?;
+    Ok(())
+}
+
+fn overlap(name: ScheduleName, since: Option<i64>) -> OperationError {
+    let since = since.map_or_else(|| "now".to_owned(), date::timestamp);
+    OperationError::new(
+        ErrorKind::Conflict,
+        format!("{name} is running since {since}; two runs never overlap"),
+    )
+    .with_hint("schedule_get says when it ends")
 }
 
 fn runs(c: &Connection, id: &ScheduleId) -> Result<Vec<ScheduleRun>, StoreError> {
