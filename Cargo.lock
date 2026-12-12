@@ -464,6 +464,7 @@ dependencies = [
  "bowerbird-rules",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-stubs",
  "futures",
  "hmac",
  "metrics",

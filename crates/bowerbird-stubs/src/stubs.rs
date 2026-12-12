@@ -39,6 +39,7 @@ pub struct Stubs {
     pub radarr: SocketAddr,
     pub sonarr: SocketAddr,
     feed_clock: FeedClock,
+    feed_len: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +83,7 @@ impl Stubs {
         let qbittorrent = QbittorrentStub::new(settings.qbittorrent);
         let host = settings.host;
         let feed_clock = FeedClock::default();
+        let feed_len = crate::torznab::feed_entries(&catalogue).len();
         Ok(Self {
             tmdb: serve(
                 "tmdb",
@@ -124,7 +126,13 @@ impl Stubs {
             )
             .await?,
             feed_clock,
+            feed_len,
         })
+    }
+
+    /// How many Releases the Torznab Feed publishes before it starts over.
+    pub fn feed_len(&self) -> usize {
+        self.feed_len
     }
 
     /// Stops the Torznab Feed's clock `since_start` after the stubs started, so pages read

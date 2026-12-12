@@ -472,17 +472,23 @@ mod tests {
         fs::write(config.join("stubs.yaml"), "url: http://stubs\n").unwrap();
 
         let stop = Arc::new(AtomicBool::new(false));
+        let (wrote, mut written) = tokio::sync::watch::channel(0_usize);
         let writer = {
             let (store, stop) = (store.clone(), Arc::clone(&stop));
             tokio::spawn(async move {
                 while !stop.load(Ordering::Relaxed) {
                     store.call(|c| Ok(event_at(c, NOW, &[]))).await.unwrap();
+                    wrote.send_modify(|count| *count += 1);
                 }
             })
         };
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        written.wait_for(|count| *count >= 2).await.unwrap();
         let created = backups(&dir, &store).create(NOW, None).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let at_backup = *written.borrow();
+        written
+            .wait_for(|count| *count >= at_backup + 2)
+            .await
+            .unwrap();
         stop.store(true, Ordering::Relaxed);
         writer.await.unwrap();
 

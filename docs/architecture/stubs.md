@@ -33,3 +33,9 @@
 **Over:** a `rand` dependency; generating lazily per request; changing the catalogue types to owned strings.
 **Because:** a crate's generator may change its numbers between releases, and the rehearsal must be repeatable. At 500 films and 6,000 episodes the whole catalogue is a few megabytes, so laziness buys nothing; leaking a few hundred kilobytes once per process beats touching every Stub that reads a name. The hand-written catalogue stays the default, so no test that names a film changes.
 **Revisit if:** a test starts many generated Stubs in one process, or a catalogue grows past tens of thousands of entries.
+
+### Tests wait for a condition, never for a time
+**Chose:** one wait, `bowerbird_stubs::wait::until`, that checks the product's own state until a deadline; tests start Bowerbird on port 0 and wait out its startup scan.
+**Over:** fixed sleeps; picking a free port in the test; a setting that holds the startup scan; listening to the Live stream instead of polling.
+**Because:** a sleep is too short on a loaded machine and too long everywhere else, and a "nothing happened" sleep passes without the worker having looked. A port picked by the test can be taken before Bowerbird binds it, by another test's server the test would then call. Waiting out the startup scan changes no default that other tests assert. Polling every 50 ms costs a few requests a second; a stream would need a client in every test for no steadier result.
+**Revisit if:** a wait's deadline (20 s) is reached by something slow but correct; that is a slow product path, not a reason for a longer deadline.

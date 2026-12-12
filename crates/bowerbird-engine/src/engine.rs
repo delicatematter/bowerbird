@@ -242,6 +242,7 @@ impl Engine {
                 if let Err(error) = engine.tick().await {
                     tracing::error!(%error, "reading Jobs");
                 }
+                metrics::counter!("bowerbird_worker_rounds_total").increment(1);
                 tokio::select! {
                     () = engine.inner.wake.notified() => {}
                     () = tokio::time::sleep(poll) => {}

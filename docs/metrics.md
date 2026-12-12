@@ -13,6 +13,7 @@
 | `bowerbird_library_episodes`, `bowerbird_library_bytes` | | How many episodes, and how many bytes on disk? |
 | `bowerbird_jobs_running` | `stage` | Where is work stuck? |
 | `bowerbird_jobs_started_total`, `bowerbird_jobs_finished_total` | `state`: Job state, on finished | Is work getting done, and how does it end? |
+| `bowerbird_worker_rounds_total` | | Is the worker still going round (match, search, advance Jobs)? |
 | `bowerbird_downloads` | `state`: `queued`, `downloading`, `paused` | What is the download client doing for us? |
 | `bowerbird_downloads_remaining_bytes` | | How much is left to download? |
 | `bowerbird_refusals_total` | `cause` | Why are Releases refused? |

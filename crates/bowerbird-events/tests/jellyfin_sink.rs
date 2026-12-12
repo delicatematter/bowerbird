@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::Router;
 use axum::http::{StatusCode, Uri};
@@ -143,8 +143,8 @@ impl Harness {
 
     /// `jellyfin_sink/home` in `sink_list`, once `ready` holds for it.
     async fn status_when(&self, ready: impl Fn(&Value) -> bool) -> Value {
-        let started = Instant::now();
-        loop {
+        let within = Duration::from_secs(15);
+        bowerbird_stubs::wait::until("the Sink's status", within, async || {
             let listed = self.call("sink_list").await;
             let status = listed["sinks"][0].clone();
             assert_eq!(
@@ -153,11 +153,13 @@ impl Harness {
                 "{listed:#}"
             );
             if ready(&status) {
-                return status;
+                Ok(status)
+            } else {
+                Err(format!("{status:#}"))
             }
-            assert!(started.elapsed() < Duration::from_secs(15), "{status:#}");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        })
+        .await
+        .unwrap()
     }
 }
 

@@ -6,6 +6,7 @@
 )]
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
+use std::io::BufRead;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -14,12 +15,13 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
-    GeneratedCatalogue, JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs,
+    GeneratedCatalogue, JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs, wait,
 };
 use serde_json::{Value, json};
 
-/// The engine polls each second, so a Want needs a few polls from add to placed.
-const PLACED_WITHIN: Duration = Duration::from_secs(20);
+/// The engine polls each second, so a Want needs a few polls from add to placed. Every
+/// wait gets as long, so only something that never happens fails one.
+const WITHIN: Duration = Duration::from_secs(20);
 const QUICK: Range<Duration> = Duration::from_millis(10)..Duration::from_millis(50);
 
 /// A round of the Stub's Feed through its catalogue takes about four seconds.
@@ -43,6 +45,8 @@ struct Bowerbird {
     dir: PathBuf,
     jellyfin: String,
     bystanders: Vec<(PathBuf, Vec<u8>)>,
+    /// Releases in a round of the Stub's Feed.
+    feed_len: usize,
 }
 
 /// Files in every Root before Bowerbird starts that no scenario names, some beside where
@@ -131,11 +135,6 @@ impl Bowerbird {
         comb_always: bool,
         shadow: bool,
     ) -> Self {
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
         let write = |path: &str, body: &str| {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -150,9 +149,9 @@ impl Bowerbird {
             "settings.yaml",
             &format!(
                 "paths: {{data_dir: '{data}'}}
-serve: {{listen: '127.0.0.1:{port}'}}
+serve: {{listen: '127.0.0.1:0'}}
 http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
-observability: {{log_level: warn}}
+observability: {{log_level: 'warn,bowerbird::serve=info'}}
 auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
 tmdb: {{url: '{tmdb}', image_url: '{images}', api_key: {{file: '{data}/tmdb_key'}},
        rate_limit: {{per_minute: 6000, burst: 100}}}}
@@ -211,32 +210,110 @@ placement_script: |
                 bystanders.push((dir.join(&path), path.into_bytes()));
             }
         }
-        let child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
             .args(["serve", "--settings"])
             .arg(dir.join("settings.yaml"))
             .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        // Port 0, and the port it got read from its log: a free port picked here could be
+        // taken before Bowerbird binds it, by another test's server this test would then call.
+        let (listening, listen) = tokio::sync::oneshot::channel();
+        let log = std::io::BufReader::new(child.stderr.take().unwrap());
+        std::thread::spawn(move || {
+            let mut listening = Some(listening);
+            for line in log.lines().map_while(Result::ok) {
+                match serving_address(&line) {
+                    Some(address) if listening.is_some() => {
+                        let _ = listening.take().unwrap().send(address);
+                    }
+                    _ => eprintln!("{line}"),
+                }
+            }
+        });
+        let address = match tokio::time::timeout(WITHIN, listen).await {
+            Ok(Ok(address)) => address,
+            Ok(Err(_)) => panic!("Bowerbird exited before serving; its log is above"),
+            Err(_) => panic!("Bowerbird not serving after {WITHIN:?}"),
+        };
         let bowerbird = Self {
             child,
-            url: format!("http://127.0.0.1:{port}"),
+            url: format!("http://{address}"),
             http: reqwest::Client::new(),
             dir: dir.to_owned(),
             jellyfin: stubs.jellyfin_url(),
             bystanders,
+            feed_len: stubs.feed_len(),
         };
-        let started = Instant::now();
-        while bowerbird
-            .http
-            .get(format!("{}/livez", bowerbird.url))
+        bowerbird.startup_scan_finished().await;
+        bowerbird
+    }
+
+    /// The worker scans every Root as it starts. Waiting for that here means no test races
+    /// it: a file written after `start` is found only by a scan the test asks for.
+    async fn startup_scan_finished(&self) {
+        self.until("the startup scan", async || {
+            let listed = self.call("root_list", json!({})).await;
+            let roots = listed["roots"].as_object().unwrap();
+            let done = roots
+                .values()
+                .all(|root| !root["last_scan"].is_null() || !root["refused"].is_null());
+            if done {
+                Ok(())
+            } else {
+                Err(format!("{listed:#}"))
+            }
+        })
+        .await;
+    }
+
+    /// Waits until `check` answers `Ok`. On timeout it fails with what it waited for, what
+    /// `check` saw last, and the Wants, Jobs and Events as they are.
+    async fn until<T>(&self, what: &str, check: impl AsyncFnMut() -> Result<T, String>) -> T {
+        match wait::until(what, WITHIN, check).await {
+            Ok(done) => done,
+            Err(timed_out) => {
+                let wants = self.call("want_list", json!({})).await;
+                let jobs = self.call("job_list", json!({"limit": 10})).await;
+                let events = self.call("event_list", json!({"limit": 30})).await;
+                panic!(
+                    "{timed_out}\nwant_list: {wants:#}\njob_list: {jobs:#}\nevent_list: {events:#}"
+                )
+            }
+        }
+    }
+
+    async fn scrape(&self) -> String {
+        self.http
+            .get(format!("{}/metrics", self.url))
             .send()
             .await
-            .is_err()
-        {
-            assert!(started.elapsed() < Duration::from_secs(10), "never served");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        bowerbird
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+    }
+
+    /// A series' value in `/metrics`, 0 until it is there.
+    async fn metric(&self, series: &str) -> f64 {
+        series_value(&self.scrape().await, series).unwrap_or(0.0)
+    }
+
+    /// Waits for the worker to go round `n` more times: whatever it would do with the state
+    /// as it is now, it has done. How a test shows that something does not happen.
+    async fn rounds(&self, n: u32) {
+        const ROUNDS: &str = "bowerbird_worker_rounds_total";
+        let from = self.metric(ROUNDS).await;
+        self.until(&format!("{n} rounds of the worker"), async || {
+            let now = self.metric(ROUNDS).await;
+            if now >= from + f64::from(n) {
+                Ok(())
+            } else {
+                Err(format!("{now} rounds, from {from}"))
+            }
+        })
+        .await;
     }
 
     async fn call(&self, name: &str, input: Value) -> Value {
@@ -269,8 +346,7 @@ placement_script: |
     /// The `want_fulfilled` Event of the Want: `want` as it went and the `parts` it got.
     /// A fulfilled Want is gone; only the event log still has it.
     async fn placed(&self, want_id: &Value) -> Value {
-        let started = Instant::now();
-        loop {
+        self.until(&format!("{want_id} placed"), async || {
             let listed = self
                 .call(
                     "event_list",
@@ -282,12 +358,11 @@ placement_script: |
                 .unwrap()
                 .iter()
                 .find(|event| event["want"]["id"] == *want_id);
-            if let Some(event) = fulfilled {
-                return event.clone();
-            }
-            assert!(started.elapsed() < PLACED_WITHIN, "not placed in time");
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+            fulfilled
+                .cloned()
+                .ok_or_else(|| "no want_fulfilled".to_owned())
+        })
+        .await
     }
 
     /// The names of the Events about the Want, oldest first.
@@ -314,6 +389,50 @@ placement_script: |
             .collect()
     }
 
+    /// The Title's files once it holds one file, whose name contains `quality`.
+    async fn upgraded(&self, title_id: &Value, quality: &str) -> Vec<String> {
+        self.until(&format!("one {quality} file"), async || {
+            let files = self.media_files(title_id).await;
+            if files.len() == 1 && files[0].contains(quality) {
+                Ok(files)
+            } else {
+                Err(format!("{files:?}"))
+            }
+        })
+        .await
+    }
+
+    /// Waits until Bowerbird has read and judged a whole round of the Stub's Feed from now.
+    /// The counter counts only unseen Releases; this works because the Torznab Stub renames
+    /// each Release on later rounds.
+    async fn feed_round(&self) {
+        const SEEN: &str = r#"bowerbird_feed_releases_seen_total{indexer="stubs"}"#;
+        let from = self.metric(SEEN).await;
+        let round = self.feed_len as f64;
+        self.until("a round of the Feed", async || {
+            let seen = self.metric(SEEN).await;
+            if seen >= from + round {
+                Ok(())
+            } else {
+                Err(format!("{seen} seen, from {from}, a round is {round}"))
+            }
+        })
+        .await;
+    }
+
+    /// Waits until no file taken in from disk waits for its metadata.
+    async fn adopted_matched(&self) {
+        self.until("adopted files matched", async || {
+            let waiting = self.call("match_attempt_list", json!({})).await;
+            if waiting["adopted_waiting"] == 0 {
+                Ok(())
+            } else {
+                Err(format!("{waiting:#}"))
+            }
+        })
+        .await;
+    }
+
     async fn media_files(&self, title_id: &Value) -> Vec<String> {
         let title = self.call("title_get", json!({"title_id": title_id})).await;
         let files = title["media_files"].as_array().unwrap();
@@ -325,8 +444,7 @@ placement_script: |
 
     /// What the Jellyfin Stub was told, once it has `count` calls.
     async fn jellyfin_calls(&self, count: usize) -> Vec<Value> {
-        let started = Instant::now();
-        loop {
+        self.until(&format!("{count} calls to Jellyfin"), async || {
             let calls: Vec<Value> = self
                 .http
                 .get(format!("{}{JELLYFIN_CALLS_PATH}", self.jellyfin))
@@ -337,11 +455,12 @@ placement_script: |
                 .await
                 .unwrap();
             if calls.len() >= count {
-                return calls;
+                Ok(calls)
+            } else {
+                Err(format!("{calls:#?}"))
             }
-            assert!(started.elapsed() < PLACED_WITHIN, "{calls:#?}");
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        })
+        .await
     }
 
     /// A `tools/call` over MCP's HTTP transport: the tool's structured output.
@@ -378,6 +497,15 @@ placement_script: |
         let body: Value = response.json().await.unwrap();
         body["result"]["tools"].as_array().unwrap().clone()
     }
+}
+
+/// The address in Bowerbird's `serving` log line.
+fn serving_address(line: &str) -> Option<String> {
+    let logged: Value = serde_json::from_str(line).ok()?;
+    if logged["fields"]["message"] != "serving" {
+        return None;
+    }
+    logged["fields"]["listen"].as_str().map(str::to_owned)
 }
 
 fn stub_settings(dir: &Path, takes: Range<Duration>) -> StubSettings {
@@ -418,6 +546,14 @@ const METRIC_LABELS: &[&str] = &[
     "le",
 ];
 
+/// The value of `series`, labels included, in a `/metrics` scrape.
+fn series_value(scraped: &str, series: &str) -> Option<f64> {
+    scraped.lines().find_map(|line| {
+        let rest = line.strip_prefix(series)?.strip_prefix(' ')?;
+        rest.parse().ok()
+    })
+}
+
 /// The label names of one sample line, e.g. `a{x="1",y="2"} 3` gives `x`, `y`.
 fn label_names(line: &str) -> Vec<String> {
     let Some((_, labels)) = line.split_once('{') else {
@@ -454,21 +590,9 @@ async fn metrics_show_a_placed_film_with_only_bounded_labels() {
     let want = bowerbird.call("want_add", add).await;
     bowerbird.placed(&want["id"]).await;
 
-    let scraped = bowerbird
-        .http
-        .get(format!("{}/metrics", bowerbird.url))
-        .send()
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap();
+    let scraped = bowerbird.scrape().await;
     let value = |series: &str| -> f64 {
-        let found = scraped.lines().find_map(|line| {
-            let rest = line.strip_prefix(series)?.strip_prefix(' ')?;
-            rest.parse().ok()
-        });
-        found.unwrap_or_else(|| panic!("no {series} in\n{scraped}"))
+        series_value(&scraped, series).unwrap_or_else(|| panic!("no {series} in\n{scraped}"))
     };
     assert_eq!(value(r#"bowerbird_library_titles{kind="film"}"#), 1.0);
     assert_eq!(value(r#"bowerbird_parts{state="available"}"#), 1.0);
@@ -619,8 +743,26 @@ async fn jellyfin_is_told_once_per_film_and_once_per_season_pack() {
             .starts_with(shows.to_str().unwrap()),
         "{calls:#?}"
     );
-    // Longer than the batch window: nothing more comes.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    // Once the Sink has passed every Event logged so far, nothing more comes of them.
+    let newest = bowerbird.call("event_list", json!({"limit": 1})).await["items"][0]["id"].clone();
+    bowerbird
+        .until("the Sink past every Event", async || {
+            let sinks = bowerbird.call("sink_list", json!({})).await;
+            let cursor = &sinks["sinks"][0]["cursor"];
+            let events = bowerbird.call("event_list", json!({"limit": 500})).await;
+            let ids: Vec<&Value> = events["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| &e["id"])
+                .collect();
+            let at = |id: &Value| ids.iter().position(|seen| *seen == id);
+            match (at(cursor), at(&newest)) {
+                (Some(cursor), Some(newest)) if cursor <= newest => Ok(()),
+                _ => Err(format!("{sinks:#}")),
+            }
+        })
+        .await;
     assert_eq!(bowerbird.jellyfin_calls(0).await.len(), 2);
 }
 
@@ -632,18 +774,19 @@ async fn an_ambiguous_name_waits_for_a_pick() {
     let add = json!({"kind": "film", "name": "Dune", "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
     let want_id = &want["id"];
-    let started = Instant::now();
-    loop {
-        let got = bowerbird
-            .call("want_get", json!({"want_id": want_id}))
-            .await;
-        if got["want"]["title"]["needs_pick"] == true {
-            assert_eq!(got["want"]["matched"], false);
-            break;
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "never asked: {got:#}");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let got = bowerbird
+        .until("the Want to ask for a pick", async || {
+            let got = bowerbird
+                .call("want_get", json!({"want_id": want_id}))
+                .await;
+            if got["want"]["title"]["needs_pick"] == true {
+                Ok(got)
+            } else {
+                Err(format!("{got:#}"))
+            }
+        })
+        .await;
+    assert_eq!(got["want"]["matched"], false);
     let listed = bowerbird.call("want_list", json!({})).await;
     assert_eq!(
         listed["items"][0]["title"]["needs_pick"], true,
@@ -696,16 +839,20 @@ async fn root_list_says_when_a_quiet_scan_ran() {
     let logged = || bowerbird.call("event_list", json!({"name": "library_scanned"}));
     let events = logged().await["items"].as_array().unwrap().len();
 
-    // Timestamps are whole seconds.
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    bowerbird.call("library_scan", json!({})).await;
-    let listed = bowerbird.call("root_list", json!({})).await;
-    let quiet = &listed["roots"]["films"]["last_scan"];
+    // Timestamps are whole seconds: scan again until one lands in a later second.
+    let quiet = bowerbird
+        .until("a quiet scan in a later second", async || {
+            bowerbird.call("library_scan", json!({})).await;
+            let listed = bowerbird.call("root_list", json!({})).await;
+            let quiet = listed["roots"]["films"]["last_scan"].clone();
+            if quiet["at"].as_str().unwrap() > first["at"].as_str().unwrap() {
+                Ok(quiet)
+            } else {
+                Err(format!("{first:#} then {quiet:#}"))
+            }
+        })
+        .await;
     assert_eq!((&quiet["adopted"], &quiet["known"]), (&json!(0), &json!(1)));
-    assert!(
-        quiet["at"].as_str().unwrap() > first["at"].as_str().unwrap(),
-        "{first:#} then {quiet:#}"
-    );
     assert_eq!(logged().await["items"].as_array().unwrap().len(), events);
 }
 
@@ -741,19 +888,17 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         .config_apply(json!([{"kind": "library", "id": "library", "item": library}]))
         .await;
 
-    let started = Instant::now();
-    let refused = loop {
-        let listed = bowerbird.call("root_list", json!({})).await;
-        let refused = listed["roots"]["films"]["refused"].clone();
-        if !refused.is_null() {
-            break refused;
-        }
-        assert!(
-            started.elapsed() < PLACED_WITHIN,
-            "never refused: {listed:#}"
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    };
+    let refused = bowerbird
+        .until("the worker's scan to refuse films", async || {
+            let listed = bowerbird.call("root_list", json!({})).await;
+            let refused = listed["roots"]["films"]["refused"].clone();
+            if refused.is_null() {
+                Err(format!("{listed:#}"))
+            } else {
+                Ok(refused)
+            }
+        })
+        .await;
     assert_eq!(refused["cause"], "too_many_gone", "{refused:#}");
     assert_eq!(
         (
@@ -764,18 +909,16 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         (&json!(8), &json!(10), &json!(10)),
         "{refused:#}"
     );
-    // Until the worker refuses again.
-    loop {
-        let listed = bowerbird.call("root_list", json!({})).await;
-        if listed["roots"]["films"]["refused"]["at"] != refused["at"] {
-            break;
-        }
-        assert!(
-            started.elapsed() < PLACED_WITHIN,
-            "never refused again: {listed:#}"
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
+    bowerbird
+        .until("the worker's scan to refuse films again", async || {
+            let listed = bowerbird.call("root_list", json!({})).await;
+            if listed["roots"]["films"]["refused"]["at"] == refused["at"] {
+                Err(format!("{listed:#}"))
+            } else {
+                Ok(())
+            }
+        })
+        .await;
     let warnings = bowerbird.call("warning_list", json!({})).await;
     let kinds: Vec<&Value> = warnings["items"]
         .as_array()
@@ -838,8 +981,8 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
     assert_eq!(warning["answers"], json!(["want", "remove"]));
     let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
     let before = jobs().await["items"].as_array().unwrap().len();
-    // Several polls: a Part put back to missing would be searched in one.
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // A Part put back to missing would be searched in one.
+    bowerbird.rounds(3).await;
     assert_eq!(jobs().await["items"].as_array().unwrap().len(), before);
     let title = bowerbird
         .call("title_get", json!({"title_id": title_id}))
@@ -906,21 +1049,13 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
         )
         .await;
     assert_eq!(checked["tier"], "4K Blu-ray", "{checked:#}");
-    let started = Instant::now();
-    let files = loop {
-        let files = bowerbird.media_files(title_id).await;
-        if files.len() == 1 && files[0].contains("2160p") {
-            break files;
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "not upgraded: {files:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
+    let files = bowerbird.upgraded(title_id, "2160p").await;
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
     assert!(!bowerbird.dir.join("films").join(hd[0]).exists(), "retired");
 
     let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
     let upgraded = jobs().await["items"].as_array().unwrap().len();
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    bowerbird.rounds(3).await;
     assert_eq!(
         jobs().await["items"].as_array().unwrap().len(),
         upgraded,
@@ -1038,27 +1173,14 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
         std::fs::create_dir_all(&path).unwrap();
         std::fs::write(path.join(format!("{folder}.mkv")), b"video").unwrap();
     }
-    // The worker's own first scan may have taken them in already.
     let scanned = bowerbird.call("library_scan", json!({})).await;
     let films = &scanned["roots"]["films"];
     assert_eq!(
-        films["known"].as_u64().unwrap() + films["adopted"].as_u64().unwrap(),
-        2,
+        (&films["adopted"], &films["known"]),
+        (&json!(2), &json!(0)),
         "{scanned:#}"
     );
-
-    let started = Instant::now();
-    loop {
-        let waiting = bowerbird.call("match_attempt_list", json!({})).await;
-        if waiting["adopted_waiting"] == 0 {
-            break;
-        }
-        assert!(
-            started.elapsed() < PLACED_WITHIN,
-            "never matched: {waiting:#}"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird.adopted_matched().await;
     let listed = bowerbird.call("title_list", json!({})).await;
     let title = |name: &str| {
         listed["items"]
@@ -1251,22 +1373,24 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
     let want = bowerbird.call("want_add", add).await;
 
     // The engine polls each second, so it sees the Download mid-way at least once.
-    let started = Instant::now();
-    let (job, title_id) = loop {
-        let jobs = bowerbird
-            .call("job_list", json!({"want_id": want["id"]}))
-            .await;
-        let job = &jobs["items"][0];
-        let progress = job["download"]["progress"].as_f64().unwrap_or(0.0);
-        if job["download"]["state"] == "downloading" && progress > 0.0 {
-            let got = bowerbird
-                .call("want_get", json!({"want_id": want["id"]}))
+    let job = bowerbird
+        .until("the Download mid-way", async || {
+            let jobs = bowerbird
+                .call("job_list", json!({"want_id": want["id"]}))
                 .await;
-            break (job.clone(), got["want"]["title"]["id"].clone());
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "no progress: {jobs:#}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
+            let job = &jobs["items"][0];
+            let progress = job["download"]["progress"].as_f64().unwrap_or(0.0);
+            if job["download"]["state"] == "downloading" && progress > 0.0 {
+                Ok(job.clone())
+            } else {
+                Err(format!("{jobs:#}"))
+            }
+        })
+        .await;
+    let got = bowerbird
+        .call("want_get", json!({"want_id": want["id"]}))
+        .await;
+    let title_id = got["want"]["title"]["id"].clone();
     let download = &job["download"];
     assert!(download["progress"].as_f64().unwrap() < 1.0, "{download}");
     assert!(download["bytes"].as_u64().unwrap() > 0, "{download}");
@@ -1417,25 +1541,19 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
 
-    let started = Instant::now();
-    let refused = loop {
-        let refused = bowerbird
-            .call("refusal_list", json!({"want_id": want["id"]}))
-            .await;
-        if let Some(first) = refused["refusals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|refusal| refusal["release_name"] == "Arrival.2016.1080p.BluRay.x264-PLUME")
-        {
-            break first.clone();
-        }
-        assert!(
-            started.elapsed() < PLACED_WITHIN,
-            "never refused: {refused:#}"
-        );
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
+    let refused = bowerbird
+        .until("the encrypted Release refused", async || {
+            let refused = bowerbird
+                .call("refusal_list", json!({"want_id": want["id"]}))
+                .await;
+            let first = refused["refusals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|refusal| refusal["release_name"] == "Arrival.2016.1080p.BluRay.x264-PLUME");
+            first.cloned().ok_or_else(|| format!("{refused:#}"))
+        })
+        .await;
     assert_eq!(
         refused["reason"],
         "arrival.2016.1080p.bluray.x264-plume.rar: Arrival.2016.1080p.BluRay.x264-PLUME.mkv is encrypted, and Bowerbird has no password for it",
@@ -1541,7 +1659,7 @@ async fn a_placed_download_is_kept_to_seed_by_default() {
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
 
     // A few more polls change nothing.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    bowerbird.rounds(2).await;
     let release = "Dune.2021.1080p.BluRay.x264-PLUME";
     assert_eq!(bowerbird.in_client().await, [release]);
     assert!(
@@ -1567,11 +1685,28 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
     let want = bowerbird.call("want_add", add).await;
     let placed = bowerbird.placed(&want["id"]).await;
 
-    let started = Instant::now();
-    while !bowerbird.in_client().await.is_empty() {
-        assert!(started.elapsed() < PLACED_WITHIN, "never removed");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    // The Step is recorded after the client answered the delete, so wait for the Step: the
+    // client's list empties while the Stub still deletes the files.
+    let jobs = bowerbird
+        .call("job_list", json!({"want_id": want["id"]}))
+        .await;
+    let job_id = jobs["items"][0]["id"].clone();
+    bowerbird
+        .until("the Download removed", async || {
+            let job = bowerbird.call("job_get", json!({"job_id": job_id})).await;
+            let last = &job["steps"].as_array().unwrap().last().unwrap()["reason"];
+            if last
+                .as_str()
+                .unwrap()
+                .ends_with("downloads.after_placing is remove")
+            {
+                Ok(())
+            } else {
+                Err(format!("{job:#}"))
+            }
+        })
+        .await;
+    assert_eq!(bowerbird.in_client().await, Vec::<String>::new());
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
     assert!(
         bowerbird.dir.join("films").join(&files[0]).is_file(),
@@ -1581,20 +1716,6 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
         .path()
         .join("downloads/Dune.2021.1080p.BluRay.x264-PLUME");
     assert!(!release.exists(), "its files went with it");
-    let jobs = bowerbird
-        .call("job_list", json!({"want_id": want["id"]}))
-        .await;
-    let job = bowerbird
-        .call("job_get", json!({"job_id": jobs["items"][0]["id"]}))
-        .await;
-    let last = job["steps"].as_array().unwrap().last().unwrap().clone();
-    assert!(
-        last["reason"]
-            .as_str()
-            .unwrap()
-            .ends_with("downloads.after_placing is remove"),
-        "{job:#}"
-    );
 }
 
 #[tokio::test]
@@ -1807,15 +1928,16 @@ async fn a_backup_taken_mid_download_restores_to_the_same_state() {
     let add = json!({"kind": "film", "name": "Dune", "year": 2021,
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
-    let started = Instant::now();
-    while !bowerbird
-        .events_of(&want["id"])
-        .await
-        .contains(&"release_grabbed".to_owned())
-    {
-        assert!(started.elapsed() < PLACED_WITHIN, "never grabbed");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird
+        .until("a Release grabbed", async || {
+            let events = bowerbird.events_of(&want["id"]).await;
+            if events.iter().any(|name| name == "release_grabbed") {
+                Ok(())
+            } else {
+                Err(format!("{events:?}"))
+            }
+        })
+        .await;
     let created = bowerbird.call("backup_create", json!({})).await;
     let name = created["backup"]["name"].as_str().unwrap().to_owned();
     let wants = want_ids(&bowerbird).await;
@@ -1890,20 +2012,21 @@ async fn in_shadow_mode_a_live_want_is_placed_and_the_rest_only_decide() {
     let placed = bowerbird.placed(&live["id"]).await;
     let files = bowerbird.media_files(&placed["want"]["title"]["id"]).await;
     assert_eq!(files, ["Dune (2021)/Dune (2021) [Bluray-1080p].mkv"]);
-    let started = Instant::now();
-    let got = loop {
-        let got = bowerbird
-            .call("want_get", json!({"want_id": shadowed["id"]}))
-            .await;
-        if got["want"]["would_take"]
-            .as_array()
-            .is_some_and(|w| !w.is_empty())
-        {
-            break got;
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "never decided: {got:#}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
+    let got = bowerbird
+        .until("the shadowed Want decided", async || {
+            let got = bowerbird
+                .call("want_get", json!({"want_id": shadowed["id"]}))
+                .await;
+            if got["want"]["would_take"]
+                .as_array()
+                .is_some_and(|w| !w.is_empty())
+            {
+                Ok(got)
+            } else {
+                Err(format!("{got:#}"))
+            }
+        })
+        .await;
     assert_eq!(got["shadow"], true);
     assert_eq!(got["want"]["live"], false);
     let would_take = &got["want"]["would_take"][0];
@@ -2035,11 +2158,7 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
 
     // #270: the Library's adopted_profile passes by what a Takeover decided, and reaches
     // a Title once nobody's decision is on it.
-    let started = Instant::now();
-    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
-        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird.adopted_matched().await;
     let library = bowerbird
         .call("config_get", json!({"kind": "library", "id": "library"}))
         .await;
@@ -2145,16 +2264,12 @@ async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_pr
         std::fs::write(bowerbird.dir.join("films").join(piece), b"video").unwrap();
     }
     bowerbird.call("library_scan", json!({})).await;
-    let started = Instant::now();
-    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
-        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird.adopted_matched().await;
     let listed = bowerbird.call("title_list", json!({})).await;
     let title_id = listed["items"][0]["title"]["id"].clone();
     assert_eq!(bowerbird.media_files(&title_id).await, pieces, "one film");
-    // Several Feed rounds bring the 1080p Release; with no Profile nothing takes it.
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // A whole round of the Feed brings the 1080p Release; with no Profile nothing takes it.
+    bowerbird.feed_round().await;
     let jobs = bowerbird
         .call("job_list", json!({"title_id": title_id}))
         .await;
@@ -2174,15 +2289,7 @@ async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_pr
         .await;
     assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
 
-    let started = Instant::now();
-    let files = loop {
-        let files = bowerbird.media_files(&title_id).await;
-        if files.len() == 1 && files[0].contains("1080p") {
-            break files;
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "not upgraded: {files:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
+    let files = bowerbird.upgraded(&title_id, "1080p").await;
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
     for piece in pieces {
         assert!(!bowerbird.dir.join("films").join(piece).exists(), "{piece}");
@@ -2237,11 +2344,7 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
     .unwrap();
     let before = roots_on_disk(&bowerbird.dir);
     bowerbird.call("library_scan", json!({})).await;
-    let started = Instant::now();
-    while bowerbird.call("match_attempt_list", json!({})).await["adopted_waiting"] != 0 {
-        assert!(started.elapsed() < PLACED_WITHIN, "never matched");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird.adopted_matched().await;
     let library = bowerbird
         .call("config_get", json!({"kind": "library", "id": "library"}))
         .await;
@@ -2255,21 +2358,22 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
                       "profile_id": "1080p"});
     bowerbird.call("want_add", want).await;
 
-    let started = Instant::now();
-    loop {
-        let jobs = bowerbird.call("job_list", json!({})).await;
-        let shadowed = jobs["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|job| job["state"] == "shadowed")
-            .count();
-        if shadowed == 2 {
-            break;
-        }
-        assert!(started.elapsed() < PLACED_WITHIN, "never decided: {jobs:#}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    bowerbird
+        .until("two shadowed Jobs", async || {
+            let jobs = bowerbird.call("job_list", json!({})).await;
+            let shadowed = jobs["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|job| job["state"] == "shadowed")
+                .count();
+            if shadowed == 2 {
+                Ok(())
+            } else {
+                Err(format!("{jobs:#}"))
+            }
+        })
+        .await;
     assert!(
         bowerbird.in_client().await.is_empty(),
         "grabbed in shadow mode"

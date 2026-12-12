@@ -17,6 +17,7 @@ pub mod rar;
 mod stubs;
 mod tmdb;
 mod torznab;
+pub mod wait;
 
 pub use generated_catalogue::GeneratedCatalogue;
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};

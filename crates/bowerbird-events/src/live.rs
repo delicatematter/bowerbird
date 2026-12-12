@@ -479,13 +479,10 @@ mod tests {
         let mut idle = streams.pop().unwrap();
         assert_eq!(idle.next().await.unwrap().name, "reload");
         drop(idle);
-        tokio::time::timeout(Duration::from_secs(1), async {
-            while fixture.live.slots.available_permits() == 0 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the slot is back well before the 10 s poll");
+        let freed = tokio::time::timeout(Duration::from_secs(5), fixture.live.slots.acquire())
+            .await
+            .expect("the slot is back well before the 10 s poll");
+        drop(freed);
         fixture.open(None).await;
     }
 

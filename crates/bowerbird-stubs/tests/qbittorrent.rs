@@ -79,15 +79,16 @@ async fn downloads_run_one_at_a_time_in_the_order_added() {
         "waits its turn"
     );
 
-    let deadline = tokio::time::Instant::now() + TAKES * 20;
-    let done = loop {
+    let done = bowerbird_stubs::wait::until("the first completed", TAKES * 20, async || {
         let status = client.status(&first).await.unwrap();
         if status.state == DownloadState::Completed {
-            break status;
+            Ok(status)
+        } else {
+            Err(format!("{status:?}"))
         }
-        assert!(tokio::time::Instant::now() < deadline, "never completed");
-        tokio::time::sleep(TAKES / 10).await;
-    };
+    })
+    .await
+    .unwrap();
     let file = &done.files[0].path;
     assert_eq!(
         file,

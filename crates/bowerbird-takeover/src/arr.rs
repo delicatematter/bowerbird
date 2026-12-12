@@ -421,12 +421,9 @@ mod tests {
     #[test]
     fn kept_episodes_expire() {
         let caches = Caches::new(CacheSettings::default());
-        let cache = caches
-            .memory_cache("test", Duration::from_millis(1), 10)
-            .unwrap();
+        let cache = caches.memory_cache("test", Duration::ZERO, 10).unwrap();
         let one = series(1, true, "Severance");
         cache.insert(1, kept(&one));
-        std::thread::sleep(Duration::from_millis(5));
         assert!(from_cache(&cache, &[one])[0].is_none());
     }
 

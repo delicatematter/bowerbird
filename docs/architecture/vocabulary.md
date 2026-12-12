@@ -131,6 +131,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Engine | `Engine`, `EngineSettings`, `IndexerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings sections `engine`, `downloads` and `indexers` (when the worker polls Feeds, searches and combs). |
+| Worker round | | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop: match and search what is due, then advance every running Job. Feed polling and Library scans run in loops of their own and are not counted. Once every `engine.poll_interval_seconds`, sooner when an operation wakes it. A test shows something does not happen by waiting a few rounds. |
 | Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
 | Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; Torznab's `bowerbird_torznab::Indexers` fills it. |
 | Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | What happens to a Download the client says is downloading that makes no progress for that long, whether it never got data (no seeders) or stopped: it is removed and its Release refused. Time queued or paused in the client does not count. Settings section `downloads`. |
@@ -195,6 +196,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Generated catalogue | `GeneratedCatalogue`, `Stubs::start_generated` | `--generate-films`, `--generate-shows` | A Stub catalogue of any size made from a seed (films, shows, seasons, episodes, Releases, Radarr and Sonarr lists), served instead of the hand-written one, which stays the default. The same seed and sizes always give the same catalogue. |
 | Stub library tree | `LibraryTree`, `write_library_tree` | `bowerbird-stubs library` | Tiny files under a films Root and a shows Root matching a Generated catalogue, named the ways real libraries are, with some junk. |
 | Rehearsal | | `docs/rehearsal.md` | Bowerbird run natively against a Generated catalogue and its Stub library tree at full size, timed step by step. Its cut-down guard is a `stubs_flow.rs` case. |
+| Wait | `bowerbird_stubs::wait::until`, `TimedOut` | | How a test waits: for a condition it checks again and again up to a deadline, never for a length of time. On timeout it says what it waited for and the state it last saw. `no_sleeps.rs` fails on a `sleep(` anywhere else in test code. |
 | Playground | | `playground/` | Bowerbird and the Stubs run together, by Docker Compose or two `cargo run`s, to try the whole flow with no keys and no network. |
 
 ## Crossing the plugin points

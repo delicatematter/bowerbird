@@ -80,10 +80,13 @@ where
 
     /// When full, drops expired entries, then the one closest to expiry.
     pub fn insert(&self, key: K, value: V) {
+        self.insert_at(key, value, Instant::now());
+    }
+
+    fn insert_at(&self, key: K, value: V, now: Instant) {
         if self.inner.max_entries == 0 {
             return;
         }
-        let now = Instant::now();
         let mut entries = lock::lock_or_reset(&self.inner.entries);
         if entries.len() >= self.inner.max_entries && !entries.contains_key(&key) {
             entries.retain(|_, entry| entry.expires > now);
@@ -153,12 +156,10 @@ mod tests {
     #[test]
     fn a_full_cache_evicts_the_entry_closest_to_expiry() {
         let cache: MemoryCache<u32, u32> = MemoryCache::new("test", Duration::from_secs(60), 2);
-        cache.insert(1, 10);
-        // Distinct expiries even on a coarse clock.
-        std::thread::sleep(Duration::from_millis(5));
-        cache.insert(2, 20);
-        std::thread::sleep(Duration::from_millis(5));
-        cache.insert(3, 30);
+        let now = Instant::now();
+        cache.insert_at(1, 10, now);
+        cache.insert_at(2, 20, now + Duration::from_millis(5));
+        cache.insert_at(3, 30, now + Duration::from_millis(10));
         assert_eq!(cache.get(&1), None, "the first insert expires first");
         assert_eq!(cache.get(&2), Some(20), "the second entry stays");
         assert_eq!(cache.get(&3), Some(30), "the new entry is in");

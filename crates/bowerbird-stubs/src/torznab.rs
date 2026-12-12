@@ -186,7 +186,7 @@ impl TorznabStub {
 }
 
 /// Every film, then each show's latest aired episode, at one quality.
-fn feed_entries(catalogue: &Catalogue) -> Vec<StubRelease> {
+pub(crate) fn feed_entries(catalogue: &Catalogue) -> Vec<StubRelease> {
     let (tag, gib, seeders) = FEED_QUALITY;
     // Each search lists a film's Releases with its pack and ids; the Feed's shares them.
     let films = catalogue

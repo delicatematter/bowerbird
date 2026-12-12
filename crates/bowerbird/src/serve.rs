@@ -86,6 +86,8 @@ pub async fn serve(
     events.start_sinks().await?;
     workers.engine.start();
     workers.housekeeping.start();
+    // The bound address, so `serve.listen` with port 0 says which port it got.
+    let listen = listener.local_addr().unwrap_or(listen);
     tracing::info!(%listen, "serving");
     axum::serve(listener, router)
         .with_graceful_shutdown({
