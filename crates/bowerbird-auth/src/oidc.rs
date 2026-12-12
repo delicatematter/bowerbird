@@ -16,6 +16,8 @@ use crate::value::{base64url, from_base64url, random};
 
 pub const START_PATH: &str = "/auth/oidc";
 pub const CALLBACK_PATH: &str = "/auth/oidc/callback";
+/// The provider redirects to the UI's sign-in page, which posts to [`CALLBACK_PATH`].
+pub const SIGN_IN_PAGE: &str = "/sign-in";
 
 #[derive(Debug)]
 pub struct Oidc {
@@ -86,7 +88,8 @@ impl Audience {
     }
 }
 
-/// What the browser carries between the redirect out and the callback, in a cookie.
+/// What the page keeps in its session storage between the redirect out and the callback,
+/// so only the browser that started a sign-in can finish it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
     state: String,
@@ -108,11 +111,11 @@ impl Pending {
     }
 
     /// base64url never contains `.`, so it separates the parts.
-    pub fn to_cookie(&self) -> String {
+    pub fn encode(&self) -> String {
         format!("{}.{}.{}", self.state, self.nonce, self.verifier)
     }
 
-    pub fn from_cookie(value: &str) -> Option<Self> {
+    pub fn decode(value: &str) -> Option<Self> {
         let mut parts = value.split('.');
         let pending = Self {
             state: parts.next()?.to_owned(),
@@ -141,7 +144,7 @@ impl Oidc {
             ));
         }
         let redirect = format!(
-            "{}{CALLBACK_PATH}",
+            "{}{SIGN_IN_PAGE}",
             public_url.as_str().trim_end_matches('/')
         );
         let redirect_url = Url::parse(&redirect)
@@ -469,10 +472,10 @@ mod tests {
     }
 
     #[test]
-    fn pending_round_trips_through_its_cookie() {
+    fn pending_round_trips_through_its_encoding() {
         let pending = pending();
-        assert_eq!(Pending::from_cookie(&pending.to_cookie()), Some(pending));
-        assert_eq!(Pending::from_cookie("a.b"), None);
-        assert_eq!(Pending::from_cookie("a.b.c.d"), None);
+        assert_eq!(Pending::decode(&pending.encode()), Some(pending));
+        assert_eq!(Pending::decode("a.b"), None);
+        assert_eq!(Pending::decode("a.b.c.d"), None);
     }
 }

@@ -26,16 +26,12 @@ use tokio::signal::{self, unix::SignalKind};
 pub struct ServeSettings {
     /// Address REST and MCP listen on.
     pub listen: SocketAddr,
-    /// `Host` headers MCP over HTTP accepts besides loopback and the host of
-    /// `auth.public_url`, e.g. `server` or `server:7979`. REST takes any.
-    pub mcp_allowed_hosts: Vec<String>,
 }
 
 impl Default for ServeSettings {
     fn default() -> Self {
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
-            mcp_allowed_hosts: Vec::new(),
         }
     }
 }
@@ -64,24 +60,18 @@ pub async fn serve(
     // Before binding, so a bad path or a failed migration fails the process, not a request
     // after the pod is Ready.
     store.check().await.context("store not ready")?;
+    auth.load_key().await.context("auth")?;
     auth.seed().await.context("auth.seed")?;
     if !listen.ip().is_loopback() && auth.setup_needed().await.context("setup_needed")? {
         tracing::warn!(%listen, "no user yet: whoever reaches the UI first can set it up");
     }
-    let mut mcp_hosts = settings.mcp_allowed_hosts;
-    mcp_hosts.extend(auth.public_host().map(str::to_owned));
-    let router = surfaces(
-        Arc::clone(&registry),
-        auth,
-        &mcp_hosts,
-        events.live_router(),
-    )
-    // Each Webhook checks its own secret.
-    .merge(events.router(registry))
-    // Outside auth: a scraper and the kubelet have no credentials.
-    .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
-    .merge(probes(store))
-    .layer(middleware::from_fn(track_requests));
+    let router = surfaces(Arc::clone(&registry), auth, events.live_router())
+        // Each Webhook checks its own secret.
+        .merge(events.router(registry))
+        // Outside auth: a scraper and the kubelet have no credentials.
+        .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
+        .merge(probes(store))
+        .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -106,11 +96,11 @@ pub async fn serve(
 /// REST, MCP and the Live stream behind sign-in, the sign-in routes, and the UI. The UI's
 /// files are served to anyone: they hold no data, and the app shows setup or sign-in until
 /// it may call.
-fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String], live: Router) -> Router {
+fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
     Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
         .merge(live)
-        .nest_service("/mcp", McpServer::new(registry).http_service(mcp_hosts))
+        .nest_service("/mcp", McpServer::new(registry).http_service())
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             bowerbird_auth::authenticate,
@@ -280,8 +270,9 @@ mod tests {
             events,
             ..
         } = crate::app(settings).unwrap();
+        auth.load_key().await.unwrap();
         auth.seed().await.unwrap();
-        let router = surfaces(Arc::new(registry), auth, &[], events.live_router());
+        let router = surfaces(Arc::new(registry), auth, events.live_router());
         let (status, body) = send(&router, operation("user_list", Some("bbt_seed-test"))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(body.contains(r#""users":[]"#), "{body}");
@@ -303,8 +294,9 @@ mod tests {
             events,
             ..
         } = crate::app(settings).unwrap();
+        auth.load_key().await.unwrap();
         let registry = Arc::new(registry);
-        let router = surfaces(Arc::clone(&registry), auth, &[], events.live_router());
+        let router = surfaces(Arc::clone(&registry), auth, events.live_router());
         let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
         assert!(names.len() > 20, "the registry is empty: {names:?}");
 
@@ -327,7 +319,7 @@ mod tests {
             }
             if stage == "before setup" {
                 let (status, body) = send(&router, setup("ada@example.com")).await;
-                assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+                assert_eq!(status, StatusCode::OK, "{body}");
             }
         }
         let (status, body) = send(&router, setup("eve@example.com")).await;

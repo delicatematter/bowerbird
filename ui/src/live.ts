@@ -2,6 +2,7 @@
 // listen through `useLoad`; nothing here knows a page. The connection itself is shared by
 // every tab (live-hub.ts).
 import { useEffect, useState } from "react";
+import { sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
 import type { DownloadProgress, LoggedEvent } from "./types";
 
@@ -59,7 +60,7 @@ function hubPort(): (message: TabMessage) => void {
   const hub = new Hub();
   let leave: (() => void) | undefined;
   return (message) => {
-    if (message === "start") leave ??= hub.join(receive);
+    if (message !== "stop") leave ??= hub.join(receive, message.start);
     else {
       leave?.();
       leave = undefined;
@@ -68,6 +69,8 @@ function hubPort(): (message: TabMessage) => void {
 }
 
 let port: ((message: TabMessage) => void) | undefined;
+
+const start = (): TabMessage => ({ start: sessionValue() ?? "" });
 
 // A tab going away or into the back/forward cache lets go at once, not when the SharedWorker
 // notices; one coming back from that cache re-reads what it missed. It takes a fresh port:
@@ -78,14 +81,14 @@ function onPageHide() {
 function onPageShow(event: PageTransitionEvent) {
   if (!event.persisted || !port) return;
   port = hubPort();
-  port("start");
+  port(start());
   emit({ kind: "reload" });
 }
 
 /** Joins the stream for a signed-in Shell; the returned function leaves it. */
 export function startLive(): () => void {
   port ??= hubPort();
-  port("start");
+  port(start());
   window.addEventListener("pagehide", onPageHide);
   window.addEventListener("pageshow", onPageShow);
   return () => {

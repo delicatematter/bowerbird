@@ -10,8 +10,8 @@ const hub = new Hub();
   if (!port) return;
   let leave: (() => void) | undefined;
   port.onmessage = ({ data }: MessageEvent<TabMessage>) => {
-    if (data === "start") leave ??= hub.join((message: HubMessage) => port.postMessage(message));
-    if (data === "stop") {
+    if (data !== "stop") leave ??= hub.join((message: HubMessage) => port.postMessage(message), data.start);
+    else {
       leave?.();
       leave = undefined;
     }

@@ -21,8 +21,8 @@ export type LiveMessage = { kind: "event"; event: LoggedEvent } | { kind: "nudge
 /** Hub to tab: a message from the stream, or since when the stream is down (null: up). */
 export type HubMessage = { kind: "live"; change: LiveMessage } | { kind: "down"; since: number | null };
 
-/** Tab to hub. */
-export type TabMessage = "start" | "stop";
+/** Tab to hub; `start` carries the Session, which a SharedWorker cannot read itself. */
+export type TabMessage = { start: string } | "stop";
 
 /** While the stream is down, pages re-read this often instead. */
 const FALLBACK_POLL_MS = 20_000;
@@ -30,7 +30,8 @@ const MAX_BACKOFF_MS = 30_000;
 
 export class Hub {
   private readonly tabs = new Set<(message: HubMessage) => void>();
-  private source: EventSource | undefined;
+  private source: AbortController | undefined;
+  private session = "";
   // The last Event seen, so a reconnect resumes after it.
   private cursor: string | undefined;
   private backoff = 1000;
@@ -39,7 +40,8 @@ export class Hub {
   private downSince: number | null = null;
 
   /** The stream is open while any tab has joined; the returned function leaves. */
-  join(tab: (message: HubMessage) => void): () => void {
+  join(tab: (message: HubMessage) => void, session: string): () => void {
+    this.session = session;
     this.tabs.add(tab);
     tab({ kind: "down", since: this.downSince });
     // A tab joining is worth trying now rather than waiting out the backoff.
@@ -66,34 +68,17 @@ export class Hub {
   private close() {
     clearTimeout(this.retry);
     this.retry = undefined;
-    this.source?.close();
+    this.source?.abort();
     this.source = undefined;
   }
 
+  // A streamed fetch, not EventSource, which cannot send the Session's Authorization header.
   private connect() {
     // Never two at once: the old one would hold a connection out of the browser's six.
     this.close();
-    const opened = new EventSource(this.cursor ? `${LIVE}?after=${encodeURIComponent(this.cursor)}` : LIVE);
+    const opened = new AbortController();
     this.source = opened;
-    opened.onopen = () => {
-      this.backoff = 1000;
-      this.setDown(null);
-    };
-    opened.addEventListener("event", (message) => {
-      this.cursor = message.lastEventId || this.cursor;
-      this.send({ kind: "live", change: { kind: "event", event: JSON.parse(message.data) as LoggedEvent } });
-    });
-    opened.addEventListener("nudge", (message) => {
-      this.send({ kind: "live", change: { kind: "nudge", nudge: JSON.parse(message.data) as Nudge } });
-    });
-    opened.addEventListener("reload", (message) => {
-      this.cursor = message.lastEventId || undefined;
-      this.send({ kind: "live", change: { kind: "reload" } });
-    });
-    // Ours, not the browser's retry: it gives up for good on an HTTP error (a 503 when the
-    // server's streams are full, a 401), and resuming needs the cursor in the URL.
-    opened.onerror = () => {
-      opened.close();
+    void this.read(opened).finally(() => {
       if (this.source !== opened) return;
       this.source = undefined;
       this.setDown(this.downSince ?? Date.now());
@@ -102,6 +87,57 @@ export class Hub {
         this.connect();
       }, this.backoff);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
-    };
+    });
+  }
+
+  /** Until the stream ends or fails. */
+  private async read(opened: AbortController) {
+    try {
+      const response = await fetch(this.cursor ? `${LIVE}?after=${encodeURIComponent(this.cursor)}` : LIVE, {
+        headers: { authorization: `Bearer ${this.session}` },
+        signal: opened.signal,
+      });
+      if (!response.ok || !response.body) return;
+      this.backoff = 1000;
+      this.setDown(null);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buffer += value;
+        let end: number;
+        while ((end = buffer.indexOf("\n\n")) >= 0) {
+          this.dispatch(buffer.slice(0, end));
+          buffer = buffer.slice(end + 2);
+        }
+      }
+    } catch {
+      // Aborted, or the connection dropped: either way the stream is over.
+    }
+  }
+
+  /** One server-sent event: `event`, `id` and `data` lines, as axum writes them. */
+  private dispatch(block: string) {
+    let name = "";
+    let id: string | undefined;
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      const colon = line.indexOf(":");
+      const field = colon < 0 ? line : line.slice(0, colon);
+      const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+      if (field === "event") name = value;
+      else if (field === "id") id = value;
+      else if (field === "data") data.push(value);
+    }
+    if (name === "event") {
+      this.cursor = id || this.cursor;
+      this.send({ kind: "live", change: { kind: "event", event: JSON.parse(data.join("\n")) as LoggedEvent } });
+    } else if (name === "nudge") {
+      this.send({ kind: "live", change: { kind: "nudge", nudge: JSON.parse(data.join("\n")) as Nudge } });
+    } else if (name === "reload") {
+      this.cursor = id || undefined;
+      this.send({ kind: "live", change: { kind: "reload" } });
+    }
   }
 }

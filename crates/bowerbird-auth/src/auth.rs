@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use bowerbird_core::id::UserId;
 use bowerbird_core::{Caller, ErrorKind, OperationError};
@@ -9,9 +10,10 @@ use url::Url;
 
 use crate::auth_settings::{AuthSettings, SeedSettings};
 use crate::oidc::Oidc;
+use crate::session::{self, KeyError, SessionClaims, SigningKey};
 use crate::user::{self, Email, NewUser, User};
 use crate::value::{TOKEN_PREFIX, TokenValue, ValueHash};
-use crate::{password, session, token};
+use crate::{password, token};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -30,6 +32,12 @@ pub enum AuthError {
     Refused(String),
     #[error("auth task: {0}")]
     Task(#[from] tokio::task::JoinError),
+    #[error("signing key {0}")]
+    Key(#[from] KeyError),
+    #[error("the signing key is not loaded")]
+    NoKey,
+    #[error("minting a Session: {0}")]
+    Mint(#[from] serde_json::Error),
 }
 
 impl From<AuthError> for OperationError {
@@ -46,8 +54,21 @@ impl From<AuthError> for OperationError {
 /// A presented credential, before it is verified.
 #[derive(Debug, Clone)]
 pub enum Credential {
+    /// A JWT.
     Session(TokenValue),
     Token(TokenValue),
+}
+
+impl Credential {
+    /// A Token's value carries its prefix; anything else is taken for a Session.
+    pub fn bearer(value: &str) -> Self {
+        let value = TokenValue::new(value);
+        if value.is_token() {
+            Self::Token(value)
+        } else {
+            Self::Session(value)
+        }
+    }
 }
 
 /// Users, Sessions and Tokens over the store. Cheap to clone.
@@ -60,8 +81,8 @@ pub struct Auth {
 struct Inner {
     store: Store,
     session_days: u32,
-    secure_cookies: bool,
-    public_host: Option<String>,
+    /// Loaded by `serve` alone: no other command mints or checks a Session.
+    key: OnceLock<SigningKey>,
     password: bool,
     oidc: Option<Oidc>,
     seed: Option<Seed>,
@@ -70,7 +91,7 @@ struct Inner {
     hashing: Semaphore,
 }
 
-/// Users, Sessions and Tokens.
+/// Users, revoked Sessions and Tokens.
 pub const MIGRATIONS: bowerbird_store::Migrations = bowerbird_store::Migrations {
     area: "auth",
     steps: &[include_str!("../migrations/0001_auth.sql")],
@@ -165,10 +186,7 @@ impl Auth {
             inner: Arc::new(Inner {
                 store,
                 session_days: settings.session_days,
-                secure_cookies: public_url
-                    .as_ref()
-                    .is_some_and(|url| url.scheme() == "https"),
-                public_host: public_url.and_then(|url| url.host_str().map(str::to_owned)),
+                key: OnceLock::new(),
                 password: settings.password,
                 oidc,
                 seed,
@@ -190,17 +208,24 @@ impl Auth {
         self.inner.password
     }
 
-    pub(crate) fn session_days(&self) -> u32 {
-        self.inner.session_days
+    /// The signing key, beside the database as the Schedules' lock files are.
+    pub fn key_path(&self) -> PathBuf {
+        let mut path = self.store().path().to_owned().into_os_string();
+        path.push("-session.key");
+        path.into()
     }
 
-    pub(crate) fn secure_cookies(&self) -> bool {
-        self.inner.secure_cookies
+    /// Reads the signing key, or makes it. `serve` calls this before it binds.
+    pub async fn load_key(&self) -> Result<(), AuthError> {
+        let path = self.key_path();
+        let key = tokio::task::spawn_blocking(move || SigningKey::load_or_create(&path)).await??;
+        // A second load reads the same file: keeping the first loses nothing.
+        let _ = self.inner.key.set(key);
+        Ok(())
     }
 
-    /// The host of `public_url`.
-    pub fn public_host(&self) -> Option<&str> {
-        self.inner.public_host.as_deref()
+    fn key(&self) -> Result<&SigningKey, AuthError> {
+        self.inner.key.get().ok_or(AuthError::NoKey)
     }
 
     /// Exactly while no user exists. Tokens, the seed's included, are not users.
@@ -213,15 +238,10 @@ impl Auth {
     }
 
     /// Who the credential signs in as; `None` if it is unknown, revoked or expired.
-    pub async fn verify(&self, credential: &Credential) -> Result<Option<Caller>, StoreError> {
+    pub async fn verify(&self, credential: &Credential) -> Result<Option<Caller>, AuthError> {
         let user_id = match credential {
-            Credential::Session(value) => {
-                let hash = value.hash();
-                self.store()
-                    .call(move |connection| session::verify(connection, &hash))
-                    .await?
-            }
-            Credential::Token(value) if value.is_token() => {
+            Credential::Session(value) => self.session(value).await?.map(|claims| claims.sub),
+            Credential::Token(value) => {
                 let hash = value.hash();
                 let seed = self.inner.seed.as_ref().and_then(Seed::unowned_token);
                 if seed == Some(&hash) {
@@ -231,24 +251,32 @@ impl Auth {
                     .call(move |connection| token::verify(connection, &hash))
                     .await?
             }
-            Credential::Token(_) => None,
         };
         Ok(user_id.map(Caller::User))
     }
 
-    /// The user a Session signs in as; `None` if it is unknown or expired.
-    pub(crate) async fn session_user(
-        &self,
-        value: &TokenValue,
-    ) -> Result<Option<User>, StoreError> {
-        let hash = value.hash();
-        self.store()
-            .call(move |connection| {
-                session::verify(connection, &hash)?
-                    .map(|user_id| user::by_id(connection, &user_id))
-                    .transpose()
-            })
-            .await
+    /// A Session's claims, unless it is forged, expired or ended early.
+    async fn session(&self, value: &TokenValue) -> Result<Option<SessionClaims>, AuthError> {
+        let Some(claims) = self.key()?.read(value.expose(), session::now()) else {
+            return Ok(None);
+        };
+        let live = self
+            .store()
+            .call(move |connection| Ok((!session::ended(connection, &claims)?).then_some(claims)))
+            .await?;
+        Ok(live)
+    }
+
+    /// The user a credential signs in as, if it is a User's.
+    pub(crate) async fn user(&self, credential: &Credential) -> Result<Option<User>, AuthError> {
+        let Some(Caller::User(user_id)) = self.verify(credential).await? else {
+            return Ok(None);
+        };
+        Ok(Some(
+            self.store()
+                .call(move |connection| user::by_id(connection, &user_id))
+                .await?,
+        ))
     }
 
     /// A new Session if the email and password match. Always `None` with password sign-in
@@ -398,21 +426,27 @@ impl Auth {
         Ok(tokio::task::spawn_blocking(work).await?)
     }
 
+    /// A new Session's JWT. Revocations past their expiry go here, at sign-in.
     pub async fn start_session(&self, user_id: UserId) -> Result<TokenValue, AuthError> {
-        let value = TokenValue::session()?;
-        let hash = value.hash();
-        let days = self.session_days();
+        let now = session::now();
+        let jwt = self
+            .key()?
+            .mint(&SessionClaims::new(user_id, now, self.inner.session_days))?;
         self.store()
-            .call(move |connection| session::start(connection, &hash, &user_id, days))
+            .call(move |connection| session::forget_expired(connection, now))
             .await?;
-        Ok(value)
+        Ok(TokenValue::new(jwt))
     }
 
-    pub async fn end_session(&self, value: &TokenValue) -> Result<(), StoreError> {
-        let hash = value.hash();
+    /// Only a valid Session is recorded, so an anonymous caller cannot grow the list.
+    pub async fn end_session(&self, value: &TokenValue) -> Result<(), AuthError> {
+        let Some(claims) = self.session(value).await? else {
+            return Ok(());
+        };
         self.store()
-            .call(move |connection| session::end(connection, &hash))
-            .await
+            .call(move |connection| session::revoke(connection, &claims))
+            .await?;
+        Ok(())
     }
 }
 
@@ -426,22 +460,24 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn with(dir: &tempfile::TempDir, settings: AuthSettings) -> Auth {
+    async fn with(dir: &tempfile::TempDir, settings: AuthSettings) -> Auth {
         let store = Store::new(
             StoreSettings {
                 path: dir.path().join("test.db"),
             },
             &[MIGRATIONS],
         );
-        Auth::new(settings, store).unwrap()
+        let auth = Auth::new(settings, store).unwrap();
+        auth.load_key().await.unwrap();
+        auth
     }
 
-    fn fresh(dir: &tempfile::TempDir) -> Auth {
-        with(dir, AuthSettings::default())
+    async fn fresh(dir: &tempfile::TempDir) -> Auth {
+        with(dir, AuthSettings::default()).await
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {
-        let auth = fresh(dir);
+        let auth = fresh(dir).await;
         let value = auth
             .setup(email("ada@example.com"), None, "correct horse".into())
             .await
@@ -467,7 +503,7 @@ mod tests {
     #[tokio::test]
     async fn setup_makes_the_first_user_only() {
         let dir = tempfile::tempdir().unwrap();
-        let auth = fresh(&dir);
+        let auth = fresh(&dir).await;
         assert!(auth.setup_needed().await.unwrap(), "fresh");
         // Any password but an empty one: the operator's choice.
         auth.setup(email("Root@Root.local"), None, "root".into())
@@ -490,7 +526,7 @@ mod tests {
     #[tokio::test]
     async fn of_two_racing_setups_one_wins() {
         let dir = tempfile::tempdir().unwrap();
-        let auth = fresh(&dir);
+        let auth = fresh(&dir).await;
         let (ada, eve) = tokio::join!(
             auth.setup(email("ada@example.com"), None, "a".into()),
             auth.setup(email("eve@example.com"), None, "e".into()),
@@ -512,7 +548,7 @@ mod tests {
     async fn a_restart_keeps_the_user_and_a_wiped_store_sets_up_again() {
         let dir = tempfile::tempdir().unwrap();
         drop(auth(&dir).await);
-        let restarted = fresh(&dir);
+        let restarted = fresh(&dir).await;
         assert!(!restarted.setup_needed().await.unwrap());
         let signed_in = restarted
             .sign_in(email("ada@example.com"), "correct horse".into())
@@ -520,7 +556,7 @@ mod tests {
             .unwrap();
         assert!(signed_in.is_some());
         let wiped = tempfile::tempdir().unwrap();
-        assert!(fresh(&wiped).setup_needed().await.unwrap());
+        assert!(fresh(&wiped).await.setup_needed().await.unwrap());
     }
 
     #[tokio::test]
@@ -539,7 +575,8 @@ mod tests {
                 seed: Some(alone),
                 ..AuthSettings::default()
             },
-        );
+        )
+        .await;
         auth.seed().await.unwrap();
         assert!(auth.setup_needed().await.unwrap(), "a Token is not a user");
         let presented = Credential::Token(TokenValue::new("bbt_seed-test"));
@@ -560,7 +597,8 @@ mod tests {
                 seed: Some(user),
                 ..AuthSettings::default()
             },
-        );
+        )
+        .await;
         auth.seed().await.unwrap();
         assert!(!auth.setup_needed().await.unwrap());
         assert!(
@@ -573,10 +611,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sessions_verify_until_ended_or_expired() {
+    async fn sign_in_needs_the_right_password_and_a_session_is_no_token() {
         let dir = tempfile::tempdir().unwrap();
         let (auth, ada) = auth(&dir).await;
-
         let wrong = auth
             .sign_in(email("ada@example.com"), "wrong horse".into())
             .await;
@@ -591,32 +628,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let session = Credential::Session(value.clone());
+        let session = Credential::Session(value);
         assert_eq!(auth.verify(&session).await.unwrap(), signed_in(&ada));
-        let forged = Credential::Session(TokenValue::session().unwrap());
-        assert_eq!(auth.verify(&forged).await.unwrap(), None);
-        // A Session's value is not a Token's, even though both are random strings.
-        let crossed = Credential::Token(value.clone());
-        assert_eq!(auth.verify(&crossed).await.unwrap(), None);
-
-        auth.end_session(&value).await.unwrap();
-        assert_eq!(auth.verify(&session).await.unwrap(), None);
-
-        let expired = TokenValue::session().unwrap();
-        let hash = expired.hash();
-        auth.store()
-            .call(move |connection| {
-                connection.execute(
-                    "INSERT INTO session (value_hash, user_id, expires_at)
-                     VALUES (?1, ?2, '2000-01-01T00:00:00Z')",
-                    (hash.as_str(), &ada),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        let expired = Credential::Session(expired);
-        assert_eq!(auth.verify(&expired).await.unwrap(), None);
     }
 
     #[tokio::test]

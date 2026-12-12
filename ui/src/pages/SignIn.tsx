@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import logo from "../../../assets/brand/logo.svg";
 import { call, type OperationError } from "../api";
-import { OIDC_START, setup, signIn, type SessionState } from "../auth";
+import { setup, signIn, startOidc, type SessionState } from "../auth";
 import { ErrorBox, toOperationError } from "../common";
 import type { User } from "../types";
 
@@ -73,9 +73,7 @@ export function Setup({ state, onDone }: { state: SessionState; onDone: () => vo
       {state.oidc ? (
         <>
           {state.password && <p className="or muted">or</p>}
-          <a className="button" href={OIDC_START}>
-            Sign in with {state.oidc}
-          </a>
+          <OidcButton provider={state.oidc} />
         </>
       ) : null}
     </Card>
@@ -113,12 +111,21 @@ export function SignIn({ state, onDone }: { state: SessionState; onDone: () => v
           </button>
         </form>
       )}
-      {state.oidc && (
-        <a className="button" href={OIDC_START}>
-          Sign in with {state.oidc}
-        </a>
-      )}
+      {state.oidc && <OidcButton provider={state.oidc} />}
     </Card>
+  );
+}
+
+function OidcButton({ provider }: { provider: string }) {
+  const [error, setError] = useState<OperationError>();
+  const start = () => startOidc().catch((e: unknown) => setError(toOperationError(e)));
+  return (
+    <>
+      {error && <ErrorBox error={error} />}
+      <button type="button" onClick={start}>
+        Sign in with {provider}
+      </button>
+    </>
   );
 }
 

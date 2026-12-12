@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use bowerbird_core::id::UserId;
+use bowerbird_core::id::{SessionId, UserId};
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
@@ -190,10 +190,14 @@ pub fn set_display_name(
     Ok(())
 }
 
-/// Also ends the user's Sessions: a reset password signs everyone out.
+/// Also ends every Session the user has so far: a reset password signs everyone out. A
+/// fresh id sorts after all of them, and before any signed in from now on.
 pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
     keep_sessions_set_password(connection, id, hash)?;
-    connection.execute("DELETE FROM session WHERE user_id = ?1", [id])?;
+    connection.execute(
+        "UPDATE user SET sessions_ended_through = ?2 WHERE id = ?1",
+        (id, SessionId::generate()),
+    )?;
     Ok(())
 }
 
@@ -211,7 +215,7 @@ pub fn keep_sessions_set_password(
     Ok(())
 }
 
-/// Its Sessions and Tokens go with it.
+/// Its Tokens go with it, and its Sessions name a user no longer there.
 pub fn remove(connection: &Connection, email: &Email) -> Result<User, StoreError> {
     let user = get(connection, email)?;
     connection.execute("DELETE FROM user WHERE id = ?1", [&user.id])?;

@@ -486,12 +486,60 @@ placement_script: |
             .send()
             .await
             .unwrap();
+        no_cookie(&response);
         let status = response.status();
         let body: Value = response.json().await.unwrap();
         assert!(status.is_success(), "{name}: {status} {body}");
         let seen = (name.to_owned(), body.to_string());
         self.answers.lock().unwrap().push(seen);
         body
+    }
+
+    /// A new Session's JWT for the seeded user.
+    async fn sign_in(&self, password: &str) -> String {
+        let response = self
+            .http
+            .post(format!("{}/auth/sign-in", self.url))
+            .json(&json!({"email": "test@example.com", "password": password}))
+            .send()
+            .await
+            .unwrap();
+        no_cookie(&response);
+        let body: Value = response.json().await.unwrap();
+        body["session"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{body}"))
+            .to_owned()
+    }
+
+    async fn sign_out(&self, session: &str) {
+        let response = self
+            .http
+            .post(format!("{}/auth/sign-out", self.url))
+            .bearer_auth(session)
+            .send()
+            .await
+            .unwrap();
+        no_cookie(&response);
+        assert_eq!(
+            response.status(),
+            reqwest::StatusCode::NO_CONTENT,
+            "sign-out"
+        );
+    }
+
+    /// How an operation answers a Session.
+    async fn as_session(&self, session: &str) -> reqwest::StatusCode {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/operations/system_info", self.url))
+            .bearer_auth(session)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        no_cookie(&response);
+        response.status()
     }
 
     /// Points the `stubs` Indexer at `path` after the Stubs' address, its Feed followed or
@@ -766,6 +814,7 @@ placement_script: |
             "site_password",
             "site_cookie",
             "seed_token",
+            KEY_FILE,
         ];
         let mut dirs = vec![self.dir.clone()];
         while let Some(dir) = dirs.pop() {
@@ -929,6 +978,15 @@ fn script_indexer(stubs: &Stubs, dir: &Path, script: &str, site: &str, rate_limi
     )
 }
 
+/// The Session signing key, beside the database.
+const KEY_FILE: &str = "bowerbird.db-session.key";
+
+/// Sessions travel as bearer JWTs: no answer anywhere sets a cookie.
+fn no_cookie(response: &reqwest::Response) {
+    let cookie = response.headers().get(reqwest::header::SET_COOKIE);
+    assert!(cookie.is_none(), "{} set a cookie", response.url());
+}
+
 fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
     if logged["fields"]["message"] != "serving" {
@@ -1057,6 +1115,50 @@ async fn metrics_show_a_placed_film_with_only_bounded_labels() {
     for name in ["event", "state", "indexer", "outcome"] {
         assert!(seen.iter().any(|seen| seen == name), "no {name} label seen");
     }
+}
+
+#[tokio::test]
+async fn a_session_outlives_a_restart_and_ends_at_sign_out_or_a_new_password() {
+    use base64::Engine as _;
+    use reqwest::StatusCode;
+    let dir = tempfile::tempdir().unwrap();
+    let mut bowerbird = Bowerbird::start(dir.path()).await;
+    let reset = json!({"email": "test@example.com", "password": "first horse"});
+    bowerbird.call("user_set", reset).await;
+    let one = bowerbird.sign_in("first horse").await;
+    let two = bowerbird.sign_in("first horse").await;
+    assert_eq!(bowerbird.as_session(&one).await, StatusCode::OK);
+
+    bowerbird.restart().await;
+    assert_eq!(
+        bowerbird.as_session(&one).await,
+        StatusCode::OK,
+        "restarted"
+    );
+    bowerbird.sign_out(&one).await;
+    assert_eq!(bowerbird.as_session(&one).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        bowerbird.as_session(&two).await,
+        StatusCode::OK,
+        "the other"
+    );
+
+    // The host's reset, in a process of its own while the server runs.
+    let reset = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        .args(["user-set", "--email", "test@example.com", "--settings"])
+        .arg(dir.path().join("settings.yaml"))
+        .env("BOWERBIRD_PASSWORD", "second horse")
+        .output()
+        .unwrap();
+    assert!(reset.status.success(), "{reset:?}");
+    assert_eq!(bowerbird.as_session(&two).await, StatusCode::UNAUTHORIZED);
+    let three = bowerbird.sign_in("second horse").await;
+    assert_eq!(bowerbird.as_session(&three).await, StatusCode::OK);
+
+    let key = std::fs::read(dir.path().join(KEY_FILE)).unwrap();
+    let base64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&key);
+    let hex: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+    bowerbird.assert_nowhere(&[&base64, &hex, &three]).await;
 }
 
 #[tokio::test]

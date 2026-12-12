@@ -48,7 +48,7 @@
 **Because:** the project wants OIDC users added automatically. The cost: with a public provider such as Google and no allowed domains, anyone with an account gets in; the provider's own access policy, or `allowed_domains`, is the gate.
 **Revisit if:** a public provider is used without `allowed_domains`.
 
-### Tokens and Sessions stored as SHA-256
+### Tokens stored as SHA-256
 **Chose:** 256 random bits per value, stored as SHA-256. Argon2id only for passwords.
 **Over:** Argon2 for Tokens too.
 **Because:** a slow hash defends guessable secrets; a random 256-bit value is not guessable, and verifying runs on every request.
@@ -80,20 +80,55 @@
 ### Sign-in is plain routes; the UI draws the pages
 **Chose:** `/auth/session`, `/auth/setup`, `/auth/sign-in`, `/auth/sign-out` and the OIDC redirects, outside the auth layer; the UI's files are served to anyone, and the app shows setup, sign-in or the display-name prompt from `/auth/session`.
 **Over:** operations for them, or server-rendered pages.
-**Because:** they must work without a Caller and set cookies, which no operation can. The files hold no data.
+**Because:** they must work without a Caller, and OIDC needs browser redirects, which no operation can answer. The files hold no data.
 
-### Cookies are SameSite=Lax, with no CSRF token
-**Chose:** HttpOnly, `SameSite=Lax` cookies; `Secure` when `auth.public_url` is https.
-**Over:** `Strict`, or CSRF tokens.
-**Because:** Lax stops cross-site POSTs, which covers every operation call. `/auth/setup` and `/auth/sign-in` need no cookie, so they refuse any body that is not `application/json`: that forces a CORS preflight, so no other site can set up a fresh instance or sign a visitor in as someone else. `Strict` would drop the OIDC cookie when the provider redirects back.
-**Revisit if:** something changes state on a GET, or Bowerbird shares a site with untrusted subdomains.
+### Sessions are JWTs in local storage
+**Chose:** sign-in answers a JWT; the UI keeps it under one local-storage key and sends it as `Authorization: Bearer`, as agents send Tokens. Every request checks its signature, its expiry and the revocation list. A bearer value with the `bbt_` prefix is a Token, anything else a Session. No cookie is set anywhere.
+**Over:** a random value in an HttpOnly cookie, stored hashed.
+**Because:** the project's call (#417). Its costs: a script running in the page can read the Session; nothing but the revocation list ends one before it expires.
+**Revisit if:** the UI ever renders content it did not write, such as HTML from a metadata source.
+
+### HS256 by hand on `hmac` and `sha2`
+**Chose:** one 256-bit key, HMAC-SHA256 over the compact form, about 40 lines. The verifier accepts exactly the header `{"alg":"HS256","typ":"JWT"}`, compared byte for byte before the payload is read, and checks the signature in constant time. Claims are `sub`, `jti` (a Session id), `iat`, `exp`, and nothing else.
+**Over:** a JWT crate.
+**Because:** only Bowerbird mints and verifies, so a shared key is enough, and both crates are already vetted. A crate brings algorithm choice, which is the classic JWT hole, and more for `cargo deny` to vet.
+**Revisit if:** something other than Bowerbird must verify a Session.
+
+### The signing key is a file beside the database
+**Chose:** `<database>-session.key`, 32 random bytes, made at the first `serve` start by a create-new open with mode 600 and read at every start. A wrong size or an unreadable file stops the start. No setting names it; only `serve` loads it.
+**Over:** a key in settings, or one made at every start.
+**Because:** a restart must keep everyone signed in, and the file goes wherever the database goes. Deleting it signs everyone out.
+**Revisit if:** two instances must accept each other's Sessions.
+
+### Revocation is a query on every request
+**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password reset, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows. Expiry runs on real time, not the Playground clock.
+**Over:** a copy in memory; a not-before time.
+**Because:** the CLI's `user-set` runs in another process, and the store is the one place both see at once. Ids sort by creation to the millisecond, so a sign-in right after a reset survives it, where `iat` is whole seconds. A fast Playground clock would sign people out within hours.
+**Revisit if:** the query shows in request latency.
+
+### OIDC finishes in the page that started it
+**Chose:** `/auth/oidc` answers the provider's URL and an opaque pending value, which the page keeps in session storage. The provider redirects to `/sign-in`, which posts the code, `state` and pending value to `/auth/oidc/callback`; that answers the Session's JWT.
+**Over:** the JWT in the URL fragment of the redirect back; the pending value in a cookie.
+**Because:** only the tab that started a sign-in holds its pending value, so nobody can sign a visitor in as themselves, and the JWT never appears in a URL or the browser's history.
+**Revisit if:** a provider cannot redirect to a page that runs script.
+
+### Setup refuses a body that is not JSON
+**Chose:** `/auth/setup` and the other sign-in routes refuse any body that is not `application/json`.
+**Over:** taking any body.
+**Because:** setup is the one anonymous write. A JSON body forces a CORS preflight, so a page a LAN user visits cannot claim a fresh instance. Sign-in shares the parser; with no cookie, it has nothing else to guard.
+
+### The Live stream is a streamed fetch
+**Chose:** the UI reads `/api/v1/live` with `fetch` and parses the server-sent events itself; the SharedWorker gets the Session from the tab that joins.
+**Over:** `EventSource`; the Session in the query string.
+**Because:** `EventSource` cannot send a header, and a query string lands in logs.
 
 ### A request without a Caller fails closed
 **Chose:** REST and MCP answer `unauthenticated` when no auth layer set a Caller.
 **Over:** defaulting to any Caller.
 **Because:** a missing Caller is a wiring bug, and guessing one opens everything.
 
-### MCP accepts loopback, `public_url`'s host and a list
-**Chose:** rmcp's `Host` check stays on, allowing loopback, the host of `auth.public_url` and `serve.mcp_allowed_hosts`.
-**Over:** turning the check off, as REST has none.
-**Because:** it stops DNS rebinding from riding a browser's Session cookie into MCP, at the cost of listing the extra names MCP is reached by.
+### MCP takes any Host
+**Chose:** rmcp's `Host` check off; `serve.mcp_allowed_hosts` is gone.
+**Over:** loopback, `public_url`'s host and a list.
+**Because:** the check stopped DNS rebinding from riding a browser's Session cookie into MCP. A rebound page has no bearer value to send.
+**Revisit if:** a browser ever sends a credential on its own again.

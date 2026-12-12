@@ -307,6 +307,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64",
  "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-config",
@@ -363,6 +364,7 @@ dependencies = [
  "bowerbird-settings",
  "bowerbird-store",
  "getrandom 0.4.4",
+ "hmac",
  "reqwest",
  "rusqlite",
  "schemars",

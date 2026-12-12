@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import logo from "../../assets/brand/logo.svg";
-import { SIGNED_OUT } from "./api";
+import { SESSION_KEY, SIGNED_OUT } from "./api";
 import { session, signOut, type SessionState } from "./auth";
 import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
 import { startLive, useLiveDown } from "./live";
@@ -24,8 +24,16 @@ export function App() {
   const recheck = () => setVersion((n) => n + 1);
   const loaded = useLoad(`session:${version}`, session, false);
   useEffect(() => {
+    // Another tab signed in or out.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SESSION_KEY || event.key === null) recheck();
+    };
     window.addEventListener(SIGNED_OUT, recheck);
-    return () => window.removeEventListener(SIGNED_OUT, recheck);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(SIGNED_OUT, recheck);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   const signedIn = () => {
     if (location.pathname === "/sign-in") navigate("/");

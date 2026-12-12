@@ -50,7 +50,7 @@ The published image (`ghcr.io/delicatematter/bowerbird:main`) runs as uid 65534:
 
 | Surface | Address |
 |---|---|
-| MCP | `POST <url>/mcp`, streamable HTTP. A Host other than loopback or `auth.public_url`'s must be in `serve.mcp_allowed_hosts`. |
+| MCP | `POST <url>/mcp`, streamable HTTP. |
 | REST | `POST <url>/api/v1/operations/<name>` with the input as a JSON body. |
 | CLI | `BOWERBIRD_TOKEN=bbt_… bowerbird <name-with-dashes> --server <url> …`; on the host without `--server` it runs as the Local caller and needs no Token. |
 

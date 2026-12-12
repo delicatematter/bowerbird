@@ -7,9 +7,9 @@
 // a Title leaving it live, and the search bar (#346): what Bowerbird knows at once, the
 // metadata source's answer held back until those rows show, then merged with each title once;
 // the add dialog (#368) preselecting the Profile last used, adding, and a second dialog
-// preselecting the one just used; Kestrel Point's Choosing table, best first; and Settings
+// preselecting the one just used; Kestrel Point's Choosing table, best first; Settings
 // fields (#389): a value of each shape changed, saved, read back, one reset to its default,
-// and an Indexer's key applied.
+// and an Indexer's key applied; and signing out and in (#417).
 // `--shots <dir>` saves screenshots. Needs the playground's Library folder (`--library`) to
 // put files on disk. Usage: playground/README.md.
 import { spawn } from "node:child_process";
@@ -121,7 +121,7 @@ async function launch() {
   throw new Error("Chrome did not open its DevTools port");
 }
 
-/** A tab in its own browser context: its own cookies, its own Live stream. */
+/** A tab in its own browser context: its own local storage and Session, its own Live stream. */
 class Tab {
   static async open(cdp, name) {
     const { browserContextId } = await cdp.send("Target.createBrowserContext");
@@ -136,7 +136,7 @@ class Tab {
     const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
       method: "POST", headers: {"content-type": "application/json"},
       body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-    })).then((r) => r.status)`);
+    })).then(async (r) => { if (r.ok) localStorage.setItem("bowerbird.session", (await r.json()).session); return r.status; })`);
     if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
     await tab.load("/");
     return tab;
@@ -172,7 +172,8 @@ class Tab {
   }
   call(name, args = {}) {
     return this.evaluate(`fetch("/api/v1/operations/${name}", {
-      method: "POST", headers: {"content-type": "application/json"}, body: ${JSON.stringify(JSON.stringify(args))},
+      method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + localStorage.getItem("bowerbird.session")},
+      body: ${JSON.stringify(JSON.stringify(args))},
     }).then(async (r) => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
   }
   async shot(name) {
@@ -326,7 +327,7 @@ async function main() {
       writeFileSync(join(opts.library, film, `${film}.mkv`), "video");
     }
     await one.call("library_scan", {});
-    const tagged = (tag) => `fetch("/api/v1/operations/title_list", {method: "POST", headers: {"content-type": "application/json"},
+    const tagged = (tag) => `fetch("/api/v1/operations/title_list", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + localStorage.getItem("bowerbird.session")},
       body: JSON.stringify({tags: [${JSON.stringify(tag)}]})}).then((r) => r.json()).then((l) => l.total)`;
     await one.until("The Godfather tagged drama and Inside standup", `Promise.all([${tagged("drama")}, ${tagged("standup")}]).then(([a, b]) => a > 0 && b > 0)`);
     await one.load("/");
@@ -366,7 +367,7 @@ async function main() {
     // Dune (2021) wanted, then typed from a page that is not the Library. The metadata
     // source's answer is held until the local rows show.
     await one.call("want_add", { kind: "film", name: "Dune", year: 2021, profile_id: "1080p" });
-    await one.until("Dune matched", `fetch("/api/v1/operations/want_list", {method: "POST", headers: {"content-type": "application/json"}, body: "{}"})
+    await one.until("Dune matched", `fetch("/api/v1/operations/want_list", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + localStorage.getItem("bowerbird.session")}, body: "{}"})
       .then((r) => r.json()).then((l) => l.items.some((w) => w.title.name === "Dune" && w.title.ids.tmdb_id))`);
     await one.evaluate(`document.querySelector('a[href="/activity"]').click()`);
     await one.until("Activity", "location.pathname === '/activity'");
@@ -546,6 +547,30 @@ async function main() {
     const resetItem = (await one.call("config_get", { kind: "indexer", id: "stubs" })).item;
     check(!("max_pages" in resetItem), `an Indexer's reset key leaves its file: max_pages ${resetItem.max_pages}`);
     await one.call("settings_save", { config: [{ kind: "indexer", id: "stubs", item: indexerBefore }] });
+    // #417: the Session outlives a reload, sign-out ends it, and any 401 returns to sign-in.
+    const signedIn = await one.evaluate(`localStorage.getItem("bowerbird.session")`);
+    await one.load("/settings/account");
+    check(true, "a reload stays signed in");
+    await one.evaluate(`[...document.querySelectorAll('.account button')].find((b) => b.textContent === 'Sign out').click()`);
+    await one.until("the sign-in page", "!!document.querySelector('.sign-in-form') && !localStorage.getItem('bowerbird.session')");
+    await one.send("Page.reload");
+    await one.until("the sign-in page after a reload", "document.readyState === 'complete' && !!document.querySelector('.sign-in-form')");
+    check(true, "signed out, a reload stays signed out");
+    const refused = await one.evaluate(`fetch("/api/v1/operations/system_info", {
+      method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + ${JSON.stringify(signedIn)}}, body: "{}",
+    }).then((r) => r.status)`);
+    check(refused === 401, "the signed-out Session is refused");
+    await one.evaluate("document.querySelector('.sign-in-form input[type=email]').focus()");
+    await one.send("Input.insertText", { text: opts.email });
+    await one.evaluate("document.querySelector('.sign-in-form input[type=password]').focus()");
+    await one.send("Input.insertText", { text: opts.password });
+    await one.evaluate("document.querySelector('.sign-in-form button[type=submit]').click()");
+    await one.until("the header after signing in", "!!document.querySelector('.site-header nav')");
+    check(true, "the sign-in form signs in");
+    await two.evaluate(`localStorage.setItem("bowerbird.session", "x.y.z")`);
+    await two.evaluate(`document.querySelector('a[href="/wants"]').click()`);
+    await two.until("the sign-in page after a 401", "!!document.querySelector('.sign-in-form')");
+    check(true, "a 401 returns to sign-in");
 
     // Keys, on a phone-wide window.
     await one.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 800, deviceScaleFactor: 1, mobile: true });

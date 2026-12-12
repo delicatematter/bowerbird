@@ -299,6 +299,8 @@ entity_id! {
     UserId = "user",
     /// A Token's id, `token_` and 17 letters or digits.
     TokenId = "token",
+    /// A Session's id, `session_` and 17 letters or digits: the `jti` of its JWT.
+    SessionId = "session",
     /// A Warning's id, `warning_` and 17 letters or digits.
     WarningId = "warning",
     /// A Schedule's id, `schedule_` and 17 letters or digits.
@@ -318,6 +320,7 @@ generated_id! {
     EventId,
     UserId,
     TokenId,
+    SessionId,
     WarningId,
     ScheduleId,
     ScheduleRunId,

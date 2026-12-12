@@ -8,7 +8,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `token`, `warning`, `schedule`, `schedule_run`. Things defined in config are named by their file instead. |
+| Id | `WantId`, `bowerbird_core::id` | `id`, `<entity>_id` | What names a stored thing: `<entity>_<17 letters and digits>`, e.g. `want_h9F30sfGp2yTnMpq0`, sorting by creation. Prefixes: `want`, `title`, `part`, `media_file`, `job`, `step_result`, `refusal`, `event`, `user`, `token`, `session`, `warning`, `schedule`, `schedule_run`. Things defined in config are named by their file instead. |
 | Want | `Want`, `WantId` | `want`, `want_id` | A request for what a Title is missing, with a Scope; it reads its Profile from the Title, and the Placement script picks where its files go. `want_get` returns it with its Parts. `want_set` changes the Title's Profile through it, in effect at once (a collecting Job is judged again, missing Parts are searched); for a fulfilled Want it sets the Title's (`title_changed`). `want_changed` carries `change`, which says what changed and what it did in a few words (`profile p → q · choosing at …`, `live`, `shadowed`, `needs a pick`, `asked again`). |
 | Follow | `Title::follow` | `follow` | A show whose newly announced episodes get a Want on their own, with the Title's Profile. Set by `want_add` from the Scope's `future`, or `title_set` (Event `title_changed`); a cancel turns it off. |
 | Held | `TitleSummary::held`, `want::IN_LIBRARY` | `held` | A Title with at least one live media file (not replaced, not gone): what the Library is (#340). A Title wanted with nothing on disk is a Want only; a show with some episodes held is in the Library and its missing ones are on Wants. A Title whose last file goes is no longer Held: a `file_gone` Warning asks whether to want it again. `title_list`, the Library page and `bowerbird_library_titles` count Held Titles. |
@@ -378,10 +378,11 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 | Sign-in method | | `auth.password`, `auth.oidc` | How people sign in: email and password, OIDC, or both. An OIDC sign-in adds its User from the verified email. |
 | Setup | `SETUP_PATH`, `ANONYMOUS_PATHS` | `/auth/setup`, `/setup` | Creating the first User, by email and password or a first OIDC sign-in, whenever no User exists. The one write without a Session or Token; until it is done every UI address is the setup page (`/setup`) and nothing else works over HTTP. |
 | Seed | `SeedSettings` | `auth.seed` | A User, password and Token that settings make sure of at every start, for the playground and tests. A seeded Token without a User belongs to nobody and leaves Setup to do. |
-| Session | | `session` | One sign-in to the UI, carried by the `bowerbird_session` cookie. |
+| Session | `SessionId`, `SessionClaims` | `session`, `revoked_session`, `sessions_ended_through` | One sign-in to the UI: a JWT under the Signing key, kept in the browser's local storage and sent as `Authorization: Bearer`. Its id is the `jti`. Sign-out revokes one; a password reset ends all of a User's so far. |
+| Signing key | `SigningKey` | `<database>-session.key` | The 256-bit HMAC key every Session is signed with, a file beside the database made at the first `serve` start. |
 | Token | `Token`, `TokenId` | `token`, `token_id`, `token_add`, `token_list`, `token_remove` | A bearer credential for REST, MCP and the CLI's `--server` that signs in as its User; agents use these. Its value is shown once and stored hashed. |
-| Token value | `TokenValue`, `ValueHash` | `value`, `value_hash` | The random secret behind a Session or a Token. A Token's starts with `bbt_`. |
-| Credential | `Credential` | | A Token value as presented on a request, before it is verified. |
+| Token value | `TokenValue`, `ValueHash` | `value`, `value_hash` | The random secret behind a Token, starting with `bbt_`. `TokenValue` also carries a presented Session's JWT, so neither is logged. |
+| Credential | `Credential` | | A bearer value as presented on a request, before it is verified: a Token by its prefix, else a Session. |
 
 ## Cross-cutting
 

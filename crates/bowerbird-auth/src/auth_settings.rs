@@ -8,7 +8,7 @@ pub struct AuthSettings {
     /// How long a sign-in to the UI lasts, in days.
     pub session_days: u32,
     /// The URL people reach Bowerbird at, e.g. https://bowerbird.example.com. OIDC needs it
-    /// for its redirect; an https URL also marks cookies Secure.
+    /// for its redirect.
     pub public_url: Option<String>,
     /// Sign in with an email and password. Without OIDC this must stay on.
     pub password: bool,

@@ -179,7 +179,7 @@ async function main() {
     const status = await tab.evaluate(`fetch("/auth/session").then((r) => r.json()).then((state) => fetch(state.setup ? "/auth/setup" : "/auth/sign-in", {
       method: "POST", headers: {"content-type": "application/json"},
       body: JSON.stringify({ email: ${JSON.stringify(opts.email)}, password: ${JSON.stringify(opts.password)} }),
-    })).then((r) => r.status)`);
+    })).then(async (r) => { if (r.ok) localStorage.setItem("bowerbird.session", (await r.json()).session); return r.status; })`);
     if (status >= 400) throw new Error(`setup or sign-in answered ${status}`);
     tab.requests.clear();
     const loadStart = Date.now();

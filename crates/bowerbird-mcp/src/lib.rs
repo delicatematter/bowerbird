@@ -26,19 +26,15 @@ impl McpServer {
     }
 
     /// Mount under `/mcp` behind the layer that puts a [`Caller`] in request extensions.
-    /// Accepts loopback `Host` headers and `allowed_hosts` (`host` or `host:port`); the
-    /// check stops DNS rebinding from reaching a server that trusts loopback.
-    pub fn http_service(
-        self,
-        allowed_hosts: &[String],
-    ) -> StreamableHttpService<Self, LocalSessionManager> {
-        let mut config = StreamableHttpServerConfig::default();
-        config.allowed_hosts.extend_from_slice(allowed_hosts);
+    /// Any `Host`: a rebound page has no bearer credential to send, so the check would
+    /// guard nothing.
+    pub fn http_service(self) -> StreamableHttpService<Self, LocalSessionManager> {
         StreamableHttpService::new(
             move || Ok(self.clone()),
             Arc::new(LocalSessionManager::default()),
             // 2026-07-28 has no sessions; stateless serves legacy clients one-shot too.
-            config
+            StreamableHttpServerConfig::default()
+                .disable_allowed_hosts()
                 .with_legacy_session_mode(false)
                 .with_json_response(true),
         )

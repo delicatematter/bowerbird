@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 /// Marks a Token's value, so a leaked one is recognisable in logs and secret scanners.
 pub const TOKEN_PREFIX: &str = "bbt_";
 
-/// The random secret behind a Session or a Token. Never logged.
+/// A Token's value or a Session's JWT. Never logged.
 #[derive(Clone, PartialEq, Eq)]
 pub struct TokenValue(String);
 
@@ -16,10 +16,6 @@ pub struct TokenValue(String);
 pub struct ValueHash(String);
 
 impl TokenValue {
-    pub fn session() -> Result<Self, getrandom::Error> {
-        Ok(Self(random(32)?))
-    }
-
     pub fn token() -> Result<Self, getrandom::Error> {
         Ok(Self(format!("{TOKEN_PREFIX}{}", random(32)?)))
     }
@@ -83,10 +79,6 @@ mod tests {
         let b = TokenValue::token().unwrap();
         assert_ne!(a, b, "two values collided");
         assert!(a.is_token(), "Token values carry the prefix");
-        assert!(
-            !TokenValue::session().unwrap().is_token(),
-            "Session values lack it"
-        );
         assert_eq!(a.hash(), TokenValue::new(a.expose()).hash());
         assert_ne!(a.hash(), b.hash());
         assert_eq!(format!("{a:?}"), "TokenValue(..)");
