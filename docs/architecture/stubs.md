@@ -2,9 +2,15 @@
 
 ### HTTP Stubs beside the in-process Fakes
 **Chose:** Stubs that speak each service's HTTP API, used by the Playground and by `stubs_flow.rs`, the one end-to-end test: the built binary against the Stubs over REST.
-**Over:** only the Fakes in `bowerbird_core::fake`, or recorded fixtures replayed per test.
-**Because:** a Fake replaces the client, so settings, URLs, auth, paging and the client code go untested, and nobody can click through the UI with one. Fixtures answer only the requests they recorded, and an end-to-end test wired from them breaks on every struct change. The Fakes stay for the engine's own flow test and unit tests, which need control and no sockets; recorded real responses stay as fixtures in the client crates, where they check real response shapes.
+**Over:** only the Fakes in `bowerbird_core::fake`, or fixtures of our own structs replayed per test.
+**Because:** a Fake replaces the client, so settings, URLs, auth, paging and the client code go untested, and nobody can click through the UI with one. Fixtures of our structs break on every struct change. The Fakes stay for the engine's own flow test and unit tests, which need control and no sockets.
 **Revisit if:** a Stub grows logic of its own worth testing; that is the sign it is turning into a second implementation.
+
+### The TMDB Stub can replay TMDB's recorded answers
+**Chose:** `bowerbird_stubs::tmdb_fixtures` serves the raw TMDB JSON `bowerbird-tmdb` records, by a name built from the request; `Stubs::start_with_tmdb_fixtures` puts it in place of the catalogue's TMDB, and `stubs_flow.rs` runs a show end to end on it.
+**Over:** the catalogue alone; real TMDB answers only inside the client crate's tests.
+**Because:** these are TMDB's own wire answers, not our structs, so a struct change does not break them, and an end-to-end run on them catches shapes the catalogue never has (38 seasons, specials, empty announced seasons). They answer only the calls recorded, so the catalogue stays the default.
+**Revisit if:** another service's Stub wants recorded answers too; the naming then belongs in shared code.
 
 ### A second binary, outside hard rule 1
 **Chose:** crate `bowerbird-stubs` with a library (tests start it in-process on ephemeral ports) and a thin binary, shipped as image `bowerbird-stubs`.

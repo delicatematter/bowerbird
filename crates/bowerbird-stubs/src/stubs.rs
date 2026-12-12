@@ -74,7 +74,7 @@ impl Stubs {
     /// Binds every stub over the hand-written catalogue and serves them on the current
     /// runtime until it stops.
     pub async fn start(settings: StubSettings) -> Result<Self, BindError> {
-        Self::serve_catalogue(settings, Catalogue::new(today())).await
+        Self::serve_catalogue(settings, Catalogue::new(today()), None).await
     }
 
     /// As [`Stubs::start`], over a generated catalogue instead.
@@ -82,25 +82,29 @@ impl Stubs {
         settings: StubSettings,
         generated: &GeneratedCatalogue,
     ) -> Result<Self, BindError> {
-        Self::serve_catalogue(settings, generated.build(today())).await
+        Self::serve_catalogue(settings, generated.build(today()), None).await
+    }
+
+    /// As [`Stubs::start`], but TMDB answers from the recorded Fixtures
+    /// (`bowerbird_stubs::tmdb_fixtures`).
+    pub async fn start_with_tmdb_fixtures(settings: StubSettings) -> Result<Self, BindError> {
+        let tmdb = crate::tmdb_fixtures::router(crate::tmdb_fixtures::recorded());
+        Self::serve_catalogue(settings, Catalogue::new(today()), Some(tmdb)).await
     }
 
     async fn serve_catalogue(
         settings: StubSettings,
         catalogue: Catalogue,
+        tmdb: Option<Router>,
     ) -> Result<Self, BindError> {
         let catalogue = Arc::new(catalogue);
+        let tmdb = tmdb.unwrap_or_else(|| crate::tmdb::router(Arc::clone(&catalogue)));
         let qbittorrent = QbittorrentStub::new(settings.qbittorrent);
         let host = settings.host;
         let feed_clock = FeedClock::default();
         let feed_len = crate::torznab::feed_entries(&catalogue).len();
         Ok(Self {
-            tmdb: serve(
-                "tmdb",
-                (host, settings.tmdb_port).into(),
-                crate::tmdb::router(Arc::clone(&catalogue)),
-            )
-            .await?,
+            tmdb: serve("tmdb", (host, settings.tmdb_port).into(), tmdb).await?,
             torznab: serve(
                 "torznab",
                 (host, settings.torznab_port).into(),

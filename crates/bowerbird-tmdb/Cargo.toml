@@ -23,6 +23,7 @@ bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-store.workspace = true
 bowerbird-script.workspace = true
+bowerbird-stubs.workspace = true
 bowerbird-rules = { workspace = true, features = ["fake"] }
 axum.workspace = true
 tempfile.workspace = true

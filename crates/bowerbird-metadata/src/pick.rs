@@ -15,14 +15,23 @@ pub enum Pick {
     Nothing(String),
 }
 
-/// A wrong film is worse than asking, so only an unambiguous result is taken: name equal
-/// as `comparable` sees it, year equal when the Want has one. The source's order never
-/// breaks a tie.
+/// A wrong film is worse than asking, so only an unambiguous result is taken: name or
+/// original name equal as `comparable` sees it, year equal when the Want has one. The
+/// source's order never breaks a tie.
+///
+/// The original name counts because TMDB searches it too: asked for "La casa de papel",
+/// it answers Money Heist and another show named so, and the name alone would take the
+/// other one.
 pub fn pick(title: &Title, found: &[TitleMetadata]) -> Pick {
     let name = comparable(&title.name);
     let agree: Vec<&TitleMetadata> = found
         .iter()
-        .filter(|t| comparable(&t.name) == name)
+        .filter(|t| {
+            comparable(&t.name) == name
+                || t.original_name
+                    .as_deref()
+                    .is_some_and(|o| comparable(o) == name)
+        })
         .filter(|t| title.year.is_none_or(|year| t.year == Some(year)))
         .collect();
     let fits = if title.year.is_some() {
@@ -214,6 +223,24 @@ mod tests {
                 "{name} {year:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_original_name_agrees_like_a_name() {
+        let mut heist = found("Money Heist", 2017, 71_446);
+        heist.original_name = Some("La casa de papel".into());
+        let same_name = found("La casa de papel", 2017, 345_514);
+        assert_eq!(
+            pick(&title("la casa de papel", None), &[heist.clone()]),
+            one(71_446)
+        );
+        assert!(
+            matches!(
+                pick(&title("La casa de papel", None), &[heist, same_name]),
+                Pick::Several { count: 2, .. }
+            ),
+            "one by its name, one by its original name"
+        );
     }
 
     #[test]

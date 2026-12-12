@@ -372,7 +372,7 @@ Taking over what Radarr and Sonarr monitor, so Bowerbird can replace them. Crate
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats` output; its `kind` is `memory` or `file`, not a media Kind. |
 | HTTP client | `HttpClient` | `http` | The one outbound client: compiled-in TLS roots, timeouts, a per-host interval (not for a Takeover source, on the person's own network), a Rate limit per Indexer, for TMDB and per Takeover source, an optional cached GET. Not a Download client. |
 | Rate limit | `RateLimit`, `RateLimitKey` | `rate_limit`, `http.indexer_rate_limit`, `tmdb.rate_limit`, `takeover.rate_limit` | How often Bowerbird may call one Indexer, TMDB, or a Takeover source: `per_minute` on average, `burst` at once. Kept by the HTTP client, in memory; a 429 or Retry-After pauses that service. Not the per-host interval. |
-| Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. |
+| Fixture | `Fixture` | `fixture` | A recorded external response, replayed in tests and `indexer_test`. TMDB's are recorded from the real service by `bowerbird-tmdb`'s `record` test and served back by the TMDB Stub under the same names. |
 | Shadow mode | `EngineSettings::shadow` | `engine.shadow`, `shadow` | Decide and log, never grab. Fixed per Job when it starts. |
 | Shadow run | | | Running Bowerbird in shadow mode on a real library beside Sonarr and Radarr, to judge its choices before it fetches anything. The procedure: docs/shadow-run.md. |
 | Cutover | | | Handing fetching over from Sonarr and Radarr to Bowerbird: one item at a time by a Live Want, then all at once by turning shadow mode off. The procedure: docs/shadow-run.md. |

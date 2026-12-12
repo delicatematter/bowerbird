@@ -16,6 +16,7 @@ mod qbittorrent;
 pub mod rar;
 mod stubs;
 mod tmdb;
+pub mod tmdb_fixtures;
 mod torznab;
 pub mod wait;
 

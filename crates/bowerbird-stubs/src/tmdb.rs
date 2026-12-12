@@ -31,7 +31,10 @@ pub fn router(catalogue: Arc<Catalogue>) -> Router {
 
 /// Any key in either form passes; none is refused as TMDB refuses it, so a missing
 /// `tmdb.api_key` shows up against the stub too.
-fn authorized(headers: &HeaderMap, params: &HashMap<String, String>) -> Result<(), Response> {
+pub(crate) fn authorized(
+    headers: &HeaderMap,
+    params: &HashMap<String, String>,
+) -> Result<(), Response> {
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -84,7 +87,7 @@ async fn poster(
     }
 }
 
-fn missing() -> Response {
+pub(crate) fn missing() -> Response {
     tmdb_error(
         StatusCode::NOT_FOUND,
         34,

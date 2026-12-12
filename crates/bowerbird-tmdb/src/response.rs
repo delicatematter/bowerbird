@@ -573,9 +573,10 @@ mod tests {
     }
 
     fn severance() -> TitleMetadata {
-        let show: Show = fixture("tv_95396.json");
-        let appended: serde_json::Map<String, serde_json::Value> = fixture("tv_95396_seasons.json");
-        let seasons = ["season/2", "season/1"]
+        let show: Show = fixture("recorded/tv_95396.json");
+        let appended: serde_json::Map<String, serde_json::Value> =
+            fixture("recorded/tv_95396_seasons_0-3.json");
+        let seasons = ["season/2", "season/3", "season/0", "season/1"]
             .map(|key| serde_json::from_value(appended[key].clone()).unwrap());
         show.into_metadata(Kind::Show, seasons.into())
     }
@@ -607,25 +608,33 @@ mod tests {
                 tvdb_id: Some(371980),
             }
         );
-        assert_eq!(show.parts.len(), 19);
+        // A special, 9 and 10 episodes, and a third season announced with none yet.
+        assert_eq!(show.parts.len(), 20);
         assert_eq!(
             show.status,
             Some(ShowStatus::Continuing),
             "Returning Series"
         );
-        let first = &show.parts[0];
-        assert_eq!((first.season, first.number), (Some(1), Some(1)), "sorted");
-        assert_eq!(first.name.as_deref(), Some("Good News About Hell"));
+        let special = &show.parts[0];
         assert_eq!(
-            first.release_dates,
+            (special.season, special.number),
+            (Some(0), Some(1)),
+            "sorted"
+        );
+        assert_eq!(special.release_dates.air.as_deref(), Some("2021-12-15"));
+        let pilot = &show.parts[1];
+        assert_eq!((pilot.season, pilot.number), (Some(1), Some(1)));
+        assert_eq!(pilot.name.as_deref(), Some("Good News About Hell"));
+        assert_eq!(
+            pilot.release_dates,
             ReleaseDates {
-                air: Some("2022-02-18".to_owned()),
+                air: Some("2022-02-17".to_owned()),
                 ..ReleaseDates::default()
             }
         );
-        let last = &show.parts[18];
+        let last = &show.parts[19];
         assert_eq!((last.season, last.number), (Some(2), Some(10)));
-        assert_eq!(last.release_dates.air.as_deref(), Some("2025-03-21"));
+        assert_eq!(last.release_dates.air.as_deref(), Some("2025-03-20"));
     }
 
     #[test]
@@ -652,7 +661,7 @@ mod tests {
 
     #[test]
     fn show_search_results_carry_no_parts() {
-        let search: SearchResponse<ShowResult> = fixture("search_tv_severance.json");
+        let search: SearchResponse<ShowResult> = fixture("recorded/search_tv_severance.json");
         let found: Vec<TitleMetadata> = search
             .results
             .into_iter()

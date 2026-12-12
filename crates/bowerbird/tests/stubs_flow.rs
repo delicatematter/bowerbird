@@ -2720,3 +2720,65 @@ async fn a_generated_library_scans_and_lists_within_its_bounds() {
     assert_eq!(plan["items"].as_array().unwrap().len(), 10);
     assert!(plan["total"].as_u64().unwrap() > 100, "{}", plan["total"]);
 }
+
+/// #116: a show added by name over TMDB's own answers, recorded from the real service,
+/// each episode out or not as its air date says on the day the test runs.
+#[tokio::test]
+async fn a_show_from_recorded_tmdb_answers_lists_what_is_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let stubs = Stubs::start_with_tmdb_fixtures(stub_settings(dir.path(), QUICK))
+        .await
+        .unwrap();
+    let bowerbird = Bowerbird::start_against(
+        dir.path(),
+        stubs,
+        Indexer::Searched,
+        AfterPlacing::Keep,
+        false,
+        true,
+    )
+    .await;
+    // Taken before the worker sets states; an episode dated today may go either way if
+    // the run crosses UTC midnight.
+    let today = bowerbird_stubs::today().to_string();
+    let add = json!({"kind": "show", "name": "The Simpsons", "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let got = bowerbird
+        .until("the worker to match The Simpsons", async || {
+            let got = bowerbird
+                .call("want_get", json!({"want_id": want["id"]}))
+                .await;
+            if got["want"]["matched"] == true {
+                Ok(got)
+            } else {
+                Err(format!("{:#}", got["want"]))
+            }
+        })
+        .await;
+    assert_eq!(got["want"]["title"]["ids"]["tvdb_id"], 71663);
+    let parts: Vec<&Value> = got["seasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|season| season["parts"].as_array().unwrap())
+        .collect();
+    let mut out = 0;
+    let mut ahead = 0;
+    for part in parts.iter().filter(|part| part["season"] != 0) {
+        // Out the day after it airs. Recorded 2026-12-12, with episodes dated into 2027.
+        let air = part["release_dates"]["air"].as_str();
+        if air == Some(today.as_str()) {
+            continue;
+        }
+        let aired = air.is_some_and(|air| air < today.as_str());
+        let expected = if aired { "missing" } else { "unreleased" };
+        assert_eq!(part["state"], expected, "{part:#}");
+        if aired {
+            out += 1;
+        } else {
+            ahead += 1;
+        }
+    }
+    assert!(out > 790, "38 seasons: {out} out");
+    assert!(out + ahead > 800, "{} episodes", out + ahead);
+}

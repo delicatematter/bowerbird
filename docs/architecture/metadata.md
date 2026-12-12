@@ -13,10 +13,18 @@
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
 ### A name that fits several Titles waits for a pick
-**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name (as `title::comparable` sees it) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
+**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name or original name (as `title::comparable` sees them) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
 **Over:** TMDB's popularity order breaking a tie between same-named films.
-**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again.
+**Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
+
+### Show and film tests run on answers recorded from TMDB
+**Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
+**Over:** hand-written show answers, which had the wrong air dates (a day late), no specials and no announced-but-empty season; recording on every CI run.
+**Because:** only real answers show the shapes the client must survive, and CI must not need a key or the network.
+**Revisit if:** the client starts reading a field the trim drops (`BULKY` in `tests/record.rs`), or the answers go stale enough to mislead.
+
+TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for the TMDB logo and a "not endorsed or certified by TMDB" notice in the application, forbid caching their content for more than six months, and treat handing cached datasets to others as commercial use. Not verified: whether test Fixtures count as caching under the six-month rule (if so, record again by 2027-06), and the UI does not show the attribution yet (#330).
 
 ### A Title a scan adopted is matched like a Want, by the worker
 **Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, with the match backoff Wants have. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.

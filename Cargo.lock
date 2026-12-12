@@ -763,6 +763,7 @@ dependencies = [
  "bowerbird-script",
  "bowerbird-settings",
  "bowerbird-store",
+ "bowerbird-stubs",
  "futures",
  "reqwest",
  "schemars",

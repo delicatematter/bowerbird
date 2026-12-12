@@ -18,14 +18,17 @@ use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> Value {
-    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!(
+        "{}/tests/fixtures/recorded/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// Severance's seasons, and once `later` is set, as TMDB would answer after episode 11
 /// was announced and episode 10 moved.
 fn seasons(later: bool) -> Value {
-    let mut seasons = fixture("tv_95396_seasons.json");
+    let mut seasons = fixture("tv_95396_seasons_0-3.json");
     if later {
         let episodes = seasons["season/2"]["episodes"].as_array_mut().unwrap();
         episodes[9]["air_date"] = json!("2025-03-28");
@@ -140,9 +143,9 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         json!({"tmdb_id": 95396, "imdb_id": "tt99112807", "tvdb_id": 371980})
     );
     let parts = &matched["parts"];
-    assert_eq!(parts.as_array().unwrap().len(), 19, "{parts}");
+    assert_eq!(parts.as_array().unwrap().len(), 20, "{parts}");
     let pilot = part(parts, 1, 1);
-    assert_eq!(pilot["release_dates"]["air"], "2022-02-18");
+    assert_eq!(pilot["release_dates"]["air"], "2022-02-17");
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
     // The same show again: one Want per Title, so it changes.
@@ -173,7 +176,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(first["redated"], json!([finale_id]));
 
     let parts = want_parts(&registry, &want).await;
-    assert_eq!(parts.as_array().unwrap().len(), 20);
+    assert_eq!(parts.as_array().unwrap().len(), 21);
     let announced = part(&parts, 2, 11);
     assert_eq!(announced["state"], "unreleased", "future on, airs in 2099");
     let finale = part(&parts, 2, 10);
