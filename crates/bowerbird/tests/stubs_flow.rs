@@ -12,7 +12,9 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use bowerbird_engine::AfterPlacing;
-use bowerbird_stubs::{JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs};
+use bowerbird_stubs::{
+    GeneratedCatalogue, JELLYFIN_CALLS_PATH, QbittorrentStubSettings, StubSettings, Stubs,
+};
 use serde_json::{Value, json};
 
 /// The engine polls each second, so a Want needs a few polls from add to placed.
@@ -101,23 +103,33 @@ impl Bowerbird {
         comb_always: bool,
         shadow: bool,
     ) -> Self {
-        let stubs = Stubs::start(StubSettings {
-            host: [127, 0, 0, 1].into(),
-            tmdb_port: 0,
-            torznab_port: 0,
-            qbittorrent_port: 0,
-            jellyfin_port: 0,
-            radarr_port: 0,
-            sonarr_port: 0,
-            qbittorrent: QbittorrentStubSettings {
-                downloads: dir.join("downloads"),
-                min_duration: takes.start,
-                max_duration: takes.end,
-            },
-            feed_every: FEED_EVERY,
-        })
+        let stubs = Stubs::start(stub_settings(dir, takes)).await.unwrap();
+        Self::start_against(dir, stubs, indexer, after_placing, comb_always, shadow).await
+    }
+
+    /// Over a generated catalogue, in shadow mode, searched not followed.
+    async fn start_generated(dir: &Path, generated: &GeneratedCatalogue) -> Self {
+        let settings = stub_settings(dir, QUICK);
+        let stubs = Stubs::start_generated(settings, generated).await.unwrap();
+        Self::start_against(
+            dir,
+            stubs,
+            Indexer::Searched,
+            AfterPlacing::Keep,
+            false,
+            true,
+        )
         .await
-        .unwrap();
+    }
+
+    async fn start_against(
+        dir: &Path,
+        stubs: Stubs,
+        indexer: Indexer,
+        after_placing: AfterPlacing,
+        comb_always: bool,
+        shadow: bool,
+    ) -> Self {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -364,6 +376,24 @@ placement_script: |
             .unwrap();
         let body: Value = response.json().await.unwrap();
         body["result"]["tools"].as_array().unwrap().clone()
+    }
+}
+
+fn stub_settings(dir: &Path, takes: Range<Duration>) -> StubSettings {
+    StubSettings {
+        host: [127, 0, 0, 1].into(),
+        tmdb_port: 0,
+        torznab_port: 0,
+        qbittorrent_port: 0,
+        jellyfin_port: 0,
+        radarr_port: 0,
+        sonarr_port: 0,
+        qbittorrent: QbittorrentStubSettings {
+            downloads: dir.join("downloads"),
+            min_duration: takes.start,
+            max_duration: takes.end,
+        },
+        feed_every: FEED_EVERY,
     }
 }
 
@@ -2056,4 +2086,65 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
         "grabbed in shadow mode"
     );
     assert_eq!(roots_on_disk(&bowerbird.dir), before);
+}
+
+/// The rehearsal cut down to a guard (docs/rehearsal.md): 100 films and 20 shows scan,
+/// adopt and list a page. The full size scans in half a second and lists a page in a few
+/// milliseconds; at a fifth of the size the bounds are 20 and 300 times that, so a busy
+/// runner passes and only something gone badly slower (a query per file, a list read
+/// whole) fails.
+#[tokio::test]
+async fn a_generated_library_scans_and_lists_within_its_bounds() {
+    const SCAN_WITHIN: Duration = Duration::from_secs(10);
+    const PAGE_WITHIN: Duration = Duration::from_secs(1);
+    let dir = tempfile::tempdir().unwrap();
+    let generated = GeneratedCatalogue {
+        films: 100,
+        shows: 20,
+        ..GeneratedCatalogue::default()
+    };
+    let tree = bowerbird_stubs::write_library_tree(
+        &generated,
+        bowerbird_stubs::today(),
+        &dir.path().join("films"),
+        &dir.path().join("shows"),
+    )
+    .unwrap();
+    let bowerbird = Bowerbird::start_generated(dir.path(), &generated).await;
+
+    let started = Instant::now();
+    let scanned = bowerbird.call("library_scan", json!({})).await;
+    let took = started.elapsed();
+    assert!(took < SCAN_WITHIN, "scan took {took:?}");
+    // The startup scan may adopt first, leaving this one only known files.
+    let adopted: usize = ["films", "shows"]
+        .iter()
+        .map(|root| scanned["roots"][root]["adopted"].as_array().unwrap().len())
+        .sum();
+    let known: u64 = ["films", "shows"]
+        .iter()
+        .map(|root| scanned["roots"][root]["known"].as_u64().unwrap())
+        .sum();
+    assert!(
+        adopted as u64 + known >= tree.films + tree.shows,
+        "{tree:?}"
+    );
+
+    let started = Instant::now();
+    let page = bowerbird.call("title_list", json!({"offset": 50})).await;
+    let took = started.elapsed();
+    assert!(took < PAGE_WITHIN, "a page took {took:?}");
+    assert_eq!(page["total"], tree.films + tree.shows, "{tree:?}");
+    let shown = page["titles"].as_array().unwrap().len() as u64;
+    assert_eq!(shown, (tree.films + tree.shows - 50).min(100));
+
+    // A takeover's plan comes a page at a time; the counts cover every item.
+    let plan = bowerbird
+        .call(
+            "takeover",
+            json!({"plan": true, "default_profile": "any", "limit": 10}),
+        )
+        .await;
+    assert_eq!(plan["items"].as_array().unwrap().len(), 10);
+    assert!(plan["total"].as_u64().unwrap() > 100, "{}", plan["total"]);
 }

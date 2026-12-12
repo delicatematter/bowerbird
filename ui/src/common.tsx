@@ -52,10 +52,59 @@ export function remembered<T>(key: string): T | undefined {
   return cache.get(key) as T | undefined;
 }
 
+/** How soon a page re-reads after a change, and how often at most while changes keep coming. */
+export const REREAD_AFTER_MS = 150;
+export const REREAD_EVERY_MS = 1000;
+
+/**
+ * Re-reads for a stream of changes: `delay` after the first, then at most once every
+ * `REREAD_EVERY_MS` while they keep coming, and once after the last. A debounce alone
+ * re-reads after every change spaced wider than its wait: a library being matched sends
+ * one every few hundred milliseconds for minutes. `run` gets when the first change came.
+ */
+export function rereader(run: (since: number) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = 0;
+  return {
+    soon(delay = REREAD_AFTER_MS) {
+      if (timer !== undefined) return;
+      const since = Date.now();
+      timer = setTimeout(
+        () => {
+          timer = undefined;
+          last = Date.now();
+          run(since);
+        },
+        Math.max(delay, last + REREAD_EVERY_MS - Date.now()),
+      );
+    },
+    stop() {
+      clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+// Reads under way by key: the nav and a page both count what waits on disk, and each
+// re-reading at the same change would ask twice.
+const reading = new Map<string, { started: number; read: Promise<unknown> }>();
+
+/** Joins a read of `key` started at or after `since`; an older one may miss the change. */
+function shared<T>(key: string, load: () => Promise<T>, since: number): Promise<T> {
+  const known = reading.get(key);
+  if (known && known.started >= since) return known.read as Promise<T>;
+  const read = load().finally(() => {
+    if (reading.get(key)?.read === read) reading.delete(key);
+  });
+  reading.set(key, { started: Date.now(), read });
+  return read;
+}
+
 /**
  * Loads once per `key`, then again quietly on every `reload` and whenever `refreshOn` says a
  * change from the Live stream touches the value; `false` never re-reads, for answers from
  * outside such as the metadata source. A quiet re-read that fails keeps what is shown.
+ * Components using one key share its reads, so one key always means one load.
  */
 export function useLoad<T>(
   key: string,
@@ -74,15 +123,13 @@ export function useLoad<T>(
     let current = true;
     let inFlight = false;
     let again = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const run = (quiet: boolean) => {
+    const run = (quiet: boolean, since = Date.now()) => {
       if (inFlight) {
         again = true;
         return;
       }
       inFlight = true;
-      latest.current
-        .load()
+      shared(key, latest.current.load, since)
         .then(
           (value) => {
             if (!current) return;
@@ -101,20 +148,16 @@ export function useLoad<T>(
           }
         });
     };
-    // A burst of Events (a pack placed, a scan) becomes one re-read.
-    const soon = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => run(true), 150);
-    };
+    const reread = rereader((since) => run(true, since));
     run(cache.has(key));
     const off = onChange((change) => {
       const { refreshOn: touches, value } = latest.current;
       if (touches === false) return;
-      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) soon();
+      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) reread.soon();
     });
     return () => {
       current = false;
-      clearTimeout(timer);
+      reread.stop();
       off();
     };
   }, [key]);

@@ -5,7 +5,9 @@
 mod arr;
 pub mod avi;
 mod catalogue;
+mod generated_catalogue;
 mod jellyfin;
+mod library_tree;
 mod magnet;
 pub mod mkv;
 mod not_found;
@@ -16,6 +18,8 @@ mod stubs;
 mod tmdb;
 mod torznab;
 
+pub use generated_catalogue::GeneratedCatalogue;
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
+pub use library_tree::{LibraryTree, write_library_tree};
 pub use qbittorrent::QbittorrentStubSettings;
-pub use stubs::{BindError, StubSettings, Stubs};
+pub use stubs::{BindError, REQUESTS_PATH, StubSettings, Stubs, today};

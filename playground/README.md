@@ -73,3 +73,7 @@ TMDB_API_KEY=any JELLYFIN_API_KEY=any RADARR_API_KEY=any SONARR_API_KEY=any PLAY
 ```
 
 Each Stub flag also reads `BOWERBIRD_STUBS_<FLAG>`, e.g. `BOWERBIRD_STUBS_TMDB_PORT`; `--help` lists them. State lives under `/tmp/bowerbird-playground`; delete it to start over. The Stubs keep theirs in memory.
+
+## At full size
+
+`docs/rehearsal.md`: the Stubs serve a generated catalogue of any size (`--generate-films`, `--generate-shows`) and `bowerbird-stubs library` writes a matching tree of tiny files.

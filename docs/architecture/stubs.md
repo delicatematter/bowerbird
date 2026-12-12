@@ -27,3 +27,9 @@
 **Over:** a Stubs flag that turns misbehaviour on.
 **Because:** the marker rides in the name, so the two Stubs still share no state, and the Playground shows recovery with no setup. Every other film takes the happy path, so the tests that use them stay steady.
 **Revisit if:** a test needs one of those films to behave.
+
+### A generated catalogue beside the hand-written one
+**Chose:** `GeneratedCatalogue`, films and shows made from a seed with our own SplitMix64, served by `Stubs::start_generated` or `--generate-films`/`--generate-shows`; built whole at start, names leaked to the `&'static str` the hand-written catalogue uses. `bowerbird-stubs library` writes the matching tree.
+**Over:** a `rand` dependency; generating lazily per request; changing the catalogue types to owned strings.
+**Because:** a crate's generator may change its numbers between releases, and the rehearsal must be repeatable. At 500 films and 6,000 episodes the whole catalogue is a few megabytes, so laziness buys nothing; leaking a few hundred kilobytes once per process beats touching every Stub that reads a name. The hand-written catalogue stays the default, so no test that names a film changes.
+**Revisit if:** a test starts many generated Stubs in one process, or a catalogue grows past tens of thousands of entries.

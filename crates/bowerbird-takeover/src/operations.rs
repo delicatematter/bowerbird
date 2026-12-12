@@ -61,12 +61,28 @@ pub struct TakeoverInput {
     /// Say what applying would do, change nothing.
     #[serde(default)]
     pub plan: bool,
+    /// Skip this many items; with `limit`, pages through them. Applying changes every
+    /// item whatever the page.
+    #[serde(default)]
+    pub offset: u32,
+    /// At most this many items, up to 500. Default 100.
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+}
+
+const MAX_LIMIT: u32 = 500;
+
+fn default_limit() -> u32 {
+    100
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TakeoverOutput {
-    /// Every film and show the sources hold, unmonitored ones included.
+    /// The films and shows the sources hold, unmonitored ones included: a page of them.
     pub items: Vec<TakeoverItem>,
+    /// Items across every page. A library of hundreds is hundreds of kilobytes in one
+    /// answer, too much for an agent to read at once.
+    pub total: u32,
     pub counts: TakeoverCounts,
     /// False for a plan.
     pub applied: bool,
@@ -89,7 +105,8 @@ impl Operation for Takeover {
         and episodes as its Scope. An unmonitored one already in the Library is set to \
         never upgrade. New Wants are searched at the worker's usual pace. Running \
         it again changes only what differs. Call with plan: true first to show the person \
-        each item and what would happen.";
+        each item and what would happen; items come a page at a time (offset, limit), \
+        while counts and an apply cover them all.";
     type Input = TakeoverInput;
     type Output = TakeoverOutput;
 
@@ -98,6 +115,12 @@ impl Operation for Takeover {
         context: CallContext,
         input: TakeoverInput,
     ) -> Result<TakeoverOutput, OperationError> {
+        if input.limit == 0 || input.limit > MAX_LIMIT {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("limit must be 1 to {MAX_LIMIT}"),
+            ));
+        }
         let mapped = input.profiles.values().chain(&input.default_profile);
         for profile_id in mapped {
             check_profile(&self.profiles, profile_id)?;
@@ -136,8 +159,15 @@ impl Operation for Takeover {
             .store
             .call(move |connection| takeover(connection, &bus, &items, &map, &by, commit))
             .await?;
+        let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+        let items = items
+            .into_iter()
+            .skip(input.offset as usize)
+            .take(input.limit as usize)
+            .collect();
         Ok(TakeoverOutput {
             items,
+            total,
             counts,
             applied: commit == Commit::Apply,
         })

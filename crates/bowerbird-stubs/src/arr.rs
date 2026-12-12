@@ -1,5 +1,5 @@
-//! Radarr's and Sonarr's v3 API: the reads `bowerbird-takeover` makes, over a fixed small
-//! slice of the catalogue.
+//! Radarr's and Sonarr's v3 API: the reads `bowerbird-takeover` makes, over the
+//! catalogue's Radarr and Sonarr lists.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,38 +12,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde_json::{Value, json};
 
-use crate::catalogue::{Catalogue, Show};
+use crate::catalogue::{Catalogue, Monitoring, Show};
 use crate::not_found::not_found;
-
-/// Radarr's films: on disk, missing, and one left unmonitored. TMDB id, has a file,
-/// monitored, quality profile id.
-const FILMS: &[(u64, bool, bool, u64)] = &[
-    (603, true, true, 4),    // The Matrix
-    (550, true, true, 5),    // Fight Club
-    (862, false, true, 4),   // Toy Story
-    (14160, false, true, 4), // Up
-    (13, false, false, 1),   // Forrest Gump
-];
-
-/// How Sonarr follows each show.
-#[derive(Clone, Copy)]
-enum Monitoring {
-    /// Every season and new ones.
-    All,
-    /// One season, nothing new.
-    Season(u32),
-    /// Episodes not aired yet, and new seasons.
-    Future,
-    None,
-}
-
-/// Sonarr's shows, by TMDB id, with its quality profile id.
-const SHOWS: &[(u64, Monitoring, u64)] = &[
-    (1396, Monitoring::All, 4),       // Breaking Bad
-    (1399, Monitoring::Season(1), 4), // Game of Thrones
-    (95396, Monitoring::Future, 5),   // Severance, half its last season still to air
-    (66732, Monitoring::None, 1),     // Stranger Things
-];
 
 const QUALITY_PROFILES: &[(u64, &str)] = &[(1, "Any"), (4, "HD-1080p"), (5, "Ultra-HD")];
 
@@ -95,18 +65,18 @@ async fn movies(State(catalogue): State<Arc<Catalogue>>, headers: HeaderMap) -> 
         return refused;
     }
     let movies: Vec<Value> = (1..)
-        .zip(FILMS)
-        .filter_map(|(id, &(tmdb_id, has_file, monitored, profile))| {
-            let film = catalogue.film(tmdb_id)?;
+        .zip(&catalogue.radarr)
+        .filter_map(|(id, listed)| {
+            let film = catalogue.film(listed.tmdb_id)?;
             Some(json!({
                 "id": id,
                 "title": film.title,
                 "year": film.year(),
                 "tmdbId": film.tmdb_id,
                 "imdbId": film.imdb_id,
-                "monitored": monitored,
-                "hasFile": has_file,
-                "qualityProfileId": profile,
+                "monitored": listed.monitored,
+                "hasFile": listed.has_file,
+                "qualityProfileId": listed.profile,
                 "status": "released",
             }))
         })
@@ -114,13 +84,11 @@ async fn movies(State(catalogue): State<Arc<Catalogue>>, headers: HeaderMap) -> 
     Json(movies).into_response()
 }
 
-/// Sonarr's series id is its place in [`SHOWS`], from 1.
 fn shows(catalogue: &Catalogue) -> impl Iterator<Item = (u64, &Show, Monitoring, u64)> {
-    (1..)
-        .zip(SHOWS)
-        .filter_map(|(id, &(tmdb_id, monitoring, profile))| {
-            Some((id, catalogue.show(tmdb_id)?, monitoring, profile))
-        })
+    (1..).zip(&catalogue.sonarr).filter_map(|(id, listed)| {
+        let show = catalogue.show(listed.tmdb_id)?;
+        Some((id, show, listed.monitoring, listed.profile))
+    })
 }
 
 async fn series(State(catalogue): State<Arc<Catalogue>>, headers: HeaderMap) -> Response {
@@ -195,7 +163,7 @@ async fn episodes(
                 "title": episode.name,
                 "airDate": episode.air.to_string(),
                 "monitored": monitored,
-                "hasFile": false,
+                "hasFile": episode.on_disk,
             }));
         }
     }

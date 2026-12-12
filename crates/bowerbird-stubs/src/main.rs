@@ -2,8 +2,10 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bowerbird_stubs::{QbittorrentStubSettings, StubSettings, Stubs};
-use clap::Parser;
+use bowerbird_stubs::{
+    GeneratedCatalogue, QbittorrentStubSettings, StubSettings, Stubs, write_library_tree,
+};
+use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
 /// Stand-ins for TMDB, a Torznab Indexer, qBittorrent, Jellyfin, Radarr and Sonarr, one port
@@ -46,6 +48,59 @@ struct Args {
     /// How often the Torznab stub's Feed gains a Release.
     #[arg(long, env = "BOWERBIRD_STUBS_FEED_SECONDS", default_value_t = 20.0)]
     feed_seconds: f64,
+    /// Serve a generated catalogue of this many films instead of the hand-written one.
+    #[arg(long, env = "BOWERBIRD_STUBS_GENERATE_FILMS", global = true)]
+    generate_films: Option<u32>,
+    /// ... and this many shows.
+    #[arg(long, env = "BOWERBIRD_STUBS_GENERATE_SHOWS", global = true)]
+    generate_shows: Option<u32>,
+    /// The most seasons a generated show has.
+    #[arg(long, env = "BOWERBIRD_STUBS_GENERATE_SEASONS", global = true)]
+    generate_seasons: Option<u32>,
+    /// The most episodes in a generated season.
+    #[arg(long, env = "BOWERBIRD_STUBS_GENERATE_EPISODES", global = true)]
+    generate_episodes: Option<u32>,
+    /// The generated catalogue's seed.
+    #[arg(long, env = "BOWERBIRD_STUBS_SEED", global = true)]
+    seed: Option<u64>,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Write a library tree of tiny files matching the generated catalogue, then exit.
+    Library {
+        /// Root for the films.
+        #[arg(long)]
+        films: PathBuf,
+        /// Root for the shows.
+        #[arg(long)]
+        shows: PathBuf,
+    },
+}
+
+impl Args {
+    /// A generated catalogue when any of its flags is given.
+    fn generated(&self) -> Option<GeneratedCatalogue> {
+        let given = [
+            self.generate_films,
+            self.generate_shows,
+            self.generate_seasons,
+            self.generate_episodes,
+        ];
+        if given.iter().all(Option::is_none) && self.seed.is_none() {
+            return None;
+        }
+        let default = GeneratedCatalogue::default();
+        Some(GeneratedCatalogue {
+            seed: self.seed.unwrap_or(default.seed),
+            films: self.generate_films.unwrap_or(default.films),
+            shows: self.generate_shows.unwrap_or(default.shows),
+            seasons: self.generate_seasons.unwrap_or(default.seasons),
+            episodes: self.generate_episodes.unwrap_or(default.episodes),
+        })
+    }
 }
 
 #[tokio::main]
@@ -54,6 +109,20 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let args = Args::parse();
+    let generated = args.generated();
+    if let Some(Command::Library { films, shows }) = &args.command {
+        let generated = generated.unwrap_or_default();
+        let tree = write_library_tree(&generated, bowerbird_stubs::today(), films, shows)?;
+        println!(
+            "{} videos and {} other files, {} bytes, under {} and {}",
+            tree.videos,
+            tree.junk,
+            tree.bytes,
+            films.display(),
+            shows.display()
+        );
+        return Ok(());
+    }
     let seconds = |value: f64, flag: &str| {
         Duration::try_from_secs_f64(value).map_err(|error| anyhow::anyhow!("--{flag}: {error}"))
     };
@@ -66,7 +135,7 @@ async fn main() -> anyhow::Result<()> {
     let downloads = args
         .downloads
         .unwrap_or_else(|| std::env::temp_dir().join("bowerbird-stubs"));
-    let stubs = Stubs::start(StubSettings {
+    let settings = StubSettings {
         host: args.host,
         tmdb_port: args.tmdb_port,
         torznab_port: args.torznab_port,
@@ -80,8 +149,11 @@ async fn main() -> anyhow::Result<()> {
             max_duration,
         },
         feed_every: seconds(args.feed_seconds, "feed-seconds")?,
-    })
-    .await?;
+    };
+    let stubs = match &generated {
+        Some(generated) => Stubs::start_generated(settings, generated).await?,
+        None => Stubs::start(settings).await?,
+    };
     tracing::info!(
         tmdb = %stubs.tmdb_url(),
         torznab = %stubs.torznab_url(),

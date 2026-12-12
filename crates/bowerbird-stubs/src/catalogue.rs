@@ -314,6 +314,8 @@ pub struct Film {
     pub cinema: Date,
     pub misbehaving: Option<Misbehaviour>,
     pub facts: Facts,
+    /// In the library tree a generated catalogue writes.
+    pub on_disk: bool,
 }
 
 impl Film {
@@ -371,6 +373,8 @@ pub struct Episode {
     pub number: u32,
     pub name: String,
     pub air: Date,
+    /// In the library tree a generated catalogue writes.
+    pub on_disk: bool,
 }
 
 /// Built once at start, so the airing season's dates stay put while the stubs run.
@@ -379,7 +383,56 @@ pub struct Catalogue {
     pub today: Date,
     pub films: Vec<Film>,
     pub shows: Vec<Show>,
+    /// What the Radarr Stub lists.
+    pub radarr: Vec<RadarrFilm>,
+    /// What the Sonarr Stub lists; its series id is the place here, from 1.
+    pub sonarr: Vec<SonarrShow>,
 }
+
+#[derive(Debug, Clone)]
+pub struct RadarrFilm {
+    pub tmdb_id: u64,
+    pub has_file: bool,
+    pub monitored: bool,
+    pub profile: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SonarrShow {
+    pub tmdb_id: u64,
+    pub monitoring: Monitoring,
+    pub profile: u64,
+}
+
+/// How Sonarr follows a show.
+#[derive(Debug, Clone, Copy)]
+pub enum Monitoring {
+    /// Every season and new ones.
+    All,
+    /// One season, nothing new.
+    Season(u32),
+    /// Episodes not aired yet, and new seasons.
+    Future,
+    None,
+}
+
+/// Radarr's films: on disk, missing, and one left unmonitored. TMDB id, has a file,
+/// monitored, quality profile id.
+const RADARR: &[(u64, bool, bool, u64)] = &[
+    (603, true, true, 4),    // The Matrix
+    (550, true, true, 5),    // Fight Club
+    (862, false, true, 4),   // Toy Story
+    (14160, false, true, 4), // Up
+    (13, false, false, 1),   // Forrest Gump
+];
+
+/// Sonarr's shows, by TMDB id, with its quality profile id.
+const SONARR: &[(u64, Monitoring, u64)] = &[
+    (1396, Monitoring::All, 4),       // Breaking Bad
+    (1399, Monitoring::Season(1), 4), // Game of Thrones
+    (95396, Monitoring::Future, 5),   // Severance, half its last season still to air
+    (66732, Monitoring::None, 1),     // Stranger Things
+];
 
 /// Either kind of Title, for the Indexer, which serves both.
 pub enum Entry<'a> {
@@ -401,6 +454,7 @@ impl Catalogue {
                     .find(|(name, _)| *name == title)
                     .map(|(_, misbehaviour)| *misbehaviour),
                 facts: facts(title),
+                on_disk: false,
             })
             .collect();
         let rows = SHOWS.iter().map(|row| (row, false));
@@ -440,10 +494,29 @@ impl Catalogue {
                 },
             )
             .collect();
+        let radarr = RADARR
+            .iter()
+            .map(|&(tmdb_id, has_file, monitored, profile)| RadarrFilm {
+                tmdb_id,
+                has_file,
+                monitored,
+                profile,
+            })
+            .collect();
+        let sonarr = SONARR
+            .iter()
+            .map(|&(tmdb_id, monitoring, profile)| SonarrShow {
+                tmdb_id,
+                monitoring,
+                profile,
+            })
+            .collect();
         Self {
             today,
             films,
             shows,
+            radarr,
+            sonarr,
         }
     }
 
@@ -514,6 +587,7 @@ fn season(show: &str, number: u32, count: u32, start: Date) -> Season {
                 .get(episode as usize - 1)
                 .map_or_else(|| format!("Episode {episode}"), |name| (*name).to_owned()),
             air: add_days(start, 7 * (i64::from(episode) - 1)),
+            on_disk: false,
         })
         .collect();
     Season { number, episodes }
@@ -533,13 +607,19 @@ pub fn add_days(date: Date, days: i64) -> Date {
     date.checked_add(span).unwrap_or(date)
 }
 
-/// Lowercase ASCII words: accents folded, punctuation dropped.
+/// Lowercase ASCII words: accents folded, `&` spelled out, punctuation dropped.
 pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         let folded = fold(c);
         if folded.is_ascii_alphanumeric() {
             out.push(folded.to_ascii_lowercase());
+        } else if c == '&' {
+            // `Archive & Echo` is found as `Archive and Echo`, as TMDB finds it.
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.push_str("and ");
         } else if (c.is_whitespace() || matches!(c, '.' | '_' | '-' | '·')) && !out.ends_with(' ')
         {
             out.push(' ');
@@ -557,9 +637,16 @@ fn words_match(query: &str, title: &str) -> bool {
             .all(|word| title.contains(&format!(" {word} ")))
 }
 
-/// The accents the catalogue and typical queries use.
+/// The accents the catalogue and typical queries use, either case.
 pub fn fold(c: char) -> char {
     match c {
+        'À' | 'Á' | 'Â' | 'Ä' | 'Ã' | 'Å' => 'A',
+        'È' | 'É' | 'Ê' | 'Ë' => 'E',
+        'Ì' | 'Í' | 'Î' | 'Ï' => 'I',
+        'Ò' | 'Ó' | 'Ô' | 'Ö' | 'Õ' => 'O',
+        'Ù' | 'Ú' | 'Û' | 'Ü' => 'U',
+        'Ñ' => 'N',
+        'Ç' => 'C',
         'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
         'è' | 'é' | 'ê' | 'ë' => 'e',
         'ì' | 'í' | 'î' | 'ï' => 'i',

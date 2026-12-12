@@ -1,0 +1,10 @@
+roots:
+  films:
+    path: /tmp/bowerbird-rehearsal/library/films
+  shows:
+    path: /tmp/bowerbird-rehearsal/library/shows
+default_root: films
+placement_script: |
+  if tags.contains("show") { "shows" }
+# The rehearsal times the first scan itself.
+scan_interval_hours: 0

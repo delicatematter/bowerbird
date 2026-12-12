@@ -53,7 +53,7 @@ pub enum Misbehaviour {
 }
 
 impl Misbehaviour {
-    const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Stall,
         Self::NoSeeds,
         Self::Error,

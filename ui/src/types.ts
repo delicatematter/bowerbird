@@ -1711,8 +1711,13 @@ export type TakeoverOutput = {
   /** False for a plan. */
   applied: boolean;
   counts: TakeoverCounts;
-  /** Every film and show the sources hold, unmonitored ones included. */
+  /** The films and shows the sources hold, unmonitored ones included: a page of them. */
   items: TakeoverItem[];
+  /**
+   * Items across every page. A library of hundreds is hundreds of kilobytes in one
+   * answer, too much for an agent to read at once.
+   */
+  total: number;
 };
 
 export type TitleGetOutput = {
@@ -2263,6 +2268,13 @@ export type TagRemoveInput = {
 export type TakeoverInput = {
   /** The Profile for a quality profile not in `profiles`. */
   default_profile?: string | null;
+  /** At most this many items, up to 500. Default 100. */
+  limit?: number;
+  /**
+   * Skip this many items; with `limit`, pages through them. Applying changes every
+   * item whatever the page.
+   */
+  offset?: number;
   /** Say what applying would do, change nothing. */
   plan?: boolean;
   /** Their quality profile names to Profile ids, e.g. {"HD-1080p": "1080p"}. */

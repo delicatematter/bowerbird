@@ -10,7 +10,7 @@
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
 **Over:** a connection pool (`r2d2`), or `tokio-rusqlite`.
 **Because:** SQLite allows one writer anyway, and our reads are small. Twenty lines of our own beat a dependency.
-**Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections.
+**Revisit if:** a long read (a UI listing, an export) visibly stalls writes; then add read-only connections. At full size the longest hold is a Takeover's apply, about 300 ms, and others waited up to 200 ms behind it (docs/rehearsal.md); `bowerbird_store::sql=debug` logs such waits with their caller.
 
 ### Opened on first use
 **Chose:** the file is opened and migrated by the first call, not at start.

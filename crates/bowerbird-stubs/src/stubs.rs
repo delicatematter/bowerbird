@@ -1,11 +1,16 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::Request;
+use axum::middleware::{self, Next};
+use axum::routing::get;
 use tokio::net::TcpListener;
 
 use crate::catalogue::{Catalogue, add_days};
+use crate::generated_catalogue::GeneratedCatalogue;
 use crate::jellyfin::JellyfinStub;
 use crate::qbittorrent::{QbittorrentStub, QbittorrentStubSettings};
 use crate::torznab::FeedClock;
@@ -44,12 +49,36 @@ pub struct BindError {
     source: std::io::Error,
 }
 
+/// Where each stub answers how many calls it has taken, `{"requests": n}`; calls to it
+/// are not counted.
+pub const REQUESTS_PATH: &str = "/debug/requests";
+
+/// The day the Stubs take as today, in UTC.
+pub fn today() -> jiff::civil::Date {
+    let days = jiff::Timestamp::now().as_second().div_euclid(86_400);
+    add_days(jiff::civil::Date::constant(1970, 1, 1), days)
+}
+
 impl Stubs {
-    /// Binds every stub and serves them on the current runtime until it stops.
+    /// Binds every stub over the hand-written catalogue and serves them on the current
+    /// runtime until it stops.
     pub async fn start(settings: StubSettings) -> Result<Self, BindError> {
-        let days = jiff::Timestamp::now().as_second().div_euclid(86_400);
-        let today = add_days(jiff::civil::Date::constant(1970, 1, 1), days);
-        let catalogue = Arc::new(Catalogue::new(today));
+        Self::serve_catalogue(settings, Catalogue::new(today())).await
+    }
+
+    /// As [`Stubs::start`], over a generated catalogue instead.
+    pub async fn start_generated(
+        settings: StubSettings,
+        generated: &GeneratedCatalogue,
+    ) -> Result<Self, BindError> {
+        Self::serve_catalogue(settings, generated.build(today())).await
+    }
+
+    async fn serve_catalogue(
+        settings: StubSettings,
+        catalogue: Catalogue,
+    ) -> Result<Self, BindError> {
+        let catalogue = Arc::new(catalogue);
         let qbittorrent = QbittorrentStub::new(settings.qbittorrent);
         let host = settings.host;
         let feed_clock = FeedClock::default();
@@ -150,6 +179,20 @@ async fn serve(
         address,
         source,
     };
+    let requests = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&requests);
+    let router = router
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            counted.fetch_add(1, Ordering::Relaxed);
+            next.run(request)
+        }))
+        .route(
+            REQUESTS_PATH,
+            get(move || {
+                let requests = requests.load(Ordering::Relaxed);
+                async move { axum::Json(serde_json::json!({ "requests": requests })) }
+            }),
+        );
     let listener = TcpListener::bind(address).await.map_err(bind_error)?;
     let bound = listener.local_addr().map_err(bind_error)?;
     tracing::info!(service, %bound, "stub listening");

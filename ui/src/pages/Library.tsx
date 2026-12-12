@@ -9,6 +9,7 @@ import {
   Poster,
   remember,
   remembered,
+  rereader,
   toOperationError,
 } from "../common";
 import { liveDownload, onChange, useNow } from "../live";
@@ -105,7 +106,7 @@ export function Library() {
     setLoading(cached === undefined);
     setError(undefined);
     void reread(started).finally(() => generation.current === started && setLoading(false));
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = rereader(() => void reread(generation.current));
     const off = onChange((change) => {
       if (change.kind === "nudge" && change.nudge.name === "feed") return;
       // The cards draw a known Download's progress from the stream themselves.
@@ -117,11 +118,10 @@ export function Library() {
       if (change.kind === "event" && ["config_applied", "feed_gap", "warning_raised"].includes(change.event.name)) {
         return;
       }
-      clearTimeout(timer);
-      timer = setTimeout(() => void reread(generation.current), change.kind === "nudge" ? 1000 : 150);
+      again.soon(change.kind === "nudge" ? 1000 : undefined);
     });
     return () => {
-      clearTimeout(timer);
+      again.stop();
       off();
     };
     // `page` reads exactly these.

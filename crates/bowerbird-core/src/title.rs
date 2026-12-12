@@ -72,7 +72,7 @@ pub struct ExternalIds {
 }
 
 /// Letters and digits, lowercased, Latin letters folded to ASCII the way release names
-/// spell them (`Amélie` as `amelie`, `Straße` as `strasse`). The one form every name
+/// spell them (`Amélie` as `amelie`, `Straße` as `strasse`, `&` as `and`). The one form every name
 /// comparison uses, so the store, match and `title_match` cannot disagree about
 /// `Spider-Man: No Way Home`.
 pub fn comparable(name: &str) -> String {
@@ -118,6 +118,8 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
         'ħ' => "h",
         'ı' => "i",
         'ŧ' => "t",
+        // Release names spell it out: `Archive.and.Echo` is `Archive & Echo`.
+        '&' => "and",
         _ => return None,
     })
 }
@@ -148,6 +150,7 @@ mod tests {
             ("WALL·E", "WALL-E"),
             ("Foo™", "Foo"),
             ("ℕorth", "North"),
+            ("Fast & Furious", "Fast.and.Furious"),
         ];
         for (title, release) in same {
             assert_eq!(
