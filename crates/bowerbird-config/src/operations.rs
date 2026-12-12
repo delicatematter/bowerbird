@@ -63,7 +63,7 @@ pub struct ConfigSchema(Config);
 
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
-    const DESCRIPTION: &'static str = "JSON Schema of a Config kind's items, or of every kind. Each item is one YAML file, config/<folder>/<id>.yaml, that Bowerbird writes: change them with config_plan and config_apply, never on disk.";
+    const DESCRIPTION: &'static str = "JSON Schema and Fields of a Config kind's items, or of every kind. Each item is one YAML file, config/<folder>/<id>.yaml, that Bowerbird writes: change them with config_plan and config_apply, or settings_save, never on disk.";
     const READ_ONLY: bool = true;
     type Input = ConfigSchemaInput;
     type Output = ConfigSchemaOutput;

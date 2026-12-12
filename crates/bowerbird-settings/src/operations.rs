@@ -79,7 +79,7 @@ pub struct SettingsEffective(Arc<Effective>);
 
 impl Operation for SettingsEffective {
     const NAME: &'static str = "settings_effective";
-    const DESCRIPTION: &'static str = "The settings this process runs with, after file, environment and flags, and where each value came from.";
+    const DESCRIPTION: &'static str = "The settings this process runs with, after file, saved settings, environment and flags, and where each value came from. settings_get shows what the next start reads.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsEffectiveOutput;
