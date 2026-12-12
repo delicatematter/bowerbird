@@ -27,9 +27,9 @@ fn missing_search(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             match engine.search_missing(run.started_at, run.asked).await {
-                Ok(Some(due)) => Ok(Outcome::nothing_if(
-                    due == 0,
-                    format!("{} due", count(due, "missing Part")),
+                Ok(Some(missing)) => Ok(Outcome::nothing_if(
+                    missing == 0,
+                    count(missing, "missing Part"),
                 )),
                 Ok(None) => Ok(Outcome::nothing_if(
                     true,
@@ -81,7 +81,7 @@ fn title_refresh(e: Engine) -> Work {
                 .map_err(|e| e.to_string())?;
             Ok(Outcome::nothing_if(
                 shows == 0,
-                format!("{} due", count(shows, "followed show")),
+                count(shows, "followed show"),
             ))
         }
     })
@@ -197,12 +197,12 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(outcome("feed_poll"), "no Feed due");
-        assert_eq!(outcome("missing_search"), "0 missing Parts due");
+        assert_eq!(outcome("missing_search"), "0 missing Parts");
         assert_eq!(
             outcome("library_scan"),
             "1 adopted, 0 gone, 0 not recognised in 1 Root"
         );
-        assert_eq!(outcome("title_refresh"), "0 followed shows due");
+        assert_eq!(outcome("title_refresh"), "0 followed shows");
         assert_eq!(outcome("retention"), "0 Events and 0 Jobs pruned");
         let titles = call(&registry, "title_list", json!({})).await;
         assert_eq!(titles["total"], 1, "the scan took it in: {titles}");

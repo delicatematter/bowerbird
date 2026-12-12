@@ -7,8 +7,8 @@ use bowerbird_core::{Kind, Part, PartState};
 
 use crate::job::JobState;
 
-/// A wait of `first` after up to one fruitless try, doubling with each one after, up to
-/// `max`: one miss says little, as a Release may be minutes away.
+/// The wait before matching a Title again: `first` after up to one failed try, doubling
+/// with each one after, up to `max`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Backoff {
     pub first: i64,

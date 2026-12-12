@@ -1,17 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::operation::OperationError;
 use crate::parsed_release::ParsedRelease;
 use crate::release::Release;
 use crate::text_enum;
 use crate::title::Title;
-
-/// Accept or reject a Release. Sync: a Rule reads only the Candidate.
-pub trait Rule: Send + Sync {
-    /// An error is the Rule failing, not a rejection.
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError>;
-}
 
 /// Everything a Rule may read about one Release.
 #[derive(Debug, Clone, Copy, Serialize)]

@@ -30,14 +30,11 @@ pub(crate) struct FeedRow {
     pub gap_opened_at: Option<i64>,
 }
 
-/// A stored Feed, with the times `feed_list` shows as the store keeps them.
+/// A stored Feed.
 #[derive(Debug, Clone)]
 pub(crate) struct Stored {
     pub indexer_id: IndexerId,
     pub row: FeedRow,
-    pub polled_at: Option<String>,
-    pub succeeded_at: Option<String>,
-    pub gap_opened_at: Option<String>,
     /// Why the Indexer is failing, the last time it failed, and what made it: kept by
     /// [`failed`] and [`worked`], never by [`put`].
     pub failing: Option<String>,
@@ -87,8 +84,6 @@ pub struct Feed {
     pub polled_at: Option<String>,
     /// Why the last poll failed; the Indexer counts as having no usable Feed meanwhile.
     pub error: Option<String>,
-    /// Why the Indexer turns down Release links; its Jobs wait.
-    pub link_error: Option<String>,
     /// Why the Indexer is failing, for any cause; its `indexer_failing` Warning says since
     /// when.
     pub failing: Option<String>,
@@ -140,26 +135,23 @@ impl Read {
 }
 
 const COLUMNS: &str = "indexer_id, cursor, cursor_published_at, unixepoch(polled_at), error,
-    unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), polled_at,
-    succeeded_at, gap_opened_at, failing, unixepoch(failed_at), dropped, failing_cause";
+    unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), failing,
+    unixepoch(failed_at), dropped, failing_cause";
 
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 
 fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
     let cursor: Option<ReleaseId> = row.get(1)?;
     let published_at: Option<String> = row.get(2)?;
-    // Written only by `put`; unreadable is as good as none.
-    let dropped: Option<String> = row.get(14)?;
+    let dropped: Option<String> = row.get(11)?;
     let dropped = dropped
-        .and_then(|json| serde_json::from_str(&json).ok())
+        .map(|json| serde_json::from_str(&json).map_err(|e| invalid(11, e)))
+        .transpose()?
         .unwrap_or_default();
-    // Written only by `failed`; unreadable is as good as a refusal.
-    let cause: Option<String> = row.get(15)?;
-    let failing_cause = cause.map(|cause| {
-        cause
-            .parse::<FailingCause>()
-            .unwrap_or(FailingCause::Refused)
-    });
+    let cause: Option<String> = row.get(12)?;
+    let failing_cause = cause
+        .map(|cause| cause.parse::<FailingCause>().map_err(|e| invalid(12, e)))
+        .transpose()?;
     Ok(Stored {
         indexer_id: IndexerId::new(row.get::<_, String>(0)?),
         row: FeedRow {
@@ -175,13 +167,14 @@ fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
             dropped,
             gap_opened_at: row.get(8)?,
         },
-        polled_at: row.get(9)?,
-        succeeded_at: row.get(10)?,
-        gap_opened_at: row.get(11)?,
-        failing: row.get(12)?,
-        failed_at: row.get(13)?,
+        failing: row.get(9)?,
+        failed_at: row.get(10)?,
         failing_cause,
     })
+}
+
+fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(error))
 }
 
 pub(crate) fn get(connection: &Connection, indexer_id: &IndexerId) -> Result<Stored, StoreError> {
@@ -195,25 +188,20 @@ pub(crate) fn get(connection: &Connection, indexer_id: &IndexerId) -> Result<Sto
     Ok(found.unwrap_or_else(|| Stored {
         indexer_id: indexer_id.clone(),
         row: FeedRow::default(),
-        polled_at: None,
-        succeeded_at: None,
-        gap_opened_at: None,
         failing: None,
         failed_at: None,
         failing_cause: None,
     }))
 }
 
-/// Records that the Indexer is failing for `cause` at `now`. Returns whether it was not
-/// already failing for this cause, so the caller says so once.
+/// Records that the Indexer is failing for `cause` at `now`.
 pub(crate) fn failed(
     connection: &Connection,
     indexer_id: &IndexerId,
     cause: FailingCause,
     reason: &str,
     now: i64,
-) -> Result<bool, StoreError> {
-    let before = get(connection, indexer_id)?.failing_cause;
+) -> Result<(), StoreError> {
     connection.execute(
         &format!(
             "INSERT INTO feed (indexer_id, failing, failed_at, failing_cause)
@@ -223,7 +211,7 @@ pub(crate) fn failed(
         ),
         rusqlite::params![indexer_id.as_str(), reason, now, cause.as_str()],
     )?;
-    Ok(before != Some(cause))
+    Ok(())
 }
 
 /// Clears whatever [`failed`] recorded, if `worked` disproves its cause. Returns whether

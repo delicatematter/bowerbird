@@ -20,7 +20,7 @@ export function Indexers() {
     () => call<FeedListOutput>("feed_list"),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "feed") ||
-      (change.kind === "event" && ["indexer_failing", "config_applied"].includes(change.event.name)),
+      (change.kind === "event" && change.event.name === "config_applied"),
   );
   if (listed.status === "loading" || configured.status === "loading") return <Loading />;
   if (listed.status === "failed") return <ErrorBox error={listed.error} />;

@@ -1,13 +1,13 @@
 # Engine
 
 ### Resume by unit, not by Step
-**Chose:** a Job persists at three points: the chosen Release (after Search and Decide), the client's download id (after Fetch), and the end (after Process, Place and Announce). A restart reruns the unit it stopped in.
+**Chose:** a Job persists at three points: the chosen Release (after Search and Decide), the client's download id (after Fetch), and the end (after Process and Place). A restart reruns the unit it stopped in.
 **Over:** persisting after every Step.
 **Because:** searching again is harmless, and a Workspace is rebuilt from the Download the client still holds. Writing a unit's step results in one transaction with the state change means a half-run unit leaves no trace to explain away.
 **Revisit if:** a unit gets expensive to repeat, e.g. a long unpack.
 
 ### One step result per Release in Decide
-**Chose:** each Release gets one `rule chain` step result; every Rule's Decision sits in its `detail`, rejects included, since `bowerbird_rules::RuleChain` runs every Rule (rules.md).
+**Chose:** each Release gets one `rule chain` step result; every Rule's Decision sits in its `detail`, rejects included, since `bowerbird_rules::ChainDecision::of` runs every Rule (rules.md).
 **Over:** one step result per Rule per Release.
 **Because:** a search returns dozens of Releases and the Rule chain runs several Rules, so per-Rule rows bury `job_get` output. The reason line already names the Rules that lost it.
 **Revisit if:** someone needs to query step results by Rule.
@@ -108,10 +108,10 @@
 **Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. A Workspace is made only when a Processor applies, and files a Processor only reads (archive volumes) stay out of it, so on a plain filesystem the copy is of the loose files beside an archive, not the Download.
 **Revisit if:** Processors only ever write new files beside the originals.
 
-### Indexers through a trait, Profiles, the Library and Parsers direct
-**Chose:** `Plugins.indexers` is the engine's `Indexers` trait, filled by a closure over `bowerbird_indexers::Indexers::indexers`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
-**Over:** one pattern for both, either all traits or all direct dependencies.
-**Because:** more Indexer protocols are coming, each its own crate, and none should depend on the engine. Rules and the Library have one implementation each, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. The Matcher also differs by Kind but stays `Plugins.matcher`, with `KindMatcher` dispatching, because the engine flow tests swap in `FakeMatcher`; nothing fakes the Parser. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
+### Indexers through a closure, Profiles, the Library and Parsers direct
+**Chose:** `Plugins.indexers` is a closure, over `bowerbird_indexers::Indexers::indexers` in `main.rs`; Profiles (`bowerbird_rules::Profiles`), media files (`bowerbird_library`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.
+**Over:** one pattern for both, either all plugins or all direct dependencies.
+**Because:** the engine stays off `bowerbird_indexers` and its protocols, and its tests hand it fake Indexers. Rules and the Library have one implementation each, so a trait would only hide it. `for_kind` is the one place a Kind picks its Parser, shared with `release_parse` and `release_explain`. The Matcher also differs by Kind but stays `Plugins.matcher`, with `KindMatcher` dispatching, because the engine flow tests swap in `FakeMatcher`; nothing fakes the Parser. A new per-Kind piece follows the same test: a plugin if tests fake it, a `for_kind` function if not.
 **Revisit if:** a Kind needs a Parser that tests must fake, or the Matcher no longer needs a fake.
 
 ### A Part with a media file stays available

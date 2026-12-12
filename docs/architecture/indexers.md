@@ -81,7 +81,7 @@
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when an Indexer is failing, whatever its protocol
-**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; one `indexer_failing` Event per cause; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
+**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
 
 | Cause | Protocol | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
@@ -161,7 +161,7 @@
 **Revisit if:** Feeds resurface old Releases under their old names.
 
 ### A link turned down with 401 or 403 is the Indexer failing
-**Chose:** `forbidden` from the Indexer's link fetch is `link_refused` (table above); the Job waits, the Feed's `link_error` shows why, and Jobs from it try again ten minutes later.
+**Chose:** `forbidden` from the Indexer's link fetch is `link_refused` (table above); the Job waits, the Feed's `failing` shows why, and Jobs from it try again ten minutes later.
 **Over:** refusing the Release, as every other 4xx does; storing it in the Feed's own `error`.
 **Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so the failure must not send the Indexer to daily searches.
 **Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.

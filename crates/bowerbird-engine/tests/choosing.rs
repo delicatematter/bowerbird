@@ -5,36 +5,18 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+mod common;
 
-use bowerbird_core::fake::{
-    FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
-};
-use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId,
-};
-use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, FeedPage, IndexerProtocol, PageToken, SearchQuery,
-};
-use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, Profile, Release, Root,
-    Scope, Storage, Want, WantDetail, date,
-};
-use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
-};
-use bowerbird_library::PlacementScript;
-use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
-use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, WantSettings};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bowerbird_core::id::{IndexerId, MediaFileId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, Want, WantDetail, date};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_store::want;
+use common::{FakeFeed, World, now};
 use serde_json::{Value, json};
-use tempfile::TempDir;
-use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
@@ -49,45 +31,6 @@ fn uhd() -> Value {
 
 fn profile(levels: Value, choose_after_hours: f64) -> Value {
     json!({"levels": levels, "tolerance_percent": 10, "choose_after_hours": choose_after_hours})
-}
-
-/// One Indexer: what it has published so far is both its Feed, newest first, and what any
-/// search finds.
-#[derive(Default)]
-struct Tracker {
-    published: Mutex<Vec<Release>>,
-}
-
-impl Tracker {
-    fn publish(&self, release: Release) {
-        self.published.lock().unwrap().insert(0, release);
-    }
-}
-
-impl IndexerProtocol for Tracker {
-    fn search<'a>(
-        &'a self,
-        _: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        futures::future::ready(Ok(self.published.lock().unwrap().clone())).boxed()
-    }
-
-    fn has_feed(&self) -> bool {
-        true
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let page = next.map_or(0, PageToken::as_number);
-        let found = if page == 0 {
-            self.published.lock().unwrap().clone()
-        } else {
-            Vec::new()
-        };
-        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
-    }
 }
 
 /// `Dune.2021.2160p.BluRay-{group}` of `gb` GB, published at `at`.
@@ -121,11 +64,9 @@ enum Way {
 }
 
 struct Harness {
-    dir: TempDir,
-    store: Store,
-    bus: EventBus,
-    client: Arc<FakeDownloadClient>,
-    tracker: Arc<Tracker>,
+    world: World,
+    /// Its Feed is everything published so far, and every search finds all of it.
+    tracker: Arc<FakeFeed>,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
     shadow: bool,
@@ -134,48 +75,41 @@ struct Harness {
     way: Way,
 }
 
+impl std::ops::Deref for Harness {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
 impl Harness {
     async fn new(way: Way, profile: Value, shadow: bool) -> Self {
         Self::with_profiles(way, json!({ "p": profile }), shadow).await
     }
 
     async fn with_profiles(way: Way, profiles: Value, shadow: bool) -> Self {
-        let dir = TempDir::new().unwrap();
-        std::fs::create_dir_all(dir.path().join("films")).unwrap();
-        let store = Store::new(
-            dir.path().join("bowerbird.db"),
-            &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-        );
-        let bus = EventBus::default();
-        let client = Arc::new(FakeDownloadClient::default());
-        let tracker = Arc::new(Tracker::default());
-        let engine = engine(&dir, &store, &bus, &client, &tracker, &profiles, shadow);
-        let title_id = wanted(&store, &bus).await;
+        let world = World::new();
+        let tracker = FakeFeed::new(true);
+        let engine = engine(&world, &tracker, &profiles, shadow);
+        // Dune (2021), of two hours.
+        let (want, _) = world
+            .matched_film("Dune", 2021, "p", PartState::Missing, Some(120))
+            .await;
         Self {
-            dir,
-            store,
-            bus,
-            client,
+            world,
             tracker,
             profiles,
             shadow,
             engine,
-            title_id,
+            title_id: want.title.id,
             way,
         }
     }
 
     /// A fresh Engine over the same store: a restart.
     fn restart(&mut self) {
-        self.engine = engine(
-            &self.dir,
-            &self.store,
-            &self.bus,
-            &self.client,
-            &self.tracker,
-            &self.profiles,
-            self.shadow,
-        );
+        self.engine = engine(&self.world, &self.tracker, &self.profiles, self.shadow);
     }
 
     /// The film's file on disk: `gb` GB of `resolution`.
@@ -201,9 +135,8 @@ impl Harness {
     /// and every Job as far as it goes.
     async fn at(&self, now: i64, releases: Vec<Release>) {
         let new = !releases.is_empty();
-        for release in releases {
-            self.tracker.publish(release);
-        }
+        self.tracker.publish(releases);
+        self.tracker.find(self.tracker.feed.lock().unwrap().clone());
         match self.way {
             Way::Feed => {
                 self.engine.follow(now).await;
@@ -231,9 +164,9 @@ impl Harness {
             .collect()
     }
 
-    /// Places the last download, `gb` GB, and records that size, which the fake placer
-    /// does not report.
+    /// Places the last download, `gb` GB.
     async fn place(&self, now: i64, gb: u64) {
+        self.placer.report(gb * GB);
         let n = self.client.added().len();
         self.client.complete(
             &ClientDownloadId::new(format!("fake-{n}")),
@@ -243,14 +176,6 @@ impl Harness {
             }],
         );
         self.tick(now).await;
-        let bytes = i64::try_from(gb * GB).unwrap();
-        self.store
-            .call(move |c| {
-                c.execute("UPDATE media_file SET bytes = ?1", [bytes])?;
-                Ok(())
-            })
-            .await
-            .unwrap();
         assert_eq!(self.jobs("succeeded").await, 1, "placed");
     }
 
@@ -342,102 +267,18 @@ impl Harness {
     }
 }
 
-/// A film Want for Dune (2021), matched, of two hours.
-async fn wanted(store: &Store, bus: &EventBus) -> TitleId {
-    let bus = bus.clone();
-    store
-        .call(move |c| {
-            let want = want::add(
-                c,
-                &bus,
-                NewWant {
-                    kind: Kind::Film,
-                    name: "Dune".into(),
-                    year: Some(2021),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("p"),
-                },
-            )?;
-            c.execute(
-                "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
-                [&want.id],
-            )?;
-            c.execute(
-                "INSERT INTO part (id, title_id, state, running_minutes)
-                 VALUES (?1, ?2, 'missing', 120)",
-                (PartId::generate(), &want.title.id),
-            )?;
-            Ok(want.title.id)
-        })
-        .await
-        .unwrap()
-}
-
-fn engine(
-    dir: &TempDir,
-    store: &Store,
-    bus: &EventBus,
-    client: &Arc<FakeDownloadClient>,
-    tracker: &Arc<Tracker>,
-    profiles: &Value,
-    shadow: bool,
-) -> Engine {
-    let protocol: Arc<dyn IndexerProtocol> = tracker.clone();
-    let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
-    let indexers: Arc<dyn Indexers> = Arc::new(move || all.clone());
-    let profiles: BTreeMap<ProfileId, Profile> = serde_json::from_value(profiles.clone()).unwrap();
-    let (_, config) = watch::channel(Arc::new(profiles));
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
+fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Value, shadow: bool) -> Engine {
     let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource::default()),
-        indexers,
-        profiles: Profiles::new(config, &scripts),
-        download_client: Some(client.clone()),
-        processors: Vec::new(),
-        matcher: Arc::new(FakeMatcher),
-        container_reader: Arc::new(FakeContainerReader),
-        placer: Arc::new(FakePlacer::default()),
+        indexers: common::indexers(vec![("tracker", tracker.clone())]),
+        profiles: common::profiles(profiles.clone()),
+        ..world.plugins()
     };
-    let library = Library {
-        roots: BTreeMap::from([(
-            RootId::new("films"),
-            Root {
-                path: dir.path().join("films"),
-                storage: Storage::default(),
-            },
-        )]),
-        default_root: RootId::new("films"),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
+    let settings = EngineSettings {
+        shadow,
+        start_spacing_seconds: 0,
+        ..world.settings()
     };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1);
-    Engine::new(
-        EngineSettings {
-            shadow,
-            workspace_dir: dir.path().join("workspaces"),
-            start_spacing_seconds: 0,
-            place_unchecked: true,
-            ..EngineSettings::default()
-        },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        store.clone(),
-        bus.clone(),
-        plugins,
-        placement,
-    )
-}
-
-/// Real now: the store stamps Jobs with its own clock, so the test clock starts here.
-fn now() -> i64 {
-    date::now_seconds()
+    world.engine(settings, plugins)
 }
 
 /// One example: what is held, the Releases by when they appear (seconds from the start),
@@ -589,16 +430,7 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
             Some(start + HOUR),
             "{way:?}: not moved later"
         );
-        let title_id = h.title_id.clone();
-        let want = h
-            .store
-            .call(move |c| {
-                let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
-                want::with_collecting(c, std::slice::from_mut(&mut want))?;
-                Ok(want)
-            })
-            .await
-            .unwrap();
+        let want = h.want().await;
         let [collecting] = want.collecting.as_slice() else {
             panic!("{way:?}: {:?}", want.collecting);
         };

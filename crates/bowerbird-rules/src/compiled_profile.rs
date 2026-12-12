@@ -25,7 +25,7 @@ pub struct CompiledProfile {
     levels: Vec<Level>,
     tolerance_percent: f64,
     choose_after_hours: f64,
-    except: Option<(String, Script)>,
+    except: Option<Script>,
     host: Arc<ScriptHost>,
     logged: Logged,
 }
@@ -161,7 +161,7 @@ impl CompiledProfile {
         let mut errors = profile.validate();
         let except = match profile.except.as_deref() {
             Some(except) if !except.trim().is_empty() => match compile(host, except) {
-                Ok(script) => Some((except.to_owned(), script)),
+                Ok(script) => Some(script),
                 Err(error) => {
                     errors.push(ValidationError::new("except", error.to_string()));
                     None
@@ -479,7 +479,7 @@ impl CompiledProfile {
 
     /// An error is no refusal, logged once per Profile and message.
     fn excepted(&self, quality: &Quality) -> bool {
-        let Some((_, script)) = &self.except else {
+        let Some(script) = &self.except else {
             return false;
         };
         match self.host.call::<Quality, bool>(script, FUNCTION, quality) {

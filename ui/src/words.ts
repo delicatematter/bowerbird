@@ -440,14 +440,13 @@ export function jobWord(job: JobSummary, queued: boolean): { word: string; tone:
   return { word: JOB_STATE_LABEL[job.state], tone: job.state === "shadowed" ? "wait" : "off" };
 }
 
-/** A running Job's word: its Stage in the Want's words. Placing and announcing are processing to a person. */
+/** A running Job's word: its Stage in the Want's words. Placing is processing to a person. */
 export const STAGE_LABEL: Record<Stage, string> = {
   search: "Searching",
   decide: "Choosing",
   fetch: "Downloading",
   process: "Processing",
   place: "Processing",
-  announce: "Processing",
 };
 
 export const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
@@ -487,12 +486,11 @@ export function downloadsLabel(downloads: DownloadProgress[]): string | undefine
 
 /** A Job's Step in words, never its name; `null` hides it. An unknown Step reads as its Stage. */
 export function stepWords(step: string, stage: Stage): string | null {
-  if (step === "event log") return null;
-  if (step.startsWith("processor ")) return step === "processor unpack" ? "Unpacked" : "Processed";
   return STEP_WORDS[step] ?? STAGE_LABEL[stage];
 }
 
 const STEP_WORDS: Record<string, string> = {
+  processor: "Unpacked",
   indexers: "Searching",
   profile: "Choosing",
   "media file": "Choosing",
@@ -520,7 +518,6 @@ export const RULED_OUT_WORDS: Record<RuledOut, string> = {
   rules: "turned down by a Rule",
   no_level: "fit no level",
   not_upgrade: "no better than the file held",
-  rule_failed: "not judged",
   one_missing: "season packs, 1 episode missing",
 };
 

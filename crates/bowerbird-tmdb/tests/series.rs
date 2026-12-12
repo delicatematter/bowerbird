@@ -102,7 +102,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let profiles = bowerbird_rules::fake::want_add_profiles();
+    let profiles = bowerbird_rules::Profiles::builtin();
     bowerbird_store::register(
         &mut registry,
         &store,

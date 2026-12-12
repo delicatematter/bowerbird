@@ -35,6 +35,12 @@ impl Profiles {
         }
     }
 
+    /// The built-in Profiles alone, `1080p` among them.
+    pub fn builtin() -> Self {
+        let (_, config) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
+        Self::new(config, &Arc::new(ScriptHost::new(Default::default())))
+    }
+
     /// `not_found` names the known ids in its hint.
     pub fn get(&self, id: &ProfileId) -> Result<Profile, OperationError> {
         if let Some(profile) = self.config.borrow().get(id) {

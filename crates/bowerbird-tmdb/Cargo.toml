@@ -24,7 +24,7 @@ bowerbird-metadata.workspace = true
 bowerbird-parser.workspace = true
 bowerbird-store = { workspace = true, features = ["testing"] }
 bowerbird-script.workspace = true
-bowerbird-rules = { workspace = true, features = ["fake"] }
+bowerbird-rules.workspace = true
 axum.workspace = true
 tempfile.workspace = true
 

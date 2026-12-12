@@ -339,10 +339,9 @@ function gather(steps: StepResult[]): Offered[] {
 
 const same = (a: string, b?: string | null) => b != null && a.toLowerCase() === b.toLowerCase();
 
-/** Why a Release was ruled out: its Rules' words when Rules turned it down; a failed Rule keeps its error. */
+/** Why a Release was ruled out: its Rules' words when Rules turned it down. */
 function whyWords(offered: Offered): string {
   const ruledOut: RuledOut | null = offered.judged.ruled_out;
-  if (ruledOut === "rule_failed" && offered.step.reason) return `${RULED_OUT_WORDS.rule_failed}: ${offered.step.reason}`;
   if (ruledOut !== "rules") return ruledOut ? RULED_OUT_WORDS[ruledOut] : "turned down";
   const rules = offered.judged.rules
     .filter((rule) => rule.verdict === "reject")

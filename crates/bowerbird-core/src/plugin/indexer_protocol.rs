@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use futures::FutureExt as _;
-use futures::future::{self, BoxFuture};
+use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::access::{Access, FilledLink};
-use crate::operation::{ErrorKind, OperationError};
+use crate::access::FilledLink;
+use crate::operation::OperationError;
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind};
 
@@ -20,19 +19,13 @@ pub trait IndexerProtocol: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>>;
 
     /// Whether the worker follows this Indexer's Feed. One without is searched by the `missing_search` Schedule.
-    fn has_feed(&self) -> bool {
-        false
-    }
+    fn has_feed(&self) -> bool;
 
     /// The least time between this Indexer's Feed polls, under the `feed_poll` Schedule.
-    fn feed_interval_minutes(&self) -> Option<f64> {
-        None
-    }
+    fn feed_interval_minutes(&self) -> Option<f64>;
 
     /// Its place among Indexers when Releases are otherwise equal: lower first, unset last.
-    fn priority(&self) -> Option<u32> {
-        None
-    }
+    fn priority(&self) -> Option<u32>;
 
     /// One page of the Feed, newest Release first. `next` is `None` for the newest page,
     /// then the previous page's `next` handed back unchanged; a page without one is the
@@ -40,33 +33,16 @@ pub trait IndexerProtocol: Send + Sync {
     fn feed_page<'a>(
         &'a self,
         next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let _ = next;
-        future::ready(Ok(FeedPage::default())).boxed()
-    }
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>>;
 
     /// The Release's link fetched under this Indexer's Rate limit and sign-in, its Secret
     /// markers filled: the only place they are. `forbidden` when the Indexer turns the link
     /// down (401, 403), so its Jobs wait; `invalid_input` refuses the Release; `unavailable`
     /// retries. The message becomes a Refusal's reason and names no Release.
-    ///
-    /// The default passes on a magnet with no marker, and fetches nothing.
     fn fetch_link<'a>(
         &'a self,
         release: &'a Release,
-    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
-        let fetched = if release.link.is_magnet() {
-            Access::default()
-                .fill(&release.link)
-                .map(FetchedLink::Magnet)
-        } else {
-            Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                "this Indexer cannot fetch a torrent link",
-            ))
-        };
-        future::ready(fetched).boxed()
-    }
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>>;
 }
 
 /// Where the next Feed page starts, as the Indexer said: an offset, a page number or a

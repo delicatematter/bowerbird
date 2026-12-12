@@ -138,8 +138,8 @@ pub enum Event {
         /// The Want the Job is for; none for an upgrade.
         want_id: Option<WantId>,
         parts: Vec<Part>,
-        release_id: Option<ReleaseId>,
-        release_name: Option<String>,
+        release_id: ReleaseId,
+        release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
     },
@@ -176,7 +176,7 @@ pub enum Event {
         part: Part,
         cleared: u32,
     },
-    /// A Job placed the Part in the Library: the Announce stage.
+    /// A Job placed the Part in the Library.
     PartAvailable {
         title: Title,
         part: Part,
@@ -226,12 +226,6 @@ pub enum Event {
         since: Option<String>,
         /// Pages read without reaching the Cursor.
         pages: u32,
-    },
-    /// The Indexer is failing (indexers.md): logged once per cause, until what clears
-    /// it. Its `indexer_failing` Warning is what a person sees.
-    IndexerFailing {
-        indexer_id: IndexerId,
-        reason: String,
     },
     /// A Sink cannot send: logged once per reason until it sends again. `sink_list` shows
     /// its state.
@@ -324,7 +318,6 @@ impl Event {
             Self::LibraryAdopted { .. } => "library_adopted",
             Self::LibraryIgnored { .. } => "library_ignored",
             Self::FeedGap { .. } => "feed_gap",
-            Self::IndexerFailing { .. } => "indexer_failing",
             Self::SinkFailing { .. } => "sink_failing",
             Self::HistoryPruned { .. } => "history_pruned",
             Self::ImportFinished { .. } => "import_finished",
@@ -370,7 +363,6 @@ impl Event {
             | Self::PlacementDefaulted { .. }
             | Self::LibraryScanned { .. }
             | Self::FeedGap { .. }
-            | Self::IndexerFailing { .. }
             | Self::SinkFailing { .. }
             | Self::HistoryPruned { .. } => None,
         }

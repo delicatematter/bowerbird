@@ -18,8 +18,8 @@
 **Because:** a Step's failure lands in a step result and on every surface, which already render `OperationError`; its kind tells the engine to retry (`unavailable`) or ask for help.
 **Revisit if:** the engine needs to tell apart failures that share a kind.
 
-### Rule, Parser and Matcher are sync
-**Chose:** plain `fn` for the three that only read what they are given.
+### Parser, Matcher and Rules are sync
+**Chose:** plain `fn`; they only read what they are given.
 **Over:** async everywhere for uniformity.
 **Because:** Script calls are sync, and a sync chain is simpler to run and test.
 **Revisit if:** a Rule or the Matcher needs I/O.

@@ -32,4 +32,4 @@ pub use placer::{
     is_placing_name,
 };
 pub use processor::{Processed, Processor, Workspace};
-pub use rule::{Candidate, Decision, Rule, Verdict};
+pub use rule::{Candidate, Decision, Verdict};

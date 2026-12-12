@@ -294,8 +294,6 @@ export type Feed = {
   indexer_id: IndexerId;
   /** The Indexer's own least wait between polls; absent, every `feed_poll` run polls it. */
   interval_minutes: number | null;
-  /** Why the Indexer turns down Release links; its Jobs wait. */
-  link_error: string | null;
   matched: number;
   /** RFC 3339, UTC. */
   polled_at: string | null;
@@ -723,8 +721,8 @@ export type LoggedEvent = {
   job_id: JobId;
   name: "release_placed";
   parts: Part[];
-  release_id: ReleaseId | null;
-  release_name: string | null;
+  release_id: ReleaseId;
+  release_name: string;
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;
@@ -799,10 +797,6 @@ export type LoggedEvent = {
   pages: number;
   /** RFC 3339, UTC: the last poll that read the Feed up to its Cursor. */
   since: string | null;
-} | {
-  indexer_id: IndexerId;
-  name: "indexer_failing";
-  reason: string;
 } | {
   id: ConfigItemId;
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
@@ -1359,7 +1353,7 @@ export type RuleDecision = {
 };
 
 /** Why Decide rejected a Release. */
-export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "rule_failed" | "one_missing";
+export type RuledOut = "parts" | "refused" | "rules" | "no_level" | "not_upgrade" | "one_missing";
 
 /**
  * The running time a size is measured against: a film's, or the sum of the episodes a
@@ -1618,7 +1612,7 @@ export type SourceFound = {
 /** The file a Placement reads. Never written. */
 export type SourcePath = string;
 
-export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "announce";
+export type Stage = "search" | "decide" | "fetch" | "process" | "place";
 
 /**
  * The facts of a Search or Decide Step, so a reader can group Releases and say why one
@@ -2848,7 +2842,7 @@ export type WantRescopeOutput = {
 };
 
 export type WantSearchOutput = {
-  /** One per Part started; Parts already being worked on are left out. */
+  /** The Jobs started. */
   jobs: Job[];
 };
 

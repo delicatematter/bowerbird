@@ -12,8 +12,8 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::part::Part;
 use crate::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient, DownloadFile,
-    DownloadState, DownloadStatus, FetchedLink, FileMatch, IndexerProtocol, Matcher,
-    MetadataSource, Placed, PlacementMethod, Placer, Processed, Processor, RemoveFiles,
+    DownloadState, DownloadStatus, FeedPage, FetchedLink, FileMatch, IndexerProtocol, Matcher,
+    MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, RemoveFiles,
     SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
@@ -91,6 +91,23 @@ impl FakeIndexerProtocol {
     }
 }
 
+/// Passes on a magnet with no Secret marker, as a fake Indexer's link; anything else is
+/// `invalid_input`.
+pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, OperationError>> {
+    let fetched = if release.link.is_magnet() {
+        crate::Access::default()
+            .fill(&release.link)
+            .map(FetchedLink::Magnet)
+    } else {
+        Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "this Indexer cannot fetch a torrent link",
+        ))
+    };
+    future::ready(fetched).boxed()
+}
+
+/// Has no Feed, no interval and no priority.
 impl IndexerProtocol for FakeIndexerProtocol {
     fn search<'a>(
         &'a self,
@@ -98,6 +115,32 @@ impl IndexerProtocol for FakeIndexerProtocol {
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         lock(&self.queries).push(query.clone());
         future::ready(Ok(self.releases.clone())).boxed()
+    }
+
+    fn has_feed(&self) -> bool {
+        false
+    }
+
+    fn feed_interval_minutes(&self) -> Option<f64> {
+        None
+    }
+
+    fn priority(&self) -> Option<u32> {
+        None
+    }
+
+    fn feed_page<'a>(
+        &'a self,
+        _: Option<&'a PageToken>,
+    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
+        future::ready(Ok(FeedPage::default())).boxed()
+    }
+
+    fn fetch_link<'a>(
+        &'a self,
+        release: &'a Release,
+    ) -> BoxFuture<'a, Result<FetchedLink, OperationError>> {
+        magnet_link(release)
     }
 }
 
@@ -288,15 +331,21 @@ impl Matcher for FakeMatcher {
 }
 
 /// Places nothing on disk (a `retire` still runs); remembers the destinations and reports a
-/// `copy` of 0 bytes.
+/// `copy` of the bytes [`FakePlacer::report`] set, 0 until then.
 #[derive(Debug, Default)]
 pub struct FakePlacer {
     destinations: Mutex<Vec<DestinationPath>>,
+    bytes: Mutex<u64>,
 }
 
 impl FakePlacer {
     pub fn destinations(&self) -> Vec<DestinationPath> {
         lock(&self.destinations).clone()
+    }
+
+    /// The size each later placement reports.
+    pub fn report(&self, bytes: u64) {
+        *lock(&self.bytes) = bytes;
     }
 }
 
@@ -316,7 +365,7 @@ impl Placer for FakePlacer {
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,
-            bytes: 0,
+            bytes: *lock(&self.bytes),
             fell_back: Vec::new(),
         }))
         .boxed()

@@ -4,108 +4,21 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
+mod common;
+
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use bowerbird_core::fake::{
-    FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
-};
-use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, RootId, WantId};
-use bowerbird_core::plugin::{FeedPage, IndexerProtocol, PageToken, SearchQuery};
-use bowerbird_core::{
-    DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile,
-    Release, Root, Scope, Storage, WantDetail,
-};
-use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins,
-};
-use bowerbird_library::PlacementScript;
-use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
-use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, WantSettings};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
-use tempfile::TempDir;
-use tokio::sync::watch;
+use bowerbird_core::id::{IndexerId, ReleaseId, WantId};
+use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::{DownloadLink, Event, ExternalIds, PartState, Release, WantDetail};
+use bowerbird_engine::{Engine, Feed, IndexerSettings, Indexers, Plugins};
+use bowerbird_store::Store;
+use bowerbird_store::want;
+use common::{FakeFeed, World, now};
 
 const MINUTE: i64 = 60;
 const HOUR: i64 = 3600;
-const PAGE: usize = 10;
-
-/// A Torznab Indexer as the engine sees it: a Feed of `feed` newest first, in pages of
-/// `PAGE`, and searches that find `found` whatever the query, or fail while `down`.
-/// Counts both.
-#[derive(Default)]
-struct FakeFeed {
-    has_feed: bool,
-    feed: Mutex<Vec<Release>>,
-    pages: Mutex<Vec<u32>>,
-    searches: Mutex<Vec<SearchQuery>>,
-    found: Mutex<Vec<Release>>,
-    down: Mutex<bool>,
-}
-
-impl FakeFeed {
-    fn new(has_feed: bool) -> Arc<Self> {
-        Arc::new(Self {
-            has_feed,
-            ..Self::default()
-        })
-    }
-
-    /// Newest last in `names`, as they appear.
-    fn publish(&self, names: &[&str]) {
-        let mut feed = self.feed.lock().unwrap();
-        for name in names {
-            feed.insert(0, release(name));
-        }
-    }
-
-    fn searches(&self) -> usize {
-        self.searches.lock().unwrap().len()
-    }
-
-    fn pages_read(&self) -> Vec<u32> {
-        std::mem::take(&mut *self.pages.lock().unwrap())
-    }
-}
-
-impl IndexerProtocol for FakeFeed {
-    fn search<'a>(
-        &'a self,
-        query: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        self.searches.lock().unwrap().push(query.clone());
-        let answer = if *self.down.lock().unwrap() {
-            Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "tracker is down",
-            ))
-        } else {
-            Ok(self.found.lock().unwrap().clone())
-        };
-        futures::future::ready(answer).boxed()
-    }
-
-    fn has_feed(&self) -> bool {
-        self.has_feed
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let page = next.map_or(0, PageToken::as_number);
-        self.pages.lock().unwrap().push(page);
-        let feed = self.feed.lock().unwrap();
-        let start = page as usize * PAGE;
-        let found = feed.iter().skip(start).take(PAGE).cloned().collect();
-        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
-    }
-}
-
 fn release(name: &str) -> Release {
     let indexer = IndexerId::new("tracker");
     Release {
@@ -126,152 +39,65 @@ fn release(name: &str) -> Release {
     }
 }
 
-/// `hd`: web-dl only, chosen at once.
-fn profiles() -> Profiles {
-    let hd: Profile = serde_json::from_value(serde_json::json!({
-        "levels": [{ "resolution": "any" }],
-        "except": r#"quality.source != "web_dl""#,
-        "choose_after_hours": 0,
-    }))
-    .unwrap();
-    let (_, config) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("hd"), hd)])));
-    Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())))
-}
-
 struct Harness {
-    dir: TempDir,
-    store: Store,
-    bus: EventBus,
-    client: Arc<FakeDownloadClient>,
+    world: World,
     indexer: Arc<FakeFeed>,
     engine: Engine,
 }
 
-fn settings() -> IndexerSettings {
-    IndexerSettings {
-        feed_max_pages: 3,
-        ..IndexerSettings::default()
+impl std::ops::Deref for Harness {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
     }
 }
 
 fn harness(indexer: Arc<FakeFeed>) -> Harness {
-    let dir = TempDir::new().unwrap();
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-    );
-    let bus = EventBus::default();
-    let client = Arc::new(FakeDownloadClient::default());
-    let engine = engine(&dir, &store, &bus, &client, &indexer);
+    let mut world = World::new();
+    world.indexer_settings = IndexerSettings {
+        feed_max_pages: 3,
+        ..IndexerSettings::default()
+    };
+    let engine = engine(&world, &indexer);
     Harness {
-        dir,
-        store,
-        bus,
-        client,
+        world,
         indexer,
         engine,
     }
 }
 
 /// A fresh Engine over the same store: a restart.
-fn engine(
-    dir: &TempDir,
-    store: &Store,
-    bus: &EventBus,
-    client: &Arc<FakeDownloadClient>,
-    indexer: &Arc<FakeFeed>,
-) -> Engine {
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
-    engine_with(dir, store, bus, client, Arc::new(move || all.clone()))
+fn engine(world: &World, indexer: &Arc<FakeFeed>) -> Engine {
+    engine_with(world, common::indexers(vec![("tracker", indexer.clone())]))
 }
 
-fn engine_with(
-    dir: &TempDir,
-    store: &Store,
-    bus: &EventBus,
-    client: &Arc<FakeDownloadClient>,
-    indexers: Arc<dyn Indexers>,
-) -> Engine {
+/// `hd`: web-dl only, chosen at once.
+fn engine_with(world: &World, indexers: Arc<Indexers>) -> Engine {
     let plugins = Plugins {
-        metadata_source: Arc::new(FakeMetadataSource::default()),
         indexers,
-        profiles: profiles(),
-        download_client: Some(client.clone()),
-        processors: Vec::new(),
-        matcher: Arc::new(FakeMatcher),
-        container_reader: Arc::new(FakeContainerReader),
-        placer: Arc::new(FakePlacer::default()),
+        profiles: common::profiles(serde_json::json!({"hd": {
+            "levels": [{ "resolution": "any" }],
+            "except": r#"quality.source != "web_dl""#,
+            "choose_after_hours": 0,
+        }})),
+        ..world.plugins()
     };
-    let library = Library {
-        roots: BTreeMap::from([(
-            RootId::new("films"),
-            Root {
-                path: PathBuf::from("/films"),
-                storage: Storage::default(),
-            },
-        )]),
-        default_root: RootId::new("films"),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
-    };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
-    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1);
-    let engine_settings = EngineSettings {
-        shadow: false,
-        workspace_dir: dir.path().join("workspaces"),
-        start_spacing_seconds: 1,
-        place_unchecked: true,
-        ..EngineSettings::default()
-    };
-    Engine::new(
-        engine_settings,
-        DownloadSettings::default(),
-        WantSettings::default(),
-        settings(),
-        store.clone(),
-        bus.clone(),
-        plugins,
-        placement,
-    )
+    world.engine(world.settings(), plugins)
 }
 
 impl Harness {
+    /// Newest last in `names`, as they appear.
+    fn publish(&self, names: &[impl AsRef<str>]) {
+        self.indexer
+            .publish(names.iter().map(|name| release(name.as_ref())));
+    }
+
     /// A film Want, matched: one missing Part.
     async fn wanted(&self, name: &str, year: u16) -> WantId {
-        let bus = self.bus.clone();
-        let name = name.to_owned();
-        self.store
-            .call(move |c| {
-                let want = want::add(
-                    c,
-                    &bus,
-                    NewWant {
-                        kind: Kind::Film,
-                        name,
-                        year: Some(year),
-                        ids: ExternalIds::default(),
-                        scope: Scope::default(),
-                        profile_id: ProfileId::new("hd"),
-                    },
-                )?;
-                c.execute(
-                    "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
-                    [&want.id],
-                )?;
-                c.execute(
-                    "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'missing')",
-                    (PartId::generate(), &want.title.id),
-                )?;
-                Ok(want.id)
-            })
-            .await
-            .unwrap()
+        let missing = PartState::Missing;
+        let (want, _) = self.matched_film(name, year, "hd", missing, None).await;
+        want.id
     }
 
     async fn run(&self, now: i64) {
@@ -290,11 +116,6 @@ impl Harness {
     }
 }
 
-/// Real now: the test clock starts here, as the store stamps a Job with its own clock.
-fn now() -> i64 {
-    bowerbird_core::date::now_seconds()
-}
-
 /// Schedules and runs every Job as far as it goes at `now`, and dates the Jobs that ended
 /// to `now`, so pacing reads them on the test's clock.
 async fn run(engine: &Engine, store: &Store, now: i64) {
@@ -308,6 +129,7 @@ async fn run(engine: &Engine, store: &Store, now: i64) {
     let before = last().await.unwrap();
     engine.pace_at(now).await;
     engine.tick().await.unwrap();
+    // #500: the product stamps these with the wall clock, not `now`.
     store
         .call(move |c| {
             c.execute(
@@ -334,7 +156,7 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
     let h = harness(FakeFeed::new(true));
     let configured: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(vec!["tracker", "gone"]));
     let (ids, indexer) = (Arc::clone(&configured), Arc::clone(&h.indexer));
-    let indexers: Arc<dyn Indexers> = Arc::new(move || {
+    let indexers: Arc<Indexers> = Arc::new(move || {
         let ids = ids.lock().unwrap().clone();
         ids.into_iter()
             .map(|id| {
@@ -343,7 +165,7 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
             })
             .collect::<BTreeMap<_, _>>()
     });
-    let engine = engine_with(&h.dir, &h.store, &h.bus, &h.client, indexers);
+    let engine = engine_with(&h.world, indexers);
     let scrape = || async {
         let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
         let handle = recorder.handle();
@@ -368,7 +190,7 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
 #[tokio::test]
 async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     let h = harness(FakeFeed::new(true));
-    h.indexer.publish(&["Old.Film.2001.1080p.WEB-DL-X"]);
+    h.publish(&["Old.Film.2001.1080p.WEB-DL-X"]);
     let start = now();
     h.engine.follow(start).await;
     assert_eq!(h.feed().await.seen, 1, "the first poll reads the head");
@@ -378,7 +200,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     h.run(start).await;
     assert_eq!(h.indexer.searches(), 1, "searched once, when wanted");
 
-    h.indexer.publish(&[
+    h.publish(&[
         "Nobody.Asked.2020.1080p.WEB-DL-X",
         "Dune.2021.CAM-X",
         "Dune.2021.1080p.WEB-DL-GROUP",
@@ -396,7 +218,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     );
 
     // The same Releases again, under a new head: none is judged twice.
-    h.indexer.publish(&["Another.2019.1080p.WEB-DL-X"]);
+    h.publish(&["Another.2019.1080p.WEB-DL-X"]);
     h.engine.follow(start + 30 * MINUTE).await;
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.matched), (1, 0));
@@ -411,7 +233,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
         .map(|n| format!("Filler.{n}.2020.720p-X"))
         .collect();
     let name = |n: usize| names[n].as_str();
-    h.indexer.publish(&[name(0), name(1)]);
+    h.publish(&[name(0), name(1)]);
     let start = now();
     h.engine.follow(start).await;
     assert_eq!(
@@ -421,7 +243,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     );
 
     let batch: Vec<&str> = (2..17).map(name).collect();
-    h.indexer.publish(&batch);
+    h.publish(&batch);
     h.engine.follow(start + 15 * MINUTE).await;
     assert_eq!(
         h.indexer.pages_read(),
@@ -432,7 +254,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     assert_eq!((feed.seen, feed.gap_open), (15, false));
 
     let batch: Vec<&str> = (17..67).map(name).collect();
-    h.indexer.publish(&batch);
+    h.publish(&batch);
     h.engine.follow(start + 30 * MINUTE).await;
     assert_eq!(h.indexer.pages_read(), [0, 1, 2], "stops at feed_max_pages");
     let feed = h.feed().await;
@@ -505,7 +327,7 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
     let start = now();
     h.run(start).await;
     assert_eq!(h.indexer.searches(), 5);
-    h.indexer.publish(&["Head.2020.720p-X"]);
+    h.publish(&["Head.2020.720p-X"]);
     h.engine.follow(start + MINUTE).await;
 
     // Down for a few hours while the Feed moved far past one poll's pages.
@@ -513,8 +335,8 @@ async fn a_restart_after_a_long_gap_combs_everything_missing_soon_but_gradually(
         .map(|n| format!("Filler.{n}.2020.720p-X"))
         .collect();
     let fillers: Vec<&str> = fillers.iter().map(String::as_str).collect();
-    h.indexer.publish(&fillers);
-    let restarted = engine(&h.dir, &h.store, &h.bus, &h.client, &h.indexer);
+    h.publish(&fillers);
+    let restarted = engine(&h.world, &h.indexer);
     let back = start + 5 * HOUR;
     restarted.follow(back).await;
     let feed = restarted.feeds().await.unwrap().remove(0);

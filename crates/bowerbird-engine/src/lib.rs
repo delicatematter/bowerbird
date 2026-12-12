@@ -29,5 +29,5 @@ pub use indexer_settings::IndexerSettings;
 pub use job::{Job, JobState, MIGRATIONS, Stage, StepOutcome, StepResult};
 pub use match_attempt::MatchAttempt;
 pub use operations::register;
-pub use plugins::{Indexers, Named, Plugins};
+pub use plugins::{Indexers, Plugins};
 pub use refusal::Refusal;

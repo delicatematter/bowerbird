@@ -27,7 +27,7 @@ impl Engine {
         recorder: Arc<dyn metrics::Recorder + Send + Sync>,
     ) -> Result<(), StoreError> {
         let library = self.inner.placement.library();
-        let indexers = self.inner.plugins.indexers.indexers();
+        let indexers = (self.inner.plugins.indexers)();
         let now = bowerbird_core::date::now_seconds();
         let into = Arc::clone(&recorder);
         let (stages, downloads, feeds) = self

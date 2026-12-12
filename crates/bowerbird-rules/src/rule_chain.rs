@@ -1,19 +1,18 @@
-use bowerbird_core::plugin::{Candidate, Decision, Rule, Verdict};
-use bowerbird_core::{Language, OperationError};
+use bowerbird_core::plugin::{Candidate, Decision, Verdict};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::builtin::{MinSeeders, RejectDubOnly, RejectHardcodedSubs, TitleMatch};
+use crate::builtin::{min_seeders, reject_dub_only, reject_hardcoded_subs, title_match};
 
-/// The Rules every Release passes, whatever its Profile.
-pub struct RuleChain {
-    links: Vec<Link>,
-}
+type Rule = fn(&Candidate<'_>) -> Decision;
 
-struct Link {
-    name: &'static str,
-    rule: Box<dyn Rule>,
-}
+/// The Rules every Release passes, whatever its Profile, in order.
+pub const RULE_CHAIN: [(&str, Rule); 4] = [
+    ("title_match", title_match),
+    ("min_seeders", min_seeders),
+    ("reject_dub_only", reject_dub_only),
+    ("reject_hardcoded_subs", reject_hardcoded_subs),
+];
 
 /// What the whole chain says about one Release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -31,53 +30,27 @@ pub struct RuleDecision {
 }
 
 impl ChainDecision {
-    pub fn rejections(&self) -> impl Iterator<Item = &RuleDecision> {
-        self.rules
-            .iter()
-            .filter(|rule| rule.decision.verdict == Verdict::Reject)
-    }
-}
-
-impl Default for RuleChain {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl RuleChain {
-    pub fn new() -> Self {
-        let link = |name, rule: Box<dyn Rule>| Link { name, rule };
-        Self {
-            links: vec![
-                link("title_match", Box::new(TitleMatch { year_tolerance: 0 })),
-                // No seeders never finishes; a slow one is the stall limit's call.
-                link("min_seeders", Box::new(MinSeeders { min: 1 })),
-                link(
-                    "reject_dub_only",
-                    Box::new(RejectDubOnly {
-                        keep: vec![Language::Original, Language::English],
-                    }),
-                ),
-                link("reject_hardcoded_subs", Box::new(RejectHardcodedSubs)),
-            ],
-        }
-    }
-
     /// Runs every Rule even after a reject, so an explanation shows every verdict.
-    pub fn decide(&self, candidate: &Candidate<'_>) -> Result<ChainDecision, OperationError> {
-        let mut rules = Vec::with_capacity(self.links.len());
-        for link in &self.links {
-            rules.push(RuleDecision {
-                rule: link.name.to_owned(),
-                decision: link.rule.decide(candidate)?,
-            });
-        }
+    pub fn of(candidate: &Candidate<'_>) -> Self {
+        let rules: Vec<RuleDecision> = RULE_CHAIN
+            .iter()
+            .map(|(name, rule)| RuleDecision {
+                rule: (*name).to_owned(),
+                decision: rule(candidate),
+            })
+            .collect();
         let verdict = if rules.iter().any(|r| r.decision.verdict == Verdict::Reject) {
             Verdict::Reject
         } else {
             Verdict::Accept
         };
-        Ok(ChainDecision { verdict, rules })
+        Self { verdict, rules }
+    }
+
+    pub fn rejections(&self) -> impl Iterator<Item = &RuleDecision> {
+        self.rules
+            .iter()
+            .filter(|rule| rule.decision.verdict == Verdict::Reject)
     }
 }
 
@@ -121,13 +94,11 @@ mod tests {
             show_type: None,
         };
         let parsed = FilmParser.parse(name);
-        RuleChain::new()
-            .decide(&Candidate {
-                release: &release,
-                parsed: &parsed,
-                title: &title,
-            })
-            .unwrap()
+        ChainDecision::of(&Candidate {
+            release: &release,
+            parsed: &parsed,
+            title: &title,
+        })
     }
 
     #[test]

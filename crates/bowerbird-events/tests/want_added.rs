@@ -60,7 +60,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
     })
     .unwrap();
     let mut registry = Registry::default();
-    let profiles = bowerbird_rules::fake::want_add_profiles();
+    let profiles = bowerbird_rules::Profiles::builtin();
     bowerbird_store::register(
         &mut registry,
         &store,

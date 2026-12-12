@@ -11,10 +11,10 @@ use bowerbird_core::{
     Release, Title, words,
 };
 use bowerbird_rules::{
-    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, RuleChain, Running, Unmet,
+    ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, Unmet,
 };
 
-use crate::job::{RuledOut, StepOutcome};
+use crate::job::{Collect, CollectMode, Collected, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
 use crate::refusal::Refused;
 
@@ -22,12 +22,12 @@ use crate::refusal::Refused;
 #[derive(Debug, Clone)]
 pub(crate) struct Judged {
     pub release: Release,
-    /// `accepted`, `rejected`, or `failed` when a Rule errored.
+    /// `accepted` or `rejected`.
     pub outcome: StepOutcome,
     pub reason: String,
     /// `None` when accepted.
     pub ruled_out: Option<RuledOut>,
-    /// `None` when a Rule failed or the Release holds none of the Job's Parts.
+    /// `None` when refused before the rule chain ran.
     pub decision: Option<ChainDecision>,
     /// The Parts it would bring, which the Job keeps if it wins; empty when refused before
     /// the rule chain. A season pack's are the episodes it fills and those it betters.
@@ -118,9 +118,9 @@ pub(crate) type IndexerPriorities = HashMap<IndexerId, u32>;
 
 /// Read from the Indexers in Config even when a Feed offered the Releases, so a Feed's
 /// pick and a search's agree.
-pub(crate) fn priorities(indexers: &dyn Indexers) -> IndexerPriorities {
+pub(crate) fn priorities(indexers: &Indexers) -> IndexerPriorities {
     let mut priorities = IndexerPriorities::new();
-    for (id, indexer) in indexers.indexers() {
+    for (id, indexer) in indexers() {
         if let Some(priority) = indexer.priority() {
             priorities.insert(id, priority);
         }
@@ -129,26 +129,58 @@ pub(crate) fn priorities(indexers: &dyn Indexers) -> IndexerPriorities {
 }
 
 /// Judges every Release and returns the index of the best accepted by `Rank`, which does
-/// not depend on the order the Releases came in.
+/// not depend on the order the Releases came in, with the Level it meets.
 pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &CompiledProfile,
-    chain: &RuleChain,
     wanted: &Wanted<'_>,
     priorities: &IndexerPriorities,
     releases: Vec<Release>,
-) -> (Vec<Judged>, Option<usize>) {
+) -> (Vec<Judged>, Option<(usize, Fit)>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
-        judged.push(judge(parser, profile, chain, wanted, release));
+        judged.push(judge(parser, profile, wanted, release));
     }
     let best = judged
         .iter()
         .enumerate()
         .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
-        .max_by_key(|(_, candidate)| candidate.rank(priorities))
-        .map(|(index, _)| index);
+        .filter_map(|(index, candidate)| Some((index, candidate.fit?, candidate)))
+        .max_by_key(|(_, _, candidate)| candidate.rank(priorities))
+        .map(|(index, fit, _)| (index, fit));
     (judged, best)
+}
+
+/// What a collecting Job keeps of `accepted`: each with when it came out, by `published`,
+/// and the choice `choose_after` seconds after the first of them.
+pub(crate) fn collect<'a>(
+    accepted: impl IntoIterator<Item = &'a Judged>,
+    published: impl Fn(&Judged) -> i64,
+    choose_after: i64,
+    now: i64,
+    mode: CollectMode,
+) -> Collect {
+    let releases: Vec<Collected> = accepted
+        .into_iter()
+        .filter_map(|judged| {
+            let fit = judged.fit?;
+            Some(Collected {
+                release: judged.release.clone(),
+                published_at: published(judged),
+                level: fit.level,
+                on_target: fit.on_target,
+                distance: fit.distance,
+                bytes_per_hour: fit.bytes_per_hour,
+                quality: judged.quality,
+            })
+        })
+        .collect();
+    let first = releases.iter().map(|kept| kept.published_at).min();
+    Collect {
+        choose_at: first.unwrap_or(now).saturating_add(choose_after),
+        releases,
+        mode,
+    }
 }
 
 /// The first rung on which `judged[best]` beat the next best accepted Release, and how
@@ -306,7 +338,6 @@ fn cause_words(ruled_out: RuledOut, rule: Option<&str>) -> &'static str {
         RuledOut::Refused => "refused before",
         RuledOut::NoLevel => "fit no level",
         RuledOut::NotUpgrade => "no better than the file held",
-        RuledOut::RuleFailed => "not judged",
         RuledOut::OneMissing => "season packs, 1 episode missing",
         RuledOut::Rules => match rule {
             Some("title_match") => "another title",
@@ -330,7 +361,6 @@ pub(crate) fn fit_words(profile: &CompiledProfile, fit: &Fit) -> String {
 fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,
-    chain: &RuleChain,
     wanted: &Wanted<'_>,
     release: Release,
 ) -> Judged {
@@ -403,18 +433,8 @@ fn judge(
         quality,
         measured,
     };
-    let decision = match chain.decide(&candidate) {
-        Err(error) => {
-            return judged(
-                StepOutcome::Failed,
-                format!("a Rule failed: {error}"),
-                Some(RuledOut::RuleFailed),
-                None,
-                held,
-            );
-        }
-        Ok(decision) => decision,
-    };
+    let decision = ChainDecision::of(&candidate);
+    // Only a fitting Release is accepted: `decide` and `collect` skip a Judged without a fit.
     let fit = match fit {
         Err(unmet) => {
             let reason = format!(
@@ -682,7 +702,7 @@ pub(crate) fn held(
     if !named {
         return Err("names no episode".into());
     }
-    let absolutes = absolute_numbers(parts);
+    let absolutes = AbsoluteNumbers::from_parts(parts);
     let holds = |other: &&Part| -> bool {
         if pack {
             return other.season.is_some_and(|s| parsed.seasons.contains(&s));
@@ -726,13 +746,9 @@ pub(crate) fn held(
     Ok(held.iter().map(|part| part.id.clone()).collect())
 }
 
-fn absolute_numbers(parts: &[Part]) -> AbsoluteNumbers {
-    AbsoluteNumbers::from_parts(parts)
-}
-
 /// `part`'s Absolute number among `parts`.
 pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
-    absolute_numbers(parts).of(part.season, part.number)
+    AbsoluteNumbers::from_parts(parts).of(part.season, part.number)
 }
 
 pub(crate) fn label(part: &Part) -> String {
@@ -890,14 +906,8 @@ mod tests {
             running: &running,
             by_hand: false,
         };
-        decide(
-            &FilmParser,
-            profile,
-            &RuleChain::new(),
-            &wanted,
-            priorities,
-            releases,
-        )
+        let (judged, best) = decide(&FilmParser, profile, &wanted, priorities, releases);
+        (judged, best.map(|(index, _)| index))
     }
 
     /// Season 4 of a show, both episodes the Job's; the best Release among `names`.
@@ -935,14 +945,15 @@ mod tests {
             running: &HashMap::new(),
             by_hand: false,
         };
-        decide(
+        let priorities = IndexerPriorities::new();
+        let (judged, best) = decide(
             &ShowParser,
             &by_resolution(),
-            &RuleChain::new(),
             &wanted,
-            &IndexerPriorities::new(),
+            &priorities,
             releases,
-        )
+        );
+        (judged, best.map(|(index, _)| index))
     }
 
     fn part(id: i64, season: Option<u32>, number: Option<u32>, state: PartState) -> Part {

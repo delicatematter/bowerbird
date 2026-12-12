@@ -14,10 +14,11 @@ use bowerbird_rules::Profiles;
 pub struct Plugins {
     /// Matches pending Wants as the worker paces them.
     pub metadata_source: Arc<dyn MetadataSource>,
-    pub indexers: Arc<dyn Indexers>,
+    pub indexers: Arc<Indexers>,
     pub profiles: Profiles,
     pub download_client: Option<Arc<dyn DownloadClient>>,
-    pub processors: Vec<Named<dyn Processor>>,
+    /// Changes the Download's files in a Workspace before Place.
+    pub processor: Option<Arc<dyn Processor>>,
     pub matcher: Arc<dyn Matcher>,
     /// Verify reads each matched video's container before Place.
     pub container_reader: Arc<dyn ContainerReader>,
@@ -26,30 +27,4 @@ pub struct Plugins {
 
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.
-pub trait Indexers: Send + Sync {
-    fn indexers(&self) -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
-}
-
-impl<F> Indexers for F
-where
-    F: Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync,
-{
-    fn indexers(&self) -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> {
-        self()
-    }
-}
-
-/// A plugin with the name its step results carry.
-pub struct Named<T: ?Sized> {
-    pub name: String,
-    pub plugin: Arc<T>,
-}
-
-impl<T: ?Sized> Clone for Named<T> {
-    fn clone(&self) -> Self {
-        Self {
-            name: self.name.clone(),
-            plugin: Arc::clone(&self.plugin),
-        }
-    }
-}
+pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;

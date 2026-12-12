@@ -88,9 +88,8 @@ pub struct RefusalList {
 
 impl Operation for RefusalList {
     const NAME: &'static str = "refusal_list";
-    const DESCRIPTION: &'static str = "List the Releases refused for a Title's Parts, \
-        with why: a Download that failed, stalled or vanished, or held no video for the Part. \
-        Decide skips them. Clear them with refusal_clear.";
+    const DESCRIPTION: &'static str = "List the Releases given up on for a Title's Parts, \
+        with why. Decide skips them; clear with refusal_clear.";
     const READ_ONLY: bool = true;
     type Input = RefusalListInput;
     type Output = RefusalListOutput;
@@ -343,7 +342,7 @@ pub struct WantSearchInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantSearchOutput {
-    /// One per Part started; Parts already being worked on are left out.
+    /// The Jobs started.
     pub jobs: Vec<Job>,
 }
 
@@ -353,8 +352,8 @@ pub struct WantSearch {
 
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start a Job now for each missing Part of a Want, \
-        and for each available Part whose Profile still wants better: search, decide and, unless \
+    const DESCRIPTION: &'static str = "Start Jobs now for the Want's missing Parts (a \
+        season's together), and for each available Part whose Profile still wants better: search, decide and, unless \
         in shadow mode, grab. The worker does the same on its own schedule. With release_name, \
         take that one Release by hand, e.g. a full season Bowerbird will not take for one \
         missing episode. Follow it with job_get.";
@@ -412,18 +411,25 @@ pub struct JobSummary {
     pub needs_help: bool,
 }
 
+/// The Title, read once per list.
+fn title_of(
+    connection: &Connection,
+    titles: &mut BTreeMap<TitleId, Title>,
+    title_id: &TitleId,
+) -> Result<Title, StoreError> {
+    if let Some(title) = titles.get(title_id) {
+        return Ok(title.clone());
+    }
+    let title = want::title(connection, title_id)?;
+    titles.insert(title_id.clone(), title.clone());
+    Ok(title)
+}
+
 fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
     let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
     let mut summaries = Vec::with_capacity(jobs.len());
     for job in jobs {
-        let title = match titles.get(&job.title_id) {
-            Some(title) => title.clone(),
-            None => {
-                let title = want::title(connection, &job.title_id)?;
-                titles.insert(job.title_id.clone(), title.clone());
-                title
-            }
-        };
+        let title = title_of(connection, &mut titles, &job.title_id)?;
         let refusals = job::refusals(connection, &job.id)?;
         let needs_help = job::left_needs_help(connection, &job.id)?;
         summaries.push(JobSummary {
@@ -603,14 +609,7 @@ impl Operation for WouldTakeList {
                 let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
                 let mut summaries = Vec::with_capacity(page.len());
                 for shadowed in page {
-                    let title = match titles.get(&shadowed.title_id) {
-                        Some(title) => title.clone(),
-                        None => {
-                            let title = want::title(connection, &shadowed.title_id)?;
-                            titles.insert(shadowed.title_id.clone(), title.clone());
-                            title
-                        }
-                    };
+                    let title = title_of(connection, &mut titles, &shadowed.title_id)?;
                     summaries.push(WouldTakeSummary {
                         part_numbers: part_numbers(connection, &shadowed.would_take.part_ids)?,
                         would_take: shadowed.would_take,

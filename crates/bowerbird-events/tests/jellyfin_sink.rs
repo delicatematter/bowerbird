@@ -121,8 +121,11 @@ impl Harness {
             },
             want_id: None,
             parts: Vec::new(),
-            release_id: None,
-            release_name: None,
+            release_id: bowerbird_core::id::ReleaseId::of(
+                &bowerbird_core::id::IndexerId::new("test"),
+                "Dune.2021",
+            ),
+            release_name: "Dune.2021".into(),
             files: files.iter().map(PathBuf::from).collect(),
         };
         let logged = self

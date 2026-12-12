@@ -378,12 +378,6 @@ function describe(event: LoggedEvent, who: (by: string | null | undefined) => Re
           Feed gap on <b>{event.indexer_id}</b>: catching up
         </>
       );
-    case "indexer_failing":
-      return (
-        <>
-          Indexer <b>{event.indexer_id}</b> failing: {event.reason}
-        </>
-      );
     case "sink_failing":
       return (
         <>
@@ -444,7 +438,7 @@ function Feeds() {
     () => call<FeedListOutput>("feed_list"),
     (change) =>
       (change.kind === "nudge" && change.nudge.name === "feed") ||
-      (change.kind === "event" && ["feed_gap", "indexer_failing", "config_applied"].includes(change.event.name)),
+      (change.kind === "event" && ["feed_gap", "config_applied"].includes(change.event.name)),
   );
   const schedules = useLoad("schedule_list", loadSchedules, schedulesChanged);
   if (loaded.status !== "ready" || loaded.value.feeds.length === 0) return null;
@@ -477,7 +471,7 @@ function Feeds() {
                 )}
                 {feed.gap_open && <span className="cell-note">Gap: catching up</span>}
                 {feed.error && <span className="cell-note">{feed.error}</span>}
-                {feed.link_error && <span className="cell-note">Links refused: {feed.link_error}</span>}
+                {feed.failing && feed.failing !== feed.error && <span className="cell-note">{feed.failing}</span>}
               </td>
               <td className="muted">
                 {feed.polled_at ? (

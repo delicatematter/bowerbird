@@ -1,47 +1,41 @@
 //! The Rules every Release passes whatever its Profile: is it the right film or show, can
 //! it download, is it watchable. The Profile only says which qualities are wanted.
 
-use bowerbird_core::plugin::{Candidate, Decision, Rule};
+use bowerbird_core::plugin::{Candidate, Decision};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, HardcodedSubs, Language, OperationError};
+use bowerbird_core::{ExternalIds, HardcodedSubs, Language};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
-/// Otherwise the name must be the Title's or one of its aliases, and the year the Title's
-/// within `year_tolerance`. A name without a year passes: some Indexers strip it.
-pub(crate) struct TitleMatch {
-    pub year_tolerance: u16,
-}
-
-impl Rule for TitleMatch {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        let title = candidate.title;
-        match compare_ids(&candidate.release.ids, &title.ids) {
-            Some(Err(contradiction)) => return Ok(Decision::reject(contradiction)),
-            Some(Ok(agreed)) => return Ok(Decision::accept(agreed)),
-            None => {}
+/// Otherwise the name must be the Title's or one of its aliases, and the year the Title's.
+/// A name without a year passes: some Indexers strip it.
+pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
+    let title = candidate.title;
+    match compare_ids(&candidate.release.ids, &title.ids) {
+        Some(Err(contradiction)) => return Decision::reject(contradiction),
+        Some(Ok(agreed)) => return Decision::accept(agreed),
+        None => {}
+    }
+    let wanted = &title.name;
+    let names: Vec<String> = std::iter::once(wanted)
+        .chain(&title.aliases)
+        .map(|name| comparable(name))
+        .collect();
+    let Some(found) = candidate
+        .parsed
+        .titles
+        .iter()
+        .find(|title| names.contains(&comparable(title)))
+    else {
+        let named = candidate.parsed.title().unwrap_or("nothing");
+        return Decision::reject(format!("names {named:?}, not {wanted:?}"));
+    };
+    match (candidate.parsed.year, candidate.title.year) {
+        (Some(named), Some(year)) if named != year => {
+            Decision::reject(format!("year {named}, not {year}"))
         }
-        let wanted = &title.name;
-        let names: Vec<String> = std::iter::once(wanted)
-            .chain(&title.aliases)
-            .map(|name| comparable(name))
-            .collect();
-        let Some(found) = candidate
-            .parsed
-            .titles
-            .iter()
-            .find(|title| names.contains(&comparable(title)))
-        else {
-            let named = candidate.parsed.title().unwrap_or("nothing");
-            return Ok(Decision::reject(format!("names {named:?}, not {wanted:?}")));
-        };
-        Ok(match (candidate.parsed.year, candidate.title.year) {
-            (Some(named), Some(year)) if named.abs_diff(year) > self.year_tolerance => {
-                Decision::reject(format!("year {named}, not {year}"))
-            }
-            (None, _) => Decision::accept(format!("title {found:?}, no year in name")),
-            (Some(_), None) => Decision::accept(format!("title {found:?}, no year wanted")),
-            _ => Decision::accept(format!("title {found:?} and year match")),
-        })
+        (None, _) => Decision::accept(format!("title {found:?}, no year in name")),
+        (Some(_), None) => Decision::accept(format!("title {found:?}, no year wanted")),
+        _ => Decision::accept(format!("title {found:?} and year match")),
     }
 }
 
@@ -70,43 +64,30 @@ fn compare_ids(release: &ExternalIds, title: &ExternalIds) -> Option<Result<Stri
     agreed.map(Ok)
 }
 
-/// Unknown seeders pass: Usenet has none.
-pub(crate) struct MinSeeders {
-    pub min: u32,
-}
-
-impl Rule for MinSeeders {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        let min = self.min;
-        Ok(match candidate.release.seeders {
-            None => Decision::accept("seeders unknown"),
-            Some(seeders) if seeders < min => {
-                Decision::reject(format!("{seeders} seeders, fewer than {min}"))
-            }
-            Some(seeders) => Decision::accept(format!("{seeders} seeders")),
-        })
+/// No seeders never finishes; a slow one is the stall limit's call. Unknown seeders pass:
+/// Usenet has none.
+pub(crate) fn min_seeders(candidate: &Candidate<'_>) -> Decision {
+    match candidate.release.seeders {
+        None => Decision::accept("seeders unknown"),
+        Some(0) => Decision::reject("0 seeders"),
+        Some(seeders) => Decision::accept(format!("{seeders} seeders")),
     }
 }
 
-/// A name that tags languages but none of `keep` is a dub. A name with no language tag is
-/// taken to carry the original audio, as release naming assumes.
-pub(crate) struct RejectDubOnly {
-    pub keep: Vec<Language>,
-}
-
-impl Rule for RejectDubOnly {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        let languages = &candidate.parsed.languages;
-        if languages.is_empty() {
-            return Ok(Decision::accept("no language tagged"));
-        }
-        let names: Vec<String> = languages.iter().map(|l| language_words(*l)).collect();
-        let names = names.join(", ");
-        Ok(if languages.iter().any(|l| self.keep.contains(l)) {
-            Decision::accept(format!("audio: {names}"))
-        } else {
-            Decision::reject(format!("dubbed only, in {names}"))
-        })
+/// A name that tags languages but neither the original nor English is a dub. A name with
+/// no language tag is taken to carry the original audio, as release naming assumes.
+pub(crate) fn reject_dub_only(candidate: &Candidate<'_>) -> Decision {
+    const KEEP: [Language; 2] = [Language::Original, Language::English];
+    let languages = &candidate.parsed.languages;
+    if languages.is_empty() {
+        return Decision::accept("no language tagged");
+    }
+    let names: Vec<String> = languages.iter().map(|l| language_words(*l)).collect();
+    let names = names.join(", ");
+    if languages.iter().any(|l| KEEP.contains(l)) {
+        Decision::accept(format!("audio: {names}"))
+    } else {
+        Decision::reject(format!("dubbed only, in {names}"))
     }
 }
 
@@ -119,17 +100,13 @@ fn language_words(language: Language) -> String {
     })
 }
 
-pub(crate) struct RejectHardcodedSubs;
-
-impl Rule for RejectHardcodedSubs {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        Ok(match &candidate.parsed.hardcoded_subs {
-            Some(HardcodedSubs::Generic) => Decision::reject("hardcoded subtitles"),
-            Some(HardcodedSubs::Tagged(tag)) => {
-                Decision::reject(format!("hardcoded subtitles ({tag})"))
-            }
-            None => Decision::accept("no hardcoded subtitles"),
-        })
+pub(crate) fn reject_hardcoded_subs(candidate: &Candidate<'_>) -> Decision {
+    match &candidate.parsed.hardcoded_subs {
+        Some(HardcodedSubs::Generic) => Decision::reject("hardcoded subtitles"),
+        Some(HardcodedSubs::Tagged(tag)) => {
+            Decision::reject(format!("hardcoded subtitles ({tag})"))
+        }
+        None => Decision::accept("no hardcoded subtitles"),
     }
 }
 
@@ -140,7 +117,7 @@ mod tests {
     use bowerbird_core::{DownloadLink, Kind, Release, Title};
 
     use super::*;
-    use crate::RuleChain;
+    use crate::ChainDecision;
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -182,13 +159,11 @@ mod tests {
     /// `rule`'s verdict and reason.
     fn verdict(rule: &str, title: &Title, release: &Release) -> (Verdict, String) {
         let parsed = bowerbird_parser::for_kind(title.kind).parse(&release.name);
-        let decision = RuleChain::new()
-            .decide(&Candidate {
-                release,
-                parsed: &parsed,
-                title,
-            })
-            .unwrap();
+        let decision = ChainDecision::of(&Candidate {
+            release,
+            parsed: &parsed,
+            title,
+        });
         let rule = decision.rules.iter().find(|r| r.rule == rule).unwrap();
         (rule.decision.verdict, rule.decision.reason.clone())
     }

@@ -77,7 +77,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
-    let profiles = bowerbird_rules::fake::want_add_profiles();
+    let profiles = bowerbird_rules::Profiles::builtin();
     bowerbird_store::register(
         &mut registry,
         &store,

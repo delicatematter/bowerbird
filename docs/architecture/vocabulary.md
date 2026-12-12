@@ -101,7 +101,7 @@ A Want has no state column: it exists while something it asked for is missing.
 
 ## Want states
 
-Rust `WantState`, field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part and adds its counts by state. A Part's or Job's word in the UI comes from the same list: a running Job shows its Stage's (`decide` reads Choosing, `place` and `announce` Processing).
+Rust `WantState`, field `state` of a Want, `TitleSummary::want_state` and `Known::want_state`. The first that holds, in this order; a show reads as its most urgent Part and adds its counts by state. A Part's or Job's word in the UI comes from the same list: a running Job shows its Stage's (`decide` reads Choosing, `place` Processing).
 
 | State | snake_case | When |
 |---|---|---|
@@ -168,9 +168,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Search | `search` | Ask Indexers for Releases. |
 | Decide | `decide` | Parse Releases, run the Rule chain, and choose: most Parts held (a season pack first), then the highest Level, on target, closest to the target, then the tie-breaks of the Rank (the larger, Revision, seeders by order of magnitude, the Indexer's `priority`, the Release id). Something better than what is held is collected until `choose_after_hours` from its publish time before it is chosen. |
 | Fetch | `fetch` | Hand the chosen Release to a download client. |
-| Process | `process` | Run the Processor chain over the finished Download. |
+| Process | `process` | Run the Processor, if one applies, over the finished Download. |
 | Place | `place` | Match files to Parts, verify them, and put them in the Library. |
-| Announce | `announce` | Send Events to Sinks. |
 
 ## Engine
 
@@ -178,8 +177,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 |---|---|---|---|
 | Engine | `Engine`, `EngineSettings`, `IndexerSettings` | `engine` | Walks Jobs through the Stages; its worker runs inside `serve`. Crate `bowerbird-engine`, settings sections `engine`, `downloads` and `indexers` (when the worker polls Feeds, searches and combs). |
 | Worker round | `Engine::pace`, `pacing` (`Pacer`, `Backoff`) | `bowerbird_worker_rounds_total` | One pass of the worker's Jobs loop: match and search what is due, then advance every running Job. Schedules run apart and are not counted; "pace" is the word for its timing, never "schedule". Once every `engine.poll_interval_seconds`, sooner when an operation wakes it. A test shows something does not happen by waiting a few rounds. |
-| Plugins | `Plugins`, `Named` | | The plugins Jobs run over, chosen once in `main.rs`. `Named` gives one the name its step results carry. |
-| Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's trait; `bowerbird_indexers::Indexers` fills it. |
+| Plugins | `Plugins` | | The plugins Jobs run over, chosen once in `main.rs`. |
+| Indexers | `Indexers` | | The Indexers in Config, built for their protocol and asked at every Search. The engine's closure type (`plugins.rs`); `main.rs` fills it from `bowerbird_indexers::Indexers`. |
 | Stall, give up | `DownloadSettings::give_up_after_minutes`, `stall::stalled` | `downloads.give_up_after_minutes` | What happens to a Download the client says is downloading that makes no progress for that long, whether it never got data (no seeders) or stopped: it is removed and its Release refused. Time queued or paused in the client does not count. Settings section `downloads`. |
 | After placing, seeding | `AfterPlacing`, `job::Seeding` | `downloads.after_placing`, `remove_at_ratio`, `remove_after_days`, `job.seeding_since` | What happens to a Download once its files are placed: `keep` (default) leaves it in the client to seed, `remove` removes it and its files. A kept one is seeding until the worker removes it at a share ratio or after days since placing, or the client no longer has it. Bowerbird removes only Downloads a Job added, in its Client category. |
 | Step outcome | `StepOutcome` | `outcome` | `ok`, `accepted`, `rejected` or `failed`. |
@@ -235,9 +234,9 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Typed failure | | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed: signed out (`forbidden`; from `login`, the site turned the sign-in down), the site refused, the page is not the shape the script reads, or the site asks for a Challenge. |
 | Challenge | | `challenge` | A second factor, a CAPTCHA or a browser check a site puts before its pages or sign-in. A script reports one where it can tell; Bowerbird never answers one, and the Indexer is failing (`refused`) until a person acts. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `ShowParser` for every show Kind. |
-| Rule | `Rule` | `rule` | Accept or reject a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs. |
+| Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
-| Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
+| Processor | `Processor` | `processor` | Change files after download, inside the Workspace. At most one, chosen in `main.rs` (Unpack); its step is `processor`. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska, MP4, AVI and MPEG-TS (M2TS too); a transport stream's picture size comes from its sequence header (MPEG-2, VC-1, H.264, HEVC). |
 | Matcher | `Matcher` | `matcher` | Files to Parts. `FilmMatcher` for films, `EpisodeMatcher` for every show Kind; `KindMatcher` picks one by the Title's Kind. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
@@ -277,7 +276,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
 | Decision | `Decision` | `decision` | One Rule's Verdict and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
-| Rule chain | `RuleChain` | | The fixed Rules every Release passes, run in order. Crate `bowerbird-rules`. |
+| Rule chain | `RULE_CHAIN` | | The fixed Rules every Release passes, run in order: a `fn` each. Crate `bowerbird-rules`. |
 | Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, and each Rule's Decision by name. |
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k-bluray`, `1080p`, `any`: YAML in the binary, written as a person would; a Config Profile with the same id replaces one. |
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`; not a setting's Origin. `profile_list` returns each Profile with its origin and its Levels as written, each with what it comes to for a two-hour film (`two_hours`). |
@@ -380,7 +379,7 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 | Event | `Event`, `EventId` | `event`, `event_id`, `name` | Something that happened, on the internal bus and in the event log. `name` is its discriminator in JSON and in the log. |
 | Release chosen, grabbed, placed | `Event::ReleaseChosen`, `ReleaseGrabbed`, `ReleasePlaced` | `release_chosen`, `release_grabbed`, `release_placed` | One Event per Job step from Decide to Place, each with the Job, Title, Want id (if any), Parts and Release name: Decide chose it (not in shadow mode), Fetch handed it to the client, Place put files in the Library (each Part also gets `part_available`). |
 | Placement defaulted | `Event::PlacementDefaulted` | `placement_defaulted` | The Placement script failed or named a Root that does not exist, so a Title's files went to the default Root; with the reason. |
-| Indexer failing | `Event::IndexerFailing`, `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause`, `link_error` | An Indexer that needs a person: it refused a Feed poll or search or turned down a Release link (`refused`, `link_refused`: 401, 403, a script's `signed_out`, usually a wrong or expired key), or its script is out of step with its site (`changed`, `mostly_dropped`). Not a Refusal, though a cause is named `refused`: no Release is refused. One `indexer_failing` Warning per Indexer while it lasts (`Warning.indexer_id`), the Feed's `failing` says why, and its `link_error` too while Jobs wait for links. indexers.md has which cause clears how. A site merely down is not failing. |
+| Indexer failing | `FailingCause`, `WarningKind::IndexerFailing` | `indexer_failing`, `failing`, `failing_cause` | An Indexer that needs a person: it refused a Feed poll or search or turned down a Release link (`refused`, `link_refused`: 401, 403, a script's `signed_out`, usually a wrong or expired key), or its script is out of step with its site (`changed`, `mostly_dropped`). Not a Refusal, though a cause is named `refused`: no Release is refused. One `indexer_failing` Warning per Indexer while it lasts (`Warning.indexer_id`), the Feed's `failing` says why. indexers.md has which cause clears how. A site merely down is not failing. |
 | Release refused, part needs help | `Event::ReleaseRefused`, `PartNeedsHelp` | `release_refused`, `part_needs_help` | A Refusal, with the Job, Title, Want id, Parts, Release name, reason and Refusal cause; a Part gone `needs_help` after too many, with how many and why said once, and their names as `release_names`. |
 | Event log | | `event_log` | The `event` table: append-only, except that Retention deletes old Events. |
 | Retention | `retention`, `Retention`, `Pruned`, `EventLogSettings`, `JobHistorySettings`, `Event::HistoryPruned` | `events.keep_days`, `jobs.keep_days`, `history_pruned` | Deleting Events (default after 365 days) and finished Jobs with their step results (after 90), in small batches, run by the `retention` Schedule. Never what an open Want, open Warning, Refusal or unfinished Sink still needs, nor each Part's latest Job. |

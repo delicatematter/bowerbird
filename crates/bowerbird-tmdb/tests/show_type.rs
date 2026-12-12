@@ -46,7 +46,7 @@ async fn surface() -> Surface {
         &mut registry,
         &store,
         &bus,
-        &bowerbird_rules::fake::want_add_profiles(),
+        &bowerbird_rules::Profiles::builtin(),
         bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )

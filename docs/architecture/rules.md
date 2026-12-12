@@ -19,7 +19,7 @@
 **Revisit if:** broken first releases that a REPACK fixes are common in practice.
 
 ### The chain runs every Rule, even after a reject
-**Chose:** `RuleChain::decide` asks every Rule; one reject rejects.
+**Chose:** `ChainDecision::of` asks every Rule in `RULE_CHAIN`; one reject rejects.
 **Over:** stopping at the first reject.
 **Because:** Decide and `release_explain` show every verdict and give the same answer.
 **Revisit if:** Script Rules make deciding a long Release list slow.

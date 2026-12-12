@@ -4,88 +4,53 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{
-    FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
-    FakePlacer, FakeProcessor,
+    FakeContainerReader, FakeIndexerProtocol, FakeMetadataSource, FakeProcessor,
 };
-use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
-};
+use bowerbird_core::id::{IndexerId, MediaFileId, ProfileId, ReleaseId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
-    ReleaseDates, TitleMetadata,
+    Processor, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{
-    DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
-    PartState, Profile, Release, Root, Scope, Storage, Want,
+    DownloadLink, ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope,
+    Want,
 };
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Named,
-    Plugins, Stage, StepOutcome, StepResult,
+    Engine, EngineSettings, Indexers, Job, JobState, Plugins, Stage, StepOutcome, StepResult,
 };
-use bowerbird_library::PlacementScript;
 use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
+use bowerbird_store::StoreError;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, StoreError, WantSettings};
+use common::World;
 use rusqlite::OptionalExtension;
-use tempfile::TempDir;
-use tokio::sync::watch;
-
-/// A Library of one Root, the default, with no Placement script.
-fn placement(root: &str, path: PathBuf) -> PlacementScript {
-    let library = Library {
-        roots: BTreeMap::from([(
-            RootId::new(root),
-            Root {
-                path,
-                storage: Storage::default(),
-            },
-        )]),
-        default_root: RootId::new(root),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
-    };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
-    PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
-}
 
 /// `hd`: anything but a cam, never replaced. `up`: 1080p aiming at 4 GB an hour, then 720p.
 /// Both choose at once, so a search takes what it finds.
 fn profiles() -> Profiles {
-    let hd: Profile = serde_json::from_value(serde_json::json!({
-        "levels": [{ "resolution": "any" }],
-        "choose_after_hours": 0,
+    common::profiles(serde_json::json!({
+        "hd": {
+            "levels": [{ "resolution": "any" }],
+            "choose_after_hours": 0,
+        },
+        "up": {
+            "levels": [
+                { "resolution": "1080p", "target_gb_per_hour": 4 },
+                { "resolution": "720p" },
+            ],
+            "choose_after_hours": 0,
+        },
     }))
-    .unwrap();
-    let up: Profile = serde_json::from_value(serde_json::json!({
-        "levels": [
-            { "resolution": "1080p", "target_gb_per_hour": 4 },
-            { "resolution": "720p" },
-        ],
-        "choose_after_hours": 0,
-    }))
-    .unwrap();
-    let (_, config) = watch::channel(Arc::new(BTreeMap::from([
-        (ProfileId::new("hd"), hd),
-        (ProfileId::new("up"), up),
-    ])));
-    Profiles::new(config, &Arc::new(ScriptHost::new(Default::default())))
 }
 
-fn indexers(releases: Vec<Release>) -> Arc<dyn Indexers> {
-    let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
-    let all = BTreeMap::from([(IndexerId::new("fake"), indexer)]);
-    Arc::new(move || all.clone())
+fn indexers(releases: Vec<Release>) -> Arc<Indexers> {
+    common::indexers(vec![("fake", Arc::new(FakeIndexerProtocol::new(releases)))])
 }
 
 /// Two films named Dune, so a Want without a year is ambiguous.
@@ -118,7 +83,7 @@ fn metadata_source() -> Arc<dyn MetadataSource> {
     })
 }
 
-fn no_indexers() -> Arc<dyn Indexers> {
+fn no_indexers() -> Arc<Indexers> {
     Arc::new(BTreeMap::new)
 }
 
@@ -149,19 +114,26 @@ fn sized(name: &str, bytes: u64) -> Release {
 }
 
 struct Harness {
-    _dir: TempDir,
-    store: Store,
-    bus: EventBus,
-    client: Arc<FakeDownloadClient>,
-    placer: Arc<FakePlacer>,
+    world: World,
     processor: Arc<FakeProcessor>,
+    /// What [`Harness::engine`] was built with, for a test's own Engine to start from.
+    settings: EngineSettings,
+    plugins: Plugins,
     engine: Engine,
 }
 
-fn harness(shadow: bool, processors: bool) -> Harness {
+impl std::ops::Deref for Harness {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+fn harness(shadow: bool, unpack: bool) -> Harness {
     harness_with(
         shadow,
-        processors,
+        unpack,
         vec![
             release("Dune.2021.CAM-X"),
             release("Dune.2021.1080p.WEB-DL-GROUP"),
@@ -169,11 +141,11 @@ fn harness(shadow: bool, processors: bool) -> Harness {
     )
 }
 
-fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harness {
+fn harness_with(shadow: bool, unpack: bool, releases: Vec<Release>) -> Harness {
     // FakeContainerReader reads no container.
     harness_reading(
         shadow,
-        processors,
+        unpack,
         releases,
         Arc::new(FakeContainerReader),
         true,
@@ -182,110 +154,60 @@ fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harne
 
 fn harness_reading(
     shadow: bool,
-    processors: bool,
+    unpack: bool,
     releases: Vec<Release>,
     container_reader: Arc<dyn ContainerReader>,
     place_unchecked: bool,
 ) -> Harness {
-    let dir = TempDir::new().unwrap();
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-    );
-    let bus = EventBus::default();
-    let client = Arc::new(FakeDownloadClient::default());
-    let placer = Arc::new(FakePlacer::default());
+    let world = World::new();
     let processor = Arc::new(FakeProcessor::default());
+    let base = world.plugins();
     let plugins = Plugins {
         metadata_source: metadata_source(),
         indexers: indexers(releases),
         profiles: profiles(),
-        download_client: Some(client.clone()),
-        processors: if processors {
-            vec![Named {
-                name: "fake".into(),
-                plugin: processor.clone(),
-            }]
-        } else {
-            Vec::new()
-        },
-        matcher: Arc::new(FakeMatcher),
         container_reader,
-        placer: placer.clone(),
+        ..base
     };
-    // A Root that is not there is a disk not mounted: the Guard places nothing in it.
-    std::fs::create_dir_all(dir.path().join("films")).unwrap();
-    let placement = placement("films", dir.path().join("films"));
     let settings = EngineSettings {
         shadow,
-        workspace_dir: dir.path().join("workspaces"),
-        // Every due Want and Part in one `pace`.
-        start_spacing_seconds: 1,
         place_unchecked,
-        ..EngineSettings::default()
+        ..world.settings()
     };
-    let engine = Engine::new(
-        settings,
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        store.clone(),
-        bus.clone(),
-        plugins,
-        placement,
+    let engine = world.engine(
+        settings.clone(),
+        Plugins {
+            processor: unpack.then(|| processor.clone() as Arc<dyn Processor>),
+            ..plugins.clone()
+        },
     );
     Harness {
-        _dir: dir,
-        store,
-        bus,
-        client,
-        placer,
+        world,
         processor,
+        settings,
+        plugins,
         engine,
     }
 }
 
 impl Harness {
+    /// A fresh Engine over the same store and fakes, as after a restart.
+    fn engine_with(&self, settings: EngineSettings, plugins: Plugins) -> Engine {
+        self.world.engine(settings, plugins)
+    }
+
     /// A Want, then matched the way a metadata source leaves it: one missing Part.
     async fn matched_want(&self) -> WantId {
         self.matched_film(2021).await
     }
 
     async fn matched_film(&self, year: u16) -> WantId {
-        let bus = self.bus.clone();
-        let want = self
-            .store
-            .call(move |connection| {
-                let input = NewWant {
-                    kind: Kind::Film,
-                    name: "Dune".into(),
-                    year: Some(year),
-                    ids: ExternalIds::default(),
-                    scope: Scope::default(),
-                    profile_id: ProfileId::new("hd"),
-                };
-                want::add(connection, &bus, input)
-            })
-            .await
-            .unwrap();
-        assert!(!want.matched, "a new Want");
-        let id = want.id;
-        let want_id = id.clone();
-        self.store
-            .call(move |connection| {
-                connection.execute(
-                    "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
-                    [&want_id],
-                )?;
-                connection.execute(
-                    "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'missing')",
-                    (PartId::generate(), &want.title.id),
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
-        id
+        let missing = PartState::Missing;
+        let (want, _) = self
+            .world
+            .matched_film("Dune", year, "hd", missing, None)
+            .await;
+        want.id
     }
 
     /// `None` once it is gone, fulfilled or cancelled.
@@ -390,6 +312,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         "still queued"
     );
 
+    h.placer.report(6 * GB);
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     h.engine.tick().await.unwrap();
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
@@ -398,9 +321,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     assert_eq!(placed.len(), 1);
     assert_eq!(
         placed[0].as_path(),
-        h._dir
-            .path()
-            .join("films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
+        h.path("films/Dune (2021)/Dune (2021) [WEBDL-1080p].mkv")
     );
     let media_file: (String, i64) = h
         .store
@@ -413,7 +334,10 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(
         media_file,
-        ("Dune (2021)/Dune (2021) [WEBDL-1080p].mkv".to_owned(), 0)
+        (
+            "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv".to_owned(),
+            i64::try_from(6 * GB).unwrap()
+        )
     );
 
     let (job, steps) = h.job(&jobs[0]).await;
@@ -433,13 +357,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         rejected.reason
     );
     let stages: Vec<Stage> = steps.iter().map(|s| s.stage).collect();
-    for stage in [
-        Stage::Search,
-        Stage::Decide,
-        Stage::Fetch,
-        Stage::Place,
-        Stage::Announce,
-    ] {
+    for stage in [Stage::Search, Stage::Decide, Stage::Fetch, Stage::Place] {
         assert!(
             stages.contains(&stage),
             "no step result for {stage}: {steps:?}"
@@ -480,15 +398,17 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
         assert_eq!(refusals > 0, refuses, "{kind}: {refusals} Refusals");
         let mut said = 0;
         while let Ok(logged) = events.try_recv() {
-            if let Event::IndexerFailing { indexer_id, .. } = logged.event {
-                assert_eq!(indexer_id, IndexerId::new("fake"));
+            if let Event::WarningRaised { warning } = logged.event
+                && warning.kind == bowerbird_core::WarningKind::IndexerFailing
+            {
+                assert_eq!(warning.indexer_id, Some(IndexerId::new("fake")));
                 said += 1;
             }
         }
-        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing Events");
+        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing Warnings");
         let feeds = h.engine.feeds().await.unwrap();
         assert_eq!(
-            feeds[0].link_error.as_deref(),
+            feeds[0].failing.as_deref(),
             failing.then_some("fake.test answered 403"),
             "{kind}"
         );
@@ -533,32 +453,17 @@ async fn a_restart_resumes_a_download() {
     assert_eq!(h.part_state(want_id.clone()).await, PartState::Downloading);
 
     // A new engine over the same store and client, as after a restart.
-    let restarted = Engine::new(
+    let restarted = h.engine_with(
         EngineSettings {
             shadow: true,
-            workspace_dir: h._dir.path().join("workspaces"),
             place_unchecked: true,
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
-            metadata_source: metadata_source(),
             indexers: no_indexers(),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: vec![Named {
-                name: "fake".into(),
-                plugin: h.processor.clone(),
-            }],
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
+            processor: Some(h.processor.clone()),
+            ..h.plugins.clone()
         },
-        placement("films", h._dir.path().join("films")),
     );
     h.client.complete(&ClientDownloadId::new("fake-1"), movie());
     restarted.tick().await.unwrap();
@@ -601,32 +506,17 @@ async fn a_failed_processor_needs_help() {
         ErrorKind::Internal,
         "corrupt archive",
     )));
-    let engine = Engine::new(
+    let engine = h.engine_with(
         EngineSettings {
             shadow: false,
-            workspace_dir: h._dir.path().join("workspaces"),
             place_unchecked: true,
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
-            metadata_source: metadata_source(),
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: vec![Named {
-                name: "unpack".into(),
-                plugin: failing,
-            }],
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
+            processor: Some(failing),
+            ..h.plugins.clone()
         },
-        placement("films", h._dir.path().join("films")),
     );
     let jobs = engine.search(want_id.clone()).await.unwrap();
     engine.tick().await.unwrap();
@@ -641,9 +531,9 @@ async fn a_failed_processor_needs_help() {
         panic!("{steps:?}")
     };
     assert_eq!(help.step, "needs help");
-    assert_eq!(last.step, "processor unpack");
+    assert_eq!(last.step, "processor");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
-    let workspace = h._dir.path().join("workspaces").join(job.id.to_string());
+    let workspace = h.path("workspaces").join(job.id.to_string());
     let left: Option<()> = std::fs::metadata(&workspace).ok().map(|_| ());
     assert!(left.is_none(), "the Workspace was left behind");
 }
@@ -655,29 +545,17 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
     // A Root not on disk: the Guard places nothing in it.
-    let engine = Engine::new(
+    let engine = h.world.engine_in(
         EngineSettings {
             shadow: false,
-            workspace_dir: h._dir.path().join("workspaces"),
             place_unchecked: true,
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
-            metadata_source: metadata_source(),
             indexers: indexers(vec![release("Dune.2021.1080p.WEB-DL")]),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: Vec::new(),
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
+            ..h.plugins.clone()
         },
-        placement("films", h._dir.path().join("not-mounted")),
+        common::placement(&[("films", h.path("not-mounted"))]),
     );
     let jobs = engine.search(want_id.clone()).await.unwrap();
     engine.tick().await.unwrap();
@@ -828,7 +706,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     let h = harness(false, false);
     let want_id = h.matched_want().await;
     let title_id = h.title_of(want_id.clone()).await;
-    let library = h._dir.path().join("films");
+    let library = h.path("films");
     let old_path = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
     std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
     std::fs::write(library.join(old_path), b"720p").unwrap();
@@ -857,34 +735,22 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
 
     let offered = Arc::new(std::sync::Mutex::new(Vec::<Release>::new()));
     let shared = Arc::clone(&offered);
-    let indexers: Arc<dyn Indexers> = Arc::new(move || {
+    let indexers: Arc<Indexers> = Arc::new(move || {
         let releases = shared.lock().unwrap().clone();
         let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
-    let engine = Engine::new(
+    let engine = h.world.engine_in(
         EngineSettings {
             shadow: false,
-            workspace_dir: h._dir.path().join("workspaces"),
             place_unchecked: true,
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
             indexers,
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: Vec::new(),
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
-            metadata_source: metadata_source(),
+            ..h.plugins.clone()
         },
-        placement("films", library.clone()),
+        common::placement(&[("films", library.clone())]),
     );
     let live = || {
         h.store.call(|c| {
@@ -912,6 +778,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
         let (_, steps) = h.job(&jobs[0]).await;
         assert_eq!(h.client.added()[round].name, *name, "{steps:#?}");
         assert_eq!(h.part_state(want_id.clone()).await, PartState::Available);
+        h.placer.report(*bytes);
         h.client.complete(
             &ClientDownloadId::new(format!("fake-{}", round + 1)),
             movie_of(*bytes),
@@ -923,15 +790,6 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
             live().await.unwrap(),
             [format!("Dune (2021)/Dune (2021) [{quality}].mkv")]
         );
-        // The fake placer reports no size; a real one, the file's.
-        let bytes = i64::try_from(*bytes).unwrap();
-        h.store
-            .call(move |c| {
-                c.execute("UPDATE media_file SET bytes = ?1", [bytes])?;
-                Ok(())
-            })
-            .await
-            .unwrap();
     }
     assert!(
         !library.join(old_path).exists(),
@@ -994,33 +852,19 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
     let shows = |metadata_source, shadow| {
-        let settings = EngineSettings {
-            shadow,
-            workspace_dir: h._dir.path().join("workspaces"),
-            start_spacing_seconds: 1,
-            place_unchecked: true,
-            ..EngineSettings::default()
-        };
         let all = all.clone();
-        let plugins = Plugins {
-            metadata_source,
-            indexers: Arc::new(move || all.clone()),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: Vec::new(),
-            matcher: Arc::new(bowerbird_library::KindMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
-        };
-        Engine::new(
-            settings,
-            DownloadSettings::default(),
-            WantSettings::default(),
-            IndexerSettings::default(),
-            h.store.clone(),
-            h.bus.clone(),
-            plugins,
-            placement("shows", h._dir.path().join("films")),
+        h.world.engine_in(
+            EngineSettings {
+                shadow,
+                ..h.settings.clone()
+            },
+            Plugins {
+                metadata_source,
+                indexers: Arc::new(move || all.clone()),
+                matcher: Arc::new(bowerbird_library::KindMatcher),
+                ..h.plugins.clone()
+            },
+            common::placement(&[("shows", h.path("films"))]),
         )
     };
     let engine = shows(severance(1), false);
@@ -1066,9 +910,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     assert_eq!(h.part_state(want.id.clone()).await, PartState::Available);
     assert_eq!(
         h.placer.destinations()[0].as_path(),
-        h._dir
-            .path()
-            .join("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
+        h.path("films/Severance (2022)/Season 01/Severance - S01E01 [WEBDL-1080p].mkv")
     );
 
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
@@ -1109,30 +951,20 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     ]));
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let engine = Engine::new(
+    let engine = h.world.engine_in(
         EngineSettings {
             shadow: false,
-            workspace_dir: h._dir.path().join("workspaces"),
             start_spacing_seconds: 1,
             place_unchecked: true,
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
             metadata_source: severance(3),
             indexers: Arc::new(move || all.clone()),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: Vec::new(),
             matcher: Arc::new(bowerbird_library::KindMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
+            ..h.plugins.clone()
         },
-        placement("shows", h._dir.path().join("films")),
+        common::placement(&[("shows", h.path("films"))]),
     );
     let bus = h.bus.clone();
     let want = h
@@ -1181,7 +1013,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .map(|d| d.as_path().to_path_buf())
         .collect();
     let episode = |n| {
-        h._dir.path().join(format!(
+        h.path(format!(
             "films/Severance (2022)/Season 01/Severance - S01E0{n} [WEBDL-720p].mkv"
         ))
     };
@@ -1261,23 +1093,14 @@ async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
     let now = bowerbird_core::date::now_seconds();
     h.engine.pace_at(now).await;
     h.engine.tick().await.unwrap();
-    let jobs = |h: &Harness| {
-        let store = h.store.clone();
-        async move {
-            store
-                .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |r| r.get::<_, i64>(0))?))
-                .await
-                .unwrap()
-        }
-    };
-    assert_eq!(jobs(&h).await, 1, "searched once on add");
+    assert_eq!(h.jobs().await, 1, "searched once on add");
     assert_eq!(h.want(want_id.clone()).await.unwrap().would_take.len(), 1);
 
     for day in 1..=5 {
         h.engine.pace_at(now + day * 24 * 3600).await;
         h.engine.tick().await.unwrap();
     }
-    assert_eq!(jobs(&h).await, 1, "neither search_due nor the comb");
+    assert_eq!(h.jobs().await, 1, "neither search_due nor the comb");
 
     let again = h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
@@ -1421,37 +1244,23 @@ async fn a_want_gone_live_drops_its_shadowed_choice() {
     assert!(live.would_take.is_empty(), "{:?}", live.would_take);
 }
 
-/// With shadow mode off, a choice left from a shadow run is cleared at the first
-/// scheduling, so the Title page does not show it as what Bowerbird would take.
+/// With shadow mode off, a choice left from a shadow run is cleared at startup, so the Title page does not show it as what Bowerbird would take.
 #[tokio::test]
 async fn shadow_mode_off_clears_what_a_shadow_run_chose() {
     let h = harness(true, false);
     let now = bowerbird_core::date::now_seconds();
     h.shadow_decided(now).await;
-    let restarted = Engine::new(
+    let restarted = h.engine_with(
         EngineSettings {
             shadow: false,
-            workspace_dir: h._dir.path().join("workspaces"),
-            ..EngineSettings::default()
+            ..h.settings.clone()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        h.store.clone(),
-        h.bus.clone(),
         Plugins {
-            metadata_source: metadata_source(),
             indexers: no_indexers(),
-            profiles: profiles(),
-            download_client: Some(h.client.clone()),
-            processors: Vec::new(),
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: h.placer.clone(),
+            ..h.plugins.clone()
         },
-        placement("films", h._dir.path().join("films")),
     );
-    restarted.pace_at(now).await;
+    restarted.forget_shadow_run().await;
     assert_eq!(h.shadow_choices().await, 0);
 }
 
@@ -1494,7 +1303,7 @@ async fn read_and_place(
     );
     let mut download = Vec::new();
     for (name, bytes) in files {
-        let path = h._dir.path().join("downloads").join(name);
+        let path = h.path("downloads").join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, bytes).unwrap();
         download.push(DownloadFile {
@@ -1579,10 +1388,7 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
     let (steps, cause, placed) = read_and_place(&iso(), false).await;
     assert_eq!(
         verify_step(&steps),
-        (
-            StepOutcome::Rejected,
-            "dune.iso: a disc image, not read, so it cannot be checked; the setting engine.place_unchecked lets such files in"
-        ),
+        (StepOutcome::Rejected, "dune.iso: a disc image, not read"),
         "{steps:#?}"
     );
     assert_eq!(cause.as_deref(), Some("unchecked"));
@@ -1613,7 +1419,7 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         let h = harness(false, false);
         let want_id = h.matched_want().await;
         let title_id = h.title_of(want_id.clone()).await;
-        let library = h._dir.path().join("films");
+        let library = h.path("films");
         let one = "Dune (2021)/Dune (2021) Part 1 [WEBDL-720p].mkv";
         let two = "Dune (2021)/Dune (2021) Part 2 [WEBDL-720p].mkv";
         std::fs::create_dir_all(library.join("Dune (2021)")).unwrap();
@@ -1645,29 +1451,17 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             })
             .await
             .unwrap();
-        let engine = Engine::new(
+        let engine = h.world.engine_in(
             EngineSettings {
                 shadow: false,
-                workspace_dir: h._dir.path().join("workspaces"),
                 place_unchecked: true,
-                ..EngineSettings::default()
+                ..h.settings.clone()
             },
-            DownloadSettings::default(),
-            WantSettings::default(),
-            IndexerSettings::default(),
-            h.store.clone(),
-            h.bus.clone(),
             Plugins {
                 indexers: indexers(vec![sized("Dune.2021.1080p.WEB-DL-GROUP", 6 * GB)]),
-                profiles: profiles(),
-                download_client: Some(h.client.clone()),
-                processors: Vec::new(),
-                matcher: Arc::new(FakeMatcher),
-                container_reader: Arc::new(FakeContainerReader),
-                placer: h.placer.clone(),
-                metadata_source: metadata_source(),
+                ..h.plugins.clone()
             },
-            placement("films", library.clone()),
+            common::placement(&[("films", library.clone())]),
         );
 
         let jobs = engine.search_title(title_id.clone()).await.unwrap();

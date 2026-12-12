@@ -5,8 +5,6 @@ mod builtin;
 mod builtin_profiles;
 mod compiled_profile;
 mod expression;
-#[cfg(feature = "fake")]
-pub mod fake;
 mod operations;
 mod profile_check;
 mod profile_list;
@@ -28,5 +26,5 @@ pub use rank::{DecidedBy, Rank};
 pub use release_explain::{
     ExplainedRelease, ReleaseExplain, ReleaseExplainInput, ReleaseExplainOutput, ReleaseInput,
 };
-pub use rule_chain::{ChainDecision, RuleChain, RuleDecision};
+pub use rule_chain::{ChainDecision, RULE_CHAIN, RuleDecision};
 pub use running::{Measured, Running};

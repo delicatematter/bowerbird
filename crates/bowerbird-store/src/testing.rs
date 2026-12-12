@@ -33,14 +33,9 @@ pub const OTHERS: &[Migrations] = &[
     area!("auth", "0001_auth.sql"),
     Migrations {
         area: "engine",
-        steps: &[
-            include_str!("../../bowerbird-engine/migrations/0001_job.sql"),
-            include_str!("../../bowerbird-engine/migrations/0002_match_attempt_by_title.sql"),
-            include_str!("../../bowerbird-engine/migrations/0003_placing.sql"),
-            include_str!("../../bowerbird-engine/migrations/0004_placing_without_job_fk.sql"),
-            include_str!("../../bowerbird-engine/migrations/0005_collected_quality.sql"),
-            include_str!("../../bowerbird-engine/migrations/0006_indexer_failing.sql"),
-        ],
+        steps: &[include_str!(
+            "../../bowerbird-engine/migrations/0001_job.sql"
+        )],
     },
     area!("library", "0001_media_file.sql"),
     area!("schedules", "0001_schedule.sql"),

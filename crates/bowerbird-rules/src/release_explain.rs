@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::compiled_profile::{CompiledProfile, Fit, Upgrade};
 use crate::profiles::Profiles;
 use crate::rank::{DecidedBy, Rank};
-use crate::rule_chain::{ChainDecision, RuleChain};
+use crate::rule_chain::ChainDecision;
 use crate::running::{Measured, Running};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -139,7 +139,6 @@ fn explain(
 ) -> Result<Vec<ExplainedRelease>, OperationError> {
     let kind = input.kind.unwrap_or(Kind::Film);
     let parser = bowerbird_parser::for_kind(kind);
-    let chain = RuleChain::new();
     let running = |parts: usize| {
         Running::of(
             kind,
@@ -209,11 +208,11 @@ fn explain(
             indexer_priority: None,
             release_id: release.id.clone(),
         };
-        let decision = chain.decide(&Candidate {
+        let decision = ChainDecision::of(&Candidate {
             release: &release,
             parsed: &parsed,
             title: &title,
-        })?;
+        });
         let upgrade = on_disk
             .as_ref()
             .zip(fit.ok())

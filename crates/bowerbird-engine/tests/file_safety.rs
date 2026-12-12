@@ -10,54 +10,47 @@
     reason = "tests set up and remove their own files"
 )]
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use bowerbird_core::fake::{
-    FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
-};
-use bowerbird_core::id::JobId;
-use bowerbird_core::id::{
-    IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId,
-};
+use bowerbird_core::fake::FakeIndexerProtocol;
+use bowerbird_core::id::{IndexerId, JobId, MediaFileId, PartId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
     Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile,
-    Release, Root, Scope, Storage,
-};
+use bowerbird_core::{DownloadLink, ExternalIds, OperationError, PartState, Release};
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Plugins,
-    StepOutcome, StepResult,
+    Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
-use bowerbird_library::{OwnFolders, PlacementScript};
+use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
-use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
-use bowerbird_store::want::{self, Commit, NewWant};
-use bowerbird_store::{Store, WantSettings};
+use bowerbird_store::want::{self, Commit};
+use common::World;
 use futures::future::BoxFuture;
-use tempfile::TempDir;
-use tokio::sync::watch;
 
 const OLD: &[u8] = b"the 720p film, on disk before Bowerbird";
 const NEW: &[u8] = b"the 1080p film from the Download";
 
 struct Lib {
-    dir: TempDir,
-    store: Store,
-    bus: EventBus,
-    client: Arc<FakeDownloadClient>,
+    world: World,
     offered: Arc<Mutex<Vec<Release>>>,
     engine: Engine,
 }
 
-/// `films` at `<dir>/films` unless `roots` says otherwise; every Root folder is created
-/// unless it is already there (a symlink the test made).
+impl std::ops::Deref for Lib {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+/// `films` at `<dir>/films` unless `roots` says otherwise.
 fn lib(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>, delete_removed: bool) -> Lib {
     lib_with(roots, delete_removed, |_| Arc::new(FilePlacer))
 }
@@ -68,135 +61,51 @@ fn lib_with(
     delete_removed: bool,
     placer: impl FnOnce(&Path) -> Arc<dyn Placer>,
 ) -> Lib {
-    let dir = TempDir::new().unwrap();
-    let roots = roots(dir.path());
-    let roots = if roots.is_empty() {
-        vec![("films", dir.path().join("films"))]
-    } else {
-        roots
-    };
-    for (_, path) in &roots {
-        if !path.exists() {
-            std::fs::create_dir_all(path).unwrap();
+    let mut world = World::with_roots(|dir| {
+        let roots = roots(dir);
+        if roots.is_empty() {
+            vec![("films", dir.join("films"))]
+        } else {
+            roots
         }
-    }
-    let library = Library {
-        roots: roots
-            .iter()
-            .map(|(id, path)| {
-                (
-                    RootId::new(*id),
-                    Root {
-                        path: path.clone(),
-                        storage: Storage::default(),
-                    },
-                )
-            })
-            .collect(),
-        default_root: RootId::new(roots[0].0),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
-    };
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let own_folders = OwnFolders::data_dir(dir.path())
-        .with("engine.workspace_dir", dir.path().join("workspaces"));
-    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
-        .with_own_folders(own_folders);
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-    );
-    let bus = EventBus::default();
-    let client = Arc::new(FakeDownloadClient::default());
+    });
+    let own_folders = OwnFolders::data_dir(world.dir.path())
+        .with("engine.workspace_dir", world.path("workspaces"));
+    world.placement = world.placement.clone().with_own_folders(own_folders);
     let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
     let shared = Arc::clone(&offered);
-    let indexers: Arc<dyn Indexers> = Arc::new(move || {
+    let indexers: Arc<Indexers> = Arc::new(move || {
         let releases = shared.lock().unwrap().clone();
         let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(releases));
         BTreeMap::from([(IndexerId::new("fake"), indexer)])
     });
-    let up: Profile = serde_json::from_value(serde_json::json!({
-        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        "choose_after_hours": 0,
-    }))
-    .unwrap();
-    let (_, profiles) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("up"), up)])));
-    let engine = Engine::new(
-        EngineSettings {
-            shadow: false,
-            workspace_dir: dir.path().join("workspaces"),
-            start_spacing_seconds: 1,
-            place_unchecked: true,
-            delete_removed_files: delete_removed,
-            ..EngineSettings::default()
-        },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        store.clone(),
-        bus.clone(),
-        Plugins {
-            metadata_source: Arc::new(FakeMetadataSource { titles: Vec::new() }),
-            indexers,
-            profiles: Profiles::new(profiles, &scripts),
-            download_client: Some(client.clone()),
-            processors: Vec::new(),
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: placer(dir.path()),
-        },
-        placement,
-    );
+    let plugins = Plugins {
+        indexers,
+        profiles: common::profiles(serde_json::json!({"up": {
+            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+            "choose_after_hours": 0,
+        }})),
+        placer: placer(world.dir.path()),
+        ..world.plugins()
+    };
+    let settings = EngineSettings {
+        delete_removed_files: delete_removed,
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
     Lib {
-        dir,
-        store,
-        bus,
-        client,
+        world,
         offered,
         engine,
     }
 }
 
 impl Lib {
-    fn path(&self, relative: &str) -> PathBuf {
-        self.dir.path().join(relative)
-    }
-
     /// A matched film with Profile `up` and its one Part `available`.
     async fn film(&self, name: &str, year: u16) -> (TitleId, PartId) {
-        let (bus, name) = (self.bus.clone(), name.to_owned());
-        self.store
-            .call(move |c| {
-                let want = want::add(
-                    c,
-                    &bus,
-                    NewWant {
-                        kind: Kind::Film,
-                        name,
-                        year: Some(year),
-                        ids: ExternalIds::default(),
-                        scope: Scope::default(),
-                        profile_id: ProfileId::new("up"),
-                    },
-                )?;
-                c.execute(
-                    "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
-                    [&want.id],
-                )?;
-                let part_id = PartId::generate();
-                c.execute(
-                    "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'available')",
-                    (&part_id, &want.title.id),
-                )?;
-                Ok((want.title.id, part_id))
-            })
-            .await
-            .unwrap()
+        let available = PartState::Available;
+        let (want, part_id) = self.matched_film(name, year, "up", available, None).await;
+        (want.title.id, part_id)
     }
 
     /// A live 720p media file row of `part` at `path` in `root`; the file is the test's.
@@ -363,9 +272,9 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
         .upgrade(&title, "Dune.2021", &["downloads/Dune.2021.1080p/dune.mkv"])
         .await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert!(
-        !lib.path(&format!("films/{OLD_PATH}")).exists(),
+        !lib.path(format!("films/{OLD_PATH}")).exists(),
         "the old file stayed"
     );
     for path in beside {
@@ -397,8 +306,8 @@ async fn a_root_reached_through_a_symlink_is_upgraded_in_place() {
         .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
         .await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(&format!("pool/films/{NEW_PATH}"))), NEW);
-    assert!(!lib.path(&format!("pool/films/{OLD_PATH}")).exists());
+    assert_eq!(read(&lib.path(format!("pool/films/{NEW_PATH}"))), NEW);
+    assert!(!lib.path(format!("pool/films/{OLD_PATH}")).exists());
 }
 
 /// A folder in the Root that is a symlink to elsewhere, and a row whose path climbs out
@@ -455,7 +364,7 @@ async fn a_file_symlinked_into_the_root_is_left_and_the_part_needs_help() {
     std::fs::create_dir_all(lib.path("films/Dune (2021)")).unwrap();
     symlink(
         lib.path("other disk/Dune.mkv"),
-        lib.path(&format!("films/{OLD_PATH}")),
+        lib.path(format!("films/{OLD_PATH}")),
     )
     .unwrap();
     lib.row("films", OLD_PATH, &part).await;
@@ -471,7 +380,7 @@ async fn a_file_symlinked_into_the_root_is_left_and_the_part_needs_help() {
     );
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
     assert_eq!(
-        read(&lib.path(&format!("films/{OLD_PATH}"))),
+        read(&lib.path(format!("films/{OLD_PATH}"))),
         OLD,
         "the link"
     );
@@ -531,7 +440,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
             "nested {nested}: {steps:#?}"
         );
         assert_eq!(
-            read(&lib.path(&format!("{films}/{OLD_PATH}"))),
+            read(&lib.path(format!("{films}/{OLD_PATH}"))),
             OLD,
             "nested {nested}"
         );
@@ -547,7 +456,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
             removed.kept
         );
         assert_eq!(
-            read(&lib.path(&format!("{films}/{OLD_PATH}"))),
+            read(&lib.path(format!("{films}/{OLD_PATH}"))),
             OLD,
             "nested {nested}"
         );
@@ -577,7 +486,7 @@ async fn a_folder_renamed_since_the_scan_loses_nothing() {
         read(&lib.path("films/Dune (my cut)/Dune (2021) [WEBDL-720p].mkv")),
         OLD
     );
-    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
 }
 
 /// On a case-insensitive filesystem (the macOS default) the old file under a lowercase
@@ -592,7 +501,7 @@ async fn a_name_differing_only_by_case_keeps_the_new_file() {
     let lower = format!("{folder}/{}", name.to_lowercase());
     lib.write(&format!("films/{lower}"), OLD);
     lib.row("films", &lower, &part).await;
-    let insensitive = lib.path(&format!("films/{NEW_PATH}")).exists();
+    let insensitive = lib.path(format!("films/{NEW_PATH}")).exists();
     lib.write("downloads/dune.mkv", NEW);
 
     let (job, steps) = lib
@@ -600,12 +509,12 @@ async fn a_name_differing_only_by_case_keeps_the_new_file() {
         .await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(
-        read(&lib.path(&format!("films/{NEW_PATH}"))),
+        read(&lib.path(format!("films/{NEW_PATH}"))),
         NEW,
         "insensitive {insensitive}"
     );
     assert_eq!(
-        lib.path(&format!("films/{lower}")).exists(),
+        lib.path(format!("films/{lower}")).exists(),
         insensitive,
         "the old name is the new file only where case does not count"
     );
@@ -630,15 +539,15 @@ async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
         let ours = leftover == NEW;
         if ours {
             assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-            assert!(!lib.path(&format!("films/{OLD_PATH}")).exists());
+            assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
         } else {
             assert!(
                 guard_step(&steps).is_some_and(|r| r.contains("is not this Title's file")),
                 "{steps:#?}"
             );
-            assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
+            assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
         }
-        assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), leftover);
+        assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), leftover);
     }
 }
 
@@ -667,11 +576,11 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
         .unwrap();
     assert_eq!((plan.files, plan.deletes_files), (1, true));
     assert!(
-        lib.path(&format!("films/{OLD_PATH}")).exists(),
+        lib.path(format!("films/{OLD_PATH}")).exists(),
         "a plan deleted"
     );
     lib.engine.remove_title(title, Commit::Apply).await.unwrap();
-    assert!(!lib.path(&format!("films/{OLD_PATH}")).exists());
+    assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
     for path in beside {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
     }
@@ -687,7 +596,7 @@ async fn removing_a_title_keeps_its_files_unless_settings_permit() {
 
     let removed = lib.engine.remove_title(title, Commit::Apply).await.unwrap();
     assert!(!removed.deletes_files);
-    assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
+    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
 }
 
 /// The download client saving into a Root: nothing is placed from it, and when its Job
@@ -714,8 +623,8 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
             .any(|s| s.reason.contains("set its save path outside every Root")),
         "{steps:#?}"
     );
-    assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
-    assert!(!lib.path(&format!("films/{NEW_PATH}")).exists());
+    assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
+    assert!(!lib.path(format!("films/{NEW_PATH}")).exists());
 
     // A second Download in the Library, cancelled while it runs.
     let (arrival, other) = lib.film("Arrival", 2016).await;
@@ -756,7 +665,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
 
 /// `job`'s placing file for `relative` in `films`.
 fn placing(lib: &Lib, job: &Job, relative: &str) -> PathBuf {
-    DestinationPath::new(lib.path(&format!("films/{relative}")))
+    DestinationPath::new(lib.path(format!("films/{relative}")))
         .placing_path(&job.id)
         .unwrap()
 }
@@ -843,7 +752,7 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
     std::fs::write(&partial, &NEW[..4]).unwrap();
     let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert!(!partial.exists(), "its own placing file stays");
     assert_eq!(recorded(&lib).await, left);
 }
@@ -873,8 +782,8 @@ async fn nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces() {
         "{steps:#?}"
     );
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
-    assert!(!lib.path(&format!("workspaces/{NEW_PATH}")).exists());
-    assert_eq!(read(&lib.path(&format!("workspaces/{OLD_PATH}"))), OLD);
+    assert!(!lib.path(format!("workspaces/{NEW_PATH}")).exists());
+    assert_eq!(read(&lib.path(format!("workspaces/{OLD_PATH}"))), OLD);
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked
@@ -962,7 +871,7 @@ async fn an_upgrade_under_the_same_name_retires_the_old_file_first() {
         .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
         .await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
     assert_eq!(lib.state(&part).await, PartState::Available);
     let placer = placer.lock().unwrap().clone().unwrap();
@@ -1000,7 +909,7 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
             .unwrap();
         let temp = placing(&lib, &job, NEW_PATH);
         record(&lib, &job, &temp).await;
-        let destination = lib.path(&format!("films/{NEW_PATH}"));
+        let destination = lib.path(format!("films/{NEW_PATH}"));
         match crash {
             Crash::OldFileThere => std::fs::write(&temp, &NEW[..4]).unwrap(),
             Crash::OldFileGone => {
@@ -1048,13 +957,13 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
                 .any(|s| s.step == "guard" && s.reason.contains("was kept")),
             "{steps:#?}"
         );
-        assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), STRANGER);
+        assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), STRANGER);
         assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
         if same_name {
             // The old file went before the person's came: no row may claim theirs.
             assert!(lib.live().await.is_empty(), "{:?}", lib.live().await);
         } else {
-            assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
+            assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
             assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
         }
         assert!(recorded(&lib).await.is_empty());
@@ -1070,10 +979,10 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
     }
 }
 
-/// `place_file` records its placing file like a Job's placement, so one a crash left is
-/// removed at the next start.
+/// `place_file` leaves no placing row behind, and a placing file recorded under an id no Job
+/// has, as `place_file` names its own, is removed at the next start.
 #[tokio::test]
-async fn a_place_file_leftover_is_removed_at_restart() {
+async fn a_placing_file_without_a_job_is_removed_at_restart() {
     let lib = lib(|_| Vec::new(), false);
     let mut registry = bowerbird_core::Registry::default();
     bowerbird_placer::register(&mut registry, &lib.store).unwrap();

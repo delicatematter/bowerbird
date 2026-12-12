@@ -4,30 +4,20 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+mod common;
+
 use std::sync::Arc;
 
-use bowerbird_core::fake::{FakeContainerReader, FakeMatcher, FakeMetadataSource, FakePlacer};
-use bowerbird_core::id::{LibraryId, MediaFileId, ProfileId, RootId, TitleId};
+use bowerbird_core::fake::FakeMetadataSource;
+use bowerbird_core::id::{MediaFileId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::{
-    CallContext, Caller, EventBus, ExternalIds, Kind, Library, Registry, Root, Scope, Storage, Tag,
-    Title,
-};
-use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
-};
-use bowerbird_library::PlacementScript;
-use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Registry, Scope, Tag, Title};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, WantSettings};
+use common::{World, now};
 use serde_json::{Value, json};
-use tempfile::TempDir;
-use tokio::sync::watch;
 
 fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
     TitleMetadata {
@@ -73,54 +63,30 @@ fn catalogue() -> Arc<dyn MetadataSource> {
     })
 }
 
-fn placement(path: PathBuf) -> PlacementScript {
-    let library = Library {
-        roots: BTreeMap::from([(
-            RootId::new("films"),
-            Root {
-                path,
-                storage: Storage::default(),
-            },
-        )]),
-        default_root: RootId::new("films"),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
-    };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
-    PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1)
-}
-
 struct Harness {
-    dir: TempDir,
-    store: Store,
-    bus: EventBus,
+    world: World,
     settings: EngineSettings,
     catalogue: Arc<dyn MetadataSource>,
+}
+
+impl std::ops::Deref for Harness {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
 }
 
 impl Harness {
     /// `start_spacing_seconds` apart, as many per poll as `poll_interval_seconds` allows.
     fn new(start_spacing_seconds: u64) -> Self {
-        let dir = TempDir::new().unwrap();
-        let store = Store::new(
-            dir.path().join("bowerbird.db"),
-            &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-        );
+        let world = World::new();
         let settings = EngineSettings {
             start_spacing_seconds,
-            workspace_dir: dir.path().join("workspaces"),
-            place_unchecked: true,
-            ..EngineSettings::default()
+            ..world.settings()
         };
         Self {
-            dir,
-            store,
-            bus: EventBus::default(),
+            world,
             settings,
             catalogue: catalogue(),
         }
@@ -128,28 +94,12 @@ impl Harness {
 
     /// A fresh Engine over the same store, as after a restart.
     fn engine(&self) -> Engine {
-        let scripts = Arc::new(ScriptHost::new(Default::default()));
-        let indexers: Arc<dyn Indexers> = Arc::new(BTreeMap::new);
         let plugins = Plugins {
             metadata_source: self.catalogue.clone(),
-            indexers,
-            profiles: Profiles::new(watch::channel(Arc::new(BTreeMap::new())).1, &scripts),
             download_client: None,
-            processors: Vec::new(),
-            matcher: Arc::new(FakeMatcher),
-            container_reader: Arc::new(FakeContainerReader),
-            placer: Arc::new(FakePlacer::default()),
+            ..self.world.plugins()
         };
-        Engine::new(
-            self.settings.clone(),
-            DownloadSettings::default(),
-            WantSettings::default(),
-            IndexerSettings::default(),
-            self.store.clone(),
-            self.bus.clone(),
-            plugins,
-            placement(self.dir.path().join("films")),
-        )
+        self.world.engine(self.settings.clone(), plugins)
     }
 
     fn registry(&self, engine: &Engine) -> Registry {
@@ -157,10 +107,10 @@ impl Harness {
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
         bowerbird_metadata::register(
             &mut registry,
-            &catalogue(),
+            &self.catalogue,
             &self.store,
             &self.bus,
-            &placement(self.dir.path().join("films")),
+            &self.placement,
             &bowerbird_cache::Caches::new(bowerbird_cache::CacheSettings::default()),
         )
         .unwrap();
@@ -211,10 +161,6 @@ async fn call(registry: &Registry, name: &str, input: Value) -> Result<Value, St
         .map_err(|error| format!("{error:?}"))
 }
 
-fn now() -> i64 {
-    bowerbird_core::date::now_seconds()
-}
-
 #[tokio::test]
 async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
     let h = Harness::new(1);
@@ -222,7 +168,7 @@ async fn one_fit_by_name_and_year_gets_its_ids_poster_and_tags() {
     let id = h.adopt("dune", 2021, ExternalIds::default()).await;
     let mut events = h.bus.subscribe();
 
-    engine.pace_at(now()).await;
+    engine.match_adopted_at(now()).await.unwrap();
 
     let title = h.title(&id).await;
     assert_eq!(title.name, "Dune");
@@ -262,7 +208,7 @@ async fn an_id_read_from_the_file_is_looked_up_whatever_the_name() {
     };
     let id = h.adopt("stirb langsam", 1988, ids).await;
 
-    engine.pace_at(now()).await;
+    engine.match_adopted_at(now()).await.unwrap();
 
     let title = h.title(&id).await;
     assert_eq!(title.name, "Die Hard");
@@ -276,7 +222,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     let registry = h.registry(&engine);
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
 
-    engine.pace_at(now()).await;
+    engine.match_adopted_at(now()).await.unwrap();
 
     let title = h.title(&id).await;
     assert!(title.needs_pick, "{title:?}");
@@ -305,7 +251,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     assert_eq!(not_found["total"], 0, "a pick is not a miss: {not_found:#}");
 
     // Asking again only asks the same question: no second try, even a day later.
-    engine.pace_at(now() + 86_400).await;
+    engine.match_adopted_at(now() + 86_400).await.unwrap();
     let listed = call(&registry, "match_attempt_list", json!({}))
         .await
         .unwrap();
@@ -351,7 +297,7 @@ async fn a_want_with_ids_on_a_title_waiting_for_a_pick_is_matched() {
     let h = Harness::new(1);
     let engine = h.engine();
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    engine.pace_at(now()).await;
+    engine.match_adopted_at(now()).await.unwrap();
     assert!(h.title(&id).await.needs_pick);
 
     let bus = h.bus.clone();
@@ -397,9 +343,9 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     let before = h.title(&id).await;
     let at = now();
 
-    engine.pace_at(at).await;
+    engine.match_adopted_at(at).await.unwrap();
     // Not due again until the match backoff has passed.
-    engine.pace_at(at + 1).await;
+    engine.match_adopted_at(at + 1).await.unwrap();
 
     assert_eq!(h.title(&id).await, before);
     let listed = call(&registry, "match_attempt_list", json!({}))
@@ -472,6 +418,7 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     let mut done = None;
     for second in 0..=20 * 60 {
         engine.pace_at(at + second).await;
+        engine.match_adopted_at(at + second).await.unwrap();
         if second == 60 {
             assert!(waiting().await > 500, "a burst, then the budget's pace");
             want = Some(h.want_dune().await);

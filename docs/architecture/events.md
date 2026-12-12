@@ -58,7 +58,7 @@
 ### A Sink's failure is one Event per reason
 **Chose:** `sink_failing` is logged when a Sink starts failing or its reason changes; `sink_list` shows the reason until a send works, which only nudges.
 **Over:** an Event per failed try, or log lines alone.
-**Because:** a receiver down for a day must not flood the log and every other Sink, yet the person needs to see it without reading logs. Same rule as `indexer_failing`.
+**Because:** a receiver down for a day must not flood the log and every other Sink, yet the person needs to see it without reading logs.
 
 ### Webhook sink headers are Secrets only
 **Chose:** every `headers` value is a reference (`{env}` or `{file}`); Config withholds any value under `headers` that is not.

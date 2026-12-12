@@ -6,32 +6,21 @@
     reason = "test helpers, outside #[test] functions"
 )]
 
-use std::collections::BTreeMap;
+mod common;
+
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bowerbird_core::fake::FakeMetadataSource;
-use bowerbird_core::fake::{FakeContainerReader, FakeDownloadClient, FakePlacer};
-use bowerbird_core::id::{IndexerId, LibraryId, ProfileId, ReleaseId, RootId, WantId};
+use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, FeedPage, IndexerProtocol, PageToken, PartMetadata,
-    ReleaseDates, SearchQuery, TitleMetadata,
+    ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
-use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile,
-    Release, Root, Scope, Storage, WantDetail,
-};
-use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, IndexerSettings, Plugins};
-use bowerbird_library::PlacementScript;
-use bowerbird_rules::Profiles;
-use bowerbird_script::ScriptHost;
+use bowerbird_core::{DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail};
+use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, WantSettings};
-use futures::FutureExt as _;
-use futures::future::BoxFuture;
+use common::{FakeFeed, World};
 use serde_json::{Value, json};
-use tempfile::TempDir;
-use tokio::sync::watch;
 
 const MINUTE: i64 = 60;
 
@@ -56,6 +45,7 @@ use Step::{Feed, FeedRunning, FeedTogether, Finish, Restart, Search};
 
 /// A season of Severance followed for future episodes, under a Profile of 1080p web, then
 /// 720p web. Release names leave out `Severance.` and `.WEB-DL-X`: `S10E01.1080p`.
+#[derive(Default)]
 struct Script {
     /// Episodes in season 10.
     episodes: u32,
@@ -93,16 +83,13 @@ const SINGLES: &[&str] = &[
 async fn five_singles_beat_the_pack() {
     let library = Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: OPERATORS_EXAMPLE,
         taken: SINGLES,
+        ..Script::default()
     }
     .run()
     .await;
-    assert_eq!(library.placed, 5, "five files, one per episode");
+    assert_eq!(library.available, 5, "five files, one per episode");
     assert!(library.fulfilled, "the Want is done");
 }
 
@@ -110,12 +97,10 @@ async fn five_singles_beat_the_pack() {
 async fn in_shadow_mode_the_operators_example_would_take_the_same() {
     Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
-        held: &[],
         shadow: true,
         steps: OPERATORS_EXAMPLE,
         taken: SINGLES,
+        ..Script::default()
     }
     .run()
     .await;
@@ -126,12 +111,10 @@ async fn a_pack_first_takes_the_season_and_no_single_after() {
     for shadow in [false, true] {
         Script {
             episodes: 5,
-            unaired: &[],
-            special: false,
-            held: &[],
             shadow,
             steps: &[Feed("S10.1080p"), Feed("S10E01.1080p"), Feed("S10E03.720p")],
             taken: &["S10.1080p"],
+            ..Script::default()
         }
         .run()
         .await;
@@ -143,17 +126,16 @@ async fn a_pack_with_two_missing_fills_them_and_keeps_the_rest() {
     for shadow in [false, true] {
         let library = Script {
             episodes: 5,
-            unaired: &[],
-            special: false,
             held: &[1, 2, 3],
             shadow,
             steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
             taken: &["S10.1080p"],
+            ..Script::default()
         }
         .run()
         .await;
         if !shadow {
-            assert_eq!(library.placed, 5, "three kept, two from the pack");
+            assert_eq!(library.available, 5, "three kept, two from the pack");
         }
     }
 }
@@ -162,28 +144,23 @@ async fn a_pack_with_two_missing_fills_them_and_keeps_the_rest() {
 async fn a_search_for_two_missing_takes_the_pack() {
     let library = Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
         held: &[1, 2, 3],
-        shadow: false,
         steps: &[Search(&["S10.1080p"])],
         taken: &["S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
-    assert_eq!(library.placed, 5, "one Job searched the season for both");
+    assert_eq!(library.available, 5, "one Job searched the season for both");
 }
 
 #[tokio::test]
 async fn a_pack_with_nothing_missing_is_not_taken_at_the_same_level() {
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
         held: &[1, 2, 3],
-        shadow: false,
         steps: &[Feed("S10.1080p")],
-        taken: &[],
+        ..Script::default()
     }
     .run()
     .await;
@@ -193,10 +170,6 @@ async fn a_pack_with_nothing_missing_is_not_taken_at_the_same_level() {
 async fn three_of_five_missing_take_the_pack() {
     Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[
             Feed("S10E01.1080p"),
             Feed("S10E02.1080p"),
@@ -204,6 +177,7 @@ async fn three_of_five_missing_take_the_pack() {
             Feed("S10E05.1080p"),
         ],
         taken: &["S10E01.1080p", "S10E02.1080p", "S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -213,10 +187,6 @@ async fn three_of_five_missing_take_the_pack() {
 async fn episodes_out_of_order_and_repeated_are_taken_once() {
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[
             Feed("S10E03.1080p"),
             Feed("S10E01.1080p"),
@@ -226,6 +196,7 @@ async fn episodes_out_of_order_and_repeated_are_taken_once() {
             Feed("S10.1080p"),
         ],
         taken: &["S10E03.1080p", "S10E01.1080p", "S10E02.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -236,36 +207,27 @@ async fn of_two_packs_the_better_level_wins() {
     // In one poll: ranked together.
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[FeedTogether(&["S10.720p", "S10.1080p"])],
         taken: &["S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
     // One after the other: the second is not better than the first's files.
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[Feed("S10.1080p"), Feed("S10.720p")],
         taken: &["S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
     // 720p is the lower Level, so the 1080p pack upgrades all three.
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[Feed("S10.720p"), Feed("S10.1080p")],
         taken: &["S10.720p", "S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -275,10 +237,6 @@ async fn of_two_packs_the_better_level_wins() {
 async fn a_pack_of_a_lower_level_beats_singles_of_a_higher() {
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[FeedTogether(&[
             "S10E01.1080p",
             "S10.720p",
@@ -286,16 +244,13 @@ async fn a_pack_of_a_lower_level_beats_singles_of_a_higher() {
             "S10E03.1080p",
         ])],
         taken: &["S10.720p"],
+        ..Script::default()
     }
     .run()
     .await;
     // Through search: the whole season is one Job, which asks for the season.
     Script {
         episodes: 3,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[Search(&[
             "S10E01.1080p",
             "S10.720p",
@@ -303,6 +258,7 @@ async fn a_pack_of_a_lower_level_beats_singles_of_a_higher() {
             "S10E03.1080p",
         ])],
         taken: &["S10.720p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -313,15 +269,13 @@ async fn a_pack_for_a_season_still_airing_is_not_taken() {
     Script {
         episodes: 5,
         unaired: &[5],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[
             Feed("S10E01.1080p"),
             Feed("S10.1080p"),
             Feed("S10E02.1080p"),
         ],
         taken: &["S10E01.1080p", "S10E02.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -331,12 +285,10 @@ async fn a_pack_for_a_season_still_airing_is_not_taken() {
 async fn a_file_of_two_episodes_is_taken_for_the_two_missing() {
     Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
         held: &[1, 2, 3],
-        shadow: false,
         steps: &[Feed("S10E04E05.1080p"), Feed("S10.1080p")],
         taken: &["S10E04E05.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -346,12 +298,10 @@ async fn a_file_of_two_episodes_is_taken_for_the_two_missing() {
 async fn a_pack_of_the_season_and_its_specials_holds_a_skipped_special() {
     Script {
         episodes: 3,
-        unaired: &[],
         special: true,
-        held: &[],
-        shadow: false,
         steps: &[Feed("S00-S10.1080p"), Feed("S10.1080p")],
         taken: &["S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -361,10 +311,6 @@ async fn a_pack_of_the_season_and_its_specials_holds_a_skipped_special() {
 async fn a_restart_in_the_middle_changes_nothing() {
     Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
-        held: &[],
-        shadow: false,
         steps: &[
             Feed("S10E01.1080p"),
             Feed("S10E02.1080p"),
@@ -376,6 +322,7 @@ async fn a_restart_in_the_middle_changes_nothing() {
             Feed("S10E05.1080p"),
         ],
         taken: SINGLES,
+        ..Script::default()
     }
     .run()
     .await;
@@ -385,28 +332,24 @@ async fn a_restart_in_the_middle_changes_nothing() {
 async fn a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest() {
     let library = Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
         held: &[1, 2],
-        shadow: false,
         steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
         taken: &["S10E03.1080p", "S10.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
     assert_eq!(
-        library.placed, 5,
+        library.available, 5,
         "S10E03 from its single, S10E04-05 from the pack"
     );
     // One missing besides the one on its way: the pack waits.
     Script {
         episodes: 4,
-        unaired: &[],
-        special: false,
         held: &[1, 2],
-        shadow: false,
         steps: &[FeedRunning("S10E03.1080p"), Feed("S10.1080p"), Finish],
         taken: &["S10E03.1080p"],
+        ..Script::default()
     }
     .run()
     .await;
@@ -418,12 +361,9 @@ async fn a_pack_while_a_single_downloads_leaves_it_and_fills_the_rest() {
 async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
     let mut run = Script {
         episodes: 5,
-        unaired: &[],
-        special: false,
         held: &[1, 2, 3, 4],
-        shadow: false,
         steps: &[Feed("S10.1080p"), Search(&["S10E01.1080p", "S10.1080p"])],
-        taken: &[],
+        ..Script::default()
     }
     .start()
     .await;
@@ -446,7 +386,7 @@ async fn the_only_release_a_full_season_is_said_and_taken_by_hand() {
     assert_eq!(run.taken(), ["S10.1080p"]);
     let library = run.library().await;
     assert!(library.fulfilled);
-    assert_eq!(library.placed, 5, "four kept, the fifth from the pack");
+    assert_eq!(library.available, 5, "four kept, the fifth from the pack");
 }
 
 fn name(short: &str) -> String {
@@ -474,45 +414,8 @@ fn release(short: &str) -> Release {
     }
 }
 
-/// A Feed newest first, all on one page, and what searches find.
-#[derive(Default)]
-struct FakeFeed {
-    feed: Mutex<Vec<Release>>,
-    found: Mutex<Vec<Release>>,
-}
-
-impl IndexerProtocol for FakeFeed {
-    fn search<'a>(
-        &'a self,
-        _: &'a SearchQuery,
-    ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        futures::future::ready(Ok(self.found.lock().unwrap().clone())).boxed()
-    }
-
-    fn has_feed(&self) -> bool {
-        true
-    }
-
-    fn feed_page<'a>(
-        &'a self,
-        next: Option<&'a PageToken>,
-    ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
-        let page = next.map_or(0, PageToken::as_number);
-        let found = if page == 0 {
-            self.feed.lock().unwrap().clone()
-        } else {
-            Vec::new()
-        };
-        futures::future::ready(Ok(FeedPage::numbered(page, found))).boxed()
-    }
-}
-
 struct Run {
-    dir: TempDir,
-    store: Store,
-    bus: EventBus,
-    client: Arc<FakeDownloadClient>,
-    placer: Arc<FakePlacer>,
+    world: World,
     indexer: Arc<FakeFeed>,
     engine: Engine,
     metadata: TitleMetadata,
@@ -526,9 +429,17 @@ struct Run {
     steps: Vec<Step>,
 }
 
-/// What the Library holds once a script ends.
+impl std::ops::Deref for Run {
+    type Target = World;
+
+    fn deref(&self) -> &World {
+        &self.world
+    }
+}
+
+/// What the Library holds once a script ends: its available Parts, kept ones included.
 struct Placed {
-    placed: usize,
+    available: usize,
     fulfilled: bool,
 }
 
@@ -594,19 +505,9 @@ impl Script {
             overview: None,
             facts: Default::default(),
         };
-        let dir = TempDir::new().unwrap();
-        let store = Store::new(
-            dir.path().join("bowerbird.db"),
-            &[bowerbird_engine::MIGRATIONS, bowerbird_library::MIGRATIONS],
-        );
-        std::fs::create_dir_all(dir.path().join("shows")).unwrap();
-        let bus = EventBus::default();
-        let client = Arc::new(FakeDownloadClient::default());
-        let placer = Arc::new(FakePlacer::default());
-        let indexer = Arc::new(FakeFeed::default());
-        let engine = engine(
-            &dir, &store, &bus, &client, &placer, &indexer, &metadata, false,
-        );
+        let world = World::with_roots(|dir| vec![("shows", dir.join("shows"))]);
+        let indexer = FakeFeed::new(true);
+        let engine = engine(&world, &indexer, &metadata, false);
         let input = NewWant {
             kind: Kind::Show,
             name: "Severance".into(),
@@ -615,17 +516,13 @@ impl Script {
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
         };
-        let added_bus = bus.clone();
-        let want = store
+        let added_bus = world.bus.clone();
+        let want = (world.store)
             .call(move |c| want::add(c, &added_bus, input))
             .await
             .unwrap();
         let mut run = Run {
-            dir,
-            store,
-            bus,
-            client,
-            placer,
+            world,
             indexer,
             engine,
             metadata,
@@ -651,91 +548,38 @@ impl Script {
     }
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "a test's whole world, built once per Engine"
-)]
+/// Chosen at once, so each tick here is one decision.
 fn engine(
-    dir: &TempDir,
-    store: &Store,
-    bus: &EventBus,
-    client: &Arc<FakeDownloadClient>,
-    placer: &Arc<FakePlacer>,
+    world: &World,
     indexer: &Arc<FakeFeed>,
     metadata: &TitleMetadata,
     shadow: bool,
 ) -> Engine {
-    let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-    let all = BTreeMap::from([(IndexerId::new("tracker"), protocol)]);
-    // Chosen at once, so each tick here is one decision.
-    let hd: Profile = serde_json::from_value(json!({
-        "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
-        "except": r#"quality.source != "web_dl""#,
-        "choose_after_hours": 0,
-    }))
-    .unwrap();
-    let scripts = Arc::new(ScriptHost::new(Default::default()));
-    let (_, profiles) = watch::channel(Arc::new(BTreeMap::from([(ProfileId::new("hd"), hd)])));
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {
             titles: vec![metadata.clone()],
         }),
-        indexers: Arc::new(move || all.clone()),
-        profiles: Profiles::new(profiles, &scripts),
-        download_client: Some(client.clone()),
-        processors: Vec::new(),
+        indexers: common::indexers(vec![("tracker", indexer.clone())]),
+        profiles: common::profiles(json!({"hd": {
+            "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
+            "except": r#"quality.source != "web_dl""#,
+            "choose_after_hours": 0,
+        }})),
         matcher: Arc::new(bowerbird_library::KindMatcher),
-        container_reader: Arc::new(FakeContainerReader),
-        placer: placer.clone(),
+        ..world.plugins()
     };
-    let library = Library {
-        roots: BTreeMap::from([(
-            RootId::new("shows"),
-            Root {
-                path: dir.path().join("shows"),
-                storage: Storage::default(),
-            },
-        )]),
-        default_root: RootId::new("shows"),
-        placement_script: String::new(),
-        naming: Default::default(),
-        max_gone_percent: 10,
-        auto_import: true,
-        adopted_profile: None,
-        adopted_follow: false,
-    };
-    let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-    let placement = PlacementScript::new(&scripts, watch::channel(Arc::new(items)).1);
-    Engine::new(
+    world.engine(
         EngineSettings {
             shadow,
-            workspace_dir: dir.path().join("workspaces"),
-            start_spacing_seconds: 1,
-            place_unchecked: true,
-            ..EngineSettings::default()
+            ..world.settings()
         },
-        DownloadSettings::default(),
-        WantSettings::default(),
-        IndexerSettings::default(),
-        store.clone(),
-        bus.clone(),
         plugins,
-        placement,
     )
 }
 
 impl Run {
     fn restarted(&self, shadow: bool) -> Engine {
-        engine(
-            &self.dir,
-            &self.store,
-            &self.bus,
-            &self.client,
-            &self.placer,
-            &self.indexer,
-            &self.metadata,
-            shadow,
-        )
+        engine(&self.world, &self.indexer, &self.metadata, shadow)
     }
 
     async fn play(&mut self) {
@@ -752,8 +596,8 @@ impl Run {
                 FeedRunning(short) => self.feed(&[short]).await,
                 Finish => self.finish().await,
                 Search(shorts) => {
-                    *self.indexer.found.lock().unwrap() =
-                        shorts.iter().map(|short| release(short)).collect();
+                    self.indexer
+                        .find(shorts.iter().map(|short| release(short)).collect());
                     let want_id = self.want_id.clone();
                     self.engine.search(want_id).await.unwrap();
                     self.tick().await;
@@ -766,12 +610,8 @@ impl Run {
 
     /// Publishes the Releases, then polls once a Feed interval later.
     async fn feed(&mut self, shorts: &[&str]) {
-        {
-            let mut feed = self.indexer.feed.lock().unwrap();
-            for short in shorts {
-                feed.insert(0, release(short));
-            }
-        }
+        self.indexer
+            .publish(shorts.iter().map(|short| release(short)));
         self.now += 16 * MINUTE;
         self.engine.follow(self.now).await;
         self.tick().await;
@@ -871,7 +711,7 @@ impl Run {
             .unwrap();
         let available = usize::try_from(available).unwrap();
         Placed {
-            placed: available,
+            available,
             fulfilled,
         }
     }

@@ -28,14 +28,7 @@ use crate::refusal::{self, NewRefusal};
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "engine",
-    steps: &[
-        include_str!("../migrations/0001_job.sql"),
-        include_str!("../migrations/0002_match_attempt_by_title.sql"),
-        include_str!("../migrations/0003_placing.sql"),
-        include_str!("../migrations/0004_placing_without_job_fk.sql"),
-        include_str!("../migrations/0005_collected_quality.sql"),
-        include_str!("../migrations/0006_indexer_failing.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_job.sql")],
 };
 
 text_enum! {
@@ -45,7 +38,6 @@ text_enum! {
         Fetch = "fetch",
         Process = "process",
         Place = "place",
-        Announce = "announce",
     }
 }
 
@@ -257,8 +249,6 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
-    /// `Job::choose_at` as Unix seconds.
-    pub choose_at: Option<i64>,
 }
 
 /// A Release a collecting Job keeps for one of its Parts until it chooses.
@@ -837,7 +827,7 @@ pub(crate) fn download_shared(
 const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
         started_at, updated_at,
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
-        offered, searches, take, choose_at, unixepoch(choose_at)
+        offered, searches, take, choose_at
     FROM job";
 
 pub(crate) fn get(connection: &Connection, id: &JobId) -> Result<JobRow, StoreError> {
@@ -864,7 +854,8 @@ pub(crate) fn running(connection: &Connection) -> Result<Vec<JobRow>, StoreError
     Ok(rows.collect::<Result<Vec<JobRow>, rusqlite::Error>>()?)
 }
 
-/// More fruitless searches in a row than this change no wait (`Backoff` caps it first).
+/// A Part's latest Jobs that pacing reads: enough to find its last search behind cancelled
+/// ones.
 const HISTORY: i64 = 16;
 
 /// Each Part's latest Jobs, newest first; a Part with none is left out.
@@ -1085,7 +1076,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
     let offered = offered
         .map(|text| serde_json::from_str::<Vec<Release>>(&text))
         .transpose()
-        .map_err(|e| invalid(10, e))?
+        .map_err(|e| invalid(11, e))?
         .unwrap_or_default();
     Ok(JobRow {
         job: Job {
@@ -1108,7 +1099,6 @@ fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
         release,
         offered,
         take: row.get(13)?,
-        choose_at: row.get(15)?,
     })
 }
 
@@ -1203,7 +1193,7 @@ pub(crate) fn collected(
         let release: String = row.get(0)?;
         let distance: Option<i64> = row.get(4)?;
         let bytes_per_hour: Option<i64> = row.get(5)?;
-        let quality: Option<String> = row.get(6)?;
+        let quality: String = row.get(6)?;
         Ok(Collected {
             release: serde_json::from_str(&release).map_err(|e| invalid(0, e))?,
             published_at: row.get(1)?,
@@ -1211,10 +1201,7 @@ pub(crate) fn collected(
             on_target: row.get(3)?,
             distance: distance.and_then(|distance| u64::try_from(distance).ok()),
             bytes_per_hour: bytes_per_hour.and_then(|bytes| u64::try_from(bytes).ok()),
-            quality: quality
-                .map(|quality| serde_json::from_str(&quality).map_err(|e| invalid(6, e)))
-                .transpose()?
-                .unwrap_or_default(),
+            quality: serde_json::from_str(&quality).map_err(|e| invalid(6, e))?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

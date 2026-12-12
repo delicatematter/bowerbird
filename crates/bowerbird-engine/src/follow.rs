@@ -9,7 +9,6 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
-use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
 use crate::decide::{self, Judged, Wanted};
@@ -17,7 +16,7 @@ use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::indexer_settings::IndexerSettings;
-use crate::job::{self, Collect, CollectMode, Collected, JobRow, StepOutcome};
+use crate::job::{self, CollectMode, JobRow, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -96,7 +95,7 @@ impl Engine {
     /// Polls every Feed at `now`, Unix seconds, but one polled within its Indexer's own
     /// least wait. The `feed_poll` Schedule's run. Errors are logged; the next run retries.
     pub async fn follow(&self, now: i64) -> Polls {
-        let indexers = self.inner.plugins.indexers.indexers();
+        let indexers = (self.inner.plugins.indexers)();
         let mut polls = Polls::default();
         for (id, indexer) in indexers {
             if !indexer.has_feed() {
@@ -207,6 +206,7 @@ impl Engine {
         row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
         // Marked seen only once judged, so a failed judgement leaves them for the next poll.
         row.matched = self.judge(unseen, now).await?;
+        let since = row.succeeded_at.map(date::timestamp);
         row.error = None;
         row.succeeded_at = Some(now);
         let mut gap_event = None;
@@ -215,7 +215,7 @@ impl Engine {
             row.gap_opened_at = Some(now);
             gap_event = Some(Event::FeedGap {
                 indexer_id: id.clone(),
-                since: stored.succeeded_at,
+                since,
                 pages,
             });
         }
@@ -283,26 +283,8 @@ impl Engine {
                         .and_then(date::seconds)
                         .unwrap_or(now)
                 };
-                let first = judged.iter().map(published).min().unwrap_or(now);
-                let collect = Collect {
-                    choose_at: first.saturating_add(choose_after),
-                    releases: judged
-                        .iter()
-                        .filter_map(|judged| {
-                            let fit = judged.fit?;
-                            Some(Collected {
-                                release: judged.release.clone(),
-                                published_at: published(judged),
-                                level: fit.level,
-                                on_target: fit.on_target,
-                                distance: fit.distance,
-                                bytes_per_hour: fit.bytes_per_hour,
-                                quality: judged.quality,
-                            })
-                        })
-                        .collect(),
-                    mode: CollectMode::Add,
-                };
+                let collect =
+                    decide::collect(&judged, published, choose_after, now, CollectMode::Add);
                 let (job_id, parts) = (job_id.clone(), target.wanted.clone());
                 self.inner
                     .store
@@ -369,14 +351,7 @@ impl Engine {
                 by_hand: false,
             };
             let parser = bowerbird_parser::for_kind(title.kind);
-            decide::decide(
-                parser,
-                &profile,
-                &RuleChain::new(),
-                &wanted,
-                &priorities,
-                releases,
-            )
+            decide::decide(parser, &profile, &wanted, &priorities, releases)
         })
         .await;
         let (judged, best) = match decided {
@@ -387,7 +362,7 @@ impl Engine {
                 return Ok(None);
             }
         };
-        let Some(best) = best else {
+        let Some((best, _)) = best else {
             return Ok(None);
         };
         let held = judged[best].held.clone();
@@ -455,7 +430,7 @@ impl Engine {
             .await
     }
     pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
-        let indexers = self.inner.plugins.indexers.indexers();
+        let indexers = (self.inner.plugins.indexers)();
         let rows = self.inner.store.call(|c| feed::all(c)).await?;
         let now = bowerbird_core::date::now_seconds();
         let window = self.inner.indexer_settings.catch_up();
@@ -468,11 +443,8 @@ impl Engine {
                 indexer_id: id,
                 has_feed,
                 interval_minutes: indexer.feed_interval_minutes().filter(|_| has_feed),
-                polled_at: stored.and_then(|stored| stored.polled_at.clone()),
+                polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
-                link_error: stored
-                    .filter(|stored| stored.turning_down_links())
-                    .and_then(|stored| stored.failing.clone()),
                 failing: stored.and_then(|stored| stored.failing.clone()),
                 seen: row.seen,
                 matched: row.matched,
@@ -480,7 +452,7 @@ impl Engine {
                 gap_open: row
                     .gap_opened_at
                     .is_some_and(|at| at.saturating_add(window) > now),
-                gap_opened_at: stored.and_then(|stored| stored.gap_opened_at.clone()),
+                gap_opened_at: row.gap_opened_at.map(date::timestamp),
             });
         }
         Ok(feeds)

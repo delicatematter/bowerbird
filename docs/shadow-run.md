@@ -94,7 +94,7 @@ Pick a film that is **not** on disk and that Radarr does not have (or unmonitor 
 
 1. `want_add {"kind": "film", "name": "Toy Story", "year": 1995}`, or use a Want the import made.
 2. `want_live {"want_id": "want_…", "live": true}`. Its missing Parts are searched again at once.
-3. Watch `job_list {"want_id": "want_…"}`: a Job with `shadow: false` goes through Fetch, Process, Place and Announce to `succeeded`. `qbittorrent_list` shows the Download.
+3. Watch `job_list {"want_id": "want_…"}`: a Job with `shadow: false` goes through Fetch, Process and Place to `succeeded`. `qbittorrent_list` shows the Download.
 4. The film is in the `default_root` as `Title (Year)/Title (Year) [Quality].ext`; Jellyfin was told about the folder (`sink_list` shows the send). The Want is fulfilled and gone; the Title's later upgrades are shadowed again.
 
 ## Stop the shadow run

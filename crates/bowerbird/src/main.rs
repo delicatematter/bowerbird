@@ -21,7 +21,7 @@ use bowerbird_auth::Auth;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
 use bowerbird_core::{EventBus, Registry, ValidationError};
-use bowerbird_engine::{Engine, Indexers, Named, Plugins};
+use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_rules::Profiles;
@@ -165,7 +165,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         http.clone(),
     ));
     bowerbird_indexers::register(&mut registry, &built)?;
-    let indexers: Arc<dyn Indexers> = Arc::new(move || built.indexers());
+    let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     bowerbird_library::register(
         &mut registry,
         &store,
@@ -295,7 +295,7 @@ fn metadata_source(
 /// The one place plugins are chosen.
 fn plugins(
     metadata_source: Arc<dyn MetadataSource>,
-    indexers: Arc<dyn Indexers>,
+    indexers: Arc<Indexers>,
     profiles: Profiles,
     download_client: Option<Arc<dyn DownloadClient>>,
 ) -> Plugins {
@@ -304,10 +304,7 @@ fn plugins(
         indexers,
         profiles,
         download_client,
-        processors: vec![Named {
-            name: "unpack".to_owned(),
-            plugin: Arc::new(bowerbird_process::Unpack),
-        }],
+        processor: Some(Arc::new(bowerbird_process::Unpack)),
         matcher: Arc::new(bowerbird_library::KindMatcher),
         container_reader: Arc::new(bowerbird_process::HeaderReader),
         placer: Arc::new(bowerbird_placer::FilePlacer),

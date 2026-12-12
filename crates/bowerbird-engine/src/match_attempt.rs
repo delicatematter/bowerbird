@@ -67,17 +67,23 @@ pub(crate) fn clear(connection: &Connection, title_id: &TitleId) -> Result<(), S
     Ok(())
 }
 
+/// A Title not removed and not matched: its Want's match decides, else its own metadata.
+/// Reads `title` and `want` LEFT JOINed on the Title.
+const UNMATCHED: &str = "title.removed_at IS NULL
+    AND (want.matched_at IS NULL AND want.id IS NOT NULL
+        OR want.id IS NULL AND title.metadata_at IS NULL)";
+
 /// Forgets the tries of Titles that are gone, removed or matched since. A Want can hold a
 /// Title matched long ago, so its own match decides. A Want added since the last try
 /// starts afresh rather than inheriting the backoff of the adopted Title it took over.
 pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
     connection.execute(
-        "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
-             LEFT JOIN want ON want.title_id = title.id
-             WHERE title.removed_at IS NULL AND (want.matched_at IS NULL AND want.id IS NOT NULL
-                 OR want.id IS NULL AND title.metadata_at IS NULL))
-         OR EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
-             AND want.added_at >= match_attempt.attempted_at)",
+        &format!(
+            "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
+                 LEFT JOIN want ON want.title_id = title.id WHERE {UNMATCHED})
+             OR EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
+                 AND want.added_at >= match_attempt.attempted_at)"
+        ),
         [],
     )?;
     Ok(())
@@ -119,11 +125,7 @@ pub(crate) fn list(
     }
     let from = "FROM match_attempt JOIN title ON title.id = match_attempt.title_id
          LEFT JOIN want ON want.title_id = title.id";
-    let filter_sql = format!(
-        "WHERE title.removed_at IS NULL AND (want.matched_at IS NULL AND want.id IS NOT NULL
-             OR want.id IS NULL AND title.metadata_at IS NULL)
-             AND (?3 IS NULL OR title.id = ?3) {only}"
-    );
+    let filter_sql = format!("WHERE {UNMATCHED} AND (?3 IS NULL OR title.id = ?3) {only}");
     // The count leaves `?1` and `?2` unused: SQLite numbers parameters up to the highest.
     let params = (filter.limit, filter.offset, filter.title_id.as_ref());
     let total = connection.query_row(

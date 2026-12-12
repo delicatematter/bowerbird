@@ -64,15 +64,18 @@ CREATE TABLE step_result (
 
 CREATE INDEX step_result_job_id ON step_result (job_id);
 
--- Why a Want could not be matched to metadata yet.
+-- Why a Title could not be matched to metadata yet. Kept per Title: a Title a scan adopted
+-- has no Want of its own, and a Want has exactly one Title.
 CREATE TABLE match_attempt (
-    -- No foreign key: the Want may be deleted first; the worker sweeps such rows.
-    want_id TEXT PRIMARY KEY,
+    -- No foreign key: a match may drop the Title first; the worker sweeps such rows.
+    title_id TEXT PRIMARY KEY,
     -- In a row; the wait before the next try grows with it.
     attempts INTEGER NOT NULL,
     reason TEXT NOT NULL,
     -- TitleMetadata JSON array, best first, for an agent to pick from with want_match.
     candidates TEXT NOT NULL,
+    -- 1: the source answered and nothing fits; 0: the call failed.
+    not_found INTEGER NOT NULL DEFAULT 0,
     attempted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 
@@ -107,10 +110,11 @@ CREATE TABLE feed (
     matched INTEGER NOT NULL DEFAULT 0,
     -- Set when a poll did not reach the Cursor.
     gap_opened_at TEXT,
-    -- Set while the Indexer turns down Release links (401, 403); a grab from it clears
-    -- them. Apart from `error`: the Feed may still work.
-    link_error TEXT,
-    link_failed_at TEXT,
+    -- Set while the Indexer is failing; `failing_cause` says what clears it. Apart from
+    -- `error`: the Feed may still work.
+    failing TEXT,
+    failed_at TEXT,
+    failing_cause TEXT,
     -- JSON: the Listings the last poll's contract check dropped, by reason.
     dropped TEXT
 ) STRICT;
@@ -139,6 +143,21 @@ CREATE TABLE collected_release (
     level INTEGER NOT NULL,
     on_target INTEGER NOT NULL,
     distance INTEGER,
+    -- What a Want's page shows: its Quality (size per Part) as JSON, and its bytes per hour,
+    -- which needs the running time Decide had in hand.
+    bytes_per_hour INTEGER,
+    quality TEXT NOT NULL,
     collected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     PRIMARY KEY (part_id, release_id)
+) STRICT;
+
+-- A placement's placing file in the Library (`DestinationPath::placing_path`), recorded
+-- before it is written and dropped once it is gone, so startup removes what a crash left.
+-- Retention keeps a Job while a row names it: the record outlives the file, never the reverse.
+CREATE TABLE placing (
+    -- Bytes: a path need not be UTF-8.
+    path BLOB PRIMARY KEY,
+    -- The id in the placing file's name: a Job's, or a fresh one for `place_file`, which has
+    -- no Job; hence no foreign key.
+    job_id TEXT NOT NULL
 ) STRICT;

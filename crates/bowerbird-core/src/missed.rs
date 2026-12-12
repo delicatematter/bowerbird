@@ -19,8 +19,6 @@ text_enum! {
         NoLevel = "no_level",
         /// It would not be better than a file already there.
         NotUpgrade = "not_upgrade",
-        /// A Rule failed rather than decide.
-        RuleFailed = "rule_failed",
         /// A season pack while only one episode of its season is missing: that episode's
         /// own Release is waited for.
         OneMissing = "one_missing",
