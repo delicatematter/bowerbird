@@ -32,7 +32,7 @@ pub struct Release {
 /// Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.
 /// Each of its Indexer's secret values stands as a Secret marker; only [`Access::fill`]
 /// puts them back, in the Indexer's fetch.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct DownloadLink(String);
 
@@ -54,11 +54,5 @@ impl DownloadLink {
 impl fmt::Display for DownloadLink {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
-    }
-}
-
-impl fmt::Debug for DownloadLink {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("DownloadLink").field(&self.0).finish()
     }
 }

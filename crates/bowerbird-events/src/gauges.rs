@@ -7,7 +7,7 @@ use rusqlite::Connection;
 /// 0 when it has them all.
 pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
-        "SELECT sink, (SELECT unixepoch(happened_at) FROM event
+        "SELECT kind || '/' || id, (SELECT unixepoch(happened_at) FROM event
              WHERE seq > coalesce((SELECT seq FROM event WHERE id = sink_cursor.event_id), 0)
              ORDER BY seq LIMIT 1)
          FROM sink_cursor",

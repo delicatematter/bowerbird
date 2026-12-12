@@ -4,14 +4,13 @@ use bowerbird_core::id::WebhookSinkId;
 use bowerbird_core::{ConfigKind, LoggedEvent, ValidationError};
 use bowerbird_http::HttpClient;
 use bowerbird_settings::Secret;
-use futures::future::BoxFuture;
 use reqwest::Method;
 use reqwest::header::CONTENT_TYPE;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::signature;
-use crate::sink::{Sink, SinkError, SinkName};
+use crate::sink::{SinkError, SinkName};
 
 /// A Sink that POSTs each Event as JSON, signed with its secret, defined in
 /// `config/webhook_sinks/<id>.yaml`. The id keys delivery progress: a new id starts at the
@@ -79,7 +78,7 @@ impl ConfigKind for WebhookSink {
 }
 
 pub(crate) struct Poster {
-    name: SinkName,
+    pub(crate) name: SinkName,
     sink: WebhookSink,
     http: HttpClient,
 }
@@ -89,7 +88,8 @@ impl Poster {
         Self { name, sink, http }
     }
 
-    async fn post(&self, event: &LoggedEvent) -> Result<(), SinkError> {
+    /// Ok also when the Sink chose not to send this Event.
+    pub(crate) async fn post(&self, event: &LoggedEvent) -> Result<(), SinkError> {
         let name = event.event.name();
         if !self.sink.events.is_empty() && !self.sink.events.iter().any(|e| e == name) {
             return Ok(());
@@ -119,15 +119,5 @@ impl Poster {
             return Err(SinkError::Status(status));
         }
         Ok(())
-    }
-}
-
-impl Sink for Poster {
-    fn name(&self) -> &SinkName {
-        &self.name
-    }
-
-    fn send<'a>(&'a self, event: &'a LoggedEvent) -> BoxFuture<'a, Result<(), SinkError>> {
-        Box::pin(self.post(event))
     }
 }

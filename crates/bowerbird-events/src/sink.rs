@@ -1,12 +1,11 @@
 use std::fmt;
 
 use bowerbird_core::id::ConfigItemId;
-use bowerbird_core::{ConfigKind, Event, LoggedEvent};
+use bowerbird_core::{ConfigKind, Event};
 use bowerbird_http::HttpError;
-use futures::future::BoxFuture;
 use reqwest::StatusCode;
 
-/// A Sink's Config item. Displays as `<kind>/<id>`, its `sink_cursor` key.
+/// A Sink's Config item, its `sink_cursor` key. Displays as `<kind>/<id>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SinkName {
     pub kind: &'static str,
@@ -34,17 +33,6 @@ impl fmt::Display for SinkName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.kind, self.id)
     }
-}
-
-/// Sends Events out. A NATS sink implements this next to [`crate::WebhookSink`]. Delivery
-/// is at least once: an Event can arrive twice after a restart, so receivers dedupe on
-/// its `id`.
-pub trait Sink: Send + Sync {
-    /// Keys the Sink's delivery progress in the store.
-    fn name(&self) -> &SinkName;
-
-    /// Ok also when the Sink chose not to send this Event.
-    fn send<'a>(&'a self, event: &'a LoggedEvent) -> BoxFuture<'a, Result<(), SinkError>>;
 }
 
 #[derive(Debug, thiserror::Error)]

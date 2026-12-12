@@ -45,8 +45,8 @@
 **Because:** a season pack is one Event per Job but ten files; one call per folder is what Jellyfin rescans anyway. A refresh is safe to repeat and a skipped one leaves Jellyfin stale until something else touches the folder. More than 100 folders at once (after a long outage) is one full refresh instead.
 **Revisit if:** a replaced file lands in another folder than the one it replaces: only the new folder is announced.
 
-### A full refresh only when the folder call is refused
-**Chose:** a 4xx on `/Library/Media/Updated` that is not about the key or load falls back to `POST /Library/Refresh`, and `sink_list` shows why as `fallback`.
+### A full refresh past 100 folders or when the folder call is refused
+**Chose:** a 4xx on `/Library/Media/Updated` that is not about the key or load falls back to `POST /Library/Refresh`, and `sink_list` shows the refused status as `fallback` (`too_many_folders` past 100).
 **Over:** always a full refresh, or failing.
 **Because:** a full refresh rescans every library, slow on a large one, so it is the last resort; but Jellyfin answering at all means it can still be told. A wrong key would be refused by both, so it is a failure.
 

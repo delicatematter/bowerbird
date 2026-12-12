@@ -218,7 +218,7 @@ mod tests {
                 event_at(c, old, &[]);
                 event_at(c, old, &[]);
                 c.execute(
-                    "INSERT INTO sink_cursor (sink, event_id) VALUES ('hook', ?1)",
+                    "INSERT INTO sink_cursor (kind, id, event_id) VALUES ('webhook_sink', 'hook', ?1)",
                     [&cursor],
                 )?;
                 prune_events(c, old + DAY, BATCH)?;

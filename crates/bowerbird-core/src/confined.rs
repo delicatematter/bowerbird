@@ -42,12 +42,6 @@ pub fn rename(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Copies `from`, from anywhere, onto `to` inside `dir`, replacing a file there.
-pub fn copy(dir: &Path, from: &Path, to: &Path) -> io::Result<u64> {
-    let to = inside(dir, to)?;
-    fs::copy(from, to)
-}
-
 /// `path` with its folder resolved, when it lies strictly below `dir` resolved: a symlink
 /// or `..` cannot lead out, and `dir` itself is never the target. The last component is
 /// kept as it is, so a symlink there names the link.

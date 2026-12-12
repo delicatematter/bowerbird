@@ -674,7 +674,7 @@ export type LoggedEvent = {
   name: "warning_dismissed";
   warning: Warning;
 } | {
-  /** The Caller who applied it, as `Caller` displays; empty on rows logged before it. */
+  /** The Caller who applied it, as `Caller` displays. */
   by: string;
   changes: ConfigChange[];
   name: "config_applied";
@@ -716,8 +716,7 @@ export type LoggedEvent = {
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;
 } | {
-  /** None on rows logged before it. */
-  cause: RefusalCause | null;
+  cause: RefusalCause;
   job_id: JobId;
   name: "release_refused";
   parts: Part[];
@@ -1537,7 +1536,8 @@ export type SinkStatus = {
   failing: string | null;
   /**
    * Why the last announce refreshed Jellyfin's whole library instead of the folders
-   * that changed.
+   * that changed: the status code it refused the folder refresh with, or
+   * `too_many_folders`.
    */
   fallback: string | null;
   id: ConfigItemId;
@@ -1993,6 +1993,7 @@ export type Warning = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** Values only: a path, days, names, a cause. Never an instruction. */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
@@ -2954,6 +2955,7 @@ export type WarningAnswerOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** Values only: a path, days, names, a cause. Never an instruction. */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
@@ -2978,6 +2980,7 @@ export type WarningDismissOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** Values only: a path, days, names, a cause. Never an instruction. */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
@@ -3002,6 +3005,7 @@ export type WarningGetOutput = {
   /** The Indexer an `indexer_failing` is about. */
   indexer_id?: IndexerId | null;
   kind: WarningKind;
+  /** Values only: a path, days, names, a cause. Never an instruction. */
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;

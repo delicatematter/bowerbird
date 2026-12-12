@@ -29,6 +29,7 @@ pub struct Warning {
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
     pub parts: Vec<Part>,
+    /// Values only: a path, days, names, a cause. Never an instruction.
     pub message: String,
     /// What `warning_answer` takes for this kind.
     pub answers: Vec<WarningAnswer>,

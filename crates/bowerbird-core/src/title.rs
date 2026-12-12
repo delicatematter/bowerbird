@@ -31,7 +31,6 @@ pub struct Title {
     pub name: String,
     pub year: Option<u16>,
     /// Empty until a metadata source matches the Title.
-    #[serde(default)]
     pub ids: ExternalIds,
     /// An image URL from the metadata source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -42,24 +41,18 @@ pub struct Title {
     pub aliases: Vec<String>,
     /// What it is looked for and upgraded with. A Want sets it and it stays after the Want
     /// is gone; `None` for a Title only adopted from disk, which is never upgraded.
-    #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// No Profile on purpose, set by a person or an Import: the Library's
     /// `adopted_profile` passes it by.
-    #[serde(default)]
     pub never_upgrade: bool,
     /// A show's newly announced episodes are wanted by themselves.
-    #[serde(default)]
     pub follow: bool,
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
-    #[serde(default)]
     pub removed: bool,
     /// Its name fits several of the metadata source's Titles and no year or id narrows
     /// them: nothing matches it on its own until someone picks one.
-    #[serde(default)]
     pub needs_pick: bool,
     /// The Classifier's, with what people added and without what they removed.
-    #[serde(default)]
     pub tags: Vec<Tag>,
     /// See ShowType; as of the last match or refresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]

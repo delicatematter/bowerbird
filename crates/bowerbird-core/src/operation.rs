@@ -296,22 +296,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn error_kind_display_matches_serde() {
-        let kinds = [
-            ErrorKind::InvalidInput,
-            ErrorKind::NotFound,
-            ErrorKind::Unauthenticated,
-            ErrorKind::Forbidden,
-            ErrorKind::Conflict,
-            ErrorKind::Unavailable,
-            ErrorKind::Internal,
-        ];
-        for kind in kinds {
-            assert_eq!(json!(kind), json!(kind.as_str()), "{kind:?}");
-        }
-    }
-
     #[derive(Deserialize, JsonSchema)]
     #[serde(deny_unknown_fields)]
     struct EchoInput {

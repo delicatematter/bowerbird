@@ -91,10 +91,7 @@ impl EventBus {
 // On publish, which follows the commit, so the counts never run ahead of the log.
 fn count(event: &Event) {
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
-    if let Event::ReleaseRefused {
-        cause: Some(cause), ..
-    } = event
-    {
+    if let Event::ReleaseRefused { cause, .. } = event {
         metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
     }
 }

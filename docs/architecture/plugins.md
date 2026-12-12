@@ -7,7 +7,7 @@
 **Revisit if:** stable Rust makes `async fn` traits `dyn`-compatible.
 
 ### Traits and crossing types in core
-**Chose:** every trait and the data that crosses it (`ParsedRelease`, `Release`, `Profile`, the placement types) in `bowerbird-core` (`Release`, `ParsedRelease`, `Profile` at its root, the rest in `bowerbird_core::plugin`); parser and placer keep only their implementations. The Sink is the exception: `bowerbird_events::Sink`, since it sends `LoggedEvent`s from a cursor and fails with its own HTTP errors.
+**Chose:** every trait and the data that crosses it (`ParsedRelease`, `Release`, `Profile`, the placement types) in `bowerbird-core` (`Release`, `ParsedRelease`, `Profile` at its root, the rest in `bowerbird_core::plugin`); parser and placer keep only their implementations.
 **Over:** a `bowerbird-plugin` crate, or each trait in the crate that first implemented it.
 **Because:** a plugin crate then needs one light dependency, and a Rule can read a `ParsedRelease` without compiling the parser's regexes. A separate crate would be a second dependency everyone carries, the same reason the model is in core.
 **Revisit if:** core's compile time starts to hurt plugin crates.

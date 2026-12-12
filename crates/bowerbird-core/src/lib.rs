@@ -18,6 +18,7 @@ pub mod operation;
 pub mod page;
 pub mod parsed_release;
 pub mod part;
+pub mod path_mapping;
 pub mod plugin;
 pub mod profile;
 mod refusal_cause;

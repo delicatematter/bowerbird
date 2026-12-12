@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use bowerbird_core::path_mapping;
 use bowerbird_settings::{Secret, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -52,14 +53,12 @@ pub struct PathMapping {
     pub local: PathBuf,
 }
 
-/// Unchanged when no mapping matches.
+/// Unchanged when no mapping matches; the first match wins.
 pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
-    for mapping in mappings {
-        if let Ok(rest) = path.strip_prefix(&mapping.client) {
-            return mapping.local.join(rest);
-        }
-    }
-    path.to_owned()
+    mappings
+        .iter()
+        .find_map(|mapping| path_mapping::map_prefix(&mapping.client, &mapping.local, path))
+        .unwrap_or_else(|| path.to_owned())
 }
 
 #[cfg(test)]

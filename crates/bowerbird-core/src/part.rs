@@ -29,13 +29,10 @@ pub struct Part {
     pub season: Option<u32>,
     pub number: Option<u32>,
     /// An episode's name from the metadata source.
-    #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
     pub release_dates: ReleaseDates,
     /// The episode's number across seasons as the metadata source gives it (Skyhook);
     /// absent where the source gives none, and the count stands in.
-    #[serde(default)]
     pub absolute: Option<u32>,
 }
 

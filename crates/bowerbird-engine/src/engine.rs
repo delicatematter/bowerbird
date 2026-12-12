@@ -2285,7 +2285,7 @@ impl Engine {
                 release_id: release_id.clone(),
                 release_name: release_name.clone(),
                 reason: reason.clone(),
-                cause: Some(cause),
+                cause,
             })
             .collect();
         for (part_id, help) in &help {

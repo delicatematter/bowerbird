@@ -12,7 +12,6 @@ bowerbird-http.workspace = true
 bowerbird-settings.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
-reqwest.workspace = true
 schemars.workspace = true
 sentry.workspace = true
 serde.workspace = true

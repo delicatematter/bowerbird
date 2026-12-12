@@ -182,10 +182,7 @@ async fn a_refused_folder_refresh_falls_back_to_the_whole_library() {
     let status = harness
         .status_when(|status| status["sent_at"].is_string())
         .await;
-    assert!(
-        status["fallback"].as_str().unwrap().contains("404"),
-        "{status:#}"
-    );
+    assert_eq!(status["fallback"], "404", "{status:#}");
     assert_eq!(status["failing"], Value::Null);
     let calls = calls.lock().unwrap().clone();
     assert_eq!(calls.len(), 2, "{calls:?}");
@@ -197,6 +194,26 @@ async fn a_refused_folder_refresh_falls_back_to_the_whole_library() {
         "the folder, as Jellyfin sees it"
     );
     assert_eq!(calls[1].0, "/Library/Refresh");
+}
+
+#[tokio::test]
+async fn more_than_100_folders_is_one_full_refresh() {
+    let (url, calls) = fake_jellyfin(vec![StatusCode::NO_CONTENT]).await;
+    let harness = start(json!({ "url": url, "batch_seconds": 0 })).await;
+    let files: Vec<String> = (0..101)
+        .map(|n| format!("/films/Film {n}/Film {n}.mkv"))
+        .collect();
+    harness
+        .place(&files.iter().map(String::as_str).collect::<Vec<_>>())
+        .await;
+
+    let status = harness
+        .status_when(|status| status["sent_at"].is_string())
+        .await;
+    assert_eq!(status["fallback"], "too_many_folders", "{status:#}");
+    let calls = calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0].0, "/Library/Refresh");
 }
 
 #[tokio::test]

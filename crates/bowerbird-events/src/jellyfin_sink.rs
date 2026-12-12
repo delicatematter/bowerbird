@@ -1,13 +1,14 @@
 //! Announce to Jellyfin: the folders whose files were placed, replaced or deleted, so it
-//! rescans those alone. Its own runner, not [`crate::Sink`]: changes are batched over a
-//! window, and a failed call is retried from the cursor rather than skipped, since a
-//! refresh is safe to repeat and a skipped one leaves Jellyfin stale.
+//! rescans those alone. Its own runner: changes are batched over a window, and a failed
+//! call is retried from the cursor rather than skipped, since a refresh is safe to repeat
+//! and a skipped one leaves Jellyfin stale.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::id::{EventId, JellyfinSinkId};
+use bowerbird_core::path_mapping;
 use bowerbird_core::{ConfigKind, Event, EventBus, LoggedEvent, ValidationError};
 use bowerbird_http::HttpClient;
 use bowerbird_settings::Secret;
@@ -117,17 +118,12 @@ pub(crate) fn changes(event: &Event) -> Vec<(PathBuf, Update)> {
     folders
 }
 
-/// `path` as Jellyfin sees it; the first match wins, as in qBittorrent's `map_path`.
+/// `path` as Jellyfin sees it; the first match wins.
 pub(crate) fn map_path(mappings: &[PathMapping], path: &Path) -> PathBuf {
-    for mapping in mappings {
-        if let Ok(rest) = path.strip_prefix(&mapping.local) {
-            if rest.as_os_str().is_empty() {
-                return mapping.jellyfin.clone();
-            }
-            return mapping.jellyfin.join(rest);
-        }
-    }
-    path.to_owned()
+    mappings
+        .iter()
+        .find_map(|mapping| path_mapping::map_prefix(&mapping.local, &mapping.jellyfin, path))
+        .unwrap_or_else(|| path.to_owned())
 }
 
 const FIRST_RETRY: Duration = Duration::from_secs(5);
@@ -228,14 +224,17 @@ impl Jellyfin {
     }
 
     /// `POST /Library/Media/Updated` with the folders, so Jellyfin rescans those alone.
-    /// When it refuses that call, `POST /Library/Refresh`, and `Sent::fallback` says why.
+    /// Past `MAX_FOLDERS`, or when it refuses that call, `POST /Library/Refresh`, and
+    /// `Sent::fallback` says why.
     pub(crate) async fn announce(
         &self,
         changes: &BTreeMap<PathBuf, Update>,
     ) -> Result<Sent, SinkError> {
         if changes.len() > MAX_FOLDERS {
             self.post("/Library/Refresh", None).await?;
-            return Ok(Sent::default());
+            return Ok(Sent {
+                fallback: Some("too_many_folders".into()),
+            });
         }
         let updates = changes
             .iter()
@@ -252,9 +251,7 @@ impl Jellyfin {
             Err(SinkError::Status(status)) if refused(status) => {
                 self.post("/Library/Refresh", None).await?;
                 Ok(Sent {
-                    fallback: Some(format!(
-                        "Jellyfin refused the folder refresh ({status}); refreshed the whole library"
-                    )),
+                    fallback: Some(status.as_str().into()),
                 })
             }
             Err(error) => Err(error),

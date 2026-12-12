@@ -12,7 +12,7 @@ use tokio::task::AbortHandle;
 
 use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
 use crate::live::Live;
-use crate::sink::{Sink, SinkName};
+use crate::sink::SinkName;
 use crate::sink_runner;
 use crate::webhook::{self, Webhook};
 use crate::webhook_sink::{Poster, WebhookSink};
@@ -51,12 +51,10 @@ impl Events {
         let runner = self.runner.clone();
         self.runner
             .watch(self.webhook_sinks.clone(), move |name, sink, cursor| {
-                let poster: Arc<dyn Sink> =
-                    Arc::new(Poster::new(name.clone(), sink.clone(), runner.http.clone()));
                 sink_runner::run(
                     runner.store.clone(),
                     runner.bus.clone(),
-                    poster,
+                    Poster::new(name, sink.clone(), runner.http.clone()),
                     cursor,
                     sink.attempts,
                 )
@@ -210,7 +208,7 @@ mod tests {
         store
             .call(|connection| {
                 let mut statement =
-                    connection.prepare("SELECT sink FROM sink_cursor ORDER BY sink")?;
+                    connection.prepare("SELECT kind || '/' || id FROM sink_cursor ORDER BY 1")?;
                 let rows = statement.query_map([], |row| row.get(0))?;
                 Ok(rows.collect::<Result<_, _>>()?)
             })

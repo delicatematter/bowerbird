@@ -4,7 +4,7 @@
 
 use std::fmt;
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use schemars::JsonSchema;
@@ -24,38 +24,31 @@ const TAIL_SPACE: u64 = 13_537_086_546_263_552;
 /// Makes entity id bodies: time first, then a tail that is random for a new millisecond and
 /// one more than the last within the same one, so ids from one process never collide and
 /// keep their order even if the clock steps back.
-#[derive(Debug, Default)]
-pub struct IdGenerator {
+#[derive(Debug)]
+struct IdGenerator {
     last: Mutex<Option<(u64, u64)>>,
 }
 
 impl IdGenerator {
-    pub const fn new() -> Self {
+    const fn new() -> Self {
         Self {
             last: Mutex::new(None),
         }
     }
 
     /// The body for an id made at `now_millis`; `random` seeds the tail of a new millisecond.
-    pub fn next(&self, now_millis: u64, random: u64) -> String {
+    fn next(&self, now_millis: u64, random: u64) -> String {
         // Fresh tails start in the lower half, leaving room to count up within a millisecond.
         let fresh = random % (TAIL_SPACE / 2);
-        let (millis, tail) = match self.last.lock() {
-            Ok(mut last) => {
-                let next = match *last {
-                    Some((millis, tail)) if now_millis <= millis => match tail.checked_add(1) {
-                        Some(tail) if tail < TAIL_SPACE => (millis, tail),
-                        _ => (millis.saturating_add(1), fresh),
-                    },
-                    _ => (now_millis, fresh),
-                };
-                *last = Some(next);
-                next
-            }
-            // Nothing in the lock can panic; should it ever be poisoned, random tails still
-            // make a collision vanishingly unlikely.
-            Err(_) => (now_millis, fresh),
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let (millis, tail) = match *last {
+            Some((millis, tail)) if now_millis <= millis => match tail.checked_add(1) {
+                Some(tail) if tail < TAIL_SPACE => (millis, tail),
+                _ => (millis.saturating_add(1), fresh),
+            },
+            _ => (now_millis, fresh),
         };
+        *last = Some((millis, tail));
         let mut body = String::with_capacity(BODY_LENGTH);
         push_base62(&mut body, u128::from(millis), TIME_LENGTH);
         push_base62(&mut body, u128::from(tail), TAIL_LENGTH);
@@ -272,6 +265,21 @@ impl fmt::Display for ConfigItemId {
 impl<'de> Deserialize<'de> for ConfigItemId {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::try_new(String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl rusqlite::ToSql for ConfigItemId {
+    fn to_sql(&self, assign: rusqlite::types::Assign) -> rusqlite::Result<()> {
+        self.0.to_sql(assign)
+    }
+}
+
+#[cfg(feature = "sqlite")]
+impl rusqlite::types::FromSql for ConfigItemId {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        Self::try_new(value.as_str()?)
+            .map_err(|error| rusqlite::types::FromSqlError::Other(error.into()))
     }
 }
 

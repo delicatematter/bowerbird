@@ -38,11 +38,6 @@ impl Storage {
         }
     }
 
-    /// Whether Config names the methods, so a probe's finding is not used.
-    pub fn configured(&self) -> bool {
-        self.filesystem.is_some() || self.placement_methods.is_some()
-    }
-
     /// Errors name fields below `prefix`, e.g. `storage`.
     pub fn validate(&self, prefix: &str) -> Vec<ValidationError> {
         let Some(methods) = &self.placement_methods else {

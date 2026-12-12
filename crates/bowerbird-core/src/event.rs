@@ -38,7 +38,6 @@ pub enum Event {
     WantChanged {
         want: Want,
         /// What changed and what it did, e.g. `profile 4k → hd · choosing at …`.
-        #[serde(default)]
         change: String,
     },
     /// The last Part the Want asked for is in the Library and the Want is gone. `parts`
@@ -76,10 +75,8 @@ pub enum Event {
         /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
         files_deleted: bool,
         /// The files deleted, absolute; empty when none were.
-        #[serde(default)]
         files: Vec<PathBuf>,
         /// Files the Guard refused to delete, each with why; they stay on disk.
-        #[serde(default)]
         kept: Vec<String>,
     },
     WarningRaised {
@@ -100,8 +97,7 @@ pub enum Event {
         warning: Warning,
     },
     ConfigApplied {
-        /// The Caller who applied it, as `Caller` displays; empty on rows logged before it.
-        #[serde(default)]
+        /// The Caller who applied it, as `Caller` displays.
         by: String,
         changes: Vec<ConfigChange>,
     },
@@ -145,7 +141,6 @@ pub enum Event {
         release_id: Option<ReleaseId>,
         release_name: Option<String>,
         /// The files placed, absolute, as Bowerbird sees them.
-        #[serde(default)]
         files: Vec<PathBuf>,
     },
     /// The Release is refused for these Parts: its Download failed, stalled or vanished,
@@ -159,9 +154,7 @@ pub enum Event {
         release_id: ReleaseId,
         release_name: String,
         reason: String,
-        /// None on rows logged before it.
-        #[serde(default)]
-        cause: Option<RefusalCause>,
+        cause: RefusalCause,
     },
     /// Too many Releases in a row were refused for the Part; nothing searches it until
     /// someone clears its Refusals. `reason` says how many and why, once.
@@ -173,7 +166,6 @@ pub enum Event {
         part: Part,
         reason: String,
         /// The Releases refused in a row, newest first.
-        #[serde(default)]
         release_names: Vec<String>,
     },
     /// A person or agent cleared the Part's Refusals, taking it out of `needs_help`.
@@ -206,10 +198,8 @@ pub enum Event {
         known: u32,
         unmatched: u32,
         /// Media files found missing from disk and marked gone.
-        #[serde(default)]
         gone: u32,
         /// Titles given the Library's `adopted_profile`, from any Root.
-        #[serde(default)]
         profiled: u32,
     },
     /// A person said what a file the scan left alone is: it is a media file of `title` now.
@@ -393,28 +383,5 @@ mod tests {
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
-    }
-
-    #[test]
-    fn config_applied_logged_without_by_still_reads() {
-        let event: Event =
-            serde_json::from_str(r#"{"name":"config_applied","changes":[]}"#).unwrap();
-        assert!(matches!(event, Event::ConfigApplied { by, .. } if by.is_empty()));
-    }
-
-    #[test]
-    fn release_refused_logged_without_cause_still_reads() {
-        let payload = serde_json::json!({
-            "name": "release_refused",
-            "job_id": JobId::generate(),
-            "title": dune(),
-            "want_id": null,
-            "parts": [],
-            "release_id": ReleaseId::of(&IndexerId::new("tracker"), "Dune.2021.1080p"),
-            "release_name": "Dune.2021.1080p",
-            "reason": "stalled",
-        });
-        let event: Event = serde_json::from_value(payload).unwrap();
-        assert!(matches!(event, Event::ReleaseRefused { cause: None, .. }));
     }
 }

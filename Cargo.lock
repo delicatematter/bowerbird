@@ -619,7 +619,6 @@ dependencies = [
  "bowerbird-settings",
  "metrics",
  "metrics-exporter-prometheus",
- "reqwest",
  "schemars",
  "sentry",
  "serde",

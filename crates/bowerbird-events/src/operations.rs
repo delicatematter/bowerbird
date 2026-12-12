@@ -82,7 +82,8 @@ pub struct SinkStatus {
     /// RFC 3339, UTC: the last send that worked.
     pub sent_at: Option<String>,
     /// Why the last announce refreshed Jellyfin's whole library instead of the folders
-    /// that changed.
+    /// that changed: the status code it refused the folder refresh with, or
+    /// `too_many_folders`.
     pub fallback: Option<String>,
 }
 
@@ -107,33 +108,18 @@ impl Operation for SinkList {
             .store
             .call(|connection| {
                 let mut statement = connection.prepare(
-                    "SELECT sink, event_id, failing, failed_at, sent_at, fallback
-                     FROM sink_cursor ORDER BY sink",
+                    "SELECT kind, id, event_id, failing, failed_at, sent_at, fallback
+                     FROM sink_cursor ORDER BY kind, id",
                 )?;
                 let rows = statement.query_map([], |row| {
-                    let key: String = row.get(0)?;
-                    let (kind, id) = key.split_once('/').ok_or_else(|| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            0,
-                            rusqlite::types::Type::Text,
-                            format!("sink {key:?} is not <kind>/<id>").into(),
-                        )
-                    })?;
-                    let id = ConfigItemId::try_new(id).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            0,
-                            rusqlite::types::Type::Text,
-                            error.into(),
-                        )
-                    })?;
                     Ok(SinkStatus {
-                        kind: kind.to_owned(),
-                        id,
-                        cursor: row.get(1)?,
-                        failing: row.get(2)?,
-                        failed_at: row.get(3)?,
-                        sent_at: row.get(4)?,
-                        fallback: row.get(5)?,
+                        kind: row.get(0)?,
+                        id: row.get(1)?,
+                        cursor: row.get(2)?,
+                        failing: row.get(3)?,
+                        failed_at: row.get(4)?,
+                        sent_at: row.get(5)?,
+                        fallback: row.get(6)?,
                     })
                 })?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
