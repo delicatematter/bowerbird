@@ -6,8 +6,8 @@ use std::sync::Arc;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
-    CallContext, ErrorKind, Event, EventBus, Kind, Operation, OperationError, Registry,
-    RegistryError, Tag, TagOrigin, Title, Want, WouldTake,
+    CallContext, ErrorKind, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page,
+    Registry, RegistryError, Tag, TagOrigin, Title, Want, WouldTake,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
@@ -20,8 +20,6 @@ use crate::media_file::{self, MediaFile};
 use crate::placement_script::{PlacementScript, RootChoice};
 use crate::root_storage::RootList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
-
-const MAX_LIMIT: u32 = 500;
 
 pub fn register(
     registry: &mut Registry,
@@ -89,24 +87,16 @@ pub struct TitleListInput {
     /// Only Titles whose name contains this, case aside.
     #[serde(default)]
     pub name: Option<String>,
-    /// Skip this many; with `limit`, pages through the list.
     #[serde(default)]
-    pub offset: u32,
-    /// At most this many, up to 500. Default 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-fn default_limit() -> u32 {
-    100
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListOutput {
-    /// By name, a leading "The", "A" or "An" aside.
-    pub titles: Vec<TitleSummary>,
-    /// Titles matching the filter across every page.
-    pub total: u32,
+    #[serde(flatten)]
+    pub page: Page<TitleSummary>,
     /// Of `total`, those with at least one `available` Part.
     pub available: u32,
 }
@@ -117,7 +107,7 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List Titles by name, or only those whose name contains \
+    const DESCRIPTION: &'static str = "List Titles by name, a leading \"The\", \"A\" or \"An\" aside, or only those whose name contains \
         `name`, with how many of their Parts are out, how many of those are available, how \
         many are not out yet, and the progress of their running Downloads. Titles adopted by \
         library_scan are here without a Want.";
@@ -130,25 +120,18 @@ impl Operation for TitleList {
         _: CallContext,
         input: TitleListInput,
     ) -> Result<TitleListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let filter = TitleFilter {
             kinds: input.kinds,
             name: input.name.filter(|name| !name.trim().is_empty()),
-            offset: input.offset,
-            limit: input.limit,
+            offset: input.offset.get(),
+            limit: input.limit.get(),
         };
         let page = self
             .store
             .call(move |connection| want::titles(connection, &filter))
             .await?;
         Ok(TitleListOutput {
-            titles: page.titles,
-            total: page.total,
+            page: Page::new(page.titles, page.total, input.offset),
             available: page.available,
         })
     }

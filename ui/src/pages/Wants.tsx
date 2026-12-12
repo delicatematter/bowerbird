@@ -22,7 +22,7 @@ export function Wants() {
   const loaded = useLoad(
     `wants:${page}`,
     async () => {
-      const [{ wants, total }, { jobs }] = await Promise.all([
+      const [{ items: wants, total }, { items: jobs }] = await Promise.all([
         call<WantListOutput>("want_list", { offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
       ]);

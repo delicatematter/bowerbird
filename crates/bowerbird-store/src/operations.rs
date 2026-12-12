@@ -1,7 +1,8 @@
 use bowerbird_core::id::{ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, NoInput, Operation, OperationError, Part,
-    PartChange, Registry, RegistryError, Scope, Title, Want, Warning, WarningAnswer, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Limit, Offset, Operation, OperationError,
+    Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want, Warning, WarningAnswer,
+    date,
 };
 use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
@@ -142,27 +143,18 @@ impl Operation for WantAdd {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantListInput {
-    /// Skip this many; with `limit`, pages through the list.
     #[serde(default)]
-    pub offset: u32,
-    /// At most this many, up to 500. Default 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
-
-fn default_limit() -> u32 {
-    100
-}
-
-const MAX_LIMIT: u32 = 500;
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
     /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
     pub shadow: bool,
-    pub wants: Vec<Want>,
-    /// Open Wants across every page.
-    pub total: u32,
+    #[serde(flatten)]
+    pub page: Page<Want>,
 }
 
 pub struct WantList {
@@ -186,20 +178,13 @@ impl Operation for WantList {
         _: CallContext,
         input: WantListInput,
     ) -> Result<WantListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let (wants, total) = self
             .store
-            .call(move |connection| want::list(connection, input.offset, input.limit))
+            .call(move |connection| want::list(connection, input.offset.get(), input.limit.get()))
             .await?;
         Ok(WantListOutput {
             shadow: self.shadow,
-            wants,
-            total,
+            page: Page::new(wants, total, input.offset),
         })
     }
 }
@@ -497,9 +482,22 @@ impl Operation for TitleSet {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WarningListInput {
+    /// Only this Want's Warnings.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
+}
+
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WarningListOutput {
-    pub warnings: Vec<Warning>,
+    #[serde(flatten)]
+    pub page: Page<Warning>,
 }
 
 pub struct WarningList {
@@ -511,15 +509,28 @@ impl Operation for WarningList {
     const DESCRIPTION: &'static str = "List open Warnings, oldest first: what a person should \
         look at and decide on, with the answers each takes.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = WarningListInput;
     type Output = WarningListOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<WarningListOutput, OperationError> {
-        let warnings = self
+    async fn call(
+        &self,
+        _: CallContext,
+        input: WarningListInput,
+    ) -> Result<WarningListOutput, OperationError> {
+        let (warnings, total) = self
             .store
-            .call(|connection| warning::list(connection))
+            .call(move |connection| {
+                warning::list_page(
+                    connection,
+                    input.want_id.as_ref(),
+                    input.offset.get(),
+                    input.limit.get(),
+                )
+            })
             .await?;
-        Ok(WarningListOutput { warnings })
+        Ok(WarningListOutput {
+            page: Page::new(warnings, total, input.offset),
+        })
     }
 }
 

@@ -1637,7 +1637,7 @@ mod tests {
             events.try_recv().is_err(),
             "a scan that changed nothing logs nothing"
         );
-        let logged = store
+        let (logged, _) = store
             .call(|connection| {
                 event_log::recent(
                     connection,

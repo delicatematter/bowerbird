@@ -28,28 +28,34 @@ pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, Sto
 
 #[derive(Debug, Clone, Default)]
 pub struct Recent {
-    pub before: Option<EventId>,
     pub name: Option<String>,
+    pub offset: u32,
     pub limit: u32,
 }
 
-/// Newest first.
-pub fn recent(connection: &Connection, query: &Recent) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut sql = String::from("SELECT id, happened_at, payload FROM event WHERE 1 = 1");
+/// Newest first, and how many match across every page.
+pub fn recent(
+    connection: &Connection,
+    query: &Recent,
+) -> Result<(Vec<LoggedEvent>, u32), StoreError> {
+    let mut filter = String::from(" FROM event WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
-    if let Some(before) = &query.before {
-        sql.push_str(" AND seq < (SELECT seq FROM event WHERE id = ?)");
-        params.push(before.as_str().to_owned().into());
-    }
     if let Some(name) = &query.name {
-        sql.push_str(" AND name = ?");
+        filter.push_str(" AND name = ?");
         params.push(name.clone().into());
     }
-    sql.push_str(" ORDER BY seq DESC LIMIT ?");
+    let total = connection.query_row(
+        &format!("SELECT count(*){filter}"),
+        params_from_iter(&params),
+        |row| row.get(0),
+    )?;
     params.push(i64::from(query.limit).into());
-    let mut statement = connection.prepare(&sql)?;
+    params.push(i64::from(query.offset).into());
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, happened_at, payload{filter} ORDER BY seq DESC LIMIT ? OFFSET ?"
+    ))?;
     let rows = statement.query_map(params_from_iter(params), read)?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    Ok((rows.collect::<Result<_, _>>()?, total))
 }
 
 /// Oldest first: what a Sink reads to catch up. `None` reads from the start; an id the log

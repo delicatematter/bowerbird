@@ -52,3 +52,9 @@
 **Over:** `series`, Sonarr's word; accepting both.
 **Because:** people, the UI, the docs and the Classifier's tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split scripts and stored rows between spellings.
 **Revisit if:** agents trip over the refusal often; the error already names the right word.
+
+### One Page for every list
+**Chose:** every list operation takes `offset` and `limit` (`bowerbird_core::Page`: 1 to 500, default 100) and answers `items`, `total` and `next_offset`; `job_list` and `event_list` dropped their `before` cursor for it. A read that answers a list without it is named with its reason in `crates/bowerbird/src/lists.rs`, or the test fails.
+**Over:** each crate's own `limit` check and default (50 in some, 100 in others) and its own list field (`titles`, `jobs`); a cursor for the logs.
+**Because:** an agent pages one list and knows them all, and one check means one error message. A cursor would have been one more input for two lists; offset on a newest-first log shows an item twice when new ones arrive between pages, which ids dedupe. The two fields sit in each input rather than a flattened struct because serde will not flatten into an input that refuses unknown fields.
+**Revisit if:** someone pages deep into a log and the repeats or the `OFFSET` scan cost show.

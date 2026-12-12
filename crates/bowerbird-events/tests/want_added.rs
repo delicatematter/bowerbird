@@ -144,8 +144,5 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         .call(context, "event_list", json!({}))
         .await
         .unwrap();
-    assert_eq!(
-        listed["events"][0], delivered,
-        "the log holds what was sent"
-    );
+    assert_eq!(listed["items"][0], delivered, "the log holds what was sent");
 }

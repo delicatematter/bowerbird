@@ -1,13 +1,11 @@
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{
-    CallContext, ErrorKind, LoggedEvent, NoInput, Operation, OperationError, Registry,
+    CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
     RegistryError,
 };
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-const MAX_LIMIT: u32 = 500;
 
 pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {
     registry.register(EventList {
@@ -22,24 +20,19 @@ pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryEr
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EventListInput {
-    /// Only Events older than this id; pass the last id of a page to get the next.
-    #[serde(default)]
-    pub before: Option<EventId>,
     /// Only Events with this name, e.g. `want_added`.
     #[serde(default)]
     pub name: Option<String>,
-    /// At most this many, up to 500. Default 50.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-fn default_limit() -> u32 {
-    50
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct EventListOutput {
-    pub events: Vec<LoggedEvent>,
+    #[serde(flatten)]
+    pub page: Page<LoggedEvent>,
 }
 
 pub struct EventList {
@@ -58,22 +51,18 @@ impl Operation for EventList {
         _: CallContext,
         input: EventListInput,
     ) -> Result<EventListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let query = event_log::Recent {
-            before: input.before,
             name: input.name,
-            limit: input.limit,
+            offset: input.offset.get(),
+            limit: input.limit.get(),
         };
-        let events = self
+        let (events, total) = self
             .store
             .call(move |connection| event_log::recent(connection, &query))
             .await?;
-        Ok(EventListOutput { events })
+        Ok(EventListOutput {
+            page: Page::new(events, total, input.offset),
+        })
     }
 }
 

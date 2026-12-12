@@ -109,7 +109,7 @@ const STEPS = {
   // `events:30000`: as many Events, tags added and removed four at a time.
   events: async (count) => {
     const { out } = await call("title_list", { limit: 500 });
-    const ids = out.titles.map((t) => t.title.id);
+    const ids = out.items.map((t) => t.title.id);
     let next = 0;
     const worker = async () => {
       for (let i = next++; i < Number(count); i = next++) {
@@ -134,13 +134,13 @@ const STEPS = {
     await time("want_list", "want_list", {});
     await time("want_list 500", "want_list", { limit: 500 });
     await time("job_list 500", "job_list", { limit: 500 });
-    await time("event_list", "event_list", {});
+    await time("event_list 50", "event_list", { limit: 50 });
     await time("event_list 500", "event_list", { limit: 500 });
     await time("match_attempt_list 500", "match_attempt_list", { limit: 500 });
     await time("library_unmatched", "library_unmatched", {});
     await time("warning_list", "warning_list", {});
     await time("takeover plan", "takeover", { plan: true, default_profile: "any" });
-    const shows = (await call("title_list", { kinds: ["show"], limit: 500 })).out.titles;
+    const shows = (await call("title_list", { kinds: ["show"], limit: 500 })).out.items;
     const longest = shows.reduce((a, b) => (b.parts_out > a.parts_out ? b : a));
     await time("title_get longest show", "title_get", { title_id: longest.title.id });
     const started = performance.now();

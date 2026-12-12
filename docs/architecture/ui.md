@@ -8,7 +8,7 @@
 
 ### The Library pages through `title_list`, no virtualised grid
 **Chose:** 60 Titles per request with "Show more", and `content-visibility: auto` on each card.
-**Over:** loading every Title and virtualising the grid; the `before` cursor `job_list` and `event_list` page with.
+**Over:** loading every Title and virtualising the grid; a cursor.
 **Because:** a scan adopts hundreds of films at once; paging keeps the first paint one small query, and the browser skips layout for off-screen cards without a windowing library. Offset and `total`, not a cursor: the order is by name, so a cursor would carry (name, year, id), and "Show more" needs the total.
 **Revisit if:** someone scrolls past a few thousand cards and it drags; offset paging is fine while the list stays in the thousands.
 

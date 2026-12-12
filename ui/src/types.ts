@@ -1566,7 +1566,11 @@ export type ConfigSchemaOutput = {
 };
 
 export type EventListOutput = {
-  events: LoggedEvent[];
+  items: LoggedEvent[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
 };
 
 export type FeedListOutput = {
@@ -1587,7 +1591,11 @@ export type JobGetOutput = {
 };
 
 export type JobListOutput = {
-  jobs: JobSummary[];
+  items: JobSummary[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
 };
 
 export type LibraryAdoptOutput = {
@@ -1620,8 +1628,10 @@ export type MatchAttemptListOutput = {
    * first, at `engine.adopted_calls_per_minute`.
    */
   adopted_waiting: number;
-  match_attempts: MatchAttempt[];
-  /** Match attempts across every page. */
+  items: MatchAttempt[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
   total: number;
 };
 
@@ -1836,17 +1846,15 @@ export type TakeoverOutput = {
   counts: TakeoverCounts;
   /** How long the run took, reads included. */
   elapsed_ms: number;
-  /** The films and shows the sources hold, unmonitored ones included: a page of them. */
   items: TakeoverItem[];
   /**
    * Shows whose episodes came from a read in the last ten minutes, their series
    * unchanged since, instead of a call each.
    */
   kept: number;
-  /**
-   * Items across every page. A library of hundreds is hundreds of kilobytes in one
-   * answer, too much for an agent to read at once.
-   */
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
   total: number;
 };
 
@@ -1872,9 +1880,10 @@ export type TitleGetOutput = {
 export type TitleListOutput = {
   /** Of `total`, those with at least one `available` Part. */
   available: number;
-  /** By name, a leading "The", "A" or "An" aside. */
-  titles: TitleSummary[];
-  /** Titles matching the filter across every page. */
+  items: TitleSummary[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
   total: number;
 };
 
@@ -2070,11 +2079,13 @@ export type WantGetOutput = {
 };
 
 export type WantListOutput = {
+  items: Want[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
   /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
   shadow: boolean;
-  /** Open Wants across every page. */
+  /** Across every page. */
   total: number;
-  wants: Want[];
 };
 
 export type WantLiveOutput = {
@@ -2164,7 +2175,11 @@ export type WarningAnswerOutput = {
 };
 
 export type WarningListOutput = {
-  warnings: Warning[];
+  items: Warning[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
 };
 
 export type WouldTakeListOutput = {
@@ -2172,12 +2187,13 @@ export type WouldTakeListOutput = {
   by_tier: Record<string, WouldTakeTotal>;
   /** What grabbing every one would have downloaded, by the Indexers' sizes. */
   bytes: number;
+  items: WouldTakeSummary[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
   /** `engine.shadow`: off, nothing new is added. */
   shadow: boolean;
-  /** Shadowed choices across every page. */
+  /** Across every page. */
   total: number;
-  /** A page, newest first. */
-  would_take: WouldTakeSummary[];
 };
 
 export type BackupCreateInput = Record<string, never>;
@@ -2223,12 +2239,12 @@ export type ConfigSchemaInput = {
 };
 
 export type EventListInput = {
-  /** Only Events older than this id; pass the last id of a page to get the next. */
-  before?: string | null;
-  /** At most this many, up to 500. Default 50. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Only Events with this name, e.g. `want_added`. */
   name?: string | null;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
 };
 
 export type FeedListInput = Record<string, never>;
@@ -2246,10 +2262,10 @@ export type JobGetInput = {
 };
 
 export type JobListInput = {
-  /** Only Jobs older than this id; pass the last id of a page to get the next. */
-  before?: string | null;
-  /** At most this many, up to 500. Default 50. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
   state?: JobState | null;
   title_id?: string | null;
   want_id?: string | null;
@@ -2293,7 +2309,7 @@ export type LibraryScanInput = {
 export type LibraryUnmatchedInput = Record<string, never>;
 
 export type MatchAttemptListInput = {
-  /** At most this many, up to 500. Default 100. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Only Titles a scan adopted whose name fits several Titles. */
   needs_pick?: boolean;
@@ -2302,7 +2318,7 @@ export type MatchAttemptListInput = {
    * it failed to answer for: the worker asks again about those soon.
    */
   not_found?: boolean;
-  /** Skip this many; with `limit`, pages through the list. */
+  /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /** Only this Title's attempt, if it has one. */
   title_id?: string | null;
@@ -2419,14 +2435,14 @@ export type TagRemoveInput = {
 export type TakeoverInput = {
   /** The Profile for a quality profile not in `profiles`. */
   default_profile?: string | null;
-  /** At most this many items, up to 500. Default 100. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
-  /**
-   * Skip this many items; with `limit`, pages through them. Applying changes every
-   * item whatever the page.
-   */
+  /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
-  /** Say what applying would do, change nothing. */
+  /**
+   * Say what applying would do, change nothing. Applying changes every item whatever
+   * the page.
+   */
   plan?: boolean;
   /** Their quality profile names to Profile ids, e.g. {"HD-1080p": "1080p"}. */
   profiles?: Record<string, string>;
@@ -2441,11 +2457,11 @@ export type TitleGetInput = {
 export type TitleListInput = {
   /** Only Titles of these Kinds. Default: every Kind. */
   kinds?: Kind[];
-  /** At most this many, up to 500. Default 100. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
   /** Only Titles whose name contains this, case aside. */
   name?: string | null;
-  /** Skip this many; with `limit`, pages through the list. */
+  /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
 };
 
@@ -2567,9 +2583,9 @@ export type WantGetInput = {
 };
 
 export type WantListInput = {
-  /** At most this many, up to 500. Default 100. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
-  /** Skip this many; with `limit`, pages through the list. */
+  /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
 };
 
@@ -2618,12 +2634,19 @@ export type WarningAnswerInput = {
   warning_id: string;
 };
 
-export type WarningListInput = Record<string, never>;
+export type WarningListInput = {
+  /** At most this many, 1 to 500. Default 100. */
+  limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
+  /** Only this Want's Warnings. */
+  want_id?: string | null;
+};
 
 export type WouldTakeListInput = {
-  /** At most this many, up to 500. Default 100. */
+  /** At most this many, 1 to 500. Default 100. */
   limit?: number;
-  /** Skip this many; with `limit`, pages through them. */
+  /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
   /**
    * RFC 3339 in UTC, e.g. `2026-12-01T00:00:00Z`: only choices made since. Leave out for

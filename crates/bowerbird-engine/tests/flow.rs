@@ -743,7 +743,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
         .call(context(), "job_list", serde_json::json!({}))
         .await
         .unwrap();
-    let jobs: Vec<Job> = serde_json::from_value(jobs["jobs"].clone()).unwrap();
+    let jobs: Vec<Job> = serde_json::from_value(jobs["items"].clone()).unwrap();
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     assert_eq!(
         (jobs[0].want_id.clone(), jobs[0].state),
@@ -753,7 +753,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
         .call(context(), "match_attempt_list", serde_json::json!({}))
         .await
         .unwrap();
-    let attempts = &attempts["match_attempts"];
+    let attempts = &attempts["items"];
     assert_eq!(attempts.as_array().map(Vec::len), Some(1), "{attempts}");
     assert_eq!(attempts[0]["want_id"], undated.as_str());
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));

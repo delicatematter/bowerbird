@@ -138,7 +138,7 @@ function Picks() {
   }, [loaded.status, page, pages]);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { match_attempts: attempts, total, adopted_waiting: waiting, adopted_needs_pick: picks } = loaded.value;
+  const { items: attempts, total, adopted_waiting: waiting, adopted_needs_pick: picks } = loaded.value;
   const details = waiting - picks - notFound;
   return (
     <>
@@ -178,7 +178,7 @@ function NotFound() {
   const loaded = useLoad("match_attempt_list:not_found", () => loadNotFound(0, NOT_FOUND_SHOWN), picksChanged);
   if (loaded.status === "loading") return null;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { match_attempts: attempts, total } = loaded.value;
+  const { items: attempts, total } = loaded.value;
   if (total === 0) return null;
   return (
     <div className="panel">

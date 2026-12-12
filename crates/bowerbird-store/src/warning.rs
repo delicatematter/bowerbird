@@ -54,6 +54,31 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+/// Oldest first, and how many match across every page.
+pub fn list_page(
+    connection: &Connection,
+    want_id: Option<&WantId>,
+    offset: u32,
+    limit: u32,
+) -> Result<(Vec<Warning>, u32), StoreError> {
+    let total = connection.query_row(
+        "SELECT count(*) FROM warning WHERE ?1 IS NULL OR want_id = ?1",
+        [want_id],
+        |row| row.get(0),
+    )?;
+    let mut statement = connection.prepare(
+        "SELECT id FROM warning WHERE ?1 IS NULL OR want_id = ?1 ORDER BY id LIMIT ?2 OFFSET ?3",
+    )?;
+    let ids = statement
+        .query_map((want_id, limit, offset), |row| row.get::<_, WarningId>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let warnings = ids
+        .iter()
+        .map(|id| get(connection, id))
+        .collect::<Result<_, _>>()?;
+    Ok((warnings, total))
+}
+
 pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreError> {
     let row = connection
         .query_row(

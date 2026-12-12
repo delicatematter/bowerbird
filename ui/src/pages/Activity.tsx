@@ -36,7 +36,7 @@ export function Activity() {
   const jobs = useLoad(
     "activity:jobs",
     () => call<JobListOutput>("job_list", { limit: RECENT }),
-    (change, { jobs: shown }) => {
+    (change, { items: shown }) => {
       if (change.kind === "event") return named(change.event).jobs.length > 0;
       if (change.kind !== "nudge") return false;
       if (change.nudge.name === "job") return true;
@@ -58,7 +58,7 @@ export function Activity() {
   if (jobs.status === "loading" || logged.status === "loading") return <Loading />;
   if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
   if (logged.status === "failed") return <ErrorBox error={logged.error} />;
-  const fetched = logged.value.events;
+  const fetched = logged.value.items;
   const known = new Set(fetched.map((event) => event.id));
   const fresh = new Set(arrived.map((event) => event.id));
   const events = [...arrived.filter((event) => !known.has(event.id)), ...fetched];
@@ -70,11 +70,11 @@ export function Activity() {
       </div>
       <Feeds />
       <h2 className="section-title">Jobs</h2>
-      {jobs.value.jobs.length === 0 ? (
+      {jobs.value.items.length === 0 ? (
         <Empty title="No Jobs yet">A Job starts when a wanted film or episode is out and missing.</Empty>
       ) : (
         <ul className="jobs">
-          {jobs.value.jobs.map((job) => (
+          {jobs.value.items.map((job) => (
             <JobRow key={job.id} job={job} />
           ))}
         </ul>

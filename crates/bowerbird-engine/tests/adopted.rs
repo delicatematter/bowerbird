@@ -289,7 +289,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
         (&json!(1), &json!(1)),
         "{listed:#}"
     );
-    let attempt = &listed["match_attempts"][0];
+    let attempt = &listed["items"][0];
     assert_eq!(attempt["title_id"], id.as_str());
     assert_eq!(attempt["want_id"], Value::Null);
     assert_eq!(attempt["reason"], "2 results have this name and year");
@@ -309,7 +309,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     let listed = call(&registry, "match_attempt_list", json!({}))
         .await
         .unwrap();
-    assert_eq!(listed["match_attempts"][0]["attempts"], 1, "{listed:#}");
+    assert_eq!(listed["items"][0]["attempts"], 1, "{listed:#}");
 
     let unpicked = call(&registry, "title_refresh", json!({"title_id": id})).await;
     assert!(unpicked.unwrap_err().contains("Conflict"));
@@ -320,7 +320,7 @@ async fn several_fits_wait_for_a_pick_and_take_one() {
     let listed = call(&registry, "match_attempt_list", json!({}))
         .await
         .unwrap();
-    assert_eq!(listed["match_attempts"], json!([]), "{listed:#}");
+    assert_eq!(listed["items"], json!([]), "{listed:#}");
 }
 
 /// #265: title_refresh, before the worker gets to it, records the attempt with the mark, so
@@ -340,7 +340,7 @@ async fn title_refresh_that_needs_a_pick_records_the_attempt() {
         .await
         .unwrap();
     assert_eq!(picks["total"], 1, "{picks:#}");
-    let candidates = &picks["match_attempts"][0]["candidates"];
+    let candidates = &picks["items"][0]["candidates"];
     assert_eq!(candidates.as_array().map(Vec::len), Some(2), "{picks:#}");
 }
 
@@ -405,7 +405,7 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     let listed = call(&registry, "match_attempt_list", json!({}))
         .await
         .unwrap();
-    let attempt = &listed["match_attempts"][0];
+    let attempt = &listed["items"][0];
     assert_eq!(attempt["reason"], "the metadata source found nothing");
     assert_eq!(attempt["attempts"], 1, "{listed:#}");
     assert_eq!(attempt["not_found"], true, "{listed:#}");

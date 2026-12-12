@@ -277,7 +277,7 @@ placement_script: |
                     json!({"name": "want_fulfilled", "limit": 500}),
                 )
                 .await;
-            let fulfilled = listed["events"]
+            let fulfilled = listed["items"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -293,7 +293,7 @@ placement_script: |
     /// The names of the Events about the Want, oldest first.
     async fn events_of(&self, want_id: &Value) -> Vec<String> {
         let listed = self.call("event_list", json!({"limit": 500})).await;
-        let mut names: Vec<String> = listed["events"]
+        let mut names: Vec<String> = listed["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -517,7 +517,7 @@ async fn a_film_want_is_placed_from_the_stubs() {
     let placed = bowerbird.placed(&want["id"]).await;
     assert_eq!(placed["parts"][0]["state"], "available", "{placed:#}");
     let wants = bowerbird.call("want_list", json!({})).await;
-    assert_eq!(wants["wants"], json!([]), "fulfilled, so gone");
+    assert_eq!(wants["items"], json!([]), "fulfilled, so gone");
     let title_id = &placed["want"]["title"]["id"];
     let files = bowerbird.media_files(title_id).await;
     // The built-in 1080p Profile takes the BluRay over the WEB-DLs and the HC WEBRip.
@@ -533,7 +533,7 @@ async fn a_film_want_is_placed_from_the_stubs() {
         .call("title_remove", json!({"title_id": title_id}))
         .await;
     let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
-    assert_eq!(listed["titles"], json!([]), "{listed:#}");
+    assert_eq!(listed["items"], json!([]), "{listed:#}");
     assert!(bowerbird.dir.join("films").join(&files[0]).is_file());
     let again = bowerbird.call("want_add", add).await;
     assert_eq!(&again["title"]["id"], title_id);
@@ -541,7 +541,7 @@ async fn a_film_want_is_placed_from_the_stubs() {
     let jobs = bowerbird
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
-    assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
+    assert_eq!(jobs["items"], json!([]), "nothing downloaded twice");
 }
 
 /// #294: two Indexers offer the same Releases; the better seeded one's is taken, though the
@@ -646,11 +646,11 @@ async fn an_ambiguous_name_waits_for_a_pick() {
     }
     let listed = bowerbird.call("want_list", json!({})).await;
     assert_eq!(
-        listed["wants"][0]["title"]["needs_pick"], true,
+        listed["items"][0]["title"]["needs_pick"], true,
         "{listed:#}"
     );
     let attempts = bowerbird.call("match_attempt_list", json!({})).await;
-    let years: Vec<&Value> = attempts["match_attempts"][0]["candidates"]
+    let years: Vec<&Value> = attempts["items"][0]["candidates"]
         .as_array()
         .unwrap()
         .iter()
@@ -694,7 +694,7 @@ async fn root_list_says_when_a_quiet_scan_ran() {
     );
     assert_eq!(listed["scan_interval_hours"], 6.0, "{listed:#}");
     let logged = || bowerbird.call("event_list", json!({"name": "library_scanned"}));
-    let events = logged().await["events"].as_array().unwrap().len();
+    let events = logged().await["items"].as_array().unwrap().len();
 
     // Timestamps are whole seconds.
     tokio::time::sleep(Duration::from_millis(1100)).await;
@@ -706,7 +706,7 @@ async fn root_list_says_when_a_quiet_scan_ran() {
         quiet["at"].as_str().unwrap() > first["at"].as_str().unwrap(),
         "{first:#} then {quiet:#}"
     );
-    assert_eq!(logged().await["events"].as_array().unwrap().len(), events);
+    assert_eq!(logged().await["items"].as_array().unwrap().len(), events);
 }
 
 /// #282: the worker's own scan refuses a Root that lost most of its files and marks nothing
@@ -777,7 +777,7 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let warnings = bowerbird.call("warning_list", json!({})).await;
-    let kinds: Vec<&Value> = warnings["warnings"]
+    let kinds: Vec<&Value> = warnings["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -788,7 +788,7 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         [&json!("scan_refused")],
         "nothing marked gone: {warnings:#}"
     );
-    assert_eq!(warnings["warnings"][0]["root_id"], "films");
+    assert_eq!(warnings["items"][0]["root_id"], "films");
 
     let scanned = bowerbird
         .call(
@@ -800,7 +800,7 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
     let listed = bowerbird.call("root_list", json!({})).await;
     assert!(listed["roots"]["films"]["refused"].is_null(), "{listed:#}");
     let warnings = bowerbird.call("warning_list", json!({})).await;
-    let warnings = warnings["warnings"].as_array().unwrap();
+    let warnings = warnings["items"].as_array().unwrap();
     assert_eq!(warnings.len(), 8, "{warnings:#?}");
     assert!(
         warnings.iter().all(|w| w["kind"] == "file_gone"),
@@ -833,14 +833,14 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
         "{scanned:#}"
     );
     let warnings = bowerbird.call("warning_list", json!({})).await;
-    let warning = &warnings["warnings"][0];
+    let warning = &warnings["items"][0];
     assert_eq!(warning["kind"], "file_gone", "{warnings:#}");
     assert_eq!(warning["answers"], json!(["want", "remove"]));
     let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
-    let before = jobs().await["jobs"].as_array().unwrap().len();
+    let before = jobs().await["items"].as_array().unwrap().len();
     // Several polls: a Part put back to missing would be searched in one.
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(jobs().await["jobs"].as_array().unwrap().len(), before);
+    assert_eq!(jobs().await["items"].as_array().unwrap().len(), before);
     let title = bowerbird
         .call("title_get", json!({"title_id": title_id}))
         .await;
@@ -858,9 +858,9 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
     std::fs::write(&on_disk, film).unwrap();
     bowerbird.call("library_scan", json!({})).await;
     let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
-    assert_eq!(listed["titles"], json!([]), "removed stays removed");
+    assert_eq!(listed["items"], json!([]), "removed stays removed");
     assert_eq!(
-        bowerbird.call("warning_list", json!({})).await["warnings"],
+        bowerbird.call("warning_list", json!({})).await["items"],
         json!([])
     );
 }
@@ -919,10 +919,10 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
     assert!(!bowerbird.dir.join("films").join(hd[0]).exists(), "retired");
 
     let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
-    let upgraded = jobs().await["jobs"].as_array().unwrap().len();
+    let upgraded = jobs().await["items"].as_array().unwrap().len();
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert_eq!(
-        jobs().await["jobs"].as_array().unwrap().len(),
+        jobs().await["items"].as_array().unwrap().len(),
         upgraded,
         "the top Tier: nothing better is searched for"
     );
@@ -953,7 +953,7 @@ async fn a_show_episode_want_is_placed_from_the_stubs() {
     let jobs = bowerbird
         .call("job_list", json!({"want_id": again["id"]}))
         .await;
-    assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
+    assert_eq!(jobs["items"], json!([]), "nothing downloaded twice");
 }
 
 #[tokio::test]
@@ -1013,7 +1013,7 @@ async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_ro
             let events = bowerbird
                 .call("event_list", json!({"name": name, "limit": 10}))
                 .await;
-            events["events"].as_array().unwrap().clone()
+            events["items"].as_array().unwrap().clone()
         }
     };
     let events = logged("tag_removed").await;
@@ -1061,7 +1061,7 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
     }
     let listed = bowerbird.call("title_list", json!({})).await;
     let title = |name: &str| {
-        listed["titles"]
+        listed["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1205,8 +1205,8 @@ async fn an_agent_changes_config_through_operations_alone() {
     let events = bowerbird
         .call("event_list", json!({"name": "config_applied", "limit": 10}))
         .await;
-    assert_eq!(events["events"].as_array().unwrap().len(), 4, "{events:#}");
-    let by = events["events"][0]["by"].as_str().unwrap_or_default();
+    assert_eq!(events["items"].as_array().unwrap().len(), 4, "{events:#}");
+    let by = events["items"][0]["by"].as_str().unwrap_or_default();
     assert!(by.starts_with("user_"), "the seed user: {events:#}");
     let shown = bowerbird.call("config_list", json!({})).await;
     assert!(!shown.to_string().contains("hunter2"), "{shown:#}");
@@ -1232,7 +1232,7 @@ async fn an_anime_episode_is_searched_by_its_absolute_number() {
         .call("job_list", json!({"want_id": want["id"]}))
         .await;
     assert_eq!(
-        jobs["jobs"][0]["release_name"], "[KAZE] Shingeki no Kyojin - 28 (1080p BluRay x264)",
+        jobs["items"][0]["release_name"], "[KAZE] Shingeki no Kyojin - 28 (1080p BluRay x264)",
         "{jobs:#}"
     );
     assert_eq!(
@@ -1256,7 +1256,7 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
         let jobs = bowerbird
             .call("job_list", json!({"want_id": want["id"]}))
             .await;
-        let job = &jobs["jobs"][0];
+        let job = &jobs["items"][0];
         let progress = job["download"]["progress"].as_f64().unwrap_or(0.0);
         if job["download"]["state"] == "downloading" && progress > 0.0 {
             let got = bowerbird
@@ -1282,7 +1282,7 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
         .await;
     assert_eq!(title["downloads"].as_array().unwrap().len(), 1, "{title:#}");
     let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
-    let summary = listed["titles"]
+    let summary = listed["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1341,7 +1341,7 @@ async fn episodes_carry_their_names() {
     let listed = bowerbird
         .call("title_list", json!({"name": "Breaking Bad"}))
         .await;
-    let summary = &listed["titles"][0];
+    let summary = &listed["items"][0];
     assert_eq!(
         (
             summary["parts_out"].clone(),
@@ -1368,7 +1368,7 @@ async fn a_stored_rar_set_is_unpacked_verified_and_placed() {
         .call("job_list", json!({"want_id": want["id"]}))
         .await;
     let job = bowerbird
-        .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
+        .call("job_get", json!({"job_id": jobs["items"][0]["id"]}))
         .await;
     let steps: Vec<(&str, &str, &str)> = job["steps"]
         .as_array()
@@ -1492,7 +1492,7 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
         let jobs = bowerbird
             .call("job_list", json!({"want_id": want["id"]}))
             .await;
-        let job = &jobs["jobs"][0];
+        let job = &jobs["items"][0];
         assert_eq!(
             (&job["state"], &job["refusals"][0]["release_name"]),
             (&json!("succeeded"), &refusals[0]["release_name"]),
@@ -1585,7 +1585,7 @@ async fn a_placed_download_is_removed_when_set_to_remove() {
         .call("job_list", json!({"want_id": want["id"]}))
         .await;
     let job = bowerbird
-        .call("job_get", json!({"job_id": jobs["jobs"][0]["id"]}))
+        .call("job_get", json!({"job_id": jobs["items"][0]["id"]}))
         .await;
     let last = job["steps"].as_array().unwrap().last().unwrap().clone();
     assert!(
@@ -1620,7 +1620,7 @@ async fn a_film_is_fulfilled_from_the_feed_with_no_search_finding_it() {
     let jobs = bowerbird
         .call("job_list", json!({"want_id": want["id"]}))
         .await;
-    let placed_by = jobs["jobs"]
+    let placed_by = jobs["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -1859,7 +1859,7 @@ async fn a_backup_taken_mid_download_restores_to_the_same_state() {
 
 async fn want_ids(bowerbird: &Bowerbird) -> Vec<Value> {
     let listed = bowerbird.call("want_list", json!({})).await;
-    let wants = listed["wants"].as_array().unwrap();
+    let wants = listed["items"].as_array().unwrap();
     wants.iter().map(|want| want["id"].clone()).collect()
 }
 
@@ -1978,7 +1978,7 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
     assert!(unmonitored.iter().all(|missing| **missing == 0), "{plan:#}");
     assert_eq!(plan["applied"], false);
     let wants = bowerbird.call("want_list", json!({})).await;
-    assert_eq!(wants["wants"], json!([]), "a plan changes nothing");
+    assert_eq!(wants["items"], json!([]), "a plan changes nothing");
 
     let applied = bowerbird.call("takeover", input.clone()).await;
     // #291: the plan's read of each unchanged show is reused, so only the lists are read.
@@ -2001,7 +2001,7 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         .await;
     assert_eq!(title["title"]["profile_id"], "1080p", "{title:#}");
     let wants = bowerbird.call("want_list", json!({})).await;
-    let toy_story = wants["wants"]
+    let toy_story = wants["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -2028,7 +2028,7 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
         .call("event_list", json!({"name": "takeover_applied"}))
         .await;
     assert_eq!(
-        runs["events"].as_array().unwrap().len(),
+        runs["items"].as_array().unwrap().len(),
         1,
         "one Event a run that changed something"
     );
@@ -2052,7 +2052,7 @@ async fn a_takeover_profiles_what_is_on_disk_and_fetches_what_is_missing() {
     let listed = bowerbird
         .call("title_list", json!({"name": "Forrest Gump"}))
         .await;
-    let gump = &listed["titles"][0]["title"];
+    let gump = &listed["items"][0]["title"];
     assert_eq!(
         (&gump["profile_id"], &gump["never_upgrade"]),
         (&Value::Null, &json!(true)),
@@ -2108,7 +2108,7 @@ async fn a_film_added_by_name_alone_takes_the_default_profile() {
     assert_eq!(want["profile_id"], "any", "{want:#}");
     bowerbird.placed(&want["id"]).await;
     let listed = bowerbird.call("title_list", json!({"name": "Up"})).await;
-    let summary = &listed["titles"][0];
+    let summary = &listed["items"][0];
     assert_eq!(
         (
             &summary["parts_out"],
@@ -2151,14 +2151,14 @@ async fn an_adopted_film_in_pieces_is_upgraded_whole_once_the_library_names_a_pr
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let listed = bowerbird.call("title_list", json!({})).await;
-    let title_id = listed["titles"][0]["title"]["id"].clone();
+    let title_id = listed["items"][0]["title"]["id"].clone();
     assert_eq!(bowerbird.media_files(&title_id).await, pieces, "one film");
     // Several Feed rounds bring the 1080p Release; with no Profile nothing takes it.
     tokio::time::sleep(Duration::from_secs(3)).await;
     let jobs = bowerbird
         .call("job_list", json!({"title_id": title_id}))
         .await;
-    assert_eq!(jobs["jobs"], json!([]), "left alone");
+    assert_eq!(jobs["items"], json!([]), "left alone");
 
     let library = bowerbird
         .call("config_get", json!({"kind": "library", "id": "library"}))
@@ -2258,7 +2258,7 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
     let started = Instant::now();
     loop {
         let jobs = bowerbird.call("job_list", json!({})).await;
-        let shadowed = jobs["jobs"]
+        let shadowed = jobs["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -2285,7 +2285,7 @@ async fn in_shadow_mode_with_no_live_want_nothing_under_a_root_changes() {
         (&json!(true), &json!(2)),
         "{run:#}"
     );
-    let chosen = run["would_take"].as_array().unwrap();
+    let chosen = run["items"].as_array().unwrap();
     let upgrade = chosen
         .iter()
         .find(|one| one["title"]["name"] == "Dune")
@@ -2366,7 +2366,7 @@ async fn a_generated_library_scans_and_lists_within_its_bounds() {
     let took = started.elapsed();
     assert!(took < PAGE_WITHIN, "a page took {took:?}");
     assert_eq!(page["total"], tree.films + tree.shows, "{tree:?}");
-    let shown = page["titles"].as_array().unwrap().len() as u64;
+    let shown = page["items"].as_array().unwrap().len() as u64;
     assert_eq!(shown, (tree.films + tree.shows - 50).min(100));
 
     // A takeover's plan comes a page at a time; the counts cover every item.

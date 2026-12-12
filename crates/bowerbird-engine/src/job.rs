@@ -682,13 +682,16 @@ pub(crate) struct Filter {
     pub want_id: Option<WantId>,
     pub title_id: Option<TitleId>,
     pub state: Option<JobState>,
-    pub before: Option<JobId>,
+    pub offset: u32,
     pub limit: u32,
 }
 
-/// Newest first.
-pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>, StoreError> {
-    let mut sql = format!("{SELECT} WHERE 1 = 1");
+/// Newest first, and how many match across every page.
+pub(crate) fn list(
+    connection: &Connection,
+    filter: &Filter,
+) -> Result<(Vec<Job>, u32), StoreError> {
+    let mut sql = String::from(" WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(want_id) = &filter.want_id {
         sql.push_str(" AND want_id = ?");
@@ -702,19 +705,21 @@ pub(crate) fn list(connection: &Connection, filter: &Filter) -> Result<Vec<Job>,
         sql.push_str(" AND state = ?");
         params.push(state.as_str().to_owned().into());
     }
-    if let Some(before) = &filter.before {
-        sql.push_str(" AND id < ?");
-        params.push(before.as_str().to_owned().into());
-    }
-    sql.push_str(" ORDER BY id DESC LIMIT ?");
+    let total = connection.query_row(
+        &format!("SELECT count(*) FROM job{sql}"),
+        params_from_iter(&params),
+        |row| row.get(0),
+    )?;
     params.push(i64::from(filter.limit).into());
-    let mut statement = connection.prepare(&sql)?;
+    params.push(i64::from(filter.offset).into());
+    let mut statement =
+        connection.prepare(&format!("{SELECT}{sql} ORDER BY id DESC LIMIT ? OFFSET ?"))?;
     let rows = statement.query_map(params_from_iter(params), |row| Ok(read(row)?.job))?;
     let mut jobs = rows.collect::<Result<Vec<Job>, rusqlite::Error>>()?;
     for job in &mut jobs {
         with_download(connection, job)?;
     }
-    Ok(jobs)
+    Ok((jobs, total))
 }
 
 /// A shadowed Job's choice, with what the totals count it by.

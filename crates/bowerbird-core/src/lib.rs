@@ -13,6 +13,7 @@ pub mod id;
 pub mod language;
 pub mod library;
 pub mod operation;
+pub mod page;
 pub mod parsed_release;
 pub mod part;
 pub mod plugin;
@@ -35,6 +36,7 @@ pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,
 };
+pub use page::{Limit, Offset, Page};
 pub use parsed_release::{
     Audio, Codec, HardcodedSubs, Hdr, Modifier, ParsedRelease, Quality, Resolution, Revision,
     Source,

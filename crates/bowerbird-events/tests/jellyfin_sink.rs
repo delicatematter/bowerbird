@@ -221,7 +221,7 @@ async fn a_failed_announce_is_retried_and_shows_as_failing_once() {
     assert_eq!(calls[0], calls[1], "the same folders again");
 
     let logged = harness.call("event_list").await;
-    let failures: Vec<&Value> = logged["events"]
+    let failures: Vec<&Value> = logged["items"]
         .as_array()
         .unwrap()
         .iter()

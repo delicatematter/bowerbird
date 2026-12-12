@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { call } from "../api";
-import { Ago, Empty, ErrorBox, Loading, useAction, useChoices, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, Loading, Pager, useAction, useChoices, useLoad } from "../common";
 import type { LiveMessage } from "../live";
-import { Link } from "../router";
+import { Link, useLocation } from "../router";
 import type { Warning, WarningAnswer, WarningListOutput } from "../types";
 import {
   WARNING_ANSWER_LABEL,
@@ -16,26 +16,37 @@ import {
 export const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
 
+const PAGE = 50;
+
 export function Warnings() {
-  const loaded = useLoad("warning_list", () => call<WarningListOutput>("warning_list", {}), warningsChanged);
+  const { query } = useLocation();
+  const page = Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+  const loaded = useLoad(
+    `warning_list:${page}`,
+    () => call<WarningListOutput>("warning_list", { offset: page * PAGE, limit: PAGE }),
+    warningsChanged,
+  );
   return (
     <section>
       <div className="page-head">
         <h1>Warnings</h1>
-        {loaded.status === "ready" && <span className="count">{loaded.value.warnings.length} to answer</span>}
+        {loaded.status === "ready" && <span className="count">{loaded.value.total} to answer</span>}
       </div>
       {loaded.status === "loading" && <Loading />}
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {loaded.status === "ready" &&
-        (loaded.value.warnings.length === 0 ? (
+        (loaded.value.items.length === 0 ? (
           <Empty title="Nothing to answer">Bowerbird asks here when it needs a person to decide.</Empty>
         ) : (
           <ul className="warnings">
-            {loaded.value.warnings.map((warning) => (
+            {loaded.value.items.map((warning) => (
               <WarningItem key={warning.id} warning={warning} />
             ))}
           </ul>
         ))}
+      {loaded.status === "ready" && (
+        <Pager path="/warnings" page={page} pages={Math.ceil(loaded.value.total / PAGE)} />
+      )}
     </section>
   );
 }

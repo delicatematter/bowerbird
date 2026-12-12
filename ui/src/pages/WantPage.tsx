@@ -58,11 +58,11 @@ export function WantPage({ wantId }: { wantId: string }) {
     `want:${wantId}`,
     async () => {
       const { want, shadow } = await call<WantGetOutput>("want_get", { want_id: wantId });
-      const [title, { warnings }] = await Promise.all([
+      const [title, { items: warnings }] = await Promise.all([
         call<TitleGetOutput>("title_get", { title_id: want.title.id }),
-        call<WarningListOutput>("warning_list"),
+        call<WarningListOutput>("warning_list", { want_id: wantId }),
       ]);
-      return { want, shadow, title, warnings: warnings.filter((warning) => warning.want_id === wantId) };
+      return { want, shadow, title, warnings };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||

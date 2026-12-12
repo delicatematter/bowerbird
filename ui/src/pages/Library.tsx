@@ -82,9 +82,9 @@ export function Library() {
         if (generation.current !== started) return;
         setList((before) => {
           // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
-          const tail = fresh.titles.length === limit ? (before?.titles ?? []).slice(limit) : [];
+          const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
           const next = {
-            titles: [...fresh.titles, ...tail],
+            titles: [...fresh.items, ...tail],
             total: fresh.total,
             available: fresh.available,
           };
@@ -134,7 +134,7 @@ export function Library() {
     page(list?.titles.length ?? 0, PAGE)
       .then((next) => {
         if (!current() || !list) return;
-        keep({ titles: [...list.titles, ...next.titles], total: next.total, available: next.available });
+        keep({ titles: [...list.titles, ...next.items], total: next.total, available: next.available });
       })
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));

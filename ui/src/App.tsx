@@ -129,8 +129,8 @@ function Waiting({ count, what }: { count: number; what: string }) {
 }
 
 function WarningCount() {
-  const loaded = useLoad("warning_list", () => call<WarningListOutput>("warning_list", {}), warningsChanged);
-  return <Waiting count={loaded.status === "ready" ? loaded.value.warnings.length : 0} what="to answer" />;
+  const loaded = useLoad("warning_list", () => call<WarningListOutput>("warning_list", { limit: 1 }), warningsChanged);
+  return <Waiting count={loaded.status === "ready" ? loaded.value.total : 0} what="to answer" />;
 }
 
 function OnDiskCount() {

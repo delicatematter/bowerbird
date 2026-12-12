@@ -217,7 +217,7 @@ function useAttempt(title: Title) {
 
 function Unmatched({ title }: { title: Title }) {
   const loaded = useAttempt(title);
-  const attempt = loaded.status === "ready" ? loaded.value.match_attempts[0] : undefined;
+  const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
   if (title.needs_pick) {
     return (
       <p className="want-line">
@@ -250,7 +250,7 @@ function Unmatched({ title }: { title: Title }) {
 /** Search and pick the match of a Title taken in from disk that has none. */
 function Identify({ title }: { title: Title }) {
   const loaded = useAttempt(title);
-  const attempt = loaded.status === "ready" ? loaded.value.match_attempts[0] : undefined;
+  const attempt = loaded.status === "ready" ? loaded.value.items[0] : undefined;
   if (!attempt) return null;
   return (
     <section className="panel">

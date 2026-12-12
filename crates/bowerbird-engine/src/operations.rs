@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, TitleId, WantId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, NoInput, Operation, OperationError, Part, PartNumber,
-    Registry, RegistryError, Title, WouldTake, date,
+    CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
+    Part, PartNumber, Registry, RegistryError, Title, WouldTake, date,
 };
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -15,8 +15,6 @@ use crate::feed::Feed;
 use crate::job::{self, Job, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
 use crate::refusal::{self, Refusal};
-
-const MAX_LIMIT: u32 = 500;
 
 pub fn register(
     registry: &mut Registry,
@@ -180,19 +178,16 @@ pub struct MatchAttemptListInput {
     /// Only this Title's attempt, if it has one.
     #[serde(default)]
     pub title_id: Option<TitleId>,
-    /// Skip this many; with `limit`, pages through the list.
     #[serde(default)]
-    pub offset: u32,
-    /// At most this many, up to 500. Default 100.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MatchAttemptListOutput {
-    pub match_attempts: Vec<MatchAttempt>,
-    /// Match attempts across every page.
-    pub total: u32,
+    #[serde(flatten)]
+    pub page: Page<MatchAttempt>,
     /// Titles a scan adopted that have no metadata yet; the worker matches them oldest
     /// first, at `engine.adopted_calls_per_minute`.
     pub adopted_waiting: u32,
@@ -222,18 +217,12 @@ impl Operation for MatchAttemptList {
         _: CallContext,
         input: MatchAttemptListInput,
     ) -> Result<MatchAttemptListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let filter = match_attempt::Filter {
             needs_pick: input.needs_pick,
             not_found: input.not_found,
             title_id: input.title_id,
-            offset: input.offset,
-            limit: input.limit,
+            offset: input.offset.get(),
+            limit: input.limit.get(),
         };
         let output = self
             .store
@@ -241,8 +230,7 @@ impl Operation for MatchAttemptList {
                 let adopted = want::adopted_progress(c)?;
                 let (match_attempts, total) = match_attempt::list(c, filter)?;
                 Ok(MatchAttemptListOutput {
-                    match_attempts,
-                    total,
+                    page: Page::new(match_attempts, total, input.offset),
                     adopted_waiting: adopted.waiting,
                     adopted_needs_pick: adopted.needs_pick,
                     adopted_matched: adopted.matched,
@@ -321,21 +309,16 @@ pub struct JobListInput {
     pub title_id: Option<TitleId>,
     #[serde(default)]
     pub state: Option<JobState>,
-    /// Only Jobs older than this id; pass the last id of a page to get the next.
     #[serde(default)]
-    pub before: Option<JobId>,
-    /// At most this many, up to 500. Default 50.
-    #[serde(default = "default_limit")]
-    pub limit: u32,
-}
-
-fn default_limit() -> u32 {
-    50
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct JobListOutput {
-    pub jobs: Vec<JobSummary>,
+    #[serde(flatten)]
+    pub page: Page<JobSummary>,
 }
 
 /// A Job with what it is for, so a list can name it without reading each Title.
@@ -390,24 +373,21 @@ impl Operation for JobList {
         _: CallContext,
         input: JobListInput,
     ) -> Result<JobListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let filter = job::Filter {
             want_id: input.want_id,
             title_id: input.title_id,
             state: input.state,
-            before: input.before,
-            limit: input.limit,
+            offset: input.offset.get(),
+            limit: input.limit.get(),
         };
-        let jobs = self
+        let page = self
             .store
-            .call(move |connection| summarize(connection, job::list(connection, &filter)?))
+            .call(move |connection| {
+                let (jobs, total) = job::list(connection, &filter)?;
+                Ok(Page::new(summarize(connection, jobs)?, total, input.offset))
+            })
             .await?;
-        Ok(JobListOutput { jobs })
+        Ok(JobListOutput { page })
     }
 }
 
@@ -460,26 +440,18 @@ pub struct WouldTakeListInput {
     /// every one kept.
     #[serde(default)]
     pub since: Option<String>,
-    /// Skip this many; with `limit`, pages through them.
     #[serde(default)]
-    pub offset: u32,
-    /// At most this many, up to 500. Default 100.
-    #[serde(default = "default_would_take_limit")]
-    pub limit: u32,
-}
-
-fn default_would_take_limit() -> u32 {
-    100
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WouldTakeListOutput {
     /// `engine.shadow`: off, nothing new is added.
     pub shadow: bool,
-    /// A page, newest first.
-    pub would_take: Vec<WouldTakeSummary>,
-    /// Shadowed choices across every page.
-    pub total: u32,
+    #[serde(flatten)]
+    pub page: Page<WouldTakeSummary>,
     /// What grabbing every one would have downloaded, by the Indexers' sizes.
     pub bytes: u64,
     pub by_tier: BTreeMap<String, WouldTakeTotal>,
@@ -529,12 +501,6 @@ impl Operation for WouldTakeList {
         _: CallContext,
         input: WouldTakeListInput,
     ) -> Result<WouldTakeListOutput, OperationError> {
-        if input.limit == 0 || input.limit > MAX_LIMIT {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!("limit must be 1 to {MAX_LIMIT}"),
-            ));
-        }
         let since = match &input.since {
             None => None,
             Some(text) => Some(date::timestamp(date::seconds(text).ok_or_else(|| {
@@ -547,8 +513,12 @@ impl Operation for WouldTakeList {
         let (page, totals) = self
             .store
             .call(move |connection| {
-                let (page, totals) =
-                    job::shadowed(connection, since.as_deref(), input.offset, input.limit)?;
+                let (page, totals) = job::shadowed(
+                    connection,
+                    since.as_deref(),
+                    input.offset.get(),
+                    input.limit.get(),
+                )?;
                 let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
                 let mut summaries = Vec::with_capacity(page.len());
                 for shadowed in page {
@@ -572,16 +542,15 @@ impl Operation for WouldTakeList {
                 Ok((summaries, totals))
             })
             .await?;
+        let total = totals.iter().map(|group| group.jobs).sum();
         let mut output = WouldTakeListOutput {
             shadow: self.shadow,
-            would_take: page,
-            total: 0,
+            page: Page::new(page, total, input.offset),
             bytes: 0,
             by_tier: BTreeMap::new(),
             by_indexer: BTreeMap::new(),
         };
         for group in totals {
-            output.total += group.jobs;
             output.bytes += group.bytes;
             for total in [
                 output.by_tier.entry(group.tier).or_default(),

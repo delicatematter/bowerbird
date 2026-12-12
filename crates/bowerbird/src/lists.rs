@@ -1,0 +1,111 @@
+//! Every read that answers a list pages it with `bowerbird_core::Page`, or says here why
+//! it need not. A new one fails here until it does one or the other. Writes are left out:
+//! they answer with what the call itself changed.
+
+use std::collections::BTreeMap;
+
+use bowerbird_core::Limit;
+use bowerbird_settings::Settings;
+use serde_json::Value;
+
+const UNPAGED: &[(&str, &str)] = &[
+    ("backup_list", "a folder per Backup: tens, not thousands"),
+    ("cache_stats", "one per registered cache"),
+    ("config_get", "one Config item"),
+    ("config_list", "Config, written by a person"),
+    ("config_plan", "the changes given"),
+    ("config_schema", "one per Config kind"),
+    ("feed_list", "one per Indexer in Config"),
+    ("indexer_test", "one search's answer"),
+    ("job_get", "one Job"),
+    (
+        "library_unmatched",
+        "the UI counts and filters the whole list; 2 KB at the rehearsal's size \
+         (docs/rehearsal.md); paging waits on server-side filters (#301)",
+    ),
+    ("profile_check", "one Profile"),
+    ("profile_list", "Config, written by a person"),
+    (
+        "qbittorrent_list",
+        "Bowerbird's category in qBittorrent: its running Downloads",
+    ),
+    ("refusal_list", "one Title or Want"),
+    ("release_explain", "the Releases given"),
+    ("release_parse", "one name"),
+    ("root_list", "Config, written by a person"),
+    ("script_check", "one script"),
+    ("settings_effective", "settings, written by a person"),
+    ("sink_list", "Config, written by a person"),
+    ("tag_list", "one Title"),
+    ("title_get", "one Title"),
+    ("title_lookup", "one Title"),
+    ("title_search", "the metadata source's first page"),
+    ("token_list", "one User's, or a household's"),
+    ("user_list", "a household"),
+    ("want_get", "one Want"),
+];
+
+/// Top-level output fields that hold a list or a map.
+fn lists(output: &Value) -> Vec<&str> {
+    let Some(Value::Object(properties)) = output.get("properties") else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (name, property) in properties {
+        let types = match property.get("type") {
+            Some(Value::String(one)) => vec![one.as_str()],
+            Some(Value::Array(all)) => all.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let map = property
+            .get("additionalProperties")
+            .is_some_and(|more| more != &Value::Bool(false));
+        if types.contains(&"array") || map {
+            found.push(name.as_str());
+        }
+    }
+    found
+}
+
+fn paged(input: &Value, output: &Value) -> bool {
+    let limit = input.pointer("/properties/limit/description");
+    let fields = ["items", "total", "next_offset"];
+    limit == Some(&Value::from(Limit::DESCRIPTION))
+        && fields
+            .iter()
+            .all(|field| output.pointer(&format!("/properties/{field}")).is_some())
+}
+
+#[test]
+fn every_list_is_paged_or_says_why() {
+    let app = crate::app(Settings::defaults().expect("defaults load")).expect("app builds");
+    let listed: BTreeMap<&str, &str> = UNPAGED.iter().copied().collect();
+    let mut unpaged = Vec::new();
+    let mut stale = Vec::new();
+    for spec in app.registry.iter() {
+        let input = Value::Object((*spec.input_schema).clone());
+        let output = Value::Object((*spec.output_schema).clone());
+        let is_paged = paged(&input, &output);
+        let has_list = spec.read_only && !lists(&output).is_empty();
+        if input.pointer("/properties/limit").is_some() && !is_paged {
+            unpaged.push(format!("{}: its own limit", spec.name));
+        } else if has_list && !is_paged && !listed.contains_key(spec.name) {
+            unpaged.push(format!("{}: {:?}", spec.name, lists(&output)));
+        }
+        if listed.contains_key(spec.name) && (is_paged || !has_list) {
+            stale.push(spec.name);
+        }
+    }
+    assert!(
+        unpaged.is_empty(),
+        "page these with bowerbird_core::Page, or say in UNPAGED why not: {unpaged:?}"
+    );
+    let gone: Vec<&&str> = listed
+        .keys()
+        .filter(|name| app.registry.get(name).is_none())
+        .collect();
+    assert!(
+        stale.is_empty() && gone.is_empty(),
+        "no longer unpaged lists: {stale:?} {gone:?}"
+    );
+}
