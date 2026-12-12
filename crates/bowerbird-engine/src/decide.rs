@@ -362,7 +362,7 @@ mod tests {
     use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
-    use bowerbird_parser::{FilmParser, SeriesParser};
+    use bowerbird_parser::{FilmParser, ShowParser};
     use bowerbird_script::ScriptHost;
     use serde_json::json;
 
@@ -499,7 +499,7 @@ mod tests {
             would_take: &HashMap::new(),
         };
         decide(
-            &SeriesParser,
+            &ShowParser,
             &profile(tiers),
             &RuleChain::new(),
             &wanted,
@@ -578,7 +578,7 @@ mod tests {
             ("Show.1080p.WEB-DL-G", &[1], Err("names no episode")),
         ];
         for (name, job_parts, expected) in cases {
-            let parsed = SeriesParser.parse(name);
+            let parsed = ShowParser.parse(name);
             let job_parts: Vec<PartId> = job_parts.iter().map(|id| part_id(*id)).collect();
             let held = held(&parsed, &job_parts, &parts);
             let expected = expected
@@ -620,7 +620,7 @@ mod tests {
 
     #[test]
     fn a_pack_upgrades_only_if_it_betters_every_file() {
-        let file = |name: &str| SeriesParser.parse(name).quality;
+        let file = |name: &str| ShowParser.parse(name).quality;
         let one_720p = HashMap::from([(part_id(9), file("Show.S04E01.720p.WEB-DL-A"))]);
         let (judged, best) = run_show(
             BY_RESOLUTION,
@@ -676,7 +676,7 @@ mod tests {
             episode(3, 1, 2),
             episode(4, 2, 1),
         ];
-        let parsed = SeriesParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
+        let parsed = ShowParser.parse("[SubsPlease] Frieren - 03 (1080p) [ABCD1234].mkv");
         assert_eq!(parsed.absolute_numbers, [3], "{parsed:?}");
         assert_eq!(
             held(&parsed, &[parts[3].id.clone()], &parts),

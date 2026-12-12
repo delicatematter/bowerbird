@@ -1,5 +1,5 @@
 //! Deleting and renaming inside a folder of Bowerbird's own: a Workspace, the backups, a
-//! cache, the Config folder, a probe's or a placement's temporary file. Library files go
+//! cache, the Config folder, a probe's file or a placing file. Library files go
 //! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
 #![allow(
     clippy::disallowed_methods,

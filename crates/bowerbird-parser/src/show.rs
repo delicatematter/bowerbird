@@ -13,11 +13,11 @@ use crate::film::{self, FilmParser};
 use crate::name::{self, Word, regex};
 use crate::{group, language, quality};
 
-/// Parses the release names of every show Kind: series, daily shows and anime.
+/// Parses the release names of every show Kind: shows, daily shows and anime.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct SeriesParser;
+pub struct ShowParser;
 
-impl Parser for SeriesParser {
+impl Parser for ShowParser {
     fn parse(&self, name: &str) -> ParsedRelease {
         let cleaned = name::clean(name);
         let (leading_group, body) = name::split_leading_group(&cleaned);
@@ -844,7 +844,7 @@ mod tests {
 
     #[test]
     fn whole_name() {
-        let parsed = SeriesParser.parse("Some.Show.2019.S02E05E06.German.1080p.WEB.H264-GROUP");
+        let parsed = ShowParser.parse("Some.Show.2019.S02E05E06.German.1080p.WEB.H264-GROUP");
         assert_eq!(
             parsed,
             ParsedRelease {
@@ -873,26 +873,26 @@ mod tests {
 
     #[test]
     fn packs_dates_and_specials() {
-        let pack = SeriesParser.parse("Some.Show.S01-S03.1080p.BluRay.x264-GRP");
+        let pack = ShowParser.parse("Some.Show.S01-S03.1080p.BluRay.x264-GRP");
         assert!(pack.is_season_pack(), "{pack:?}");
         assert_eq!(pack.seasons, [1, 2, 3]);
 
-        let daily = SeriesParser.parse("Late.Show.2024.03.05.Guest.720p.WEB.h264-GRP");
+        let daily = ShowParser.parse("Late.Show.2024.03.05.Guest.720p.WEB.h264-GRP");
         assert_eq!(daily.title(), Some("Late Show"));
         assert_eq!(daily.air_date.as_deref(), Some("2024-03-05"));
         assert!(!daily.is_season_pack(), "a daily episode is not a pack");
 
-        let special = SeriesParser.parse("Some.Show.S00E03.720p.HDTV.x264-GRP");
+        let special = ShowParser.parse("Some.Show.S00E03.720p.HDTV.x264-GRP");
         assert_eq!((special.seasons, special.numbers), (vec![0], vec![3]));
 
-        let ova = SeriesParser.parse("[Grp] Show OVA [1080p]");
+        let ova = ShowParser.parse("[Grp] Show OVA [1080p]");
         assert_eq!(ova.seasons, [0]);
         assert!(
             !ova.is_season_pack(),
             "one OVA is not every special: {ova:?}"
         );
 
-        let film = SeriesParser.parse("Some.Film.2019.1080p.BluRay.x264-GRP");
+        let film = ShowParser.parse("Some.Film.2019.1080p.BluRay.x264-GRP");
         assert!(
             film.seasons.is_empty() && film.numbers.is_empty(),
             "{film:?}"
@@ -902,13 +902,13 @@ mod tests {
 
     #[test]
     fn partial_seasons_are_not_packs() {
-        assert!(SeriesParser.parse("Show.S01.1080p-GRP").is_season_pack());
+        assert!(ShowParser.parse("Show.S01.1080p-GRP").is_season_pack());
         for name in [
             "Show.S01.Part.1.1080p-GRP",
             "Show.S01.Vol.2.1080p-GRP",
             "Show Season 2 Part 1",
         ] {
-            let parsed = SeriesParser.parse(name);
+            let parsed = ShowParser.parse(name);
             assert!(parsed.season_part.is_some(), "{name}: {parsed:?}");
             assert!(!parsed.is_season_pack(), "{name}: {parsed:?}");
         }
@@ -916,7 +916,7 @@ mod tests {
 
     #[test]
     fn season_and_part_beat_earlier_markers() {
-        let parsed = SeriesParser.parse("Show.Part.2.S01E05.720p-GRP");
+        let parsed = ShowParser.parse("Show.Part.2.S01E05.720p-GRP");
         assert_eq!(
             (&parsed.seasons[..], &parsed.numbers[..]),
             (&[1][..], &[5][..])
@@ -926,14 +926,14 @@ mod tests {
 
     #[test]
     fn long_runs_and_dashed_fallback() {
-        let long = SeriesParser.parse("Show.E1105.720p-GRP");
+        let long = ShowParser.parse("Show.E1105.720p-GRP");
         assert_eq!(long.absolute_numbers, [1105], "{long:?}");
 
-        let padded = SeriesParser.parse("Show.E001.720p-GRP");
+        let padded = ShowParser.parse("Show.E001.720p-GRP");
         assert_eq!((padded.seasons, padded.numbers), (vec![1], vec![1]));
 
         // No later dashed number, so the first one stands.
-        let titled = SeriesParser.parse("Show - 01 Episode Title");
+        let titled = ShowParser.parse("Show - 01 Episode Title");
         assert_eq!(titled.absolute_numbers, [1], "{titled:?}");
     }
 }

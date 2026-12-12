@@ -86,7 +86,7 @@ const STEPS = {
       ms,
       bytes,
       roots: Object.fromEntries(
-        Object.entries(out.roots).map(([id, r]) => [id, { adopted: r.adopted.length, unmatched: r.unmatched.length }]),
+        Object.entries(out.roots).map(([id, r]) => [id, { adopted: r.adopted, unmatched: r.unmatched }]),
       ),
     })),
   // Until nothing has moved for 10 s; its time is to the last move.

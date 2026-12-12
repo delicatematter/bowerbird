@@ -3,7 +3,7 @@
 use bowerbird_core::FileNumbering;
 use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher, Parser};
 use bowerbird_core::{Kind, ParsedRelease, Part, PartNumber, Title};
-use bowerbird_parser::SeriesParser;
+use bowerbird_parser::ShowParser;
 
 use crate::film_matcher::{FilmMatcher, Unmatchable, is_video};
 
@@ -52,7 +52,7 @@ impl Matcher for EpisodeMatcher {
             .iter()
             .map(|file| {
                 let name = file.path.file_name().unwrap_or_default().to_string_lossy();
-                (*file, SeriesParser.parse(&name))
+                (*file, ShowParser.parse(&name))
             })
             .collect();
         let mut matches = Vec::new();

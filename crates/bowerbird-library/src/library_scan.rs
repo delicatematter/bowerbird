@@ -11,7 +11,7 @@ use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, Kind, Library, LoggedEvent, NoInput,
     Nudge, Operation, OperationError, ParsedRelease, PartState, WarningKind,
 };
-use bowerbird_parser::SeriesParser;
+use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning};
 use bowerbird_store::{Store, StoreError, event_log, want};
 use regex::Regex;
@@ -1249,7 +1249,7 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walk
             path: format!("{folder}/{file}"),
             bytes: entry.bytes,
             season,
-            parsed: SeriesParser.parse(file),
+            parsed: ShowParser.parse(file),
         });
     };
     for entry in inside {

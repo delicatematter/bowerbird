@@ -13,7 +13,7 @@
 **Revisit if:** Profiles keep needing a guessed source to rank Releases.
 
 ### Show numbering as flat fields on the Parsed release
-**Chose:** `seasons`, `numbers`, `absolute_numbers` and `air_date` on `ParsedRelease`, empty for a film; a season pack is seasons with no Part named (`is_season_pack`). One `SeriesParser` for every show Kind.
+**Chose:** `seasons`, `numbers`, `absolute_numbers` and `air_date` on `ParsedRelease`, empty for a film; a season pack is seasons with no Part named (`is_season_pack`). One `ShowParser` for every show Kind.
 **Over:** a numbering enum (episodes, pack, daily, absolute), or one parser per Kind.
 **Because:** names mix forms (`S01E05 - 005` is both standard and absolute), so the Matcher should see everything the name says and pick what its Kind trusts. Sonarr keeps only the absolute number there; we keep both on purpose.
 **Revisit if:** a Kind needs a reading that contradicts another's on the same name, e.g. `Show EP11` as Part 11 of season 1 rather than absolute 11.

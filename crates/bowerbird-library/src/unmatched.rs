@@ -10,7 +10,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Operation,
     OperationError, PartNumber, PartState, Title,
 };
-use bowerbird_parser::{FilmParser, SeriesParser};
+use bowerbird_parser::{FilmParser, ShowParser};
 use bowerbird_store::{Store, StoreError, event_log, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -161,7 +161,7 @@ impl Operation for LibraryAdopt {
             .unwrap_or_default()
             .to_owned();
         let (parsed, numbering) = if input.kind.is_show() {
-            let parsed = SeriesParser.parse(&file_name);
+            let parsed = ShowParser.parse(&file_name);
             let numbering = match input.episode {
                 Some(at) => vec![FileNumbering::Numbered(at)],
                 None => EpisodeMatcher

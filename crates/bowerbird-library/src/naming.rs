@@ -165,7 +165,7 @@ mod tests {
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::{Parser, ReleaseDates};
     use bowerbird_core::{ExternalIds, Kind, PartState};
-    use bowerbird_parser::{FilmParser, SeriesParser};
+    use bowerbird_parser::{FilmParser, ShowParser};
 
     use super::*;
 
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn an_episode_goes_in_its_season_folder() {
-        let parsed = SeriesParser.parse("Severance.S02E05.1080p.WEB-DL.DDP5.1.H.264-GROUP");
+        let parsed = ShowParser.parse("Severance.S02E05.1080p.WEB-DL.DDP5.1.H.264-GROUP");
         let severance = Title {
             kind: Kind::Show,
             ..title("Severance", Some(2022))
@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn existing_folders_are_kept_and_new_ones_have_the_year() {
         let film = FilmParser.parse("Die.Hard.1988.2160p.UHD.BluRay.REMUX-GROUP");
-        let episode = SeriesParser.parse("Severance.S02E05.1080p.WEB-DL-GROUP");
+        let episode = ShowParser.parse("Severance.S02E05.1080p.WEB-DL-GROUP");
         let folder = |path: &str| Some(ExistingFolder::Folder(LibraryPath::new(path)));
         let show = |path: &str| Some(ExistingFolder::Show(LibraryPath::new(path)));
         let severance = Title {

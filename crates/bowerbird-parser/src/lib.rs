@@ -8,11 +8,11 @@ mod language;
 mod name;
 mod quality;
 mod release_parse;
-mod series;
+mod show;
 
 pub use film::FilmParser;
 pub use release_parse::{ReleaseParse, ReleaseParseInput, register};
-pub use series::SeriesParser;
+pub use show::ShowParser;
 
 use bowerbird_core::Kind;
 use bowerbird_core::plugin::Parser;
@@ -21,6 +21,6 @@ use bowerbird_core::plugin::Parser;
 pub fn for_kind(kind: Kind) -> &'static dyn Parser {
     match kind {
         Kind::Film => &FilmParser,
-        Kind::Show | Kind::DailyShow | Kind::Anime => &SeriesParser,
+        Kind::Show | Kind::DailyShow | Kind::Anime => &ShowParser,
     }
 }
