@@ -265,7 +265,21 @@ impl Qbittorrent {
             return Ok(Upload::Magnet(magnet.to_owned()));
         }
         if !status.is_success() {
-            return Err(HttpError::status(response.url(), status).into());
+            let error = HttpError::status(response.url(), status);
+            // The link expired or was removed: retrying it every poll would never end.
+            // 408 and 429 are transient, as in `SinkError::is_permanent`; a 5xx is the Indexer
+            // being down. A 401/403 from a bad API key also refuses: fixing the key later does
+            // not bring those Releases back.
+            if status.is_client_error()
+                && status != StatusCode::REQUEST_TIMEOUT
+                && status != StatusCode::TOO_MANY_REQUESTS
+            {
+                return Err(OperationError::new(
+                    ErrorKind::InvalidInput,
+                    format!("the Indexer refused the link for {}: {error}", release.name),
+                ));
+            }
+            return Err(error.into());
         }
         Ok(Upload::Torrent(
             response.bytes().await.map_err(HttpError::from)?.to_vec(),

@@ -234,6 +234,11 @@ impl HttpClient {
         self.rate_limiter.set_limit(key, limit);
     }
 
+    /// The default limit for a key that was never set.
+    pub fn rate_limit(&self, key: &RateLimitKey) -> RateLimit {
+        self.rate_limiter.limit(key)
+    }
+
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
     /// both the per-host interval and the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {

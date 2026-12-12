@@ -273,6 +273,38 @@ async fn a_link_that_redirects_to_a_magnet_adds_the_magnet() {
     );
 }
 
+/// A 4xx is the Release's fault and refuses it; anything else is retried (#174).
+#[tokio::test]
+async fn a_link_that_answers_4xx_refuses_the_release() {
+    let (_fake, client, _secrets) = start().await;
+    let indexer = Router::new().route(
+        "/{status}",
+        get(
+            |axum::extract::Path(status): axum::extract::Path<u16>| async move {
+                StatusCode::from_u16(status).unwrap()
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, indexer).await });
+
+    // Five calls: the Indexer's default burst.
+    for (status, kind) in [
+        (404, ErrorKind::InvalidInput),
+        (410, ErrorKind::InvalidInput),
+        (403, ErrorKind::InvalidInput),
+        (500, ErrorKind::Unavailable),
+        (502, ErrorKind::Unavailable),
+    ] {
+        let error = client
+            .add(&release(format!("{base}/{status}")))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, kind, "{status}: {error:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_torrent_held_outside_the_category_is_not_claimed() {
     let (fake, client, _secrets) = start().await;

@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::KindReceiver;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::IndexerProtocol;
-use bowerbird_http::HttpClient;
+use bowerbird_http::{HttpClient, RateLimitKey};
 
 use crate::indexer::Indexer;
 use crate::torznab::Torznab;
@@ -25,7 +25,15 @@ struct BuiltFrom {
 }
 
 impl Indexers {
+    /// Applies each Indexer's `rate_limit` now and, under a runtime, after every apply: a
+    /// grab fetches its link through that limit without building a `Torznab` (#201).
     pub fn new(config: KindReceiver<Indexer>, http: HttpClient) -> Self {
+        let items = Arc::clone(&config.borrow());
+        let applied = apply_rate_limits(&http, &BTreeSet::new(), &items);
+        // `app` also runs in plain tests, outside any runtime.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(follow_rate_limits(config.clone(), http.clone(), applied));
+        }
         Self {
             config,
             http,
@@ -68,9 +76,37 @@ impl Indexers {
     }
 }
 
+async fn follow_rate_limits(
+    mut config: KindReceiver<Indexer>,
+    http: HttpClient,
+    mut applied: BTreeSet<IndexerId>,
+) {
+    while config.changed().await.is_ok() {
+        let items = Arc::clone(&config.borrow_and_update());
+        applied = apply_rate_limits(&http, &applied, &items);
+    }
+}
+
+/// A removed Indexer goes back to the default: its stored Releases can still be grabbed.
+fn apply_rate_limits(
+    http: &HttpClient,
+    applied: &BTreeSet<IndexerId>,
+    items: &BTreeMap<IndexerId, Indexer>,
+) -> BTreeSet<IndexerId> {
+    for id in applied.iter().filter(|id| !items.contains_key(*id)) {
+        http.set_rate_limit(&RateLimitKey::indexer(id), None);
+    }
+    for (id, indexer) in items {
+        http.set_rate_limit(&RateLimitKey::indexer(id), indexer.rate_limit);
+    }
+    items.keys().cloned().collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use bowerbird_http::HttpSettings;
+    use std::time::Duration;
+
+    use bowerbird_http::{HttpSettings, RateLimit};
     use tokio::sync::watch;
 
     use super::*;
@@ -93,6 +129,48 @@ mod tests {
         let id = IndexerId::new("prowlarr");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
+    }
+
+    /// No search runs: a grab after a restart or an apply must see the Indexer's limit.
+    #[tokio::test]
+    async fn each_apply_sets_the_rate_limits_without_a_search() {
+        let own = RateLimit {
+            per_minute: 2,
+            burst: 1,
+        };
+        let id = IndexerId::new("prowlarr");
+        let key = RateLimitKey::indexer(&id);
+        let config = |rate_limit: Option<RateLimit>| {
+            let indexer = Indexer {
+                url: "http://prowlarr:9696/1/".to_owned(),
+                api_key: None,
+                categories: BTreeMap::new(),
+                max_pages: 1,
+                rate_limit,
+                feed: true,
+                feed_interval_minutes: None,
+            };
+            Arc::new(BTreeMap::from([(id.clone(), indexer)]))
+        };
+        let http = HttpClient::new(&HttpSettings::default()).unwrap();
+        let (sender, receiver) = watch::channel(config(Some(own)));
+        let _indexers = Indexers::new(receiver, http.clone());
+        assert_eq!(http.rate_limit(&key), own, "at load");
+
+        for (step, items, expected) in [
+            ("unset", config(None), RateLimit::INDEXER),
+            ("set again", config(Some(own)), own),
+            ("removed", Arc::new(BTreeMap::new()), RateLimit::INDEXER),
+        ] {
+            sender.send_replace(items);
+            let applied = tokio::time::timeout(Duration::from_secs(5), async {
+                while http.rate_limit(&key) != expected {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            assert!(applied.is_ok(), "{step}: {:?}", http.rate_limit(&key));
+        }
     }
 
     #[test]

@@ -112,6 +112,12 @@ impl RateLimiter {
             .limit = limit;
     }
 
+    pub(crate) fn limit(&self, key: &RateLimitKey) -> RateLimit {
+        self.services()
+            .get(key)
+            .map_or(self.default, |service| service.limit)
+    }
+
     /// Waits for `key`'s turn; refuses at once while it is paused or the wait is too long.
     pub(crate) async fn wait_turn(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
         let slot = {

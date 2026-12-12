@@ -29,6 +29,8 @@ pub struct Torznab {
 }
 
 impl Torznab {
+    /// Its rate limit is set by `Indexers`, from Config; built by hand, it runs under
+    /// `http.indexer_rate_limit`.
     pub fn new(
         indexer_id: IndexerId,
         indexer: Indexer,
@@ -39,11 +41,9 @@ impl Torznab {
         if !base.path().ends_with('/') {
             base.set_path(&format!("{}/", base.path()));
         }
-        let rate_limit_key = RateLimitKey::indexer(&indexer_id);
-        http.set_rate_limit(&rate_limit_key, indexer.rate_limit);
         Ok(Self {
             api_url: base.join("api")?,
-            rate_limit_key,
+            rate_limit_key: RateLimitKey::indexer(&indexer_id),
             indexer_id,
             indexer,
             http,
