@@ -4,10 +4,12 @@
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
 //! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
+//! An open `indexer_failing` whose cause changed is reworded in place, clearing a
+//! dismissal; `scan_refused` instead closes the old Warning and raises a new one.
 
 use std::collections::BTreeSet;
 
-use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
@@ -28,6 +30,8 @@ pub struct NewWarning {
     pub root_id: Option<RootId>,
     /// For a `metadata_unavailable`, instead of a Title.
     pub metadata_source: Option<MetadataSourceName>,
+    /// For an `indexer_failing`, instead of a Title.
+    pub indexer_id: Option<IndexerId>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     pub message: String,
@@ -39,18 +43,19 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
     connection.execute(
         "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
          WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND metadata_source IS ?4
-         AND dismissed_at IS NOT NULL",
+         AND indexer_id IS ?5 AND dismissed_at IS NOT NULL",
         (
             new.kind.as_str(),
             new.title_id.as_ref().map(TitleId::as_str),
             new.root_id.as_ref().map(RootId::as_str),
             new.metadata_source.map(MetadataSourceName::as_str),
+            new.indexer_id.as_ref().map(IndexerId::as_str),
         ),
     )?;
     let id = WarningId::generate();
     connection.execute(
-        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source, indexer_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             &id,
             new.kind.as_str(),
@@ -60,6 +65,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
             serde_json::to_string(&new.part_ids)?,
             &new.message,
             new.metadata_source.map(MetadataSourceName::as_str),
+            new.indexer_id.as_ref().map(IndexerId::as_str),
         ),
     )?;
     let warning = get(connection, &id)?;
@@ -120,7 +126,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     let row = connection
         .query_row(
             "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at,
-                 dismissed_by, dismissed_at, metadata_source
+                 dismissed_by, dismissed_at, metadata_source, indexer_id
              FROM warning WHERE id = ?1",
             [id],
             WarningRow::read,
@@ -140,6 +146,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
             .transpose()?,
         root_id: row.root_id,
         metadata_source: row.metadata_source,
+        indexer_id: row.indexer_id,
         want_id: row.want_id,
         parts,
         message: row.message,
@@ -159,6 +166,7 @@ struct WarningRow {
     raised_at: String,
     dismissed: Option<Dismissal>,
     metadata_source: Option<MetadataSourceName>,
+    indexer_id: Option<IndexerId>,
 }
 
 impl WarningRow {
@@ -181,6 +189,7 @@ impl WarningRow {
                 Some(source) => Some(source.parse().map_err(|e| want::invalid(9, e))?),
                 None => None,
             },
+            indexer_id: row.get::<_, Option<String>>(10)?.map(IndexerId::new),
         })
     }
 }
@@ -321,6 +330,7 @@ pub fn source_unavailable(
         &NewWarning {
             kind: WarningKind::MetadataUnavailable,
             metadata_source: Some(source),
+            indexer_id: None,
             title_id: None,
             root_id: None,
             want_id: None,
@@ -366,6 +376,66 @@ fn of_metadata_source(
         )?
         .collect::<Result<Vec<_>, _>>()?;
     ids.iter().map(|id| get(connection, id)).collect()
+}
+
+/// Raises the Indexer's `indexer_failing`, or rewords the open one when `reason`
+/// changed: one per Indexer, saying since when it has failed. Logs `warning_raised` in
+/// the caller's transaction; `None` when the open one already says so.
+pub fn indexer_failing(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+    reason: &str,
+    now: i64,
+) -> Result<Option<LoggedEvent>, StoreError> {
+    let open: Option<(WarningId, String)> = connection
+        .query_row(
+            "SELECT id, raised_at FROM warning WHERE indexer_id = ?1 AND kind = ?2",
+            (indexer_id.as_str(), WarningKind::IndexerFailing.as_str()),
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((id, since)) = open else {
+        let since = date::timestamp(now);
+        let new = NewWarning {
+            kind: WarningKind::IndexerFailing,
+            indexer_id: Some(indexer_id.clone()),
+            title_id: None,
+            root_id: None,
+            metadata_source: None,
+            want_id: None,
+            part_ids: Vec::new(),
+            message: format!("{indexer_id}: {reason} since {since}"),
+        };
+        return raise(connection, &new).map(Some);
+    };
+    let message = format!("{indexer_id}: {reason} since {since}");
+    let changed = connection.execute(
+        "UPDATE warning SET message = ?2, dismissed_by = NULL, dismissed_at = NULL
+         WHERE id = ?1 AND message != ?2",
+        (&id, &message),
+    )?;
+    if changed == 0 {
+        return Ok(None);
+    }
+    let warning = get(connection, &id)?;
+    event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
+}
+
+/// The Indexer is no longer failing: closes its `indexer_failing`, if open, logging
+/// `warning_closed` in the caller's transaction.
+pub fn indexer_working(
+    connection: &Connection,
+    indexer_id: &IndexerId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT id FROM warning WHERE indexer_id = ?1 AND kind = ?2")?;
+    let ids = statement
+        .query_map(
+            (indexer_id.as_str(), WarningKind::IndexerFailing.as_str()),
+            |row| row.get::<_, WarningId>(0),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| close(connection, id)).collect()
 }
 
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
@@ -586,6 +656,7 @@ pub fn ask_still_wanted(
             &NewWarning {
                 kind: WarningKind::StillWanted,
                 metadata_source: None,
+                indexer_id: None,
                 title_id: Some(want.title.id),
                 root_id: None,
                 want_id: Some(want_id),

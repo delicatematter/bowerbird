@@ -147,6 +147,11 @@ pub struct Contract<'a> {
     pub feed: bool,
 }
 
+/// The share of a page's Listings the check may drop before the page fails and its
+/// Indexer is failing. A few odd Listings are the site's; past half, the script reads the
+/// site wrong and what passed is likely garbage too.
+pub const MOSTLY_DROPPED: f64 = 0.5;
+
 /// A page's Releases, in site order, and what the check dropped.
 #[derive(Debug, Default)]
 pub struct Checked {
@@ -157,11 +162,11 @@ pub struct Checked {
 }
 
 impl Checked {
-    /// More than half dropped: the script is out of step with its site, and what passed
-    /// is likely garbage too.
+    /// More than [`MOSTLY_DROPPED`] of its Listings dropped.
     pub fn mostly_dropped(&self) -> bool {
         let dropped: u32 = self.dropped.values().sum();
-        dropped as usize > self.releases.len()
+        let kept = u32::try_from(self.releases.len()).unwrap_or(u32::MAX);
+        f64::from(dropped) > MOSTLY_DROPPED * f64::from(dropped.saturating_add(kept))
     }
 
     /// The first dropped Listing's reason, field and value, for an error message.

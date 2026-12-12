@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use tracing::Instrument as _;
 
 use crate::id::UserId;
+use crate::plugin::FailingCause;
 
 pub type JsonObject = Map<String, Value>;
 
@@ -71,6 +72,10 @@ pub struct OperationError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Set by an Indexer for a fault that marks it failing besides `forbidden`, which
+    /// always does. Never shown: the message says it.
+    #[serde(skip)]
+    pub indexer_failing: Option<FailingCause>,
 }
 
 impl OperationError {
@@ -79,7 +84,13 @@ impl OperationError {
             kind,
             message: message.into(),
             hint: None,
+            indexer_failing: None,
         }
+    }
+
+    pub fn indexer_failing(mut self, cause: FailingCause) -> Self {
+        self.indexer_failing = Some(cause);
+        self
     }
 
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {

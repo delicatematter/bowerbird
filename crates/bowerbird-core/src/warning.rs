@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{RootId, WantId, WarningId};
+use crate::id::{IndexerId, RootId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::MetadataSourceName;
 use crate::text_enum;
@@ -22,6 +22,9 @@ pub struct Warning {
     /// The Metadata source a `metadata_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_source: Option<MetadataSourceName>,
+    /// The Indexer an `indexer_failing` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub indexer_id: Option<IndexerId>,
     /// The Want it asks about, if any; answering may change it.
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
@@ -66,6 +69,10 @@ text_enum! {
         /// as after switching sources: their files stay with them. `keep` stops refreshes
         /// asking about them again.
         PartsUnlisted = "parts_unlisted",
+        /// An Indexer refused a Feed poll or search, turned down a link, or its script is
+        /// out of step with its site: one per Indexer, since it first failed. It takes no
+        /// answer: what clears the cause closes it (indexers.md).
+        IndexerFailing = "indexer_failing",
     }
 }
 
@@ -90,7 +97,7 @@ impl WarningKind {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
             Self::VideosBeside | Self::PartsUnlisted => &[WarningAnswer::Keep],
-            Self::ScanRefused | Self::MetadataUnavailable => &[],
+            Self::ScanRefused | Self::MetadataUnavailable | Self::IndexerFailing => &[],
         }
     }
 }

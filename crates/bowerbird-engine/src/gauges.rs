@@ -76,7 +76,7 @@ impl Engine {
             let poll_failing = stored.is_some_and(|s| s.row.error.is_some());
             metrics::gauge!("bowerbird_feed_poll_failing", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(poll_failing)));
-            let failing = stored.is_some_and(|s| s.link_error.is_some());
+            let failing = stored.is_some_and(|s| s.failing.is_some());
             metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())
                 .set(f64::from(u8::from(failing)));
             let gap_open = stored

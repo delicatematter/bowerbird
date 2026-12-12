@@ -230,9 +230,8 @@ pub enum Event {
         /// Pages read without reaching the Cursor.
         pages: u32,
     },
-    /// The Indexer turned down a Release link (401 or 403), usually a wrong or expired
-    /// key. Its Jobs wait rather than refuse; logged once per reason, until a grab from it
-    /// works.
+    /// The Indexer is failing (indexers.md): logged once per cause, until what clears
+    /// it. Its `indexer_failing` Warning is what a person sees.
     IndexerFailing {
         indexer_id: IndexerId,
         reason: String,

@@ -18,8 +18,8 @@ pub use download_client::{
     DownloadStatus, RemoveFiles,
 };
 pub use indexer_protocol::{
-    DropReason, Dropped, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
-    TorrentFile,
+    DropReason, Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken,
+    SearchQuery, TorrentFile,
 };
 pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{

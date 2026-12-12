@@ -45,6 +45,8 @@ enum Indexer {
     QuietFeed,
     /// `/packs/`: as `/quiet/`, with the season-pack sequence for its Feed.
     PacksFeed,
+    /// Searched and followed at `path` after the Torznab Stub's address, as `refused/401/`.
+    FollowedAt { path: &'static str },
     /// Searched with [`INDEXER_KEY`], which its download links carry. Logs at debug, so a
     /// leak there shows.
     Keyed(KeyedLinks),
@@ -298,6 +300,7 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
             Indexer::SearchedAndFollowed => format!("url: '{}'\n", stubs.torznab_url()),
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
             Indexer::PacksFeed => format!("url: '{}packs/'\n", stubs.torznab_url()),
+            Indexer::FollowedAt { path } => format!("url: '{}{path}'\n", stubs.torznab_url()),
             Indexer::Keyed(links) => format!(
                 "url: '{}{}/'\nfeed: false\napi_key: {{file: '{data}/indexer_key'}}\n",
                 stubs.torznab_url(),
@@ -459,6 +462,54 @@ placement_script: |
         let seen = (name.to_owned(), body.to_string());
         self.answers.lock().unwrap().push(seen);
         body
+    }
+
+    /// Points the `stubs` Indexer at `path` after the Stubs' address, its Feed followed or
+    /// not, keeping the rest of its Config.
+    async fn repoint(&self, path: &str, feed: bool) {
+        let got = self
+            .call("config_get", json!({"kind": "indexer", "id": "stubs"}))
+            .await;
+        let mut item = got["item"].clone();
+        item["url"] = json!(format!("{}{path}", self.stubs.torznab_url()));
+        item["feed"] = json!(feed);
+        self.config_apply(json!([{"kind": "indexer", "id": "stubs", "item": item}]))
+            .await;
+    }
+
+    /// The open `indexer_failing` Warnings.
+    async fn indexer_warnings(&self) -> Vec<Value> {
+        let listed = self.call("warning_list", json!({})).await;
+        let items = listed["items"].as_array().unwrap().iter();
+        items
+            .filter(|warning| warning["kind"] == "indexer_failing")
+            .cloned()
+            .collect()
+    }
+
+    /// Waits for the `stubs` Indexer's one `indexer_failing` Warning to say `words`.
+    async fn failing_warning(&self, words: &str) -> Value {
+        let starts = format!("stubs: {words} since ");
+        self.until(
+            &format!("an indexer_failing Warning: {words}"),
+            async || match self.indexer_warnings().await.as_slice() {
+                [warning] if warning["message"].as_str().unwrap().starts_with(&starts) => {
+                    Ok(warning.clone())
+                }
+                other => Err(format!("{other:#?}")),
+            },
+        )
+        .await
+    }
+
+    async fn no_failing_warning(&self) {
+        self.until("no indexer_failing Warning", async || {
+            match self.indexer_warnings().await.as_slice() {
+                [] => Ok(()),
+                other => Err(format!("{other:#?}")),
+            }
+        })
+        .await;
     }
 
     /// Replaces the built-in `1080p` with one that chooses at once and leaves size out:
@@ -3865,7 +3916,7 @@ async fn a_signed_out_script_feed_marks_its_indexer_failing() {
 }
 
 /// A changed shape fails the poll whole: nothing from it is seen, so nothing is lost once
-/// the script is repaired.
+/// the script is repaired. The Indexer is failing meanwhile (#383).
 #[tokio::test]
 async fn a_reshaped_script_feed_fails_closed() {
     let dir = tempfile::tempdir().unwrap();
@@ -3882,7 +3933,179 @@ async fn a_reshaped_script_feed_fails_closed() {
     let failing = bowerbird
         .call("event_list", json!({"name": "indexer_failing"}))
         .await;
-    assert_eq!(failing["items"], json!([]), "not a sign-in fault");
+    let reason = failing["items"][0]["reason"].as_str().unwrap_or_default();
+    assert!(reason.starts_with("the site changed"), "{failing:#}");
+    assert_eq!(
+        feed["link_error"],
+        Value::Null,
+        "links still work: {feed:#}"
+    );
+}
+
+/// #383, #382: one rule for when an Indexer is failing, the same for Torznab and script
+/// Indexers. One Warning per Indexer however many polls fail, and the first good poll
+/// closes it.
+async fn a_failing_feed_warns_once_until_a_good_poll(
+    indexer: Indexer,
+    good: &'static str,
+    words: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, indexer, AfterPlacing::Keep, false, false).await;
+    let warning = bowerbird.failing_warning(words).await;
+    assert_eq!(warning["indexer_id"], "stubs", "{warning:#}");
+    assert_eq!(warning["answers"], json!([]), "{warning:#}");
+    bowerbird.rounds(3).await;
+    let open = bowerbird.indexer_warnings().await;
+    assert_eq!(
+        open,
+        std::slice::from_ref(&warning),
+        "one, not one per poll"
+    );
+    let events = bowerbird
+        .call("event_list", json!({"name": "indexer_failing"}))
+        .await;
+    assert_eq!(events["items"].as_array().unwrap().len(), 1, "{events:#}");
+    let failing = r#"bowerbird_indexer_failing{indexer="stubs"}"#;
+    assert_eq!(bowerbird.metric(failing).await, 1.0, "failing gauge");
+
+    bowerbird.repoint(good, true).await;
+    bowerbird.no_failing_warning().await;
+    let closed = bowerbird
+        .call("event_list", json!({"name": "warning_closed"}))
+        .await;
+    assert_eq!(
+        closed["items"][0]["warning"]["id"], warning["id"],
+        "{closed:#}"
+    );
+    bowerbird
+        .until("the failing gauge cleared", async || {
+            match bowerbird.metric(failing).await {
+                0.0 => Ok(()),
+                other => Err(other.to_string()),
+            }
+        })
+        .await;
+    let feed = polled_feed(&bowerbird).await;
+    assert_eq!(feed["failing"], Value::Null, "{feed:#}");
+    bowerbird
+        .assert_nowhere(&[SITE_API_KEY, SITE_PASSKEY])
+        .await;
+}
+
+#[tokio::test]
+async fn a_torznab_feed_answering_401_marks_its_indexer_failing() {
+    let indexer = Indexer::FollowedAt {
+        path: "refused/401/",
+    };
+    a_failing_feed_warns_once_until_a_good_poll(indexer, "", "signed out").await;
+}
+
+#[tokio::test]
+async fn a_torznab_feed_answering_403_marks_its_indexer_failing() {
+    let indexer = Indexer::FollowedAt {
+        path: "refused/403/",
+    };
+    a_failing_feed_warns_once_until_a_good_poll(indexer, "", "signed out").await;
+}
+
+#[tokio::test]
+async fn a_signed_out_script_feed_is_failing_until_a_good_poll() {
+    let indexer = Indexer::Script {
+        script: "rss-passkey",
+        site: "fault/signed-out/sites/rss/",
+    };
+    a_failing_feed_warns_once_until_a_good_poll(indexer, "sites/rss/", "signed out").await;
+}
+
+#[tokio::test]
+async fn a_changed_script_feed_is_failing_until_a_good_poll() {
+    let indexer = Indexer::Script {
+        script: "json-rpc-tracker",
+        site: "fault/reshaped/sites/rpc",
+    };
+    a_failing_feed_warns_once_until_a_good_poll(indexer, "sites/rpc", "site changed").await;
+}
+
+#[tokio::test]
+async fn a_mostly_dropped_script_feed_is_failing_until_a_good_poll() {
+    let indexer = Indexer::Script {
+        script: "public-json",
+        site: "fault/unlinked/sites/public/",
+    };
+    let words = "most Listings dropped";
+    a_failing_feed_warns_once_until_a_good_poll(indexer, "sites/public/", words).await;
+}
+
+/// A refused search marks its Indexer failing as a refused Feed poll does; the next good
+/// search clears it.
+async fn a_failing_search_warns_until_a_good_search(
+    indexer: Indexer,
+    faulty: &str,
+    good: &str,
+    words: &str,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, indexer, AfterPlacing::Keep, false, false).await;
+    bowerbird.repoint(faulty, false).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let warning = bowerbird.failing_warning(words).await;
+    assert_eq!(warning["indexer_id"], "stubs", "{warning:#}");
+
+    bowerbird.repoint(good, false).await;
+    bowerbird
+        .call("want_search", json!({"want_id": want["id"]}))
+        .await;
+    bowerbird.no_failing_warning().await;
+    bowerbird
+        .assert_nowhere(&[SITE_API_KEY, SITE_PASSKEY])
+        .await;
+}
+
+#[tokio::test]
+async fn a_torznab_search_answering_403_marks_its_indexer_failing() {
+    a_failing_search_warns_until_a_good_search(Indexer::Searched, "refused/403/", "", "signed out")
+        .await;
+}
+
+#[tokio::test]
+async fn a_mostly_dropped_script_search_marks_its_indexer_failing() {
+    let indexer = Indexer::Script {
+        script: "public-json",
+        site: "sites/public/",
+    };
+    let (faulty, good) = ("fault/unlinked/sites/public/", "sites/public/");
+    a_failing_search_warns_until_a_good_search(indexer, faulty, good, "most Listings dropped")
+        .await;
+}
+
+/// A site merely down is not failing: the Feed's `error` and its gauge say so, and no
+/// Warning is raised.
+#[tokio::test]
+async fn a_torznab_feed_that_is_down_is_not_failing() {
+    let dir = tempfile::tempdir().unwrap();
+    let indexer = Indexer::FollowedAt {
+        path: "refused/503/",
+    };
+    let bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, indexer, AfterPlacing::Keep, false, false).await;
+    let feed = polled_feed(&bowerbird).await;
+    bowerbird.rounds(3).await;
+    assert!(feed["error"].is_string(), "{feed:#}");
+    assert_eq!(feed["failing"], Value::Null, "{feed:#}");
+    let open = bowerbird.indexer_warnings().await;
+    assert!(open.is_empty(), "down, not failing: {open:#?}");
+    let poll_failing = r#"bowerbird_feed_poll_failing{indexer="stubs"}"#;
+    assert_eq!(
+        bowerbird.metric(poll_failing).await,
+        1.0,
+        "poll failing gauge"
+    );
+    let failing = r#"bowerbird_indexer_failing{indexer="stubs"}"#;
+    assert_eq!(bowerbird.metric(failing).await, 0.0, "failing gauge");
 }
 
 /// An empty page is a quiet Feed, not an error.

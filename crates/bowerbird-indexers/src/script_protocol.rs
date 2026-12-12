@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
-    Dropped, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
+    Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
@@ -185,7 +185,8 @@ impl ScriptIndexer {
                     reasons.join(", ")
                 ),
             )
-            .with_hint(REPAIR));
+            .with_hint(REPAIR)
+            .indexer_failing(FailingCause::MostlyDropped));
         }
         Ok((checked, page.next))
     }
@@ -240,7 +241,8 @@ impl ScriptIndexer {
                 ErrorKind::Unavailable,
                 format!("the site changed: {message}"),
             )
-            .with_hint(REPAIR),
+            .with_hint(REPAIR)
+            .indexer_failing(FailingCause::Changed),
             _ => {
                 let hint = error.hint.clone().unwrap_or_else(|| REPAIR.to_owned());
                 OperationError::new(

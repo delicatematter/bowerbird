@@ -11,8 +11,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
-    SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
+    DownloadStatus, FailingCause, Placed, PlacementMethod, Processed, RemoveFiles, Retire,
+    SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
@@ -33,7 +33,7 @@ use tokio::sync::{Mutex, Notify};
 use crate::decide::{self, Held, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
-use crate::feed;
+use crate::feed::{self, Worked};
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{
     self, Collect, CollectMode, Collected, Job, JobRow, JobState, NewStepResult, Stage, StepDetail,
@@ -1839,9 +1839,13 @@ impl Engine {
                     }));
                     steps.push(step);
                     found.extend(releases.into_iter().map(Ok));
+                    self.indexer_worked(id, Worked::Read).await;
                 }
                 Err(error) => {
                     found.push(Err(id.clone()));
+                    if let Some(cause) = failing_cause(&error) {
+                        self.indexer_failed(id, cause, error.message.clone()).await;
+                    }
                     let mut step = NewStepResult::failed(Stage::Search, step, error);
                     step.detail = Some(Box::new(StepDetail::Searched {
                         indexer_ids: vec![id.clone()],
@@ -1869,9 +1873,12 @@ impl Engine {
         const RETRY_SECONDS: i64 = 600;
         let id = indexer_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
-            Ok(stored) => stored.link_failed_at.is_some_and(|at| {
-                at.saturating_add(RETRY_SECONDS) > bowerbird_core::date::now_seconds()
-            }),
+            Ok(stored) => {
+                stored.turning_down_links()
+                    && stored.failed_at.is_some_and(|at| {
+                        at.saturating_add(RETRY_SECONDS) > bowerbird_core::date::now_seconds()
+                    })
+            }
             Err(error) => {
                 tracing::error!(%indexer_id, %error, "reading the Indexer's link failure");
                 false
@@ -1879,9 +1886,14 @@ impl Engine {
         }
     }
 
-    /// Marks the Indexer failing with `reason`; the first time for this reason, an
-    /// `indexer_failing` Event says so.
-    pub(crate) async fn link_failed(&self, indexer_id: &IndexerId, reason: String) {
+    /// Marks the Indexer failing for `cause`: its `indexer_failing` Warning raised or
+    /// reworded, and the first time for this cause, an `indexer_failing` Event.
+    pub(crate) async fn indexer_failed(
+        &self,
+        indexer_id: &IndexerId,
+        cause: FailingCause,
+        reason: String,
+    ) {
         let id = indexer_id.clone();
         let now = bowerbird_core::date::now_seconds();
         let logged = self
@@ -1889,39 +1901,63 @@ impl Engine {
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                if !feed::link_failed(&transaction, &id, &reason, now)? {
-                    return Ok(None);
+                let mut logged = Vec::new();
+                if feed::failed(&transaction, &id, cause, &reason, now)? {
+                    let event = Event::IndexerFailing {
+                        indexer_id: id.clone(),
+                        reason,
+                    };
+                    logged.push(event_log::append(&transaction, &event)?);
                 }
-                let event = Event::IndexerFailing {
-                    indexer_id: id,
-                    reason,
-                };
-                let logged = event_log::append(&transaction, &event)?;
+                logged.extend(warning::indexer_failing(
+                    &transaction,
+                    &id,
+                    cause.words(),
+                    now,
+                )?);
                 transaction.commit()?;
-                Ok(Some(logged))
+                Ok(logged)
             })
             .await;
         match logged {
-            Ok(Some(logged)) => self.inner.bus.publish(logged),
-            Ok(None) => {}
+            Ok(logged) => {
+                for logged in logged {
+                    self.inner.bus.publish(logged);
+                }
+            }
             Err(error) => tracing::error!(%indexer_id, %error, "marking the Indexer failing"),
         }
     }
 
-    async fn link_worked(&self, indexer_id: &IndexerId) {
+    /// Clears the Indexer's failing, and closes its Warning, if what `worked` disproves
+    /// the cause.
+    pub(crate) async fn indexer_worked(&self, indexer_id: &IndexerId, worked: Worked) {
         let id = indexer_id.clone();
-        match self
+        let cleared = self
             .inner
             .store
-            .call(move |c| feed::link_worked(c, &id))
-            .await
-        {
-            Ok(true) => self.inner.bus.nudge(Nudge::Feed {
-                indexer_id: indexer_id.clone(),
-            }),
-            Ok(false) => {}
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                if !feed::worked(&transaction, &id, worked)? {
+                    return Ok(None);
+                }
+                let closed = warning::indexer_working(&transaction, &id)?;
+                transaction.commit()?;
+                Ok(Some(closed))
+            })
+            .await;
+        match cleared {
+            Ok(Some(closed)) => {
+                for logged in closed {
+                    self.inner.bus.publish(logged);
+                }
+                self.inner.bus.nudge(Nudge::Feed {
+                    indexer_id: indexer_id.clone(),
+                });
+            }
+            Ok(None) => {}
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "clearing the Indexer's link failure");
+                tracing::error!(%indexer_id, %error, "clearing the Indexer's failing");
             }
         }
     }
@@ -1966,7 +2002,7 @@ impl Engine {
         };
         match added {
             Ok(id) => {
-                self.link_worked(indexer_id).await;
+                self.indexer_worked(indexer_id, Worked::Link).await;
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
                     "download client",
@@ -2013,7 +2049,8 @@ impl Engine {
             // A wrong or expired key would refuse every Release from the Indexer in turn.
             Err(error) if error.kind == ErrorKind::Forbidden => {
                 tracing::warn!(%indexer_id, %error, "the Indexer turned down a link; waiting");
-                self.link_failed(indexer_id, error.message).await;
+                self.indexer_failed(indexer_id, FailingCause::LinkRefused, error.message)
+                    .await;
                 None
             }
             // A plain failure would grab the same Release again at the next search.
@@ -3524,6 +3561,7 @@ impl Engine {
         let new = NewWarning {
             kind: WarningKind::VideosBeside,
             metadata_source: None,
+            indexer_id: None,
             title_id: Some(title.id.clone()),
             root_id: None,
             want_id: None,
@@ -3547,6 +3585,15 @@ impl Engine {
         }
         Ok(())
     }
+}
+
+/// What a failed Feed poll or search makes its Indexer failing for; none when the site is
+/// merely down.
+pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
+    if error.kind == ErrorKind::Forbidden {
+        return Some(FailingCause::Refused);
+    }
+    error.indexer_failing
 }
 
 /// A show's Part by its season and number, a daily show's by its air date, an anime's

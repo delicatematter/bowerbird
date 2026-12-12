@@ -34,6 +34,7 @@ pub const MIGRATIONS: Migrations = Migrations {
         include_str!("../migrations/0003_placing.sql"),
         include_str!("../migrations/0004_placing_without_job_fk.sql"),
         include_str!("../migrations/0005_collected_quality.sql"),
+        include_str!("../migrations/0006_indexer_failing.sql"),
     ],
 };
 

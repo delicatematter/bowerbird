@@ -8,13 +8,14 @@ use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ErrorKind, Event, Kind, Nudge, Part, Release, Title};
+use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
 use crate::decide::{self, Judged, Wanted};
+use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
-use crate::feed::{self, Cursor, Feed, Read};
+use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{self, Collect, CollectMode, Collected, JobRow, StepOutcome};
 
@@ -174,9 +175,8 @@ impl Engine {
             tracing::warn!(indexer_id = %id, error = %error.message, "polling a Feed");
             metrics::counter!("bowerbird_feed_poll_failures_total", "indexer" => id.to_string())
                 .increment(1);
-            // Signed out: its links will be turned down too, so it fails as a refused link does.
-            if error.kind == ErrorKind::Forbidden {
-                self.link_failed(id, error.message.clone()).await;
+            if let Some(cause) = failing_cause(&error) {
+                self.indexer_failed(id, cause, error.message.clone()).await;
             }
             row.error = Some(error.message);
             let put_id = id.clone();
@@ -196,6 +196,7 @@ impl Engine {
                 published_at: newest.published_at.clone(),
             });
         }
+        self.indexer_worked(id, Worked::Read).await;
         let releases = read.releases;
         let unseen = self
             .inner
@@ -469,7 +470,10 @@ impl Engine {
                 interval_minutes: indexer.feed_interval_minutes().filter(|_| has_feed),
                 polled_at: stored.and_then(|stored| stored.polled_at.clone()),
                 error: row.error,
-                link_error: stored.and_then(|stored| stored.link_error.clone()),
+                link_error: stored
+                    .filter(|stored| stored.turning_down_links())
+                    .and_then(|stored| stored.failing.clone()),
+                failing: stored.and_then(|stored| stored.failing.clone()),
                 seen: row.seen,
                 matched: row.matched,
                 dropped: row.dropped,

@@ -12,6 +12,8 @@
 //! search's `apikey`, in the query or the path, and redirect to the magnet; a PLUME
 //! Release's link is gone (404). `/files/api` answers as `/linked/api` with links that answer
 //! the torrent file, the key in its announce URL.
+//! `/refused/<status>/api` answers every call with that status, a 401 with Prowlarr's
+//! `<error code="100">` body.
 //! `/sites/` and `/fault/` are the Stub sites over the same catalogue and Feed (`sites.rs`).
 
 use std::collections::{HashMap, HashSet};
@@ -175,6 +177,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .route("/passkey/dl/{key}/{file}", get(passkey_download))
         .route("/files/api", get(files))
         .route("/files/dl", get(files_download))
+        .route("/refused/{status}/api", get(refused))
         .fallback(not_found)
         .with_state(Arc::clone(&stub))
         .merge(busy)
@@ -485,6 +488,16 @@ async fn api(
     Query(params): Query<HashMap<String, String>>,
 ) -> Response {
     answer(&stub, &params, Answer::Full, &Links::Magnet)
+}
+
+/// A wrong key, as Prowlarr answers it on a 401; any other status bare.
+async fn refused(Path(status): Path<u16>) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
+    if status == StatusCode::UNAUTHORIZED {
+        let body = r#"<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Invalid API Key"/>"#;
+        return (status, xml(body.to_owned())).into_response();
+    }
+    status.into_response()
 }
 
 async fn quiet(

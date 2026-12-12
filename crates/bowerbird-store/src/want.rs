@@ -1134,6 +1134,7 @@ fn warn_unlisted(
         &warning::NewWarning {
             kind: WarningKind::PartsUnlisted,
             metadata_source: None,
+            indexer_id: None,
             title_id: Some(title_id.clone()),
             root_id: None,
             want_id: want_id.cloned(),
@@ -3341,6 +3342,7 @@ mod tests {
                     &warning::NewWarning {
                         kind: WarningKind::FileGone,
                         metadata_source: None,
+                        indexer_id: None,
                         title_id: Some(title_id.clone()),
                         root_id: None,
                         want_id: None,

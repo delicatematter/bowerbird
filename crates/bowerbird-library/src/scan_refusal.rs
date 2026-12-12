@@ -125,6 +125,7 @@ pub(crate) fn refused(
         &NewWarning {
             kind: WarningKind::ScanRefused,
             metadata_source: None,
+            indexer_id: None,
             title_id: None,
             root_id: Some(root_id.clone()),
             want_id: None,

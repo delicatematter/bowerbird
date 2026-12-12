@@ -930,6 +930,7 @@ fn warn_gone(
             &NewWarning {
                 kind: WarningKind::FileGone,
                 metadata_source: None,
+                indexer_id: None,
                 title_id: Some(title_id),
                 root_id: None,
                 want_id: None,

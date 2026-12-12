@@ -49,11 +49,19 @@
 **Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, so the answer holds no secret.
 **Revisit if:** repair needs a response from before a restart.
 
-### A signed-out Feed marks its Indexer failing
-**Chose:** a Feed poll that fails `forbidden` (a script's `signed_out`, a marker with no Access value; a Torznab 401 is not `forbidden`) records the Indexer's link failure: one `indexer_failing` Event per reason, its Jobs waiting.
-**Over:** the Feed's `error` alone.
-**Because:** a key that signs the Feed out turns down links too, and with no grab due nobody would hear of it. Only a grab clears it, as with a link turned down, so a fixed key shows failing until the next grab.
-**Revisit if:** a site signs out its Feed while its links still work.
+### One rule for when an Indexer is failing, whatever its protocol
+**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("stubs: signed out since …"), reworded if the cause changes; one `indexer_failing` Event per cause; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
+
+| Cause | Protocol | Raised by | Jobs wait for links | Cleared by |
+|---|---|---|---|---|
+| `refused` | both: 401, 403, Newznab 100 to 199; a script's `signed_out` | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
+| `changed` | script: `changed` | a Feed poll or search | no | a good poll or search |
+| `mostly_dropped` | script: more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
+| `link_refused` | both: 401, 403 on a Release link | a grab | yes | a grab |
+
+**Over:** the Feed's `error` alone; a Warning per failed poll.
+**Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning. A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
+**Revisit if:** a script's Feed fails while its search works, which flips the Warning on each; or a site signs out its Feed while its links still work.
 
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
@@ -122,9 +130,9 @@
 **Revisit if:** Feeds resurface old Releases under their old names.
 
 ### A link turned down with 401 or 403 is the Indexer failing
-**Chose:** `forbidden` from the Indexer's link fetch; the Job waits, the Indexer's `link_error` shows as the Feed's `link_error`, one `indexer_failing` Event per reason, and Jobs from it try again ten minutes later. A grab from it clears it.
+**Chose:** `forbidden` from the Indexer's link fetch is `link_refused` (table above); the Job waits, the Feed's `link_error` shows why, and Jobs from it try again ten minutes later.
 **Over:** refusing the Release, as every other 4xx does; storing it in the Feed's own `error`.
-**Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so a good poll must not clear the link failure, nor the failure send the Indexer to daily searches.
+**Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so the failure must not send the Indexer to daily searches.
 **Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.
 
 ### Links at rest hold Secret markers, found by value

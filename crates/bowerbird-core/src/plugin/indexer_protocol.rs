@@ -112,6 +112,32 @@ impl FeedPage {
 }
 
 crate::text_enum! {
+    /// What made an Indexer failing. A site merely down (5xx, a timeout) is none of them.
+    pub enum FailingCause ("failing cause") {
+        /// It turned down a Release link: 401, 403.
+        LinkRefused = "link_refused",
+        /// It refused a Feed poll or search: 401, 403, a script's `signed_out`.
+        Refused = "refused",
+        /// Its script answered `changed`.
+        Changed = "changed",
+        /// The contract check dropped most of a page.
+        MostlyDropped = "mostly_dropped",
+    }
+}
+
+impl FailingCause {
+    /// A few words for its Warning.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::LinkRefused => "links refused",
+            Self::Refused => "signed out",
+            Self::Changed => "site changed",
+            Self::MostlyDropped => "most Listings dropped",
+        }
+    }
+}
+
+crate::text_enum! {
     /// Why the contract check dropped a Listing.
     #[derive(PartialOrd, Ord)]
     pub enum DropReason ("drop reason") {

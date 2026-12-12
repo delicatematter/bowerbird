@@ -20,7 +20,7 @@
 | `bowerbird_events_total` | `event` | What is happening (grabs, placements, Warnings)? |
 | `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each Feed last read? |
 | `bowerbird_feed_poll_failing` | `indexer` | Is its last Feed poll failing? |
-| `bowerbird_indexer_failing` | `indexer` | Is it turning down Release links (Indexer failing)? |
+| `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its script out of step)? |
 | `bowerbird_indexer_gap_open` | `indexer` | Is the comb catching up after a missed stretch of Feed? |
 | `bowerbird_feed_releases_seen_total`, `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? New Releases each Feed poll read, and of those the ones that started a Job. A Release a search found counts in neither. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |

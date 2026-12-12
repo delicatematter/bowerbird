@@ -377,6 +377,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   scan_refused: "Scan refused",
   metadata_unavailable: "Metadata source not answering",
   parts_unlisted: "Episodes no longer listed",
+  indexer_failing: "Indexer failing",
 };
 
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {

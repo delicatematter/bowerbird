@@ -45,6 +45,9 @@ pub enum SiteFault {
     Reshaped,
     /// `empty`: every Feed page and search is empty.
     Empty,
+    /// `unlinked`: three Listings in four have no link, as when a site hides them from a
+    /// signed-out visitor. Public site only.
+    Unlinked,
     /// `slow-<seconds>`: answers after that long.
     Slow(Duration),
 }
@@ -55,6 +58,7 @@ impl SiteFault {
             "signed-out" => Some(Self::SignedOut),
             "reshaped" => Some(Self::Reshaped),
             "empty" => Some(Self::Empty),
+            "unlinked" => Some(Self::Unlinked),
             _ => word
                 .strip_prefix("slow-")
                 .and_then(|seconds| seconds.parse().ok())
@@ -654,8 +658,8 @@ async fn public_torrents(
         sites.search(&ask, mode, &params, offset, limit)
     };
     let reshaped = ask.is(SiteFault::Reshaped);
-    let torrents: Vec<Value> = (found.releases.iter())
-        .map(|release| {
+    let torrents: Vec<Value> = (found.releases.iter().enumerate())
+        .map(|(at, release)| {
             let (id, magnet) = sites.list(release);
             let mut torrent = json!({
                 "id": id,
@@ -667,7 +671,7 @@ async fn public_torrents(
                 "imdb_code": release.ids.imdb,
                 "tmdb_id": release.ids.tmdb,
                 "tvdb_id": release.ids.tvdb,
-                "magnet": magnet.link(),
+                "magnet": (!ask.is(SiteFault::Unlinked) || at % 4 == 0).then(|| magnet.link()),
                 "torrent_url": format!("{}/sites/public/torrent/{id}", ask.base),
             });
             if let Some(torrent) = torrent.as_object_mut() {

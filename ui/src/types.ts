@@ -269,6 +269,11 @@ export type Feed = {
   dropped: Record<string, number>;
   /** Why the last poll failed; the Indexer counts as having no usable Feed meanwhile. */
   error: string | null;
+  /**
+   * Why the Indexer is failing, for any cause; its `indexer_failing` Warning says since
+   * when.
+   */
+  failing: string | null;
   /** Whether a poll missed Releases recently, so the comb is catching up. */
   gap_open: boolean;
   /** RFC 3339, UTC. */
@@ -1949,6 +1954,8 @@ export type Warning = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
+  /** The Indexer an `indexer_failing` is about. */
+  indexer_id?: IndexerId | null;
   kind: WarningKind;
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
@@ -1970,7 +1977,7 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 /** A Warning's id, `warning_` and 17 letters or digits. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing";
 
 export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
 
@@ -2892,6 +2899,8 @@ export type WarningAnswerOutput = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
+  /** The Indexer an `indexer_failing` is about. */
+  indexer_id?: IndexerId | null;
   kind: WarningKind;
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
@@ -2914,6 +2923,8 @@ export type WarningDismissOutput = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
+  /** The Indexer an `indexer_failing` is about. */
+  indexer_id?: IndexerId | null;
   kind: WarningKind;
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */
@@ -2936,6 +2947,8 @@ export type WarningGetOutput = {
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
+  /** The Indexer an `indexer_failing` is about. */
+  indexer_id?: IndexerId | null;
   kind: WarningKind;
   message: string;
   /** The Metadata source a `metadata_unavailable` is about. */

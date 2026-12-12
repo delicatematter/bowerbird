@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use bowerbird_core::Release;
 use bowerbird_core::id::{IndexerId, ReleaseId};
-use bowerbird_core::plugin::Dropped;
+use bowerbird_core::plugin::{Dropped, FailingCause};
 use bowerbird_store::StoreError;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -38,9 +38,40 @@ pub(crate) struct Stored {
     pub polled_at: Option<String>,
     pub succeeded_at: Option<String>,
     pub gap_opened_at: Option<String>,
-    /// Kept by [`link_failed`] and [`link_worked`], never by [`put`].
-    pub link_error: Option<String>,
-    pub link_failed_at: Option<i64>,
+    /// Why the Indexer is failing, the last time it failed, and what made it: kept by
+    /// [`failed`] and [`worked`], never by [`put`].
+    pub failing: Option<String>,
+    pub failed_at: Option<i64>,
+    pub failing_cause: Option<FailingCause>,
+}
+
+impl Stored {
+    /// Whether its Jobs wait rather than ask for links: it refused its key.
+    pub fn turning_down_links(&self) -> bool {
+        matches!(
+            self.failing_cause,
+            Some(FailingCause::LinkRefused | FailingCause::Refused)
+        )
+    }
+}
+
+/// What went right for an Indexer, which clears the causes it disproves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Worked {
+    /// It handed over a Release link: the key works.
+    Link,
+    /// A Feed poll or search read its pages.
+    Read,
+}
+
+impl Worked {
+    fn clears(self, cause: FailingCause) -> bool {
+        match self {
+            Self::Link => matches!(cause, FailingCause::LinkRefused | FailingCause::Refused),
+            // A Feed poll does not ask for links, so it cannot say they work (#382).
+            Self::Read => cause != FailingCause::LinkRefused,
+        }
+    }
 }
 
 /// An Indexer's Feed in `feed_list`.
@@ -58,6 +89,9 @@ pub struct Feed {
     pub error: Option<String>,
     /// Why the Indexer turns down Release links; its Jobs wait.
     pub link_error: Option<String>,
+    /// Why the Indexer is failing, for any cause; its `indexer_failing` Warning says since
+    /// when.
+    pub failing: Option<String>,
     /// New Releases the last poll read, and how many of those started a Job.
     pub seen: u32,
     pub matched: u32,
@@ -107,7 +141,7 @@ impl Read {
 
 const COLUMNS: &str = "indexer_id, cursor, cursor_published_at, unixepoch(polled_at), error,
     unixepoch(succeeded_at), seen, matched, unixepoch(gap_opened_at), polled_at,
-    succeeded_at, gap_opened_at, link_error, unixepoch(link_failed_at), dropped";
+    succeeded_at, gap_opened_at, failing, unixepoch(failed_at), dropped, failing_cause";
 
 const TEXT_TIME: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')";
 
@@ -119,6 +153,13 @@ fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
     let dropped = dropped
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default();
+    // Written only by `failed`; unreadable is as good as a refusal.
+    let cause: Option<String> = row.get(15)?;
+    let failing_cause = cause.map(|cause| {
+        cause
+            .parse::<FailingCause>()
+            .unwrap_or(FailingCause::Refused)
+    });
     Ok(Stored {
         indexer_id: IndexerId::new(row.get::<_, String>(0)?),
         row: FeedRow {
@@ -137,8 +178,9 @@ fn stored(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
         polled_at: row.get(9)?,
         succeeded_at: row.get(10)?,
         gap_opened_at: row.get(11)?,
-        link_error: row.get(12)?,
-        link_failed_at: row.get(13)?,
+        failing: row.get(12)?,
+        failed_at: row.get(13)?,
+        failing_cause,
     })
 }
 
@@ -156,43 +198,53 @@ pub(crate) fn get(connection: &Connection, indexer_id: &IndexerId) -> Result<Sto
         polled_at: None,
         succeeded_at: None,
         gap_opened_at: None,
-        link_error: None,
-        link_failed_at: None,
+        failing: None,
+        failed_at: None,
+        failing_cause: None,
     }))
 }
 
-/// Records that the Indexer turned down a Release link at `now`. Returns whether it was
-/// not already failing for this reason, so the caller says so once.
-pub(crate) fn link_failed(
+/// Records that the Indexer is failing for `cause` at `now`. Returns whether it was not
+/// already failing for this cause, so the caller says so once.
+pub(crate) fn failed(
     connection: &Connection,
     indexer_id: &IndexerId,
+    cause: FailingCause,
     reason: &str,
     now: i64,
 ) -> Result<bool, StoreError> {
-    let before = get(connection, indexer_id)?.link_error;
+    let before = get(connection, indexer_id)?.failing_cause;
     connection.execute(
         &format!(
-            "INSERT INTO feed (indexer_id, link_error, link_failed_at) VALUES (?, ?, {TEXT_TIME})
-             ON CONFLICT (indexer_id) DO UPDATE SET link_error = excluded.link_error,
-                 link_failed_at = excluded.link_failed_at"
+            "INSERT INTO feed (indexer_id, failing, failed_at, failing_cause)
+             VALUES (?, ?, {TEXT_TIME}, ?)
+             ON CONFLICT (indexer_id) DO UPDATE SET failing = excluded.failing,
+                 failed_at = excluded.failed_at, failing_cause = excluded.failing_cause"
         ),
-        rusqlite::params![indexer_id.as_str(), reason, now],
+        rusqlite::params![indexer_id.as_str(), reason, now, cause.as_str()],
     )?;
-    Ok(before.as_deref() != Some(reason))
+    Ok(before != Some(cause))
 }
 
-/// The Indexer handed over a Release link: whatever [`link_failed`] recorded is over.
-/// Returns whether there was one to clear.
-pub(crate) fn link_worked(
+/// Clears whatever [`failed`] recorded, if `worked` disproves its cause. Returns whether
+/// there was one to clear.
+pub(crate) fn worked(
     connection: &Connection,
     indexer_id: &IndexerId,
+    worked: Worked,
 ) -> Result<bool, StoreError> {
-    let cleared = connection.execute(
-        "UPDATE feed SET link_error = NULL, link_failed_at = NULL
-         WHERE indexer_id = ?1 AND link_error IS NOT NULL",
+    let Some(cause) = get(connection, indexer_id)?.failing_cause else {
+        return Ok(false);
+    };
+    if !worked.clears(cause) {
+        return Ok(false);
+    }
+    connection.execute(
+        "UPDATE feed SET failing = NULL, failed_at = NULL, failing_cause = NULL
+         WHERE indexer_id = ?1",
         [indexer_id.as_str()],
     )?;
-    Ok(cleared > 0)
+    Ok(true)
 }
 
 pub(crate) fn put(
