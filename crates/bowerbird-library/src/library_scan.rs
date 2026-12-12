@@ -289,6 +289,7 @@ impl LibraryScan {
         // Off the store's lock: only the adoption below holds it. A Root holds anything,
         // so the walk tells film folders from show folders itself.
         let walk_root = root.clone();
+        let scanned_path = root.clone();
         let (mut walked, missing) = tokio::task::spawn_blocking(move || {
             let walked = walk(&walk_root, Kind::ALL)?;
             Ok::<_, WalkError>((walked, missing_from_disk(&walk_root, recorded)))
@@ -325,7 +326,7 @@ impl LibraryScan {
             unmatched: count(adoption.unmatched.len()),
             gone: count(gone.len()),
         };
-        crate::gauges::scanned(root_id, last, started.elapsed());
+        crate::gauges::scanned(root_id, &scanned_path, last, started.elapsed());
         Ok(RootScan {
             adopted: adoption.adopted,
             known: adoption.known,

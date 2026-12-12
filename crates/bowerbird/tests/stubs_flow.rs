@@ -567,6 +567,39 @@ async fn an_ambiguous_name_waits_for_a_pick() {
     bowerbird.placed(want_id).await;
 }
 
+/// #280: a scan that changes nothing logs no Event, yet `root_list` still says it ran.
+#[tokio::test]
+async fn root_list_says_when_a_quiet_scan_ran() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let folder = bowerbird.dir.join("films").join("The Godfather (1972)");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("The Godfather (1972).mkv"), b"video").unwrap();
+    bowerbird.call("library_scan", json!({})).await;
+    let listed = bowerbird.call("root_list", json!({})).await;
+    let first = listed["roots"]["films"]["last_scan"].clone();
+    assert_eq!(
+        first["adopted"].as_u64().unwrap() + first["known"].as_u64().unwrap(),
+        1,
+        "{listed:#}"
+    );
+    assert_eq!(listed["scan_interval_hours"], 6.0, "{listed:#}");
+    let logged = || bowerbird.call("event_list", json!({"name": "library_scanned"}));
+    let events = logged().await["events"].as_array().unwrap().len();
+
+    // Timestamps are whole seconds.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    bowerbird.call("library_scan", json!({})).await;
+    let listed = bowerbird.call("root_list", json!({})).await;
+    let quiet = &listed["roots"]["films"]["last_scan"];
+    assert_eq!((&quiet["adopted"], &quiet["known"]), (&json!(0), &json!(1)));
+    assert!(
+        quiet["at"].as_str().unwrap() > first["at"].as_str().unwrap(),
+        "{first:#} then {quiet:#}"
+    );
+    assert_eq!(logged().await["events"].as_array().unwrap().len(), events);
+}
+
 /// INVARIANTS.md 14: a film deleted by hand is a Warning a person answers, never a
 /// download; removed, it is not taken in again when it reappears.
 #[tokio::test]
@@ -752,6 +785,7 @@ async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_ro
         .call("placement_explain", json!({"title_id": standup["id"]}))
         .await;
     assert_eq!(explained["choice"]["root_id"], "standup", "{explained:#}");
+    assert_eq!(explained["choice"]["already_there"], true, "{explained:#}");
 
     // Other windows hear of it. Only a change to the Tags a Title shows is logged: removing
     // it again, removing one it never had, or adding a Classifier one is quiet.
@@ -848,6 +882,7 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
         .call("placement_explain", json!({"title_id": standup["id"]}))
         .await;
     assert_eq!(explained["choice"]["root_id"], "films", "{explained:#}");
+    assert_eq!(explained["choice"]["already_there"], true, "{explained:#}");
     let path = "Bo Burnham - Inside (2021)/Bo Burnham - Inside (2021).mkv";
     assert_eq!(bowerbird.media_files(&standup["id"]).await, [path]);
     assert!(bowerbird.dir.join("films").join(path).is_file());

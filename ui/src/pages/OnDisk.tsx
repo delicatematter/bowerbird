@@ -5,22 +5,19 @@ import { type LiveMessage, onChange } from "../live";
 import { Candidates } from "../pick";
 import { navigate, useLocation } from "../router";
 import type {
-  EventListOutput,
   Kind,
   LibraryAdoptOutput,
   LibraryScanOutput,
   LibraryUnmatchedOutput,
-  LoggedEvent,
   MatchAttempt,
   MatchAttemptListOutput,
   RootListOutput,
-  RootScan,
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
   Unmatched,
 } from "../types";
-import { KIND_LABEL, UNMATCHABLE_LABEL, isShow, scanWords } from "../words";
+import { KIND_LABEL, UNMATCHABLE_LABEL, hoursLabel, isShow, scanWords } from "../words";
 
 const KINDS: Kind[] = ["film", "series", "daily_show", "anime"];
 
@@ -301,46 +298,31 @@ function useScanning(onStart: (rootId: string) => void): Running {
   return running;
 }
 
-type ScanEvent = Extract<LoggedEvent, { name: "library_scanned" }>;
-
 function Scans() {
   const roots = useLoad(
     "root_list",
     () => call<RootListOutput>("root_list"),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    (change) =>
+      (change.kind === "event" && change.event.name === "config_applied") ||
+      (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
   );
-  const last = useLoad(
-    "library_scanned",
-    async () => {
-      const { events } = await call<EventListOutput>("event_list", { name: "library_scanned", limit: 100 });
-      const byRoot: Record<string, ScanEvent> = {};
-      for (const event of events) {
-        if (event.name === "library_scanned") byRoot[event.root_id] ??= event;
-      }
-      return byRoot;
-    },
-    (change) => change.kind === "event" && change.event.name === "library_scanned",
-  );
-  // What a scan started here found, until another starts. A scan that changed nothing logs no Event, and a
-  // refusal never does, so only whoever started it hears of either.
-  const [ran, setRan] = useState<Record<string, { scan: RootScan; at: string }>>({});
+  // A refusal is never logged or kept, so only whoever started the scan hears of it, until another starts.
+  const [refused, setRefused] = useState<Record<string, string>>({});
   const running = useScanning((rootId) =>
-    setRan((before) => Object.fromEntries(Object.entries(before).filter(([id]) => id !== rootId))),
+    setRefused((before) => Object.fromEntries(Object.entries(before).filter(([id]) => id !== rootId))),
   );
   const scan = useAction();
   const start = (rootId?: string) =>
     scan.run(
       () => call<LibraryScanOutput>("library_scan", rootId ? { root_id: rootId } : {}),
       (output) => {
-        const at = new Date().toISOString();
-        const next = Object.fromEntries(Object.entries(output.roots).map(([id, root]) => [id, { scan: root, at }]));
-        setRan((before) => ({ ...before, ...next }));
+        const next = Object.entries(output.roots).flatMap(([id, root]) => (root.refused ? [[id, root.refused]] : []));
+        setRefused((before) => ({ ...before, ...Object.fromEntries(next) }));
       },
     );
   if (roots.status === "loading") return <Loading />;
   if (roots.status === "failed") return <ErrorBox error={roots.error} />;
   const ids = Object.keys(roots.value.roots);
-  const scanned = last.status === "ready" ? last.value : {};
   return (
     <div className="panel">
       <div className="panel-head">
@@ -350,12 +332,14 @@ function Scans() {
         </button>
       </div>
       <p className="muted">
-        A scan takes in new films and episodes, notices files gone from disk, and never moves or renames anything.
+        A scan takes in new films and episodes, notices files gone from disk, and never moves or renames anything.{" "}
+        {roots.value.scan_interval_hours > 0
+          ? `Bowerbird scans every ${hoursLabel(roots.value.scan_interval_hours)} by itself.`
+          : "Bowerbird does not scan by itself: scans are switched off in the Library settings."}
       </p>
       <ul className="disk-roots">
         {ids.map((id) => {
-          const event = scanned[id];
-          const mine = ran[id];
+          const last = roots.value.roots[id]?.last_scan;
           return (
             <li key={id}>
               <span>
@@ -365,24 +349,15 @@ function Scans() {
               <span className="disk-root-state" role="status">
                 {running[id] ? (
                   <span className="pill pill-busy">Scanning…</span>
-                ) : mine?.scan.refused ? (
-                  <span className="trouble">Refused: {mine.scan.refused}</span>
-                ) : mine ? (
+                ) : refused[id] ? (
+                  <span className="trouble">Refused: {refused[id]}</span>
+                ) : last ? (
                   <>
-                    {mine.scan.adopted.length + mine.scan.gone.length === 0 && "Nothing new: "}
-                    {scanWords({
-                      adopted: mine.scan.adopted.length,
-                      known: mine.scan.known,
-                      unmatched: mine.scan.unmatched.length,
-                      gone: mine.scan.gone.length,
-                    })}{" "}
+                    {last.adopted + last.gone === 0 && "Nothing new: "}
+                    {scanWords(last)}{" "}
                     <span className="muted">
-                      · <Ago at={mine.at} />
+                      · scanned <Ago at={last.at} />
                     </span>
-                  </>
-                ) : event ? (
-                  <>
-                    {scanWords(event)} <span className="muted">· <Ago at={event.happened_at} /></span>
                   </>
                 ) : (
                   <span className="muted">Not scanned yet</span>

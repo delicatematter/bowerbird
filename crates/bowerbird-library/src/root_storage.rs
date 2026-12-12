@@ -87,6 +87,32 @@ pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct RootListOutput {
     pub roots: BTreeMap<RootId, RootStatus>,
+    /// The Library's `scan_interval_hours`; 0 means the worker never scans.
+    pub scan_interval_hours: f64,
+}
+
+/// A Root's last scan, whether or not it changed anything.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LastScan {
+    /// RFC 3339, UTC.
+    pub at: String,
+    pub adopted: u32,
+    pub known: u32,
+    pub unmatched: u32,
+    pub gone: u32,
+}
+
+/// The gauges' record as `root_list` shows it; the fields are meant to match.
+impl From<crate::gauges::Scanned> for LastScan {
+    fn from(scan: crate::gauges::Scanned) -> Self {
+        Self {
+            at: bowerbird_core::date::timestamp(scan.at),
+            adopted: scan.adopted,
+            known: scan.known,
+            unmatched: scan.unmatched,
+            gone: scan.gone,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -99,6 +125,9 @@ pub struct RootStatus {
     pub probe: Option<RootProbe>,
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
     pub effective_methods: Vec<PlacementMethod>,
+    /// This process's last scan of the path, else the last logged one. Absent until scanned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_scan: Option<LastScan>,
 }
 
 pub struct RootList {
@@ -113,7 +142,8 @@ impl Operation for RootList {
         `serve` found by trying each once with a small file in the Root at startup and after \
         a Config change, and the methods a placement uses: Config's storage when it names \
         them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
-        trying it; it is assumed on ZFS only.";
+        trying it; it is assumed on ZFS only. Each Root also says when it was last scanned and \
+        what that scan found, even a scan that changed nothing.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = RootListOutput;
@@ -123,16 +153,21 @@ impl Operation for RootList {
             return Err(no_library());
         };
         let ids: Vec<RootId> = library.roots.keys().cloned().collect();
-        let probes = self
+        let scanned_library = library.clone();
+        let (probes, mut scans) = self
             .store
             .call(move |connection| {
-                ids.into_iter()
+                let probes = ids
+                    .into_iter()
                     .map(|id| Ok((get(connection, &id)?, id)))
-                    .collect::<Result<Vec<_>, StoreError>>()
+                    .collect::<Result<Vec<_>, StoreError>>()?;
+                let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
+                Ok((probes, scans))
             })
             .await?;
         let mut roots = BTreeMap::new();
         for (probe, id) in probes {
+            let last_scan = scans.remove(&id).map(LastScan::from);
             let Some(root) = library.root(&id) else {
                 continue;
             };
@@ -144,9 +179,13 @@ impl Operation for RootList {
                     storage: root.storage.clone(),
                     effective_methods: root.storage.methods_with(detected).to_vec(),
                     probe,
+                    last_scan,
                 },
             );
         }
-        Ok(RootListOutput { roots })
+        Ok(RootListOutput {
+            roots,
+            scan_interval_hours: library.scan_interval_hours,
+        })
     }
 }

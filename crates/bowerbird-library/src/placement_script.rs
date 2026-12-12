@@ -26,6 +26,8 @@ pub struct RootChoice {
     /// The Root's absolute path.
     pub path: PathBuf,
     pub reason: String,
+    /// The Title's files are already in this Root, so it stays here whatever the script says.
+    pub already_there: bool,
     /// Set when the script failed or named no Root there is: the Title went to the default
     /// Root instead, and this says what went wrong.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,6 +83,7 @@ pub fn choose(
     current: Option<&RootId>,
 ) -> RootChoice {
     let choice = |root_id: &RootId, reason: String, defaulted: Option<String>| RootChoice {
+        already_there: current == Some(root_id),
         root_id: root_id.clone(),
         path: library
             .root(root_id)
@@ -235,6 +238,8 @@ mod tests {
                 "{source:?} {:?}: {chosen:?}",
                 title.tags
             );
+            let stayed = current.as_ref().map(RootId::as_str) == Some(*root);
+            assert_eq!(chosen.already_there, stayed, "{chosen:?}");
         }
     }
 

@@ -351,6 +351,16 @@ export type Known = {
 /** An audio language a release names. */
 export type Language = "afrikaans" | "albanian" | "arabic" | "bengali" | "bulgarian" | "catalan" | "chinese" | "croatian" | "czech" | "danish" | "dutch" | "english" | "estonian" | "finnish" | "flemish" | "french" | "georgian" | "german" | "greek" | "hebrew" | "hindi" | "hungarian" | "icelandic" | "indonesian" | "irish" | "italian" | "japanese" | "kannada" | "korean" | "latvian" | "lithuanian" | "malayalam" | "marathi" | "mongolian" | "norwegian" | "persian" | "polish" | "portuguese" | "portuguese_br" | "romanian" | "romansh" | "russian" | "serbian" | "slovak" | "spanish" | "spanish_latino" | "swedish" | "tagalog" | "tamil" | "telugu" | "thai" | "turkish" | "ukrainian" | "urdu" | "vietnamese" | "original";
 
+/** A Root's last scan, whether or not it changed anything. */
+export type LastScan = {
+  adopted: number;
+  /** RFC 3339, UTC. */
+  at: string;
+  gone: number;
+  known: number;
+  unmatched: number;
+};
+
 /** A path in the Library, relative to its Root, with `/` between components. */
 export type LibraryPath = string;
 
@@ -865,6 +875,8 @@ export type Revision = {
 
 /** Where a Title's files go, and why. */
 export type RootChoice = {
+  /** The Title's files are already in this Root, so it stays here whatever the script says. */
+  already_there: boolean;
   /**
    * Set when the script failed or named no Root there is: the Title went to the default
    * Root instead, and this says what went wrong.
@@ -912,6 +924,8 @@ export type RootScan = {
 export type RootStatus = {
   /** What a placement here tries, in order: Config's, else the probe's, else `zfs`'s. */
   effective_methods: PlacementMethod[];
+  /** This process's last scan of the path, else the last logged one. Absent until scanned. */
+  last_scan?: LastScan | null;
   path: string;
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: RootProbe | null;
@@ -1569,6 +1583,8 @@ export type ReleaseParseOutput = {
 
 export type RootListOutput = {
   roots: Record<string, RootStatus>;
+  /** The Library's `scan_interval_hours`; 0 means the worker never scans. */
+  scan_interval_hours: number;
 };
 
 export type ScriptCheckOutput = {

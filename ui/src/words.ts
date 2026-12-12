@@ -166,6 +166,13 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** "6 hours", "hour", "30 min": a setting in hours, read after "every". Not `durationLabel`: "every 6 h 00 min" reads badly. */
+export function hoursLabel(hours: number): string {
+  if (hours === 1) return "hour";
+  if (hours < 1) return `${Math.round(hours * 60)} min`;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} hours`;
+}
+
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
 export function agoLabel(rfc3339: string, now: number): string {
   const then = new Date(rfc3339).getTime();
@@ -270,7 +277,7 @@ export function profileWords(profile: ProfileSummary): string {
 /** "Its files are in media (/srv/media)", or "Goes to media (/srv/media): the Placement script chose it". */
 export function placementWords(choice: RootChoice): string {
   const place = `${choice.root_id} (${choice.path})`;
-  if (choice.reason === `its files are already in Root ${choice.root_id}`) {
+  if (choice.already_there) {
     return `Its files are in ${place}, and new ones go there too.`;
   }
   return `Goes to ${place}: ${choice.reason}.`;

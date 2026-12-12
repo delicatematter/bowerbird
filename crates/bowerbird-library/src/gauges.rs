@@ -1,6 +1,7 @@
-//! The Library's bytes and each Root's last scan, as `/metrics` shows them.
+//! The Library's bytes and each Root's last scan, for `/metrics` and `root_list`.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -22,22 +23,54 @@ pub(crate) struct Scanned {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct LastScan {
+struct TimedScan {
     scanned: Scanned,
     took: Option<Duration>,
 }
 
-/// Each Root's last scan in this process. A scan that changed nothing logs no
-/// `library_scanned`, so the Event alone would make its age grow until a false alarm; the
-/// latest Event stands in only after a restart, until the startup scan. Kept here rather
-/// than set at the scan, so a Root gone from Config drops out with the rest of its series.
-static LAST_SCANS: Mutex<BTreeMap<RootId, LastScan>> = Mutex::new(BTreeMap::new());
+/// Each Root's last scan in this process, by the path scanned. A scan that changed nothing
+/// logs no `library_scanned`, so the Event alone would make its age grow until a false
+/// alarm; the latest Event stands in only after a restart, until the startup scan. Kept
+/// here rather than set at the scan, so a Root gone from Config drops out with the rest of
+/// its series. The path keeps a Root moved elsewhere from showing the old place's scan, but
+/// only within one process: the Event stand-in is keyed by Root alone.
+static LAST_SCANS: Mutex<BTreeMap<(RootId, PathBuf), TimedScan>> = Mutex::new(BTreeMap::new());
 
-pub(crate) fn scanned(root_id: &RootId, scanned: Scanned, took: Duration) {
+pub(crate) fn scanned(root_id: &RootId, path: &Path, scanned: Scanned, took: Duration) {
     if let Ok(mut last) = LAST_SCANS.lock() {
         let took = Some(took);
-        last.insert(root_id.clone(), LastScan { scanned, took });
+        let key = (root_id.clone(), path.to_path_buf());
+        last.insert(key, TimedScan { scanned, took });
     }
+}
+
+/// Each of `library`'s Roots' last scan: this process's, else its latest `library_scanned`.
+fn last_scans(
+    connection: &Connection,
+    library: &Library,
+) -> Result<BTreeMap<RootId, TimedScan>, StoreError> {
+    let mut last = logged_scans(connection)?;
+    last.retain(|root_id, _| library.roots.contains_key(root_id));
+    if let Ok(scans) = LAST_SCANS.lock() {
+        for ((root_id, path), scan) in scans.iter() {
+            if library.root(root_id).is_some_and(|root| &root.path == path) {
+                last.insert(root_id.clone(), *scan);
+            }
+        }
+    }
+    Ok(last)
+}
+
+/// [`last_scans`] without the durations, for `root_list`.
+pub(crate) fn last_scanned(
+    connection: &Connection,
+    library: &Library,
+) -> Result<BTreeMap<RootId, Scanned>, StoreError> {
+    let last = last_scans(connection, library)?;
+    Ok(last
+        .into_iter()
+        .map(|(id, scan)| (id, scan.scanned))
+        .collect())
 }
 
 /// `now` is Unix seconds. Only Roots in `library` get a series.
@@ -54,14 +87,7 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
     let Some(library) = library else {
         return Ok(());
     };
-    let mut last = logged_scans(connection)?;
-    if let Ok(scans) = LAST_SCANS.lock() {
-        last.extend(scans.iter().map(|(root_id, scan)| (root_id.clone(), *scan)));
-    }
-    for (root_id, LastScan { scanned, took }) in last {
-        if !library.roots.contains_key(&root_id) {
-            continue;
-        }
+    for (root_id, TimedScan { scanned, took }) in last_scans(connection, library)? {
         let root = root_id.to_string();
         for (outcome, files) in [
             ("adopted", scanned.adopted),
@@ -83,7 +109,7 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
 }
 
 /// Each Root's latest `library_scanned`; its duration is not logged.
-fn logged_scans(connection: &Connection) -> Result<BTreeMap<RootId, LastScan>, StoreError> {
+fn logged_scans(connection: &Connection) -> Result<BTreeMap<RootId, TimedScan>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT payload, unixepoch(happened_at) FROM event WHERE seq IN (
              SELECT max(seq) FROM event WHERE name = 'library_scanned'
@@ -115,7 +141,7 @@ fn logged_scans(connection: &Connection) -> Result<BTreeMap<RootId, LastScan>, S
         };
         scans.insert(
             root_id,
-            LastScan {
+            TimedScan {
                 scanned,
                 took: None,
             },

@@ -51,8 +51,8 @@
 ### A scan is one Event per Root, with counts
 **Chose:** one `library_scanned` per Root scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Root's first, carrying the Root id and counts, appended in the adoption's transaction; no progress reporting.
 **Over:** a `part_available` per adopted file, or progress Events during the walk; an Event for every scan.
-**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output.
-**Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, a Sink needs the adopted paths, or pages need to show when a quiet Root last scanned.
+**Because:** a first scan adopts hundreds of films, which would flood Sinks. A scan of 500 film folders takes well under a second, too short to need progress. 6k episodes adopt in under 100 ms. The worker scans every interval, and an Event per scan buried Activity under identical lines (#263); whoever starts a scan gets its result in the output. Pages get a quiet scan's time from the in-memory record behind the gauges; after a restart the last `library_scanned` stands in until the startup scan.
+**Revisit if:** a scan on a cold spinning-disk Root takes more than a few seconds, a Sink needs the adopted paths, or a quiet scan's time must survive a restart.
 
 ### One Library item holds the Roots
 **Chose:** one Config item, `config/library/library.yaml`, with a map of Roots, `default_root`, the Placement script, the Naming scheme and `max_gone_percent`; an item under another id is ignored.
