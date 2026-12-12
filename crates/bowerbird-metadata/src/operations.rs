@@ -228,7 +228,7 @@ pub struct TitleLookupOutput {
     /// What the Classifier makes of it.
     pub tags: Vec<Tag>,
     /// Where its files would go, and every Root that could hold it. Absent without a Library.
-    pub placement: Option<RootChoice>,
+    pub root_choice: Option<RootChoice>,
     pub known: Option<Known>,
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
     /// for a talk or news show. Only offered; pass it to want_add to take it.
@@ -304,7 +304,7 @@ impl Operation for TitleLookup {
                 Ok((known, want::last_profile(connection, &caller)?, stored))
             })
             .await?;
-        let placement = match &stored {
+        let root_choice = match &stored {
             Some((title, placed)) => self.placement.choose(title, placed),
             None => self.placement.choose(&unsaved, &TitleRoots::default()),
         };
@@ -316,7 +316,7 @@ impl Operation for TitleLookup {
         Ok(TitleLookupOutput {
             title,
             tags,
-            placement,
+            root_choice,
             known,
             suggested_kind,
             last_profile_id,

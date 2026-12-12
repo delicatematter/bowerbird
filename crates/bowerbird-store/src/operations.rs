@@ -92,7 +92,7 @@ pub struct WantAddInput {
     /// names it.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
-    /// The Root its files go to: any Root, usually one of title_lookup's `placement.holders`. Default: the one
+    /// The Root its files go to: any Root, usually one of title_lookup's `root_choice.holders`. Default: the one
     /// holding its narrowest Tag, else the default Root. Files already in a Root keep it
     /// there.
     #[serde(default)]

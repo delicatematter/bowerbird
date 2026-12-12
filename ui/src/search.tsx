@@ -548,22 +548,22 @@ export function AddDialog(props: {
             <label htmlFor="add-profile">Profile</label>
           </dt>
           <dd>{chosen !== undefined && <ProfileSelect id="add-profile" value={chosen} onChange={setProfile} />}</dd>
-          {manyRoots && looked?.placement && (
+          {manyRoots && looked?.root_choice && (
             <>
               <dt>
                 <label htmlFor="add-root">Root</label>
               </dt>
               <dd>
-                {looked.placement.reason !== "already_there" && looked.placement.holders.length > 1 ? (
-                  <select id="add-root" value={root ?? looked.placement.root_id} onChange={(e) => setRoot(e.target.value)}>
-                    {looked.placement.holders.map((id) => (
+                {looked.root_choice.reason !== "already_there" && looked.root_choice.holders.length > 1 ? (
+                  <select id="add-root" value={root ?? looked.root_choice.root_id} onChange={(e) => setRoot(e.target.value)}>
+                    {looked.root_choice.holders.map((id) => (
                       <option key={id} value={id}>
                         {id}
                       </option>
                     ))}
                   </select>
                 ) : (
-                  looked.placement.root_id
+                  looked.root_choice.root_id
                 )}
               </dd>
             </>

@@ -2615,7 +2615,7 @@ export type TitleLookupOutput = {
   /** The Profile of the Want the caller added last: offer it first. */
   last_profile_id: ProfileId | null;
   /** Where its files would go, and every Root that could hold it. Absent without a Library. */
-  placement: RootChoice | null;
+  root_choice: RootChoice | null;
   /**
    * The Kind its show type points to when that is not the `kind` asked: `daily_show`
    * for a talk or news show. Only offered; pass it to want_add to take it.
@@ -3504,7 +3504,7 @@ export type WantAddInput = {
    */
   profile_id?: ProfileId | null;
   /**
-   * The Root its files go to: any Root, usually one of title_lookup's `placement.holders`. Default: the one
+   * The Root its files go to: any Root, usually one of title_lookup's `root_choice.holders`. Default: the one
    * holding its narrowest Tag, else the default Root. Files already in a Root keep it
    * there.
    */
