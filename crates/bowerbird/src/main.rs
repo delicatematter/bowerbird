@@ -28,7 +28,7 @@ use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
-use bowerbird_store::{Housekeeping, Store};
+use bowerbird_store::{Retention, Store};
 
 /// The registry, and what `serve` runs beside it.
 struct App {
@@ -90,7 +90,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let config_settings: bowerbird_config::ConfigSettings = settings.section()?;
-    let housekeeping = Housekeeping::new(
+    let retention = Retention::new(
         store.clone(),
         bus.clone(),
         settings.section()?,
@@ -197,7 +197,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     bowerbird_engine::register(&mut registry, &engine, &store)?;
     let schedules = Schedules::new(store.clone(), bus.clone(), settings.section()?)?;
-    schedule_work::attach(&schedules, &engine, &housekeeping);
+    schedule_work::attach(&schedules, &engine, &retention);
     bowerbird_schedules::register(&mut registry, &schedules)?;
     let events = Events::new(
         webhooks,

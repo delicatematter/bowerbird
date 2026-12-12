@@ -35,8 +35,8 @@
 **Because:** `place_file` in bowerbird-placer records placing files too, and the placer cannot depend on the engine. Moving the table would mean a cross-area migration for no gain.
 **Revisit if:** another area writes `placing`; then the table moves to the store.
 
-### Housekeeping runs apart from the Engine
-**Chose:** `Housekeeping::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
+### Retention runs apart from the Engine
+**Chose:** `Retention::prune`, run by the `retention` Schedule ([schedules.md](schedules.md)) in its own task.
 **Over:** a step in the Engine's worker.
 **Because:** a long prune never holds up Jobs.
 

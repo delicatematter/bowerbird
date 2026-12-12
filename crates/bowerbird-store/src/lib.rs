@@ -3,7 +3,6 @@
 
 pub mod event_log;
 pub mod gauges;
-mod housekeeping;
 mod operations;
 pub mod placing;
 pub mod retention;
@@ -17,8 +16,8 @@ pub mod want;
 mod want_settings;
 pub mod warning;
 
-pub use housekeeping::{Housekeeping, Pruned};
 pub use operations::{PartGroup, WantView, by_season, check_profile, register};
+pub use retention::{Pruned, Retention};
 pub use retention_settings::{EventLogSettings, JobHistorySettings};
 pub use store::{MIGRATIONS, Migrations, OpenError, Store, StoreError};
 pub use store_settings::StoreSettings;

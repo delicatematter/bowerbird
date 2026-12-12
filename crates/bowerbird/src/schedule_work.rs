@@ -3,9 +3,9 @@
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_engine::{Engine, Polls};
 use bowerbird_schedules::{Outcome, Run, Schedules, work};
-use bowerbird_store::Housekeeping;
+use bowerbird_store::Retention;
 
-pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeeping) {
+pub fn attach(schedules: &Schedules, engine: &Engine, retention: &Retention) {
     let e = engine.clone();
     schedules.attach(
         ScheduleName::FeedPoll,
@@ -79,13 +79,13 @@ pub fn attach(schedules: &Schedules, engine: &Engine, housekeeping: &Housekeepin
             }
         }),
     );
-    let h = housekeeping.clone();
+    let r = retention.clone();
     schedules.attach(
         ScheduleName::Retention,
         work(move |run: Run| {
-            let housekeeping = h.clone();
+            let retention = r.clone();
             async move {
-                let pruned = housekeeping
+                let pruned = retention
                     .prune(run.started_at)
                     .await
                     .map_err(|e| e.to_string())?;
