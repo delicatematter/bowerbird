@@ -862,6 +862,8 @@ impl Engine {
         for event in applied.events {
             self.inner.bus.publish(event);
         }
+        // Only after the commit: see library.md, "A scan decides what is gone under the
+        // store's lock".
         for file in applied.retired {
             self.remove(file).await;
         }

@@ -133,13 +133,24 @@ impl FilmMatcher {
 
     /// For a file the names could not place: a written title and year win, since they
     /// come as a pair; what is missing comes from the names. Still `no_title` or `no_year`
-    /// when neither has it.
+    /// when neither has it. A written year alone places nothing: a phone stamps one on
+    /// every home video.
     pub fn identify_with(
         &self,
         folder: Option<&str>,
         file: &str,
         clues: &Clues,
     ) -> Result<Identified, Unmatchable> {
+        let written = clues.title.as_deref().map(written_title);
+        let has_name = written.as_ref().is_some_and(|(name, _)| !name.is_empty());
+        let clues = &Clues {
+            title: written.as_ref().map(|(name, _)| name.clone()),
+            year: clues
+                .year
+                .or(written.and_then(|(_, year)| year))
+                .filter(|_| has_name || clues.ids != ExternalIds::default()),
+            ids: clues.ids.clone(),
+        };
         let parsed = FilmParser.parse(file);
         let named = folder.and_then(named_folder);
         let folder_parsed = folder.map(|folder| FilmParser.parse(folder));
@@ -163,6 +174,24 @@ impl FilmMatcher {
         }
         let year = year.ok_or(Unmatchable::NoYear)?;
         Ok(Identified { name, year, parsed })
+    }
+}
+
+/// A container title is often the release name (`Die.Hard.1988.1080p.BluRay-GRP`). Only a
+/// title with no space goes through the Parser: with spaces it is read as written, so
+/// `Mr. Smith Goes to Washington` keeps its dot and `Death Race 2000` its number.
+fn written_title(title: &str) -> (String, Option<u16>) {
+    let title = title.trim();
+    if let Some((name, year)) = named_folder(title) {
+        return (name, Some(year));
+    }
+    if title.contains(char::is_whitespace) {
+        return (title.to_owned(), None);
+    }
+    let parsed = FilmParser.parse(title);
+    match parsed.title() {
+        Some(name) if !name.trim().is_empty() => (name.to_owned(), parsed.year),
+        _ => (title.to_owned(), None),
     }
 }
 
@@ -439,5 +468,130 @@ mod tests {
         let iso = [file("/dl/Dune/Dune.2021.iso", 40_000_000_000)];
         let matches = FilmMatcher.match_files(&title, &[part], &iso);
         assert_eq!(matches[0].path, PathBuf::from("/dl/Dune/Dune.2021.iso"));
+    }
+
+    /// Folder, file, written title, written year, has ids; then the name and year, or why
+    /// not.
+    type ClueCase<'a> = (
+        Option<&'a str>,
+        &'a str,
+        Option<&'a str>,
+        Option<u16>,
+        bool,
+        Result<(&'a str, u16), Unmatchable>,
+    );
+
+    #[test]
+    fn identifies_films_by_what_they_carry() {
+        let cases: &[ClueCase<'_>] = &[
+            (
+                Some("Filme"),
+                "stirb.langsam.mkv",
+                Some("Die Hard"),
+                Some(1988),
+                false,
+                Ok(("Die Hard", 1988)),
+            ),
+            // A release name as the container title.
+            (
+                None,
+                "film.mkv",
+                Some("Die.Hard.1988.1080p.BluRay.x264-GRP"),
+                None,
+                false,
+                Ok(("Die Hard", 1988)),
+            ),
+            (
+                None,
+                "film.mkv",
+                Some("Die.Hard.1080p.BluRay-GRP"),
+                Some(1988),
+                false,
+                Ok(("Die Hard", 1988)),
+            ),
+            (
+                None,
+                "film.mkv",
+                Some("Die Hard (1988)"),
+                None,
+                false,
+                Ok(("Die Hard", 1988)),
+            ),
+            // The written year wins over the one in a written release name.
+            (
+                None,
+                "film.mkv",
+                Some("Heat.1995.Remastered.2160p-GRP"),
+                Some(1995),
+                false,
+                Ok(("Heat", 1995)),
+            ),
+            // Read as written: the dot is the title's, not a separator.
+            (
+                None,
+                "film.mkv",
+                Some("Mr. Smith Goes to Washington"),
+                Some(1939),
+                false,
+                Ok(("Mr. Smith Goes to Washington", 1939)),
+            ),
+            (
+                None,
+                "film.mkv",
+                Some("Death Race 2000"),
+                Some(1975),
+                false,
+                Ok(("Death Race 2000", 1975)),
+            ),
+            // A home video: only the year a phone stamps.
+            (
+                Some("Heimvideos"),
+                "geburtstag.mp4",
+                None,
+                Some(2019),
+                false,
+                Err(Unmatchable::NoYear),
+            ),
+            (
+                None,
+                "IMG_0042.mov",
+                None,
+                Some(2019),
+                false,
+                Err(Unmatchable::NoYear),
+            ),
+            // With an id the year joins a Title; the name gives the title.
+            (
+                Some("Dune"),
+                "dune.mkv",
+                None,
+                Some(2021),
+                true,
+                Ok(("Dune", 2021)),
+            ),
+            (
+                None,
+                "film.mkv",
+                Some("Die Hard"),
+                None,
+                false,
+                Err(Unmatchable::NoYear),
+            ),
+        ];
+        for &(folder, file, title, year, has_ids, expected) in cases {
+            let clues = Clues {
+                title: title.map(str::to_owned),
+                year,
+                ids: ExternalIds {
+                    imdb_id: has_ids.then(|| "tt1160419".to_owned()),
+                    ..Default::default()
+                },
+            };
+            let identified = FilmMatcher
+                .identify_with(folder, file, &clues)
+                .map(|film| (film.name, film.year));
+            let expected = expected.map(|(name, year)| (name.to_owned(), year));
+            assert_eq!(identified, expected, "{folder:?} {file} {clues:?}");
+        }
     }
 }

@@ -13,9 +13,9 @@
 **Revisit if:** the scan can ask a Metadata source to pick the year.
 
 ### What the name cannot place is looked at inside
-**Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are never read again.
-**Over:** listing it unrecognised; asking TMDB by the file's name; reading every file each scan.
-**Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labelled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show.
+**Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. A written title with no space (a release name) goes through the Parser; one with spaces is read as written. A written year counts only beside a written title or id. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are never read again.
+**Over:** listing it unrecognised; asking TMDB by the file's name; reading every file each scan; parsing every written title.
+**Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labelled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show. Segment titles are often release names, but the Parser cuts `Death Race 2000` at its "year" and drops the dot of `Mr. Smith`. A phone stamps `©day` on every home video, so a year alone would adopt them as films.
 **Revisit if:** files with neither tags nor `.nfo` stay a large share of `no_year`.
 
 ### Titles match by name and exact year, offline
@@ -83,6 +83,12 @@
 **Over:** `missing` again so the schedule fetches it; deleting the rows.
 **Because:** people delete files on purpose (INVARIANTS.md 14). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
 **Revisit if:** people want a Part kept `available` while its Warning is open.
+
+### A scan decides what is gone under the store's lock
+**Chose:** the walk's missing files are checked again in the store call that commits the scan: only a path a live row still holds and that is still `NotFound` is gone, and the unmounted-disk guard counts those.
+**Over:** skipping Parts held by a running Job; a per-Title lock between scans and placements.
+**Because:** a placement retires the file it replaces in the commit that records the new one and deletes the old file only after, so under the one connection's lock a replaced file is either on disk or no longer live. That covers every writer, not just Jobs, and keeps the library crate off the engine's tables. The re-check stats only the few missing files while holding the lock.
+**Revisit if:** something deletes a live file before committing its replacement.
 
 ### The unmounted-disk guard refuses one Root, not the scan
 **Chose:** a Root that is empty but has recorded files, or has more than `max_gone_percent` (default 10) of them gone, or cannot be read, is refused, changing nothing in it, unless `confirm_gone` is set; the other Roots are scanned and the refusal is that Root's `refused`. The operation fails only when every Root refuses.

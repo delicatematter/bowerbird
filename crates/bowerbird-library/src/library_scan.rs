@@ -230,24 +230,15 @@ impl LibraryScan {
                 ))
             })
             .await?;
-        let recorded_count = recorded.len();
         // Off the store's lock: only the adoption below holds it. A Root holds anything,
         // so the walk tells film folders from show folders itself.
         let walk_root = root.clone();
-        let (mut walked, gone) = tokio::task::spawn_blocking(move || {
+        let (mut walked, missing) = tokio::task::spawn_blocking(move || {
             let walked = walk(&walk_root, Kind::ALL)?;
             Ok::<_, WalkError>((walked, missing_from_disk(&walk_root, recorded)))
         })
         .await
         .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))??;
-        if !options.confirm_gone {
-            check_gone(
-                gone.len(),
-                recorded_count,
-                walked.empty,
-                options.max_gone_percent,
-            )?;
-        }
         self.recognise(&root, &known, &mut walked).await;
         let walk_ms = started.elapsed().as_millis();
         let id = root_id.clone();
@@ -255,11 +246,11 @@ impl LibraryScan {
         let (adoption, gone) = self
             .store
             .call(move |connection| {
-                let adoption =
-                    record_scan(connection, &bus, &id, walked, &gone, options.auto_import)?;
-                Ok((adoption, gone))
+                Ok(commit_scan(
+                    connection, &bus, &id, &root, walked, missing, options,
+                ))
             })
-            .await?;
+            .await??;
         tracing::info!(
             root = %root_id,
             adopted = adoption.adopted.len(),
@@ -415,6 +406,46 @@ fn unmatched_by_root(
         roots.entry(root_id).or_default().push(unmatched);
     }
     Ok(roots)
+}
+
+/// The walk's `missing` paths count as gone only if, under the store's lock, a live row
+/// still holds each and it is still off disk. A placement retires the file it replaces in
+/// the commit that records the new one and deletes the old file after, so under the lock
+/// a replaced file is either on disk or no longer live: never gone, warned about, or
+/// counted towards refusing the Root.
+fn commit_scan(
+    connection: &mut Connection,
+    bus: &EventBus,
+    root_id: &RootId,
+    root: &Path,
+    walked: Walked,
+    missing: Vec<LibraryPath>,
+    options: ScanOptions,
+) -> Result<(Adoption, Vec<LibraryPath>), OperationError> {
+    let live: HashSet<LibraryPath> = media_file::live_paths(connection, root_id)?
+        .into_iter()
+        .collect();
+    let candidates: Vec<LibraryPath> = missing
+        .into_iter()
+        .filter(|path| live.contains(path))
+        .collect();
+    // An empty walk is an unmounted Root: re-stat'ing all of it would hold the store's
+    // lock on a possibly hung mount, for an answer the guard already knows.
+    let gone = if walked.empty {
+        candidates
+    } else {
+        missing_from_disk(root, candidates)
+    };
+    if !options.confirm_gone {
+        check_gone(
+            gone.len(),
+            live.len(),
+            walked.empty,
+            options.max_gone_percent,
+        )?;
+    }
+    let adoption = record_scan(connection, bus, root_id, walked, &gone, options.auto_import)?;
+    Ok((adoption, gone))
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
@@ -946,6 +977,85 @@ mod tests {
             })
             .await
             .unwrap()
+    }
+
+    /// An upgrade that lands while a scan walks: the old file was there for the walk,
+    /// then the placement replaced it and deleted it before the scan commits.
+    #[tokio::test]
+    async fn a_file_an_upgrade_replaced_during_the_scan_is_not_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        let old = "Dune (2021)/Dune (2021) [HDTV-720p].mkv";
+        let new = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
+        touch(&root, old, 1000);
+        let store = store_in(dir.path());
+        let bus = EventBus::default();
+        let (adopted, _) = scan(&store, &bus, &root).await;
+        let part_id = adopted.adopted[0].part_id.clone();
+
+        let root_id = RootId::new("films");
+        let id = root_id.clone();
+        let recorded = store
+            .call(move |connection| media_file::live_paths(connection, &id))
+            .await
+            .unwrap();
+        let walked = walk(&root, Kind::ALL).unwrap();
+
+        touch(&root, new, 2000);
+        let part = part_id.clone();
+        store
+            .call(move |connection| {
+                let file = media_file::NewMediaFile {
+                    part_id: part.clone(),
+                    root_id: RootId::new("films"),
+                    path: LibraryPath::new(new),
+                    bytes: 2000,
+                    quality: Default::default(),
+                    revision: Default::default(),
+                };
+                let id = media_file::record(connection, &file)?;
+                media_file::retire(connection, &part, &id)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        fs::remove_file(root.join(old)).unwrap();
+
+        let missing = missing_from_disk(&root, recorded);
+        assert_eq!(missing, [LibraryPath::new(old)], "the walk saw it go");
+        let mut events = bus.subscribe();
+        let options = ScanOptions {
+            max_gone_percent: 10,
+            confirm_gone: false,
+            auto_import: true,
+        };
+        let commit_bus = bus.clone();
+        let (_, gone) = store
+            .call(move |connection| {
+                Ok(commit_scan(
+                    connection,
+                    &commit_bus,
+                    &root_id,
+                    &root,
+                    walked,
+                    missing,
+                    options,
+                ))
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(gone.is_empty(), "{gone:?}");
+        assert_eq!(
+            part_states(&store, &[part_id]).await,
+            [PartState::Available]
+        );
+        assert!(open_warnings(&store).await.is_empty());
+        let scanned = std::iter::from_fn(|| events.try_recv().ok()).find_map(|e| match e.event {
+            Event::LibraryScanned { gone, .. } => Some(gone),
+            _ => None,
+        });
+        assert_eq!(scanned, Some(0));
     }
 
     async fn listed(store: &Store) -> Vec<String> {

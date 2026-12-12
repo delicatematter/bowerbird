@@ -25,7 +25,7 @@ pub struct Container {
     /// The first video track's picture size, `None` without a video track.
     pub picture: Option<Picture>,
     /// The title written into the file (Matroska's segment title or `TITLE` tag, MP4's
-    /// `©nam`), which a person or a tagger chose, not a release name.
+    /// `©nam`): a name a person or tagger chose, or often a release name.
     pub title: Option<String>,
     /// From a release-date tag (`DATE_RELEASED`, MP4's `©day`).
     pub year: Option<u16>,
