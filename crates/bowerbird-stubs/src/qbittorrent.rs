@@ -18,6 +18,7 @@ use tokio::time::Instant;
 
 use crate::magnet::{Magnet, Misbehaviour};
 use crate::not_found::not_found;
+use crate::torrent_file::magnet_of;
 
 /// qBittorrent's "forever" ETA.
 const NO_ETA: u64 = 8_640_000;
@@ -329,14 +330,22 @@ async fn files(
     Json(files).into_response()
 }
 
-/// A multipart form, as the real one takes. Only magnets: the Indexer stub hands out
-/// nothing else.
+/// A multipart form, as the real one takes: magnets in `urls`, or files in `torrents` as
+/// the Indexer Stubs make them.
 async fn add(State(stub): State<QbittorrentStub>, mut form: Multipart) -> Response {
     let mut urls = String::new();
+    let mut files = Vec::new();
     let mut category = String::new();
     let mut save_path = None;
     while let Ok(Some(field)) = form.next_field().await {
         let name = field.name().unwrap_or_default().to_owned();
+        if name == "torrents" {
+            match field.bytes().await.ok().as_deref().and_then(magnet_of) {
+                Some(magnet) => files.push(magnet),
+                None => tracing::warn!("not a torrent file the Indexer Stubs make"),
+            }
+            continue;
+        }
         let Ok(text) = field.text().await else {
             continue;
         };
@@ -360,14 +369,15 @@ async fn add(State(stub): State<QbittorrentStub>, mut form: Multipart) -> Respon
     let mut added = false;
     {
         let mut queue = stub.queue();
-        for link in urls.lines() {
-            let Some(magnet) = Magnet::parse(link) else {
-                tracing::warn!(
-                    link,
-                    "not a magnet with a v1 hash; only magnets are stubbed"
-                );
-                continue;
-            };
+        let magnets = urls.lines().filter_map(|link| {
+            let magnet = Magnet::parse(link);
+            if magnet.is_none() {
+                tracing::warn!(link, "not a magnet with a v1 hash");
+            }
+            magnet
+        });
+        let given = magnets.chain(files);
+        for magnet in given {
             // As qBittorrent does: a torrent it already has is not added again.
             if queue.torrents.iter().any(|t| t.magnet.hash == magnet.hash) {
                 continue;

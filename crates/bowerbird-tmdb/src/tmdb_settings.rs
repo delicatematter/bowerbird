@@ -30,6 +30,7 @@ impl Default for TmdbSettings {
             rate_limit: RateLimit {
                 per_minute: 120,
                 burst: 20,
+                per_day: None,
             },
         }
     }

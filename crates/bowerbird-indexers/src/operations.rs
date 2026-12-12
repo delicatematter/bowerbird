@@ -4,8 +4,10 @@ use std::sync::Arc;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
-    Access, CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError, Release,
+    Access, CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
+    Release, date,
 };
+use bowerbird_http::{RateLimit, RateLimitKey};
 use bowerbird_torznab::{Capabilities, Fixture, Protocol, Torznab, parse_releases};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,69 @@ pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(),
     registry.register(IndexerResponse {
         indexers: Arc::clone(indexers),
     })?;
+    registry.register(IndexerList {
+        indexers: Arc::clone(indexers),
+    })?;
     Ok(())
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct IndexerListOutput {
+    pub indexers: Vec<ListedIndexer>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ListedIndexer {
+    pub id: IndexerId,
+    pub protocol: Protocol,
+    /// Its own, or `http.indexer_rate_limit`.
+    pub rate_limit: RateLimit,
+    /// Only with a `per_day`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quota: Option<QuotaToday>,
+}
+
+/// A daily quota as it stands today.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct QuotaToday {
+    pub per_day: u32,
+    pub used: u32,
+    pub left: u32,
+    /// The next 00:00 UTC.
+    pub resets_at: String,
+}
+
+pub struct IndexerList {
+    indexers: Arc<Indexers>,
+}
+
+impl Operation for IndexerList {
+    const NAME: &'static str = "indexer_list";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = IndexerListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<IndexerListOutput, OperationError> {
+        let http = self.indexers.http();
+        let mut indexers = Vec::new();
+        for (id, indexer) in self.indexers.items().iter() {
+            let key = RateLimitKey::indexer(id);
+            let quota = http.quota(&key).await.map(|quota| QuotaToday {
+                per_day: quota.per_day,
+                used: quota.used,
+                left: quota.left(),
+                resets_at: date::timestamp(quota.resets_at),
+            });
+            indexers.push(ListedIndexer {
+                id: id.clone(),
+                protocol: indexer.protocol,
+                rate_limit: http.rate_limit(&key),
+                quota,
+            });
+        }
+        Ok(IndexerListOutput { indexers })
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use crate::magnet::Magnet;
+use crate::torrent_file::torrent_file;
 use crate::torznab::{StubRelease, TorznabStub, escape, host};
 
 /// The only API key `/sites/rpc` takes: a fixed test value.
@@ -78,15 +79,22 @@ pub(crate) fn router(stub: Arc<TorznabStub>) -> Router {
         .route("/sites/public/torrents", get(public_torrents))
         .route("/sites/public/torrent/{id}", get(public_download));
     let faulty = Router::new().nest("/fault/{fault}", sites.clone());
-    sites.merge(faulty).with_state(Arc::new(Sites {
-        stub,
-        listed: Mutex::default(),
-    }))
+    let linked = Router::new().nest("/links/{links}", sites.clone());
+    sites
+        .merge(faulty)
+        .merge(linked)
+        .with_state(Arc::new(Sites {
+            stub,
+            listed: Mutex::default(),
+        }))
 }
 
-/// One call's fault and the base its links start from, which keeps the fault.
+/// One call's fault or link answer, and the base its links start from, which keeps them.
 struct Ask {
     fault: Option<SiteFault>,
+    /// `/links/torrent/sites/...`: a link answers with a torrent file, not a redirect to
+    /// a magnet.
+    torrent_files: bool,
     base: String,
 }
 
@@ -94,9 +102,21 @@ impl Ask {
     /// `Err` is the answer for an unknown fault; a slow fault has waited out on `Ok`.
     async fn new(path: &HashMap<String, String>, headers: &HeaderMap) -> Result<Self, Response> {
         let host = host(headers);
+        if let Some(links) = path.get("links") {
+            if links != "torrent" {
+                let answer = format!("no such link answer: {links}");
+                return Err((StatusCode::NOT_FOUND, answer).into_response());
+            }
+            return Ok(Self {
+                fault: None,
+                torrent_files: true,
+                base: format!("http://{host}/links/torrent"),
+            });
+        }
         let Some(word) = path.get("fault") else {
             return Ok(Self {
                 fault: None,
+                torrent_files: false,
                 base: format!("http://{host}"),
             });
         };
@@ -108,6 +128,7 @@ impl Ask {
         }
         Ok(Self {
             fault: Some(fault),
+            torrent_files: false,
             base: format!("http://{host}/fault/{word}"),
         })
     }
@@ -177,8 +198,8 @@ impl Sites {
         (id, magnet)
     }
 
-    /// A redirect to the listed torrent's magnet, with a tracker carrying `key` when there
-    /// is one, as the Torznab Stub's passkey links answer.
+    /// The listed torrent with a tracker carrying `key` when there is one: a redirect to
+    /// its magnet, as the Torznab Stub's passkey links answer, or its torrent file.
     fn download(&self, ask: &Ask, id: &str, key: Option<&str>) -> Response {
         let magnet = id
             .parse::<u64>()
@@ -187,9 +208,13 @@ impl Sites {
         let Some(magnet) = magnet else {
             return (StatusCode::NOT_FOUND, "no such torrent").into_response();
         };
+        let tracker = key.map(|key| format!("{}/announce/{key}", ask.base));
+        if ask.torrent_files {
+            let file = torrent_file(&magnet, tracker.as_deref());
+            return ([(header::CONTENT_TYPE, "application/x-bittorrent")], file).into_response();
+        }
         let mut location = magnet.link();
-        if let Some(key) = key {
-            let tracker = format!("{}/announce/{key}", ask.base);
+        if let Some(tracker) = tracker {
             let tracker: String = form_urlencoded::byte_serialize(tracker.as_bytes()).collect();
             location = format!("{location}&tr={tracker}");
         }

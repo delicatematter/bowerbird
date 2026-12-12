@@ -45,16 +45,34 @@ enum Indexer {
     QuietFeed,
     /// `/packs/`: as `/quiet/`, with the season-pack sequence for its Feed.
     PacksFeed,
-    /// Searched with [`INDEXER_KEY`], which its download links carry in the query or,
-    /// with `in_path`, as a path segment. Logs at debug, so a leak there shows.
-    Keyed { in_path: bool },
+    /// Searched with [`INDEXER_KEY`], which its download links carry. Logs at debug, so a
+    /// leak there shows.
+    Keyed(KeyedLinks),
     /// A built-in Indexer script against a Stub site at `site` (`sites/rss/`, or with a
-    /// `fault/<fault>/` before it), searched and followed under [`SITE_RATE_LIMIT`], with
-    /// the site's key. Logs at debug.
+    /// `fault/<fault>/` or `links/torrent/` before it), searched and followed under
+    /// [`SITE_RATE_LIMIT`], with the site's key. Logs at debug.
     Script {
         script: &'static str,
         site: &'static str,
     },
+    /// As `Script`, followed alone under `rate_limit` (YAML), and a call that would queue
+    /// for its turn fails at once, so a held call shows as a failed poll.
+    Limited {
+        script: &'static str,
+        site: &'static str,
+        rate_limit: &'static str,
+    },
+}
+
+/// Where a [`Indexer::Keyed`] Torznab Stub puts the key in its links.
+#[derive(Clone, Copy)]
+enum KeyedLinks {
+    /// `/linked/`: in the query, redirecting to the magnet.
+    Query,
+    /// `/passkey/`: as a path segment, redirecting to the magnet.
+    Path,
+    /// `/files/`: in the query, answering with a torrent file.
+    TorrentFile,
 }
 
 /// Which Metadata sources Bowerbird asks.
@@ -219,7 +237,7 @@ impl Bowerbird {
         write("site_api_key", &format!("{SITE_API_KEY}\n"));
         write("site_passkey", &format!("{SITE_PASSKEY}\n"));
         let log_level = match indexer {
-            Indexer::Keyed { .. } | Indexer::Script { .. } => "debug",
+            Indexer::Keyed(_) | Indexer::Script { .. } | Indexer::Limited { .. } => "debug",
             _ => "warn,bowerbird::serve=info",
         };
         write("seed_token", SEED_TOKEN);
@@ -229,7 +247,7 @@ impl Bowerbird {
             &format!(
                 "paths: {{data_dir: '{data}'}}
 serve: {{listen: '127.0.0.1:0'}}
-http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}}}
+http: {{per_host_interval_ms: 0, indexer_rate_limit: {{per_minute: 6000, burst: 100}}{max_wait}}}
 observability: {{log_level: '{log_level}'}}
 auth: {{seed: {{email: test@example.com, token: {{file: '{data}/seed_token'}}}}}}
 {metadata}
@@ -257,6 +275,11 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
                         stubs.radarr_metadata_url(),
                     ),
                 },
+                max_wait = if matches!(indexer, Indexer::Limited { .. }) {
+                    ", rate_limit_max_wait_seconds: 0"
+                } else {
+                    ""
+                },
                 qbittorrent = stubs.qbittorrent_url(),
                 radarr = stubs.radarr_url(),
                 sonarr = stubs.sonarr_url(),
@@ -275,28 +298,25 @@ radarr_metadata: {{url: '{}', rate_limit: {{per_minute: 6000, burst: 100}}}}",
             Indexer::SearchedAndFollowed => format!("url: '{}'\n", stubs.torznab_url()),
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
             Indexer::PacksFeed => format!("url: '{}packs/'\n", stubs.torznab_url()),
-            Indexer::Keyed { in_path } => format!(
+            Indexer::Keyed(links) => format!(
                 "url: '{}{}/'\nfeed: false\napi_key: {{file: '{data}/indexer_key'}}\n",
                 stubs.torznab_url(),
-                if in_path { "passkey" } else { "linked" },
+                match links {
+                    KeyedLinks::Query => "linked",
+                    KeyedLinks::Path => "passkey",
+                    KeyedLinks::TorrentFile => "files",
+                },
             ),
             Indexer::Script { script, site } => {
-                let access = match script {
-                    "json-rpc-tracker" => {
-                        format!("access: {{api_key: {{file: '{data}/site_api_key'}}}}\n")
-                    }
-                    "rss-passkey" => {
-                        format!("access: {{passkey: {{file: '{data}/site_passkey'}}}}\n")
-                    }
-                    _ => String::new(),
-                };
                 let (per_minute, burst) = SITE_RATE_LIMIT;
-                format!(
-                    "protocol: script\nscript: {script}\nurl: '{}{site}'\n{access}\
-                     rate_limit: {{per_minute: {per_minute}, burst: {burst}}}\n",
-                    stubs.torznab_url()
-                )
+                let rate_limit = format!("{{per_minute: {per_minute}, burst: {burst}}}");
+                script_indexer(&stubs, dir, script, site, &rate_limit)
             }
+            Indexer::Limited {
+                script,
+                site,
+                rate_limit,
+            } => script_indexer(&stubs, dir, script, site, rate_limit),
         };
         write("config/indexers/stubs.yaml", &indexer);
         write(
@@ -329,37 +349,8 @@ placement_script: |
             }
         }
         let clock = clock_since.map(|since| format!("--playground-clock={CLOCK_RATE}@{since}"));
-        let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
-            .args(["serve", "--settings"])
-            .arg(dir.join("settings.yaml"))
-            .args(clock)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        // Port 0, and the port it got read from its log: a free port picked here could be
-        // taken before Bowerbird binds it, by another test's server this test would then call.
-        let (listening, listen) = tokio::sync::oneshot::channel();
-        let stderr = std::io::BufReader::new(child.stderr.take().unwrap());
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
-        let kept = Arc::clone(&log);
-        std::thread::spawn(move || {
-            let mut listening = Some(listening);
-            for line in stderr.lines().map_while(Result::ok) {
-                match serving_address(&line) {
-                    Some(address) if listening.is_some() => {
-                        let _ = listening.take().unwrap().send(address);
-                    }
-                    _ => eprintln!("{line}"),
-                }
-                kept.lock().unwrap().push(line);
-            }
-        });
-        let address = match tokio::time::timeout(WITHIN, listen).await {
-            Ok(Ok(address)) => address,
-            Ok(Err(_)) => panic!("Bowerbird exited before serving; its log is above"),
-            Err(_) => panic!("Bowerbird not serving after {WITHIN:?}"),
-        };
+        let (child, address) = serve(dir, clock, &log).await;
         let bowerbird = Self {
             child,
             url: format!("http://{address}"),
@@ -374,6 +365,17 @@ placement_script: |
         };
         bowerbird.startup_scan_finished().await;
         bowerbird
+    }
+
+    /// Kills Bowerbird and starts it again on the same files, its log kept in the same
+    /// place. Only for a test started without a Playground clock.
+    async fn restart(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let (child, address) = serve(&self.dir, None, &self.log).await;
+        self.child = child;
+        self.url = format!("http://{address}");
+        self.startup_scan_finished().await;
     }
 
     /// The worker scans every Root as it starts. Waiting for that here means no test races
@@ -743,6 +745,59 @@ fn levels(listed: &Value, id: &str) -> Vec<Value> {
     levels
 }
 
+/// Starts `bowerbird serve` on `dir`'s settings; every line it logs goes to `log`.
+async fn serve(
+    dir: &Path,
+    clock: Option<String>,
+    log: &Arc<Mutex<Vec<String>>>,
+) -> (Child, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        .args(["serve", "--settings"])
+        .arg(dir.join("settings.yaml"))
+        .args(clock)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Port 0, and the port it got read from its log: a free port picked here could be
+    // taken before Bowerbird binds it, by another test's server this test would then call.
+    let (listening, listen) = tokio::sync::oneshot::channel();
+    let stderr = std::io::BufReader::new(child.stderr.take().unwrap());
+    let kept = Arc::clone(log);
+    std::thread::spawn(move || {
+        let mut listening = Some(listening);
+        for line in stderr.lines().map_while(Result::ok) {
+            match serving_address(&line) {
+                Some(address) if listening.is_some() => {
+                    let _ = listening.take().unwrap().send(address);
+                }
+                _ => eprintln!("{line}"),
+            }
+            kept.lock().unwrap().push(line);
+        }
+    });
+    let address = match tokio::time::timeout(WITHIN, listen).await {
+        Ok(Ok(address)) => address,
+        Ok(Err(_)) => panic!("Bowerbird exited before serving; its log is above"),
+        Err(_) => panic!("Bowerbird not serving after {WITHIN:?}"),
+    };
+    (child, address)
+}
+
+/// A built-in script's Indexer Config file against the Stub site at `site`, with its key.
+fn script_indexer(stubs: &Stubs, dir: &Path, script: &str, site: &str, rate_limit: &str) -> String {
+    let data = dir.display();
+    let access = match script {
+        "json-rpc-tracker" => format!("access: {{api_key: {{file: '{data}/site_api_key'}}}}\n"),
+        "rss-passkey" => format!("access: {{passkey: {{file: '{data}/site_passkey'}}}}\n"),
+        _ => String::new(),
+    };
+    format!(
+        "protocol: script\nscript: {script}\nurl: '{}{site}'\n{access}rate_limit: {rate_limit}\n",
+        stubs.torznab_url()
+    )
+}
+
 fn serving_address(line: &str) -> Option<String> {
     let logged: Value = serde_json::from_str(line).ok()?;
     if logged["fields"]["message"] != "serving" {
@@ -914,12 +969,12 @@ async fn a_film_want_is_placed_from_the_stubs() {
 /// #328: the Indexer's key, echoed into every download link, is in no answer, Event, row,
 /// file, log line or metric after a film is searched, a gone link refused, the next one
 /// grabbed, downloaded and placed, and `indexer_test` run.
-async fn an_indexer_key_stays_in_the_requests(in_path: bool) {
+async fn an_indexer_key_stays_in_the_requests(links: KeyedLinks) {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start_with(
         dir.path(),
         QUICK,
-        Indexer::Keyed { in_path },
+        Indexer::Keyed(links),
         AfterPlacing::Keep,
         false,
         false,
@@ -976,12 +1031,18 @@ async fn an_indexer_key_stays_in_the_requests(in_path: bool) {
 
 #[tokio::test]
 async fn an_indexer_key_in_a_link_query_stays_in_the_requests() {
-    an_indexer_key_stays_in_the_requests(false).await;
+    an_indexer_key_stays_in_the_requests(KeyedLinks::Query).await;
 }
 
 #[tokio::test]
 async fn an_indexer_passkey_in_a_link_path_stays_in_the_requests() {
-    an_indexer_key_stays_in_the_requests(true).await;
+    an_indexer_key_stays_in_the_requests(KeyedLinks::Path).await;
+}
+
+/// #385: links that answer with a torrent file, its announce URL holding the key.
+#[tokio::test]
+async fn a_torznab_torrent_file_link_is_downloaded_and_its_key_stays_in_the_requests() {
+    an_indexer_key_stays_in_the_requests(KeyedLinks::TorrentFile).await;
 }
 
 /// #294: two Indexers offer the same Releases; the better seeded one's is taken, though the
@@ -3636,6 +3697,122 @@ async fn the_rss_passkey_script_places_a_film_and_a_show_by_marked_links() {
 #[tokio::test]
 async fn the_public_json_script_places_a_film_and_a_show_by_magnets() {
     a_script_indexer_places_a_film_and_a_show("public-json", "sites/public/").await;
+}
+
+/// #385: under `links/torrent/` the site's links answer only with a torrent file, whose
+/// announce URL holds the passkey, so placing proves the file reached the torrent client.
+#[tokio::test]
+async fn the_rss_passkey_script_places_a_film_and_a_show_from_torrent_files() {
+    a_script_indexer_places_a_film_and_a_show("rss-passkey", "links/torrent/sites/rss/").await;
+}
+
+/// Failed Feed polls, counted since this Bowerbird process started.
+async fn poll_failures(bowerbird: &Bowerbird) -> f64 {
+    bowerbird
+        .metric(r#"bowerbird_feed_poll_failures_total{indexer="stubs"}"#)
+        .await
+}
+
+/// #385: a burst spent before a restart stays spent after it: Bowerbird polls again and
+/// again, and the site hears nothing more until the Rate limit's next turn.
+#[tokio::test]
+async fn a_restart_mid_burst_sends_no_extra_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let indexer = Indexer::Limited {
+        script: "rss-passkey",
+        site: "sites/rss/",
+        rate_limit: "{per_minute: 1, burst: 3, per_day: 100}",
+    };
+    let mut bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, indexer, AfterPlacing::Keep, false, false).await;
+    bowerbird
+        .until("the burst spent", async || {
+            let failures = poll_failures(&bowerbird).await;
+            let asked = bowerbird.torznab_requests().await;
+            if failures > 0.0 && asked == 3 {
+                Ok(())
+            } else {
+                Err(format!("{asked} requests, {failures} failed polls"))
+            }
+        })
+        .await;
+    let listed = bowerbird.call("indexer_list", json!({})).await;
+    assert_eq!(listed["indexers"][0]["quota"]["used"], 3, "{listed:#}");
+
+    bowerbird.restart().await;
+    bowerbird
+        .until("polls held by the stored Rate limit", async || {
+            let failures = poll_failures(&bowerbird).await;
+            if failures >= 3.0 {
+                Ok(())
+            } else {
+                Err(format!("{failures} failed polls"))
+            }
+        })
+        .await;
+    assert_eq!(bowerbird.torznab_requests().await, 3, "no fresh burst");
+    let feeds = bowerbird.call("feed_list", json!({})).await;
+    let error = feeds["feeds"][0]["error"].as_str().unwrap_or_default();
+    assert!(error.contains("the next free turn is"), "{feeds:#}");
+    let listed = bowerbird.call("indexer_list", json!({})).await;
+    let used = listed["indexers"][0]["quota"]["used"].as_u64().unwrap();
+    assert!(used >= 3, "the day's count kept: {listed:#}");
+    bowerbird.assert_nowhere(&[SITE_PASSKEY]).await;
+}
+
+/// #385: once the daily quota is spent no call goes, the Feed says so and when it resets,
+/// and `indexer_list` shows none left; a restart changes nothing.
+#[tokio::test]
+async fn a_spent_daily_quota_stops_every_call_until_the_next_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let indexer = Indexer::Limited {
+        script: "rss-passkey",
+        site: "sites/rss/",
+        rate_limit: "{per_minute: 6000, burst: 1, per_day: 2}",
+    };
+    let mut bowerbird =
+        Bowerbird::start_with(dir.path(), QUICK, indexer, AfterPlacing::Keep, false, false).await;
+    let error = bowerbird
+        .until("the quota spent", async || {
+            let feed = polled_feed(&bowerbird).await;
+            match feed["error"].as_str() {
+                Some(error) if error.contains("daily quota") => Ok(error.to_owned()),
+                _ => Err(format!("{feed:#}")),
+            }
+        })
+        .await;
+    assert!(
+        error.starts_with("Indexer stubs: daily quota of 2 spent, resets in "),
+        "{error}"
+    );
+    let want = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    bowerbird.call("want_add", want).await;
+    bowerbird.rounds(2).await;
+    assert_eq!(bowerbird.torznab_requests().await, 2);
+    let listed = bowerbird.call("indexer_list", json!({})).await;
+    let quota = &listed["indexers"][0]["quota"];
+    assert_eq!(
+        (&quota["left"], &quota["per_day"]),
+        (&json!(0), &json!(2)),
+        "{listed:#}"
+    );
+    assert!(
+        quota["resets_at"].as_str().unwrap().ends_with("T00:00:00Z"),
+        "{listed:#}"
+    );
+
+    bowerbird.restart().await;
+    bowerbird
+        .until("a poll refused after the restart", async || {
+            let failures = poll_failures(&bowerbird).await;
+            if failures >= 1.0 {
+                Ok(())
+            } else {
+                Err(format!("{failures} failed polls"))
+            }
+        })
+        .await;
+    assert_eq!(bowerbird.torznab_requests().await, 2, "still spent");
 }
 
 async fn start_faulty(dir: &Path, script: &'static str, site: &'static str) -> Bowerbird {

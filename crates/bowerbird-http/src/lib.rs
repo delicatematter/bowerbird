@@ -10,7 +10,9 @@ use std::sync::{Mutex, MutexGuard};
 pub use http_client::{
     HttpClient, HttpError, HttpSettings, USER_AGENT, client_builder, link_refused, read_torrent,
 };
-pub use rate_limiter::{RateLimit, RateLimitError, RateLimitKey};
+pub use rate_limiter::{
+    Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
+};
 pub use redact::{redact, redact_error};
 
 /// Locks `mutex`, emptying it if a panic poisoned it. For the limiters' timestamps

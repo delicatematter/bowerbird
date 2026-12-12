@@ -9,6 +9,7 @@ mod operations;
 mod recent_responses;
 mod script_protocol;
 mod site_request;
+mod stored_rate_limits;
 
 pub use host_functions::{XmlNode, register_host_functions};
 pub use indexer_script::{
@@ -20,12 +21,13 @@ pub use listing::{
     SeedRule, SiteText,
 };
 pub use operations::{
-    IndexerResponse, IndexerResponseInput, IndexerResponseOutput, IndexerTest, IndexerTestInput,
-    IndexerTestOutput, register,
+    IndexerList, IndexerListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,
+    IndexerTest, IndexerTestInput, IndexerTestOutput, ListedIndexer, QuotaToday, register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
 pub use script_protocol::ScriptIndexer;
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
+pub use stored_rate_limits::{MIGRATIONS, StoredRateLimits};
 
 use bowerbird_core::ValidationError;
 use bowerbird_torznab::{Indexer, Protocol};

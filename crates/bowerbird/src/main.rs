@@ -73,8 +73,12 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
             bowerbird_library::MIGRATIONS,
             bowerbird_schedules::MIGRATIONS,
             bowerbird_onboarding::MIGRATIONS,
+            bowerbird_indexers::MIGRATIONS,
         ],
     );
+    http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
+        store.clone(),
+    )));
     bowerbird_events::register(&mut registry, &store)?;
     bowerbird_placer::register(&mut registry, &store)?;
     let (metadata_source, metadata_keys) =

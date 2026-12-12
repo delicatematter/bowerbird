@@ -10,7 +10,8 @@
 //! a tracker brings in a week (see [`TorznabStub::week_entry`]) and is down for an hour.
 //! `/linked/api` and `/passkey/api` answer as `/api` with download links that carry the
 //! search's `apikey`, in the query or the path, and redirect to the magnet; a PLUME
-//! Release's link is gone (404).
+//! Release's link is gone (404). `/files/api` answers as `/linked/api` with links that answer
+//! the torrent file, the key in its announce URL.
 //! `/sites/` and `/fault/` are the Stub sites over the same catalogue and Feed (`sites.rs`).
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ use crate::catalogue::{Catalogue, Entry, Episode, Film, Season, Show, add_days, 
 use crate::magnet::{Magnet, Pack};
 use crate::not_found::not_found;
 use crate::stubs::{now, today};
+use crate::torrent_file::torrent_file;
 
 const PAGE: usize = 100;
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -171,6 +173,8 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         .route("/linked/dl", get(linked_download))
         .route("/passkey/api", get(passkey))
         .route("/passkey/dl/{key}/{file}", get(passkey_download))
+        .route("/files/api", get(files))
+        .route("/files/dl", get(files_download))
         .fallback(not_found)
         .with_state(Arc::clone(&stub))
         .merge(busy)
@@ -558,7 +562,37 @@ async fn passkey_download(
     stub.download(Some(&key), params.get("magnet"), Some(&tracker))
 }
 
-/// The group whose links `/linked/` and `/passkey/` answer 404, as a removed torrent's:
+async fn files(
+    State(stub): State<Arc<TorznabStub>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let links = stub.download_links(&headers, &params, KeyIn::File);
+    answer(&stub, &params, Answer::Full, &links)
+}
+
+/// The torrent file, its announce URL holding the key as a private tracker's does.
+async fn files_download(
+    State(stub): State<Arc<TorznabStub>>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let key = params.get("apikey");
+    match stub.linked_torrent(key, params.get("magnet")) {
+        Ok(magnet) => {
+            let announce = format!(
+                "http://{}/announce/{}",
+                host(&headers),
+                key.map_or("", String::as_str)
+            );
+            let file = torrent_file(&magnet, Some(&announce));
+            ([(header::CONTENT_TYPE, "application/x-bittorrent")], file).into_response()
+        }
+        Err(answer) => answer,
+    }
+}
+
+/// The group whose links `/linked/`, `/passkey/` and `/files/` answer 404, as a removed torrent's:
 /// the Release Decide takes first under the `1080p` Profile.
 const GONE_GROUP: &str = "-PLUME";
 
@@ -581,27 +615,41 @@ impl TorznabStub {
         }
     }
 
+    /// The link's torrent; `Err` is the answer to a key no search sent (401) or a torrent
+    /// that is gone (404).
+    fn linked_torrent(
+        &self,
+        key: Option<&String>,
+        magnet: Option<&String>,
+    ) -> Result<Magnet, Response> {
+        let known = self
+            .keys
+            .lock()
+            .is_ok_and(|keys| key.is_some_and(|key| !key.is_empty() && keys.contains(key)));
+        if !known {
+            return Err((StatusCode::UNAUTHORIZED, "unknown key").into_response());
+        }
+        let Some(magnet) = magnet.and_then(|magnet| Magnet::parse(magnet)) else {
+            return Err((StatusCode::NOT_FOUND, "no such torrent").into_response());
+        };
+        if magnet.name.ends_with(GONE_GROUP) {
+            return Err((StatusCode::NOT_FOUND, "torrent removed").into_response());
+        }
+        Ok(magnet)
+    }
+
     /// A redirect to the magnet, as Prowlarr answers, with a tracker whose address holds
-    /// the passkey when there is one. A key no search sent is 401.
+    /// the passkey when there is one.
     fn download(
         &self,
         key: Option<&String>,
         magnet: Option<&String>,
         tracker: Option<&str>,
     ) -> Response {
-        let known = self
-            .keys
-            .lock()
-            .is_ok_and(|keys| key.is_some_and(|key| !key.is_empty() && keys.contains(key)));
-        if !known {
-            return (StatusCode::UNAUTHORIZED, "unknown key").into_response();
-        }
-        let Some(magnet) = magnet.and_then(|magnet| Magnet::parse(magnet)) else {
-            return (StatusCode::NOT_FOUND, "no such torrent").into_response();
+        let magnet = match self.linked_torrent(key, magnet) {
+            Ok(magnet) => magnet,
+            Err(answer) => return answer,
         };
-        if magnet.name.ends_with(GONE_GROUP) {
-            return (StatusCode::NOT_FOUND, "torrent removed").into_response();
-        }
         let mut location = magnet.link();
         if let Some(tracker) = tracker {
             let tracker: String = form_urlencoded::byte_serialize(tracker.as_bytes()).collect();
@@ -634,6 +682,8 @@ enum KeyIn {
     Query,
     /// `/passkey/dl/<key>/<hash>.torrent`, as a private tracker's RSS links are.
     Path,
+    /// `/files/dl?apikey=<key>`, answering with the torrent file.
+    File,
 }
 
 impl Links {
@@ -644,6 +694,7 @@ impl Links {
         let encoded: String = form_urlencoded::byte_serialize(magnet.link().as_bytes()).collect();
         match key_in {
             KeyIn::Query => format!("{base}/linked/dl?apikey={key}&magnet={encoded}"),
+            KeyIn::File => format!("{base}/files/dl?apikey={key}&magnet={encoded}"),
             KeyIn::Path => format!(
                 "{base}/passkey/dl/{key}/{hash}.torrent?magnet={encoded}",
                 hash = magnet.hash

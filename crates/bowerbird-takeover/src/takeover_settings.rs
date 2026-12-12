@@ -22,6 +22,7 @@ impl Default for TakeoverSettings {
             rate_limit: RateLimit {
                 per_minute: 1800,
                 burst: 30,
+                per_day: None,
             },
         }
     }

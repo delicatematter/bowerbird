@@ -21,6 +21,7 @@ mod skyhook;
 mod stubs;
 mod tmdb;
 pub mod tmdb_fixtures;
+mod torrent_file;
 mod torznab;
 pub mod wait;
 

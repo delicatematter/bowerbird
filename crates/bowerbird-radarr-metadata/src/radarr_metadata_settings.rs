@@ -24,6 +24,7 @@ impl Default for RadarrMetadataSettings {
             rate_limit: RateLimit {
                 per_minute: 60,
                 burst: 10,
+                per_day: None,
             },
         }
     }

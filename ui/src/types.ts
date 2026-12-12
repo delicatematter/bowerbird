@@ -519,6 +519,15 @@ export type LevelSummary = {
 /** A path in the Library, relative to its Root, with `/` between components. */
 export type LibraryPath = string;
 
+export type ListedIndexer = {
+  id: IndexerId;
+  protocol: Protocol;
+  /** Only with a `per_day`. */
+  quota?: QuotaToday | null;
+  /** Its own, or `http.indexer_rate_limit`. */
+  rate_limit: RateLimit;
+};
+
 /** The field that dropped a Listing and its value, secrets as markers. */
 export type ListingDrop = {
   field: string;
@@ -989,6 +998,9 @@ export type ProfileSummary = {
   tolerance_percent: number;
 };
 
+/** How Bowerbird speaks to an Indexer. */
+export type Protocol = "torznab" | "script";
+
 export type QbittorrentDownload = {
   bytes: number;
   client_download_id: ClientDownloadId;
@@ -1036,6 +1048,25 @@ export type QualityInput = {
    */
   size?: number | null;
   source?: Source | null;
+};
+
+/** A daily quota as it stands today. */
+export type QuotaToday = {
+  left: number;
+  per_day: number;
+  /** The next 00:00 UTC. */
+  resets_at: string;
+  used: number;
+};
+
+/** How often one service may be called. 0 in any field counts as 1. */
+export type RateLimit = {
+  /** Requests that may go at once after a quiet spell. */
+  burst: number;
+  /** Daily quota: requests of every kind from 00:00 UTC to the next. Unset is none. */
+  per_day?: number | null;
+  /** Requests a minute, on average. */
+  per_minute: number;
 };
 
 /**
@@ -2062,6 +2093,10 @@ export type FeedListOutput = {
   feeds: Feed[];
 };
 
+export type IndexerListOutput = {
+  indexers: ListedIndexer[];
+};
+
 export type IndexerResponseOutput = {
   /** Newest first: the last few since start, none for a Torznab Indexer. */
   responses: RecentResponse[];
@@ -2985,6 +3020,8 @@ export type EventListInput = {
 };
 
 export type FeedListInput = Record<string, never>;
+
+export type IndexerListInput = Record<string, never>;
 
 export type IndexerResponseInput = {
   indexer_id: IndexerId;

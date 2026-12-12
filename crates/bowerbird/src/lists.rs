@@ -15,6 +15,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("config_plan", "the changes given"),
     ("config_schema", "one per Config kind"),
     ("feed_list", "one per Indexer in Config"),
+    ("indexer_list", "Config, written by a person"),
     ("indexer_response", "the last few, a handful at most"),
     ("indexer_test", "one search's answer"),
     ("job_get", "one Job"),

@@ -25,7 +25,7 @@
 | `bowerbird_feed_releases_seen_total`, `bowerbird_feed_releases_matched_total` | `indexer` | Is the Feed bringing anything we want? New Releases each Feed poll read, and of those the ones that started a Job. A Release a search found counts in neither. |
 | `bowerbird_feed_poll_failures_total` | `indexer` | How often does a Feed poll fail? |
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Indexer script out of step with its site? Listings the contract check dropped. |
-| `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, or paused by, a rate limit? |
+| `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_takeover_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata` | Are we queuing on, or paused by, a Metadata source? |
 | `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |

@@ -35,9 +35,9 @@
 **Revisit if:** a test wants the sequence again in one Stub run; it runs once per process.
 
 ### Stub sites shaped like trackers, misbehaving by URL
-**Chose:** three sites on the Torznab Stub's port over its catalogue, Feed and out-today film (table below). Keys are fixed test values (`SITE_API_KEY`, `SITE_PASSKEY`). `/fault/<fault>/sites/...` misbehaves: `signed-out`, `reshaped`, `empty`, `slow-<seconds>`, so an Indexer's `url` in its Config file picks the fault. The Torznab Stub keeps its own prefixes (`/busy/`, `/quiet/`, `/few/`); new site faults go under `/fault/`. Torrent links redirect to the magnet, as `/passkey/` does, and fetch only a torrent the site listed.
-**Over:** a flag or settings file on the Stubs to switch faults; serving `.torrent` files.
-**Because:** a fault in the URL needs no Stub state or restart, and two Indexers can face the same site behaving and misbehaving at once. The torrent client Stub takes only magnets. Each site refuses a wrong key the way its kind does, so scripts meet the real traps: the passkey site answers **200 with an HTML error page**, not a 401.
+**Chose:** three sites on the Torznab Stub's port over its catalogue, Feed and out-today film (table below). Keys are fixed test values (`SITE_API_KEY`, `SITE_PASSKEY`). `/fault/<fault>/sites/...` misbehaves: `signed-out`, `reshaped`, `empty`, `slow-<seconds>`, so an Indexer's `url` in its Config file picks the fault. The Torznab Stub keeps its own prefixes (`/busy/`, `/quiet/`, `/few/`); new site faults go under `/fault/`. Torrent links redirect to the magnet, as `/passkey/` does, and fetch only a torrent the site listed; under `/links/torrent/sites/...` they answer with a torrent file instead, the key in its announce URL.
+**Over:** a flag or settings file on the Stubs to switch faults or link answers.
+**Because:** a choice in the URL needs no Stub state or restart, and two Indexers can face the same site behaving and misbehaving at once. Each site refuses a wrong key the way its kind does, so scripts meet the real traps: the passkey site answers **200 with an HTML error page**, not a 401.
 **Revisit if:** a script needs a fault to start partway through a run.
 
 | Site | Feed | Search | Paging | Key | Wrong key | A script must handle |
@@ -47,6 +47,12 @@
 | `GET /sites/public/torrents` | no `query` and no id | `query`, `imdb`, `tmdb`, `tvdb`, `season`, `episode`, `type` (`movie`, `tv`) | `page` from 1, `limit` (20, at most 50); `count` is the total | none | `signed-out` answers an HTML 403 | magnets in the listing; `torrent_url` redirects to the same magnet |
 
 `reshaped` makes `torrents` an array with ISO `Time` (rpc); the feed Atom and the search `{"results": [...]}` (rss); `data.items` with `size` as text (public). Recorded answers: `crates/bowerbird-stubs/fixtures/sites/`. Each site's built-in Indexer script and its Fixtures: `crates/bowerbird-indexers/scripts/` (indexers.md). `stubs_flow` runs one site per test, so its call count isolates that Indexer's Rate limit.
+
+### Torrent files carry their magnet inside `info` ([#385](https://github.com/delicatematter/bowerbird/issues/385))
+**Chose:** a Stub torrent file is a v1 file whose `info` holds the name, size, empty pieces and the Release's magnet as `x-magnet`. The torrent client Stub reads the magnet back and ids the torrent by the file's info hash, as qBittorrent does. The Stub sites answer one under `/links/torrent/`, and the Torznab Stub under `/files/`, only for the key a link carries. Each prefix follows its own family's style (`/fault/<x>/`, `/busy/`), so they stay apart.
+**Over:** real pieces; a second id scheme the two Stubs share.
+**Because:** the torrent client Stub needs the file list and packing the magnet already carries, and the Stubs still share no state. Bowerbird computes the info hash itself before adding, so a wrong hash in the Stub would show as a lost download.
+**Revisit if:** a check starts reading pieces.
 
 ### Misbehaving Releases by name, on by default
 **Chose:** the torrent client Stub stalls with no data, stalls a third done with no seeders, errors, leaves only a sample or will not add a Release whose group is `STALL`, `NOSEEDS`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Pulp Fiction, Inception, Interstellar and Whiplash each get one such Release that wins Decide.

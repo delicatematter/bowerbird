@@ -11,7 +11,7 @@ A change that moves one of these behaviours updates its row.
 | 1 One Library | `Library::of` (`bowerbird-core/src/library.rs`) reads the one item `library`; `Library::refuse_id` refuses any other at load and plan | `a_library_under_another_id_is_refused_at_plan_and_load` | another id accepted |
 | 2 Everything has an id | `id::check` (`bowerbird-core/src/id.rs`); `ReleaseId::of` | `parse_refuses_another_entity_or_a_bad_body`; `release_id_is_deterministic`; `no_operation_carries_an_integer_id` | body length unchecked |
 | 3 Nobody is anonymous | `routes::authenticate` (`bowerbird-auth`) | `no_operation_is_reachable_without_signing_in`; `anonymous_paths_are_fixed`; `setup_first_then_sign_in` | no credential after setup let through |
-| 4 Every indexer call is rate limited | `HttpClient::send_limited` (`bowerbird-http`), `RateLimiter` | `a_hundred_searches_at_once_leave_at_the_configured_rate`; `an_indexer_answering_429_is_left_alone_for_its_retry_after` | `wait_turn` skipped. Partly: the rate itself is tested on the limiter alone, the 429 pause end to end |
+| 4 Every indexer call is rate limited | `HttpClient::send_limited` (`bowerbird-http`), `RateLimiter` | `a_hundred_searches_at_once_leave_at_the_configured_rate`; `an_indexer_answering_429_is_left_alone_for_its_retry_after`; `a_restart_mid_burst_sends_no_extra_request`; `a_spent_daily_quota_stops_every_call_until_the_next_day` | `wait_turn` skipped; the Store not kept (`keep_rate_limits`). Partly: the rate itself is tested on the limiter alone, the 429 pause, a restart and the daily quota end to end |
 
 ## #159
 

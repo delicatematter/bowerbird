@@ -416,6 +416,7 @@ dependencies = [
 name = "bowerbird-core"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "futures",
  "getrandom 0.4.4",
  "metrics",
@@ -423,6 +424,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "tempfile",
  "thiserror",
@@ -496,6 +498,7 @@ dependencies = [
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-settings",
+ "futures",
  "jiff",
  "metrics",
  "reqwest",
@@ -516,6 +519,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-script",
  "bowerbird-settings",
+ "bowerbird-store",
  "bowerbird-stubs",
  "bowerbird-torznab",
  "futures",
@@ -525,6 +529,7 @@ dependencies = [
  "reqwest",
  "rhai",
  "roxmltree",
+ "rusqlite",
  "schemars",
  "serde",
  "serde-saphyr",

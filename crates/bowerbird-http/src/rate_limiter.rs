@@ -1,10 +1,12 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::MetadataSourceName;
+use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -17,7 +19,13 @@ pub(crate) const MAX_PAUSE: Duration = Duration::from_secs(60 * 60);
 /// A 429 with no Retry-After leaves the service alone this long.
 const DEFAULT_PAUSE: Duration = Duration::from_secs(60);
 
-/// How often one service may be called. 0 in either field counts as 1.
+const DAY: i64 = 24 * 60 * 60;
+
+/// Calls an Indexer's stored state is written ahead of, at most its burst: what a restart
+/// may cost, never grant.
+const WRITE_AHEAD: u32 = 5;
+
+/// How often one service may be called. 0 in any field counts as 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateLimit {
@@ -25,6 +33,9 @@ pub struct RateLimit {
     pub per_minute: u32,
     /// Requests that may go at once after a quiet spell.
     pub burst: u32,
+    /// Daily quota: requests of every kind from 00:00 UTC to the next. Unset is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_day: Option<u32>,
 }
 
 impl RateLimit {
@@ -32,6 +43,7 @@ impl RateLimit {
     pub const INDEXER: Self = Self {
         per_minute: 10,
         burst: 5,
+        per_day: None,
     };
 
     fn interval(self) -> Duration {
@@ -119,14 +131,93 @@ pub enum RateLimitError {
         wait: Duration,
         max_wait: Duration,
     },
+    #[error("{key}: daily quota of {per_day} spent, resets in {}", hours_minutes(*.resets_in))]
+    QuotaSpent {
+        key: RateLimitKey,
+        per_day: u32,
+        resets_in: Duration,
+    },
 }
 
-/// Per service, in memory: a token bucket kept as the time the next call is due (GCRA).
-/// Callers take turns in arrival order.
+/// `5h 3m`, `12m`, `40s`.
+fn hours_minutes(wait: Duration) -> String {
+    let seconds = wait.as_secs();
+    match (seconds / 3600, seconds % 3600 / 60) {
+        (0, 0) => format!("{seconds}s"),
+        (0, minutes) => format!("{minutes}m"),
+        (hours, minutes) => format!("{hours}h {minutes}m"),
+    }
+}
+
+/// An Indexer's Rate limit as stored, so a restart never grants a fresh burst or quota.
+/// Times are Unix seconds on Bowerbird's clock; `quota_day` counts days since 1970.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateLimitState {
+    pub due_at: i64,
+    pub paused_until: Option<i64>,
+    pub quota_day: i64,
+    pub quota_used: u32,
+}
+
+impl RateLimitState {
+    /// Each field's later value: a newer day's count replaces an older one.
+    pub fn later(self, other: Self) -> Self {
+        let quota_used = match self.quota_day.cmp(&other.quota_day) {
+            std::cmp::Ordering::Less => other.quota_used,
+            std::cmp::Ordering::Equal => self.quota_used.max(other.quota_used),
+            std::cmp::Ordering::Greater => self.quota_used,
+        };
+        Self {
+            due_at: self.due_at.max(other.due_at),
+            paused_until: self.paused_until.max(other.paused_until),
+            quota_day: self.quota_day.max(other.quota_day),
+            quota_used,
+        }
+    }
+}
+
+/// Where Indexers' [`RateLimitState`] outlives the process. A save keeps
+/// [`RateLimitState::later`] of what is stored and what it is given: saves can land out of
+/// order.
+pub trait RateLimitStore: Send + Sync {
+    fn load<'a>(
+        &'a self,
+        indexer: &'a IndexerId,
+    ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>>;
+    fn save<'a>(
+        &'a self,
+        indexer: &'a IndexerId,
+        state: RateLimitState,
+    ) -> BoxFuture<'a, Result<(), String>>;
+}
+
+/// An Indexer's daily quota today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    pub per_day: u32,
+    pub used: u32,
+    /// Unix seconds: the next 00:00 UTC.
+    pub resets_at: i64,
+}
+
+impl Quota {
+    pub fn left(&self) -> u32 {
+        self.per_day.saturating_sub(self.used)
+    }
+}
+
+type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// Per service: a token bucket kept as the time the next call is due (GCRA), and the
+/// calls counted today. Callers take turns in arrival order. An Indexer's state is
+/// written ahead to the [`RateLimitStore`] once one is set.
 pub(crate) struct RateLimiter {
     default: RateLimit,
     max_wait: Duration,
     services: Mutex<HashMap<RateLimitKey, Service>>,
+    store: OnceLock<Arc<dyn RateLimitStore>>,
+    /// Unix seconds: [`date::now_seconds`] but in tests.
+    now_seconds: Clock,
 }
 
 enum Waited {
@@ -139,15 +230,39 @@ struct Service {
     /// The next call's time at the steady rate; the burst lets it go up to `tolerance` early.
     due: Instant,
     paused_until: Option<Instant>,
+    quota_day: i64,
+    quota_used: u32,
+    /// Read from the store, or none to read.
+    restored: bool,
+    /// What the store holds: at or ahead of the state above.
+    kept: Option<Kept>,
+}
+
+struct Kept {
+    due: Instant,
+    paused_until: Option<Instant>,
+    quota_day: i64,
+    quota_used: u32,
 }
 
 impl RateLimiter {
     pub(crate) fn new(default: RateLimit, max_wait: Duration) -> Self {
+        Self::with_clock(default, max_wait, Arc::new(date::now_seconds))
+    }
+
+    fn with_clock(default: RateLimit, max_wait: Duration, now_seconds: Clock) -> Self {
         Self {
             default,
             max_wait,
             services: Mutex::default(),
+            store: OnceLock::new(),
+            now_seconds,
         }
+    }
+
+    /// Only the first call counts.
+    pub(crate) fn keep_in(&self, store: Arc<dyn RateLimitStore>) {
+        let _ = self.store.set(store);
     }
 
     /// `None` puts the service back on the default.
@@ -166,7 +281,26 @@ impl RateLimiter {
             .map_or(self.default, |service| service.limit)
     }
 
-    /// Waits for `key`'s turn; refuses at once while it is paused or the wait is too long.
+    /// `None` without a `per_day`.
+    pub(crate) async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
+        self.restore(key).await;
+        let today = (self.now_seconds)().div_euclid(DAY);
+        let services = self.services();
+        let limit = services.get(key).map_or(self.default, |s| s.limit);
+        let per_day = limit.per_day?.max(1);
+        let used = services
+            .get(key)
+            .filter(|service| service.quota_day == today)
+            .map_or(0, |service| service.quota_used);
+        Some(Quota {
+            per_day,
+            used: used.min(per_day),
+            resets_at: (today + 1) * DAY,
+        })
+    }
+
+    /// Waits for `key`'s turn; refuses at once while it is paused, its daily quota is
+    /// spent, or the wait is too long.
     pub(crate) async fn wait_turn(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
         let result = self.take_turn(key).await;
         if !matches!(result, Ok(Waited::No)) {
@@ -176,13 +310,16 @@ impl RateLimiter {
     }
 
     async fn take_turn(&self, key: &RateLimitKey) -> Result<Waited, RateLimitError> {
-        let (slot, waited) = {
+        self.restore(key).await;
+        let (slot, waited, keep) = {
             let now = Instant::now();
+            let now_seconds = (self.now_seconds)();
             let mut services = self.services();
             let service = services
                 .entry(key.clone())
                 .or_insert_with(|| Service::new(self.default, now));
             service.check_pause(key, now)?;
+            service.check_quota(key, now_seconds)?;
             let due = service.due.max(now);
             let slot = due
                 .checked_sub(service.limit.tolerance())
@@ -195,11 +332,21 @@ impl RateLimiter {
                     max_wait: self.max_wait,
                 });
             }
+            service.quota_used += 1;
             // Taken now: a caller dropped while it sleeps gives up its turn, never hands
             // it on, so the error is always toward fewer calls.
             service.due = due + service.limit.interval();
-            (slot, if slot > now { Waited::Yes } else { Waited::No })
+            let keep = self
+                .store_for(key)
+                .and_then(|_| service.keep_ahead(now, now_seconds));
+            (
+                slot,
+                if slot > now { Waited::Yes } else { Waited::No },
+                keep,
+            )
         };
+        // Written before the call goes, so a crash right after it cannot forget it.
+        self.save(key, keep).await;
         tokio::time::sleep_until(slot).await;
         // A 429 may have come back while this call queued.
         let now = Instant::now();
@@ -210,18 +357,70 @@ impl RateLimiter {
     }
 
     /// Leaves `key` alone for `wait`, capped at [`MAX_PAUSE`]; `None` is the default pause.
-    pub(crate) fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
+    pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let wait = wait.unwrap_or(DEFAULT_PAUSE).min(MAX_PAUSE);
+        let keep = {
+            let now = Instant::now();
+            let mut services = self.services();
+            let service = services
+                .entry(key.clone())
+                .or_insert_with(|| Service::new(self.default, now));
+            let until = now + wait;
+            service.paused_until = Some(service.paused_until.map_or(until, |p| p.max(until)));
+            self.store_for(key)
+                .and_then(|_| service.keep_ahead(now, (self.now_seconds)()))
+        };
+        self.save(key, keep).await;
+        RateLimitError::Paused {
+            key: key.clone(),
+            wait,
+        }
+    }
+
+    /// The store and Indexer id when `key` is an Indexer's and a store is set.
+    fn store_for<'a>(
+        &'a self,
+        key: &'a RateLimitKey,
+    ) -> Option<(&'a Arc<dyn RateLimitStore>, &'a IndexerId)> {
+        match key {
+            RateLimitKey::Indexer(id) => Some((self.store.get()?, id)),
+            _ => None,
+        }
+    }
+
+    /// Reads `key`'s stored state once; a failed read is logged and tried again next call.
+    async fn restore(&self, key: &RateLimitKey) {
+        let Some((store, id)) = self.store_for(key) else {
+            return;
+        };
+        if self.services().get(key).is_some_and(|s| s.restored) {
+            return;
+        }
+        let state = match store.load(id).await {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::warn!(indexer_id = %id, %error, "reading the stored Rate limit");
+                return;
+            }
+        };
         let now = Instant::now();
         let mut services = self.services();
         let service = services
             .entry(key.clone())
             .or_insert_with(|| Service::new(self.default, now));
-        let until = now + wait;
-        service.paused_until = Some(service.paused_until.map_or(until, |p| p.max(until)));
-        RateLimitError::Paused {
-            key: key.clone(),
-            wait,
+        if let Some(state) = state {
+            service.merge(state, now, (self.now_seconds)());
+        }
+        service.restored = true;
+    }
+
+    async fn save(&self, key: &RateLimitKey, state: Option<RateLimitState>) {
+        let (Some(state), Some((store, id))) = (state, self.store_for(key)) else {
+            return;
+        };
+        // The limit in memory still holds; only a restart would forget this turn.
+        if let Err(error) = store.save(id, state).await {
+            tracing::warn!(indexer_id = %id, %error, "storing the Rate limit");
         }
     }
 
@@ -236,6 +435,10 @@ impl Service {
             limit,
             due: now,
             paused_until: None,
+            quota_day: 0,
+            quota_used: 0,
+            restored: false,
+            kept: None,
         }
     }
 
@@ -247,6 +450,92 @@ impl Service {
             }),
             _ => Ok(()),
         }
+    }
+
+    /// Refuses a call once today's quota is spent.
+    fn check_quota(&mut self, key: &RateLimitKey, now_seconds: i64) -> Result<(), RateLimitError> {
+        let today = now_seconds.div_euclid(DAY);
+        if self.quota_day != today {
+            self.quota_day = today;
+            self.quota_used = 0;
+        }
+        if let Some(per_day) = self.limit.per_day.map(|n| n.max(1))
+            && self.quota_used >= per_day
+        {
+            return Err(RateLimitError::QuotaSpent {
+                key: key.clone(),
+                per_day,
+                resets_in: Duration::from_secs(((today + 1) * DAY - now_seconds).unsigned_abs()),
+            });
+        }
+        Ok(())
+    }
+
+    /// What to store once the state has passed what is stored: that many calls ahead, so
+    /// the store is written once every few calls, and a restart can only cost calls.
+    /// Concurrent callers may go out before the write lands; a crash then grants at most
+    /// `WRITE_AHEAD` calls.
+    fn keep_ahead(&mut self, now: Instant, now_seconds: i64) -> Option<RateLimitState> {
+        let passed = self.kept.as_ref().is_none_or(|kept| {
+            self.due > kept.due
+                || self.paused_until > kept.paused_until
+                || self.quota_day != kept.quota_day
+                || self.quota_used > kept.quota_used
+        });
+        if !passed {
+            return None;
+        }
+        let ahead = self.limit.burst.clamp(1, WRITE_AHEAD);
+        let kept = Kept {
+            due: self.due + self.limit.interval() * ahead,
+            paused_until: self.paused_until,
+            quota_day: self.quota_day,
+            // Never past the quota: a restart would read the day as spent.
+            quota_used: match self.limit.per_day {
+                Some(per_day) => (self.quota_used + ahead).min(per_day.max(1).max(self.quota_used)),
+                None => self.quota_used + ahead,
+            },
+        };
+        let seconds_at = |at: Instant| {
+            let ahead = at.saturating_duration_since(now);
+            now_seconds + i64::try_from(ahead.as_secs()).unwrap_or(i64::MAX / 2) + 1
+        };
+        let state = RateLimitState {
+            due_at: seconds_at(kept.due),
+            paused_until: kept.paused_until.map(seconds_at),
+            quota_day: kept.quota_day,
+            quota_used: kept.quota_used,
+        };
+        self.kept = Some(kept);
+        Some(state)
+    }
+
+    /// Takes the later of each field: what is stored is at or ahead of what happened.
+    fn merge(&mut self, state: RateLimitState, now: Instant, now_seconds: i64) {
+        let at = |seconds: i64| {
+            now + Duration::from_secs(u64::try_from(seconds - now_seconds).unwrap_or(0))
+        };
+        let due = at(state.due_at);
+        self.due = self.due.max(due);
+        let paused_until = state
+            .paused_until
+            .filter(|&until| until > now_seconds)
+            .map(at);
+        self.paused_until = self.paused_until.max(paused_until);
+        let today = now_seconds.div_euclid(DAY);
+        if state.quota_day == today {
+            if self.quota_day != today {
+                self.quota_day = today;
+                self.quota_used = 0;
+            }
+            self.quota_used = self.quota_used.max(state.quota_used);
+        }
+        self.kept = Some(Kept {
+            due,
+            paused_until,
+            quota_day: state.quota_day,
+            quota_used: state.quota_used,
+        });
     }
 }
 
@@ -263,8 +552,6 @@ pub(crate) fn retry_after(value: &str) -> Option<Duration> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
 
     fn limiter(limit: RateLimit) -> Arc<RateLimiter> {
@@ -299,6 +586,7 @@ mod tests {
         let limit = RateLimit {
             per_minute: 10,
             burst: 5,
+            per_day: None,
         };
         let limiter = limiter(limit);
         let starts = starts(&limiter, &key("a"), 100).await;
@@ -311,6 +599,7 @@ mod tests {
         let limiter = limiter(RateLimit {
             per_minute: 1,
             burst: 1,
+            per_day: None,
         });
         let (a, b) = (key("a"), key("b"));
         let (a, b) = tokio::join!(starts(&limiter, &a, 3), starts(&limiter, &b, 3));
@@ -322,7 +611,7 @@ mod tests {
     async fn a_pause_is_honoured_until_it_ends_and_spares_other_services() {
         let limiter = limiter(RateLimit::INDEXER);
         let busy = key("busy");
-        limiter.pause(&busy, Some(Duration::from_secs(120)));
+        limiter.pause(&busy, Some(Duration::from_secs(120))).await;
         let refused = limiter.wait_turn(&busy).await.unwrap_err();
         assert!(
             matches!(refused, RateLimitError::Paused { wait, .. } if wait == Duration::from_secs(120)),
@@ -341,6 +630,7 @@ mod tests {
         let limiter = limiter(RateLimit {
             per_minute: 1,
             burst: 1,
+            per_day: None,
         });
         let a = key("a");
         limiter.wait_turn(&a).await.unwrap();
@@ -350,7 +640,9 @@ mod tests {
             tokio::spawn(async move { limiter.wait_turn(&a).await })
         };
         tokio::task::yield_now().await;
-        let paused = limiter.pause(&a, Some(Duration::from_secs(7 * 24 * 60 * 60)));
+        let paused = limiter
+            .pause(&a, Some(Duration::from_secs(7 * 24 * 60 * 60)))
+            .await;
         assert_eq!(
             paused,
             RateLimitError::Paused {
@@ -367,6 +659,7 @@ mod tests {
             RateLimit {
                 per_minute: 1,
                 burst: 1,
+                per_day: None,
             },
             Duration::from_secs(90),
         );
@@ -401,5 +694,127 @@ mod tests {
         let wait = retry_after(&header).unwrap();
         assert!(wait > Duration::from_secs(590), "{header}: {wait:?}");
         assert_eq!(retry_after("soon"), None);
+    }
+
+    /// Saves keep the later of each field, as the trait asks; counts the saves.
+    #[derive(Default)]
+    struct MemoryStore {
+        states: Mutex<HashMap<IndexerId, RateLimitState>>,
+        saves: Mutex<u32>,
+    }
+
+    impl RateLimitStore for MemoryStore {
+        fn load<'a>(
+            &'a self,
+            indexer: &'a IndexerId,
+        ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>> {
+            let state = self.states.lock().unwrap().get(indexer).copied();
+            Box::pin(async move { Ok(state) })
+        }
+
+        fn save<'a>(
+            &'a self,
+            indexer: &'a IndexerId,
+            state: RateLimitState,
+        ) -> BoxFuture<'a, Result<(), String>> {
+            *self.saves.lock().unwrap() += 1;
+            let mut states = self.states.lock().unwrap();
+            let kept = states.entry(indexer.clone()).or_insert(state);
+            *kept = kept.later(state);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    /// 23:59:00 UTC on some day.
+    const BEFORE_MIDNIGHT: i64 = 20_000 * DAY - 60;
+
+    /// A limiter kept in `store`, its clock at `start` Unix seconds and moving with the
+    /// paused tokio clock. A second one on the same store is a restart.
+    fn kept(limit: RateLimit, store: &Arc<MemoryStore>, start: i64) -> Arc<RateLimiter> {
+        let base = Instant::now();
+        let clock: Clock =
+            Arc::new(move || start + i64::try_from((Instant::now() - base).as_secs()).unwrap());
+        let limiter = RateLimiter::with_clock(limit, Duration::from_secs(24 * 60 * 60), clock);
+        limiter.keep_in(Arc::clone(store) as Arc<dyn RateLimitStore>);
+        Arc::new(limiter)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_mid_burst_grants_no_fresh_burst() {
+        let limit = RateLimit {
+            per_minute: 10,
+            burst: 5,
+            per_day: None,
+        };
+        let store = Arc::new(MemoryStore::default());
+        let first = kept(limit, &store, 1_000_000);
+        assert_eq!(starts(&first, &key("a"), 3).await, [0, 0, 0]);
+        assert_eq!(*store.saves.lock().unwrap(), 1, "one save a burst");
+        drop(first);
+
+        let restarted = kept(limit, &store, 1_000_000);
+        let after = starts(&restarted, &key("a"), 2).await;
+        assert!(
+            after[0] > 0,
+            "the burst was spent before the restart: {after:?}"
+        );
+        let other = starts(&restarted, &key("b"), 1).await;
+        assert_eq!(other, [0], "another Indexer keeps its burst");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_spent_daily_quota_waits_for_the_next_day_across_a_restart() {
+        let limit = RateLimit {
+            per_minute: 60,
+            burst: 1,
+            per_day: Some(3),
+        };
+        let store = Arc::new(MemoryStore::default());
+        let a = key("a");
+        let first = kept(limit, &store, BEFORE_MIDNIGHT);
+        first.wait_turn(&a).await.unwrap();
+        let quota = first.quota(&a).await.unwrap();
+        assert_eq!((quota.used, quota.left()), (1, 2));
+        drop(first);
+
+        // The restart charges the burst the first may have used: one call is left, not two.
+        let restarted = kept(limit, &store, BEFORE_MIDNIGHT);
+        restarted.wait_turn(&a).await.unwrap();
+        let spent = restarted.wait_turn(&a).await.unwrap_err();
+        assert!(
+            matches!(spent, RateLimitError::QuotaSpent { per_day: 3, resets_in, .. }
+                if resets_in <= Duration::from_secs(60)),
+            "{spent:?}"
+        );
+        assert_eq!(restarted.quota(&a).await.unwrap().left(), 0);
+
+        tokio::time::advance(Duration::from_secs(60)).await;
+        restarted.wait_turn(&a).await.unwrap();
+        let quota = restarted.quota(&a).await.unwrap();
+        assert_eq!(
+            (quota.used, quota.resets_at),
+            (1, BEFORE_MIDNIGHT + 60 + DAY)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_daily_quota_counts_every_call_and_names_its_reset() {
+        let limiter = RateLimiter::with_clock(
+            RateLimit {
+                per_minute: 6000,
+                burst: 100,
+                per_day: Some(2),
+            },
+            Duration::from_secs(60),
+            Arc::new(|| BEFORE_MIDNIGHT - 3 * 3600),
+        );
+        let a = key("a");
+        limiter.wait_turn(&a).await.unwrap();
+        limiter.wait_turn(&a).await.unwrap();
+        assert_eq!(
+            limiter.wait_turn(&a).await.unwrap_err().to_string(),
+            "Indexer a: daily quota of 2 spent, resets in 3h 1m"
+        );
+        limiter.wait_turn(&key("b")).await.unwrap();
     }
 }

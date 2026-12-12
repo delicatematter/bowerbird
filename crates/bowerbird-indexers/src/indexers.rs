@@ -100,6 +100,10 @@ impl Indexers {
         self.config.borrow().get(id).cloned()
     }
 
+    pub fn items(&self) -> Arc<BTreeMap<IndexerId, Indexer>> {
+        Arc::clone(&self.config.borrow())
+    }
+
     pub fn http(&self) -> &HttpClient {
         &self.http
     }
@@ -229,6 +233,7 @@ mod tests {
         let own = RateLimit {
             per_minute: 2,
             burst: 1,
+            per_day: None,
         };
         let id = IndexerId::new("prowlarr");
         let key = RateLimitKey::indexer(&id);

@@ -10,7 +10,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::host_interval::HostInterval;
-use crate::rate_limiter::{RateLimit, RateLimitError, RateLimitKey, RateLimiter, retry_after};
+use crate::rate_limiter::{
+    Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter, retry_after,
+};
 
 pub const USER_AGENT: &str = concat!(
     "bowerbird/",
@@ -76,7 +78,9 @@ impl HttpError {
                 "too many calls at once: raise its rate_limit, or ask for less at a time"
                     .to_owned(),
             ),
-            HttpError::RateLimited(RateLimitError::Paused { .. }) => None,
+            HttpError::RateLimited(
+                RateLimitError::Paused { .. } | RateLimitError::QuotaSpent { .. },
+            ) => None,
             HttpError::Request { host, error } => request_hint(host, error),
             HttpError::Status { host, status } => match *status {
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(format!(
@@ -258,6 +262,17 @@ impl HttpClient {
         self.rate_limiter.limit(key)
     }
 
+    /// From now on each Indexer's Rate limit is read from and written ahead to `store`.
+    /// Only the first call counts.
+    pub fn keep_rate_limits(&self, store: Arc<dyn RateLimitStore>) {
+        self.rate_limiter.keep_in(store);
+    }
+
+    /// Today's count against `key`'s `per_day`; `None` without one.
+    pub async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
+        self.rate_limiter.quota(key).await
+    }
+
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
     /// both the per-host interval and the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
@@ -309,7 +324,7 @@ impl HttpClient {
             (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => wait,
             _ => return Ok(response),
         };
-        let paused = self.rate_limiter.pause(key, pause);
+        let paused = self.rate_limiter.pause(key, pause).await;
         tracing::warn!(%paused, "a service asked Bowerbird to slow down");
         Err(paused.into())
     }
@@ -594,6 +609,7 @@ mod tests {
             indexer_rate_limit: RateLimit {
                 per_minute: 6000,
                 burst: 100,
+                per_day: None,
             },
             ..HttpSettings::default()
         })

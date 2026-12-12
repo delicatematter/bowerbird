@@ -16,7 +16,13 @@
 **Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over `script.max_string_size` (4 MiB, not #327's 8) fails the request. A Release link with no `link_request` is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.
 **Because:** a redirect could take the filled request, or a link's filled first hop, to any host. Marking the answer means a passkey the site echoes into its links is stored as a marker. A larger body would fail as script input anyway, with a worse message. A followed link redirect gets markers filled on the first hop only and headers only on its origin.
-**Revisit if:** a site transforms a secret before echoing it (JSON-escaped, base64); markers cannot see that.
+**Revisit if:** a site transforms a secret in a way the marker transforms (below) do not cover.
+
+### A key echoed transformed is marked by every transform Bowerbird knows ([#385](https://github.com/delicatematter/bowerbird/issues/385))
+**Chose:** marking looks for each Access value of 8 or more characters as it is, base64, base64url, hex, SHA-1 and SHA-256 (lowercase hex), each plain or percent-encoded. It looks for all of them, always, for every Indexer. The marker names the transform (`⟦access:passkey:sha1⟧`), so filling applies it again.
+**Over:** a script header that names the transforms its site uses; refusing to show bodies for such an Indexer.
+**Because:** a header is one more thing a script author must know to declare, and when it is missing the key leaks, so it is not safe by default. Refusing bodies takes `indexer_response` away from the Indexers that need repair the most. Looking for a few fixed forms costs little and needs nobody to declare anything. A hash cannot be reversed, but filling only needs the value. Short values would match unrelated text in hex or base64.
+**Revisit if:** a site echoes a key under a transform not in the list (a keyed HMAC, a salt, uppercase hex, unpadded standard base64). Markers cannot see that. The fixtures check (a token that looks like a key) is the remaining net.
 
 ### Three built-in scripts, one per kind of site
 **Chose:** each Stub site gets a built-in script, written as the example to copy; `public-json` reads `/sites/public` rather than a shape of its own.
@@ -91,11 +97,17 @@
 **Because:** anime releases are named `Name - 03`, so Indexers matching on names find nothing by season and episode. The ids are dropped as whenever the name says the Part. Sonarr asks the same way.
 **Revisit if:** an Indexer maps anime season and episode numbers well enough to find more that way.
 
-### Rate limits live in memory, in the HTTP client
-**Chose:** a token bucket per Indexer and for TMDB in the shared `HttpClient`, in memory.
-**Over:** limits stored in the Store; a limiter inside `Torznab`.
-**Because:** a restart forgets at most one burst, which no tracker bans for. `Torznab` is rebuilt on every Config apply and `indexer_test` builds its own: only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up.
-**Revisit if:** several Bowerbird processes share one Indexer account, or a tracker counts a daily quota that a restart would reset.
+### Rate limits live in the HTTP client; an Indexer's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
+**Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `indexer_list`. TMDB, Metadata sources and Takeover sources stay in memory.
+**Over:** in memory alone, as before; a write on every call; a write on shutdown or on a timer.
+**Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. `Torznab` is rebuilt on every Config apply and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. If the store fails, calls go on under the limit in memory, and a warning is logged.
+**Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
+
+### A daily quota resets at 00:00 UTC and refuses at once
+**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, caps, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used`, `left` and `resets_at`.
+**Over:** a rolling 24 hours; queueing the call until the reset.
+**Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule. Under a Playground clock the day follows that clock, so a soak sees resets. The per-minute bucket still runs in real time.
+**Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
 
 ### A Feed is a search with no query, paged back to a Cursor
 **Chose:** `t=search` with every Kind's standard categories and no `q`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after `indexers.feed_max_pages`; a first poll reads one page. Not reaching the Cursor opens a Gap.
@@ -119,7 +131,7 @@
 **Chose:** as a Release is parsed, each of the Indexer's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about an Indexer go through `bowerbird_http::redact`: its values first, then parameter names as a second net.
 **Over:** redacting by parameter name; keeping the raw link and hiding it per call site.
 **Because:** a passkey can sit in a path, a `;tp=` parameter or a magnet's `tr=`, where no name gives it away, and a marker is reversible where `REDACTED` is not. With `DownloadLink` holding only the marked form, a new place that stores or shows a link cannot leak. A marker for a value the Config no longer gives is `forbidden`, so its Jobs wait for the key, not refuse.
-**Revisit if:** a site transforms the key (hashes it) before putting it in links; markers cannot see that.
+**Revisit if:** a site transforms the key before putting it in links in a way the marker transforms do not cover.
 
 ### The Indexer fetches its own link
 **Chose:** `IndexerProtocol::fetch_link` gives the Download client a torrent file or a magnet; the HTTP client follows redirects by hand, every hop under the Indexer's Rate limit, the Indexer's headers only to the link's own origin, and no `Referer` anywhere. A Release whose Indexer left Config is refused.
