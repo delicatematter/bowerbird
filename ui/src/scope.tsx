@@ -1,5 +1,5 @@
 // The Scope picker, shared by adding a Want and changing one on the show page.
-import type { PartNumber, Scope } from "./types";
+import type { Part, PartGroup, PartNumber, Scope } from "./types";
 import { countOf, episodeCode, pad, seasonLabel } from "./words";
 
 export type Episode = PartNumber & { name?: string | null };
@@ -27,6 +27,26 @@ export function inScope(scope: Scope, episode: PartNumber): boolean {
     selection.seasons.includes(episode.season) ||
     selection.parts.some((p) => p.season === episode.season && p.number === episode.number)
   );
+}
+
+/**
+ * The Scope that adds `target` (a season, or one episode of it) to a show's Parts not
+ * skipped. want_add replaces the Scope and skips every Part outside it, files or not, so
+ * what is held or wanted must be named too.
+ */
+export function scopeAdding(seasons: PartGroup[], target: { season: number; number?: number }, base: Scope): Scope {
+  const takes = (part: Part) =>
+    part.state !== "skipped" ||
+    (part.season === target.season && (target.number === undefined || part.number === target.number));
+  const whole: number[] = [];
+  const chosen: PartNumber[] = [];
+  for (const { season, parts } of seasons) {
+    if (season == null) continue;
+    const taken = parts.filter(takes);
+    if (taken.length === parts.length) whole.push(season);
+    else for (const part of taken) if (part.number != null) chosen.push({ season, number: part.number });
+  }
+  return { ...base, selection: { seasons: whole, parts: chosen } };
 }
 
 export function ScopePicker(props: {

@@ -2576,6 +2576,8 @@ export type TagRemoveOutput = {
 export type TitleGetOutput = {
   /** Its running Downloads, one each, with the Parts they are for. */
   downloads: DownloadProgress[];
+  /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
+  file_gone: Warning[];
   /** Live media files only, by Part. */
   media_files: MediaFile[];
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */

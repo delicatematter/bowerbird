@@ -60,8 +60,8 @@ function parse(text: string): { name: string; year?: number } {
   return match?.[1] && match[2] ? { name: match[1], year: Number(match[2]) } : { name: text.trim() };
 }
 
-/** A search result, or a name typed by hand that waits to be matched. */
-type Pick = { kind: Kind; name: string; year?: number; ids?: ExternalIds; poster?: string | null };
+/** A search result, a Title's page, or a name typed by hand that waits to be matched. */
+export type Pick = { kind: Kind; name: string; year?: number; ids?: ExternalIds; poster?: string | null };
 
 const pickOf = (title: TitleMetadata): Pick => ({
   kind: title.kind,
@@ -83,7 +83,7 @@ const keyOf = (pick: Pick) =>
 type Added = { status: "adding" } | { status: "added"; want: Want } | { status: "failed"; error: OperationError };
 
 /** The Want is saved even when matching fails: it shows as not matched, and Bowerbird retries. */
-async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{ want: Want }> {
+export async function addWant(pick: Pick, profileId?: string, scope?: Scope): Promise<{ want: Want }> {
   const want = await call<Want>("want_add", {
     kind: pick.kind,
     name: pick.name,
@@ -450,9 +450,18 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
- * episodes, and the Root when there is more than one. Enter adds, Escape cancels.
+ * episodes (`scope` when opened from a season or episode), and the Root when there is more
+ * than one. Enter adds, Escape cancels.
  */
-function AddDialog(props: { pick: Pick; onAdd: (pick: Pick, profileId: string, scope?: Scope) => void; onClose: () => void; adding: boolean }) {
+export function AddDialog(props: {
+  pick: Pick;
+  scope?: Scope;
+  /** Opened from a Title already in the Library: its own Profile, which `want_add` would otherwise replace. */
+  profileId?: string;
+  onAdd: (pick: Pick, profileId: string, scope?: Scope) => void;
+  onClose: () => void;
+  adding: boolean;
+}) {
   const { onAdd, onClose, adding } = props;
   // #465 (Anime), #466 (Daily show): the Kind choice comes back here once they work.
   const { pick } = props;
@@ -472,8 +481,8 @@ function AddDialog(props: { pick: Pick; onAdd: (pick: Pick, profileId: string, s
     () => call<RootListOutput>("root_list"),
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );
-  const [profile, setProfile] = useState<string>();
-  const [scope, setScope] = useState<Scope>({ selection: "all", future: true });
+  const [profile, setProfile] = useState<string | undefined>(props.profileId);
+  const [scope, setScope] = useState<Scope>(props.scope ?? { selection: "all", future: true });
   const looked = lookup.status === "ready" ? lookup.value : undefined;
   const episodes: Episode[] = (looked?.title.parts ?? []).flatMap((part) =>
     part.season != null && part.number != null ? [{ season: part.season, number: part.number, name: part.name }] : [],

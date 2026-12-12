@@ -7,10 +7,12 @@ use bowerbird_core::id::{RootId, TitleId};
 use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page,
-    Registry, RegistryError, Resolution, Tag, TagOrigin, Title, Want, WouldTake,
+    Registry, RegistryError, Resolution, Tag, TagOrigin, Title, Want, Warning, WarningKind,
+    WouldTake,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
+use bowerbird_store::warning;
 use bowerbird_store::{PartGroup, Store, by_season, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -181,6 +183,8 @@ pub struct TitleGetOutput {
     /// What shadowed Jobs chose for its Parts, upgrades of files on disk too, one entry per
     /// decision, newest first. `want.would_take` holds the same for a Want's Parts.
     pub would_take: Vec<WouldTake>,
+    /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
+    pub file_gone: Vec<Warning>,
 }
 
 pub struct TitleGet {
@@ -191,8 +195,8 @@ pub struct TitleGet {
 impl Operation for TitleGet {
     const NAME: &'static str = "title_get";
     const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
-        files, its open Want and the progress of its running Downloads. While `shadow` is on, \
-        `would_take` says what shadowed Jobs chose for its Parts, upgrades included.";
+        files, its open Want, `file_gone` Warnings and the progress of its running Downloads. \
+        While `shadow` is on, `would_take` says what shadowed Jobs chose for its Parts, upgrades included.";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
     type Output = TitleGetOutput;
@@ -217,6 +221,11 @@ impl Operation for TitleGet {
                         .remove(&id)
                         .unwrap_or_default(),
                     would_take: want::would_take_of(connection, &id)?,
+                    file_gone: warning::open_about(
+                        connection,
+                        &warning::Subject::Title(id.clone()),
+                        WarningKind::FileGone,
+                    )?,
                 })
             })
             .await?)

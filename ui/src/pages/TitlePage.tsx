@@ -16,7 +16,8 @@ import {
 } from "../common";
 import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate, redirect } from "../router";
-import { SearchLink } from "../search";
+import { AddDialog, SearchLink, addWant, type Pick } from "../search";
+import { scopeAdding } from "../scope";
 import type {
   DownloadProgress,
   LibraryUnmatchedOutput,
@@ -27,10 +28,12 @@ import type {
   PartState,
   PlacementExplainOutput,
   Kind,
+  Scope,
   TagListOutput,
   Title,
   TitleGetOutput,
   TitleRemoveOutput,
+  Warning,
   WouldTake,
 } from "../types";
 import {
@@ -47,6 +50,7 @@ import {
   percent,
   countOf,
   countsWords,
+  GONE_LABEL,
   qualityLabel,
   seasonLabel,
   sizeLabel,
@@ -75,6 +79,8 @@ export function TitlePage({ titleId }: { titleId: string }) {
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
     touchesTitle,
   );
+  const [asking, setAsking] = useState<{ scope?: Scope }>();
+  const adding = useAction();
   // Wanted with nothing on disk, it is only a Want (#340): its page is the Want's.
   // Relies on title_get returning live files only (as IN_LIBRARY counts them), or
   // this and WantPage would redirect to each other.
@@ -87,8 +93,20 @@ export function TitlePage({ titleId }: { titleId: string }) {
   }, [wantOnly]);
   if (loaded.status === "loading" || wantOnly) return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { title, seasons, media_files: files, want, downloads, would_take: wouldTake } = loaded.value;
+  const { title, seasons, media_files: files, want, downloads, would_take: wouldTake, file_gone: fileGone } = loaded.value;
   const show = isShow(title.kind);
+  const gone = goneParts(fileGone);
+  const parts = seasons.flatMap((group) => group.parts);
+  const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
+  // want_add finds the Title by its ids; without them it is the Match panel's to settle.
+  const { tmdb_id, tvdb_id, imdb_id } = title.ids;
+  const wantable = !title.needs_pick && (tmdb_id != null || tvdb_id != null || imdb_id != null);
+  const base: Scope = want?.scope ?? { selection: "all", future: title.follow };
+  const onWant = wantable
+    ? (target: { season: number; number?: number }) => setAsking({ scope: scopeAdding(seasons, target, base) })
+    : undefined;
+  // Specials last and closed
+  const ordered = [...seasons.filter((group) => group.season !== 0), ...seasons.filter((group) => group.season === 0)];
   const filesByPart = new Map<string, MediaFile[]>();
   for (const file of files) {
     filesByPart.set(file.part_id, [...(filesByPart.get(file.part_id) ?? []), file]);
@@ -98,7 +116,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
   const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
-  const parts = seasons.flatMap((group) => group.parts);
 
   if (title.removed) {
     return (
@@ -154,6 +171,23 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
       {!want && <Identify title={title} />}
 
+      {adding.error && <ErrorBox error={adding.error} />}
+      {asking && (
+        <AddDialog
+          pick={pick}
+          scope={asking.scope}
+          profileId={title.profile_id ?? undefined}
+          adding={adding.pending}
+          onAdd={(chosen, profileId, scope) =>
+            adding.run(
+              () => addWant(chosen, profileId, scope),
+              () => setAsking(undefined),
+            )
+          }
+          onClose={() => setAsking(undefined)}
+        />
+      )}
+
       {show ? (
         seasons.length === 0 ? (
           <Empty title="No episodes known" />
@@ -172,18 +206,26 @@ export function TitlePage({ titleId }: { titleId: string }) {
                 </ul>
               </section>
             )}
-            {seasons.map((group) => (
+            {ordered.map((group) => (
               <Season
                 key={group.season ?? "none"}
                 group={group}
                 filesByPart={filesByPart}
                 downloadByPart={downloadByPart}
+                gone={gone}
+                onWant={onWant}
               />
             ))}
           </>
         )
       ) : (
-        <Film parts={parts} files={files} downloads={downloads} />
+        <Film
+          parts={parts}
+          files={files}
+          downloads={downloads}
+          gone={gone}
+          onWant={wantable && !want ? () => setAsking({}) : undefined}
+        />
       )}
 
       <WouldTakePanel chosen={wouldTake} parts={parts} show={show} />
@@ -434,17 +476,28 @@ function Remove({ title }: { title: Title }) {
   );
 }
 
-function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadProgress[] }) {
-  const { parts, files, downloads } = props;
+function Film(props: {
+  parts: Part[];
+  files: MediaFile[];
+  downloads: DownloadProgress[];
+  gone: Map<string, string>;
+  onWant?: () => void;
+}) {
+  const { parts, files, downloads, gone, onWant } = props;
   const part = parts[0];
   const download = part && downloads.find((d) => d.part_ids.includes(part.id));
   return (
     <section className="panel">
       <h2>File</h2>
       {part && (
-        <p>
-          <PartPill part={part} download={download} />
+        <p className="film-state">
+          <PartWord part={part} download={download} gone={gone} />
           <ReleaseDate part={part} />
+          {part.state === "skipped" && onWant && (
+            <button type="button" onClick={onWant}>
+              Want
+            </button>
+          )}
         </p>
       )}
       {download && <DownloadBar download={download} />}
@@ -554,26 +607,44 @@ function Season(props: {
   group: PartGroup;
   filesByPart: Map<string, MediaFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
+  gone: Map<string, string>;
+  onWant?: (target: { season: number; number?: number }) => void;
 }) {
-  const { group, filesByPart, downloadByPart } = props;
+  const { group, filesByPart, downloadByPart, gone, onWant } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{seasonLabel(group.season)}</h2>
-        <span className="count">
-          {countsWords(
-            {
-              parts: group.parts.length,
-              available: count("available"),
-              needs_help: count("needs_help"),
-              missing: count("missing"),
-              unreleased: count("unreleased"),
-            },
-            "episode",
-          )}
-        </span>
-      </div>
+  const season = group.season;
+  const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
+  const specials = season === 0;
+  const head = (
+    <>
+      <h2>{seasonLabel(season)}</h2>
+      <span className="count">
+        {countsWords(
+          {
+            parts: group.parts.length,
+            available: count("available"),
+            needs_help: count("needs_help"),
+            missing: count("missing"),
+            unreleased: count("unreleased"),
+          },
+          "episode",
+        )}
+        {want && group.parts.some((part) => part.state === "skipped") && (
+          <button
+            type="button"
+            className="season-want"
+            onClick={(e) => {
+              e.preventDefault(); // inside Specials' <summary>, a click would also fold it
+              want();
+            }}
+          >
+            Want
+          </button>
+        )}
+      </span>
+    </>
+  );
+  const table = (
       <table className="episodes">
         <tbody>
           {group.parts.map((part) => {
@@ -584,7 +655,7 @@ function Season(props: {
                 <td className="code">{episodeCode(part.season, part.number)}</td>
                 <td className="name">{part.name}</td>
                 <td className="state">
-                  <PartPill part={part} download={download} />
+                  <PartWord part={part} download={download} gone={gone} />
                 </td>
                 <td className="when muted">
                   {download ? <InClient download={download} /> : <ReleaseDate part={part} />}
@@ -597,13 +668,54 @@ function Season(props: {
                     </span>
                   ))}
                 </td>
+                <td className="act">
+                  {want && part.state === "skipped" && part.number != null && (
+                    <button type="button" onClick={() => want(part.number ?? undefined)}>
+                      Want
+                    </button>
+                  )}
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+  );
+  if (specials) {
+    return (
+      <details className="panel season-fold">
+        <summary className="panel-head">{head}</summary>
+        {table}
+      </details>
+    );
+  }
+  return (
+    <section className="panel">
+      <div className="panel-head">{head}</div>
+      {table}
     </section>
   );
+}
+
+/** Each Part whose file went, to its `file_gone` Warning. */
+function goneParts(warnings: Warning[]): Map<string, string> {
+  const gone = new Map<string, string>();
+  for (const warning of warnings) for (const part of warning.parts) gone.set(part.id, warning.id);
+  return gone;
+}
+
+/** Gone, opening the Warning, while its file is gone and nobody wants it again. */
+function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<string, string> }) {
+  const { part, download, gone } = props;
+  const warning = part.state === "skipped" ? gone.get(part.id) : undefined;
+  if (warning) {
+    return (
+      <Link to={`/settings/warnings/${warning}`} className="pill pill-trouble">
+        {GONE_LABEL}
+      </Link>
+    );
+  }
+  return <PartPill part={part} download={download} />;
 }
 
 /** An episode row's share of a Download, whose bar is in the panel above the seasons. */

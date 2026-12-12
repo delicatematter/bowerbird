@@ -145,3 +145,9 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Over:** adding in one click with the default Profile and an expander for the rest.
 **Because:** one click with the default added Wants under the wrong Profile; the last-used Profile is what a person adding several in a row means. Kept per caller on the server, so it follows the person across browsers and an agent's Token keeps its own.
 **Revisit if:** people want a Profile per Kind remembered.
+
+### Want on the Title page sends the whole Scope it means
+**Chose:** a season's or episode's Want opens the add dialog with a chosen Selection: every Part not `skipped`, plus the one asked for, whole seasons by number.
+**Over:** an operation that adds to a Want's Scope; sending only the season or episode.
+**Because:** `want_add` sets the Scope and skips every Part outside it, held ones included, so sending one season would mark the rest of the show Not wanted. The dialog shows the full Selection before anything is saved, and an agent calls the same `want_add`.
+**Revisit if:** agents add to Scopes often enough that each building the union becomes a bug source.

@@ -549,8 +549,46 @@ td time {
   width: 12rem;
 }
 
-.episodes tr.off {
+.episodes tr.off td:not(.act) {
   opacity: 0.5;
+}
+
+.episodes .act {
+  width: 5rem;
+  text-align: right;
+}
+
+/* Row height stays the table's. */
+.episodes .act button,
+.season-want {
+  padding: 0.05rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+.season-want,
+.film-state button {
+  margin-left: 0.75rem;
+}
+
+.season-fold > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.season-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.season-fold > summary h2::before {
+  content: "▸ ";
+}
+
+.season-fold[open] > summary h2::before {
+  content: "▾ ";
+}
+
+.season-fold:not([open]) > summary h2 {
+  margin-bottom: 0;
 }
 
 .file {
