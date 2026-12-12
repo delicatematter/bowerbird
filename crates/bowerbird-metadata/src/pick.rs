@@ -1,4 +1,4 @@
-use bowerbird_core::plugin::TitleMetadata;
+use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ExternalIds, Title};
 
@@ -39,6 +39,54 @@ pub fn pick(title: &Title, found: &[TitleMetadata]) -> Pick {
     }
 }
 
+/// Why [`find`] took nothing.
+#[derive(Debug, Clone)]
+pub struct NoMatch {
+    pub reason: String,
+    /// What a search found, best first, for someone to pick from.
+    pub candidates: Vec<TitleMetadata>,
+    /// Several fit: asking again only asks the same question.
+    pub needs_pick: bool,
+}
+
+/// The Title's metadata as the worker finds it unasked: its own ids looked up as they are,
+/// else the one search result [`pick`] takes.
+pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
+    let unmatched = |reason: String, candidates: Vec<TitleMetadata>| NoMatch {
+        reason,
+        candidates,
+        needs_pick: false,
+    };
+    let ids = &title.ids;
+    if ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some() {
+        return source
+            .lookup(title.kind, ids)
+            .await
+            .map_err(|e| unmatched(e.to_string(), Vec::new()));
+    }
+    let query = TitleQuery {
+        kind: title.kind,
+        name: title.name.clone(),
+        year: title.year,
+    };
+    let found = source
+        .search(&query)
+        .await
+        .map_err(|e| unmatched(e.to_string(), Vec::new()))?;
+    match pick(title, &found) {
+        Pick::One(ids) => source
+            .lookup(title.kind, &ids)
+            .await
+            .map_err(|e| unmatched(e.to_string(), found)),
+        Pick::Several { reason, .. } => Err(NoMatch {
+            reason,
+            candidates: found,
+            needs_pick: true,
+        }),
+        Pick::Nothing(reason) => Err(unmatched(reason, found)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::Kind;
@@ -58,6 +106,7 @@ mod tests {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: Vec::new(),
         }
     }

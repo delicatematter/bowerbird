@@ -296,7 +296,8 @@ fn film_result(film: &Film) -> Value {
         "original_title": film.title,
         "release_date": film.cinema.to_string(),
         "overview": format!("{} ({}) is a film in the Bowerbird stub catalogue.", film.title, film.year()),
-        "poster_path": null,
+        // Shaped like TMDB's but not on its image server: the UI falls back to initials.
+        "poster_path": format!("/bowerbird-stub-{}.jpg", film.tmdb_id),
         "adult": false,
     })
 }

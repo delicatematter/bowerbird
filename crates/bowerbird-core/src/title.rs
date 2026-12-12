@@ -47,6 +47,10 @@ pub struct Title {
     /// Taken out of the Library: hidden from lists, and a scan does not take its files in.
     #[serde(default)]
     pub removed: bool,
+    /// Its name fits several of the metadata source's Titles and no year or id narrows
+    /// them: nothing matches it on its own until someone picks one.
+    #[serde(default)]
+    pub needs_pick: bool,
     /// The Classifier's, with what people added and without what they removed.
     #[serde(default)]
     pub tags: Vec<Tag>,

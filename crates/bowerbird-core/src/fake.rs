@@ -388,6 +388,7 @@ mod tests {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: Vec::new(),
         };
         let part = Part {

@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use bowerbird_core::id::{PartId, RootId, TitleId};
@@ -81,6 +81,8 @@ pub struct LibraryScan {
     placement: PlacementScript,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
+    /// Each Root's refusal as last logged, so the timer does not log it every interval.
+    refusals: Arc<Mutex<HashMap<RootId, String>>>,
 }
 
 impl Operation for LibraryScan {
@@ -131,6 +133,26 @@ impl LibraryScan {
             bus,
             placement,
             reader,
+            refusals: Arc::default(),
+        }
+    }
+
+    /// Logs a Root's refusal once until it changes or the Root scans again.
+    fn log_refusal(&self, root_id: &RootId, refused: Option<&str>) {
+        let Ok(mut refusals) = self.refusals.lock() else {
+            return;
+        };
+        match refused {
+            Some(refused) if refusals.get(root_id).is_none_or(|last| last != refused) => {
+                tracing::warn!(root = %root_id, %refused, "library scan refused a Root");
+                refusals.insert(root_id.clone(), refused.to_owned());
+            }
+            Some(_) => {}
+            None => {
+                if refusals.remove(root_id).is_some() {
+                    tracing::info!(root = %root_id, "library scan no longer refuses a Root");
+                }
+            }
         }
     }
 
@@ -183,6 +205,7 @@ impl LibraryScan {
             drop(scanning);
             match scanned_root {
                 Ok(scan) => {
+                    self.log_refusal(&root_id, None);
                     scanned.insert(root_id, scan);
                 }
                 Err(error) => {
@@ -190,7 +213,7 @@ impl LibraryScan {
                     if let Some(hint) = &error.hint {
                         refused = format!("{refused}; {hint}");
                     }
-                    tracing::warn!(root = %root_id, %refused, "library scan refused a Root");
+                    self.log_refusal(&root_id, Some(&refused));
                     let error = OperationError {
                         message: format!("root {root_id}: {}", error.message),
                         ..error

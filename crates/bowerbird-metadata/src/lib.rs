@@ -9,4 +9,4 @@ pub use operations::{
     TitleRefresh, TitleRefreshInput, TitleRefreshOutput, TitleSearch, TitleSearchInput,
     TitleSearchOutput, WantMatch, WantMatchInput, WantMatchOutput, refresh, register,
 };
-pub use pick::{Pick, pick};
+pub use pick::{NoMatch, Pick, find, pick};

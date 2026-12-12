@@ -492,6 +492,15 @@ fn read(connection: &Connection, sql: &str, id: &str) -> Result<Vec<MediaFile>, 
     Ok(files)
 }
 
+/// Whether no file was ever recorded in the Root, live, replaced or gone.
+pub fn root_is_new(connection: &Connection, root_id: &RootId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1)",
+        [root_id.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
 /// The Root holding the Title's newest live file, where its next ones go too.
 pub fn root_of_title(
     connection: &Connection,

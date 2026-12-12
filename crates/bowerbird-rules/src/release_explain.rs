@@ -134,6 +134,7 @@ fn explain(
         profile_id: None,
         follow: false,
         removed: false,
+        needs_pick: false,
         tags: Vec::new(),
     };
     let on_disk = input

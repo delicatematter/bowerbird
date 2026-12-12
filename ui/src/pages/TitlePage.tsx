@@ -125,6 +125,11 @@ export function TitlePage({ titleId }: { titleId: string }) {
                 <Link to={`/wants/${want.id}`}>What is wanted</Link>
               </span>
             </p>
+          ) : title.needs_pick ? (
+            <p className="want-line">
+              <StatePill state="needs_pick" label={WANT_STATE_LABEL.needs_pick} />
+              <span>Several fit its name and year, so its metadata waits for someone to pick one.</span>
+            </p>
           ) : (
             <p className="muted">Nothing is missing or on its way.</p>
           )}

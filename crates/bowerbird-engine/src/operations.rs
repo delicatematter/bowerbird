@@ -166,6 +166,11 @@ impl Operation for RefusalClear {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct MatchAttemptListOutput {
     pub match_attempts: Vec<MatchAttempt>,
+    /// Titles a scan adopted that have no metadata yet; the worker matches a few at a time,
+    /// oldest first.
+    pub adopted_waiting: u32,
+    /// Of those, the ones whose name fits several Titles.
+    pub adopted_needs_pick: u32,
 }
 
 pub struct MatchAttemptList {
@@ -174,8 +179,10 @@ pub struct MatchAttemptList {
 
 impl Operation for MatchAttemptList {
     const NAME: &'static str = "match_attempt_list";
-    const DESCRIPTION: &'static str = "List pending Wants the engine would not match on its \
-        own, with why and the candidates. Pick one and pass its tmdb_id to want_match.";
+    const DESCRIPTION: &'static str = "List the Titles the engine would not match to metadata \
+        on its own, a pending Want's or one a library scan adopted, with why and the \
+        candidates, and how many adopted Titles still wait for metadata. Pass a candidate's \
+        tmdb_id to want_match, or for a Title with no Want to title_refresh.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MatchAttemptListOutput;
@@ -185,8 +192,18 @@ impl Operation for MatchAttemptList {
         _: CallContext,
         _: NoInput,
     ) -> Result<MatchAttemptListOutput, OperationError> {
-        let match_attempts = self.store.call(|c| match_attempt::list(c)).await?;
-        Ok(MatchAttemptListOutput { match_attempts })
+        let output = self
+            .store
+            .call(|c| {
+                let adopted = want::adopted_unmatched(c)?;
+                Ok(MatchAttemptListOutput {
+                    match_attempts: match_attempt::list(c)?,
+                    adopted_waiting: adopted.waiting,
+                    adopted_needs_pick: adopted.needs_pick,
+                })
+            })
+            .await?;
+        Ok(output)
     }
 }
 

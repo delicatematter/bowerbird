@@ -514,12 +514,17 @@ export type MatchAttempt = {
   attempted_at: string;
   /** Tries in a row; the wait before the next grows with it. */
   attempts: number;
-  /** Best first. Pass one's `tmdb_id` to want_match. */
+  /**
+   * Best first. Pass one's `tmdb_id` to want_match, or for a Title with no Want to
+   * title_refresh.
+   */
   candidates: TitleMetadata[];
-  /** The Want's Title as named. */
+  /** The Title as named. */
   name: string;
   reason: string;
-  want_id: string;
+  title_id: string;
+  /** The pending Want; absent for a Title a scan adopted, which has none. */
+  want_id: string | null;
   year: number | null;
 };
 
@@ -858,8 +863,11 @@ export type RuleDecision = {
  * Parts announced later join. Parts outside are `skipped`.
  */
 export type Scope = {
-  /** Whether Parts announced later join, unless a chosen season already names them. */
-  future: boolean;
+  /**
+   * Whether Parts announced later join, unless a chosen season already names them. Only a
+   * show has it.
+   */
+  future?: boolean;
   selection: Selection;
 };
 
@@ -868,7 +876,10 @@ export type Scope = {
  * Parts announced later join. Parts outside are `skipped`.
  */
 export type ScopeInput = {
-  /** Whether Parts announced later join, unless a chosen season already names them. */
+  /**
+   * Whether Parts announced later join, unless a chosen season already names them. Only a
+   * show has it.
+   */
   future?: boolean;
   selection?: Selection;
 };
@@ -1024,6 +1035,11 @@ export type Title = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /**
+   * Its name fits several of the metadata source's Titles and no year or id narrows
+   * them: nothing matches it on its own until someone picks one.
+   */
+  needs_pick: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1143,11 +1159,6 @@ export type Want = {
   id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * Unmatched because its name fits several Titles and nothing narrows them: it waits
-   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
-   */
-  needs_pick: boolean;
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -1281,6 +1292,13 @@ export type LibraryUnmatchedOutput = {
 };
 
 export type MatchAttemptListOutput = {
+  /** Of those, the ones whose name fits several Titles. */
+  adopted_needs_pick: number;
+  /**
+   * Titles a scan adopted that have no metadata yet; the worker matches a few at a time,
+   * oldest first.
+   */
+  adopted_waiting: number;
   match_attempts: MatchAttempt[];
 };
 
@@ -1411,6 +1429,11 @@ export type TagAddOutput = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /**
+   * Its name fits several of the metadata source's Titles and no year or id narrows
+   * them: nothing matches it on its own until someone picks one.
+   */
+  needs_pick: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1446,6 +1469,11 @@ export type TagRemoveOutput = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /**
+   * Its name fits several of the metadata source's Titles and no year or id narrows
+   * them: nothing matches it on its own until someone picks one.
+   */
+  needs_pick: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1527,6 +1555,11 @@ export type TitleSetOutput = {
   ids: ExternalIds;
   kind: Kind;
   name: string;
+  /**
+   * Its name fits several of the metadata source's Titles and no year or id narrows
+   * them: nothing matches it on its own until someone picks one.
+   */
+  needs_pick: boolean;
   /** An image URL from the metadata source. */
   poster?: string | null;
   /**
@@ -1607,11 +1640,6 @@ export type WantAddOutput = {
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
-   * Unmatched because its name fits several Titles and nothing narrows them: it waits
-   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
-   */
-  needs_pick: boolean;
-  /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
@@ -1627,11 +1655,6 @@ export type WantCancelOutput = {
   id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * Unmatched because its name fits several Titles and nothing narrows them: it waits
-   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
-   */
-  needs_pick: boolean;
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -1685,11 +1708,6 @@ export type WantSetOutput = {
   id: string;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * Unmatched because its name fits several Titles and nothing narrows them: it waits
-   * for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
-   */
-  needs_pick: boolean;
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -1959,6 +1977,13 @@ export type TitleRefreshInput = {
    * a Want.
    */
   title_id?: string | null;
+  /**
+   * For a Title a library scan adopted that has no metadata yet, the one to match it
+   * to, from match_attempt_list's candidates or title_search. Without it such a Title
+   * is matched as the worker does: by its ids, else by the one result with its name
+   * and year.
+   */
+  tmdb_id?: number | null;
 };
 
 export type TitleRemoveInput = {

@@ -13,10 +13,16 @@
 **Revisit if:** the Search stage wastes much time on films that are not out yet.
 
 ### A name that fits several Titles waits for a pick
-**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name (as `title::comparable` sees it) and year, when the Want has one, agree. Several agreeing mark the Want `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
+**Chose:** `want_match` with no `tmdb_id` and the worker share one rule (`bowerbird_metadata::pick`): take the one search result whose name (as `title::comparable` sees it) and year, when the Want has one, agree. Several agreeing mark its Title `needs_pick`; the worker stops trying it until `want_match` gets a `tmdb_id` or `want_add` asks again.
 **Over:** TMDB's popularity order breaking a tie between same-named films.
 **Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks TMDB the same question again.
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
+
+### A Title a scan adopted is matched like a Want, by the worker
+**Chose:** the worker matches each adopted Title with no Want and no metadata through `find` (its ids, else `pick`), oldest first, sharing the match pacer and backoff with Wants, which go first. Needs a pick lives on the Title, and match attempts are kept per Title, so one shape serves both; `title_refresh` with a `tmdb_id` picks. `title.metadata_at` marks a Title filled in, since ids alone come from containers and `.nfo` files too.
+**Over:** a Want per adopted Title (a Want is a pending request, INVARIANTS.md 6); a second needs-pick flag and attempt table for adopted Titles; looking up during the scan.
+**Because:** a person's films should get Tags, ids and posters without asking (INVARIANTS.md 2, 13), but hundreds at once must not hammer the source (15). Keeping the queue in the store resumes it after a restart. A match that names a Title already held under another row is left with that reason: merging two rows that may both hold files is a person's call.
+**Revisit if:** a large first import takes too long at `start_spacing_seconds`; give adopted Titles their own pacer.
 
 ### The metadata operations live in their own area crate
 **Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>`; `bowerbird-tmdb` only implements the trait.

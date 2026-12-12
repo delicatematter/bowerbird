@@ -82,13 +82,14 @@ pub(crate) fn add_in(
             follows(input.kind, &input.scope),
         ),
     )?;
+    // Asked (again), perhaps with ids now: the worker tries once more, even on a Title an
+    // earlier match left waiting for a pick.
+    transaction.execute("UPDATE title SET needs_pick = 0 WHERE id = ?1", [&title_id])?;
     let mut logged = Vec::new();
     let id = match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let today = bowerbird_core::date::today();
             set_scope(transaction, &id, &input.scope, &today)?;
-            // Asked again, perhaps with ids now: the worker tries once more.
-            transaction.execute("UPDATE want SET needs_pick = 0 WHERE id = ?1", [&id])?;
             let want = get(transaction, &id)?;
             logged.push(event_log::append(
                 transaction,
@@ -190,7 +191,8 @@ pub fn match_title(
     transaction.execute(
         "UPDATE title SET name = ?2, year = COALESCE(?3, year), tmdb_id = COALESCE(?4, tmdb_id),
          imdb_id = COALESCE(?5, imdb_id), tvdb_id = COALESCE(?6, tvdb_id),
-         poster = COALESCE(?7, poster), aliases = ?8 WHERE id = ?1",
+         poster = COALESCE(?7, poster), aliases = ?8, needs_pick = 0,
+         metadata_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         (
             &want.title.id,
             &metadata.name,
@@ -215,8 +217,7 @@ pub fn match_title(
     )?;
     apply_scope(&transaction, &want.title.id, &want.scope, today)?;
     transaction.execute(
-        "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), needs_pick = 0
-         WHERE id = ?1",
+        "UPDATE want SET matched_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         [&id],
     )?;
     let matched = get(&transaction, id)?;
@@ -240,8 +241,8 @@ pub fn mark_needs_pick(
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let changed = transaction.execute(
-        "UPDATE want SET needs_pick = 1
-         WHERE id = ?1 AND matched_at IS NULL AND needs_pick = 0",
+        "UPDATE title SET needs_pick = 1 WHERE needs_pick = 0
+         AND id = (SELECT title_id FROM want WHERE id = ?1 AND matched_at IS NULL)",
         [id],
     )?;
     if changed == 0 {
@@ -278,9 +279,22 @@ pub fn refresh_title(
     today: &str,
 ) -> Result<Refreshed, StoreError> {
     let transaction = connection.transaction()?;
-    let title = title(&transaction, title_id)?;
-    let want = match held_by(&transaction, title_id, None)? {
-        Some(id) => Some(get(&transaction, &id)?),
+    let (refreshed, logged) = refresh_in(&transaction, title_id, metadata, today)?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(refreshed)
+}
+
+/// [`refresh_title`] in the caller's transaction; publish the Events after commit.
+fn refresh_in(
+    transaction: &Connection,
+    title_id: &TitleId,
+    metadata: &TitleMetadata,
+    today: &str,
+) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+    let title = title(transaction, title_id)?;
+    let want = match held_by(transaction, title_id, None)? {
+        Some(id) => Some(get(transaction, &id)?),
         None => None,
     };
     if want.as_ref().is_some_and(|want| !want.matched) {
@@ -292,7 +306,7 @@ pub fn refresh_title(
     transaction.execute(
         "UPDATE title SET tmdb_id = COALESCE(?2, tmdb_id), imdb_id = COALESCE(?3, imdb_id),
          tvdb_id = COALESCE(?4, tvdb_id), poster = COALESCE(?5, poster),
-         aliases = ?6 WHERE id = ?1",
+         aliases = ?6, metadata_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
         (
             title_id,
             sql_id(metadata.ids.tmdb_id)?,
@@ -302,7 +316,7 @@ pub fn refresh_title(
             aliases_json(&metadata.aliases)?,
         ),
     )?;
-    tag::classify_title(&transaction, title_id, metadata)?;
+    tag::classify_title(transaction, title_id, metadata)?;
     let followed = Scope {
         selection: Selection::Chosen {
             seasons: BTreeSet::new(),
@@ -312,7 +326,7 @@ pub fn refresh_title(
     };
     let scope = want.as_ref().map_or(&followed, |want| &want.scope);
     let mut refreshed = merge_parts(
-        &transaction,
+        transaction,
         title_id,
         scope,
         metadata,
@@ -321,7 +335,7 @@ pub fn refresh_title(
     )?;
     let mut logged = Vec::new();
     if want.is_none() && !title.removed {
-        let new = parts(&transaction, title_id)?
+        let new = parts(transaction, title_id)?
             .into_iter()
             .filter(|part| refreshed.added.contains(&part.id) && part.state != PartState::Skipped);
         let numbers: BTreeSet<PartNumber> = new
@@ -346,14 +360,140 @@ pub fn refresh_title(
                  VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
                 (&id, title_id, serde_json::to_string(&scope)?),
             )?;
-            let want = get(&transaction, &id)?;
-            logged.push(event_log::append(&transaction, &Event::WantAdded { want })?);
+            let want = get(transaction, &id)?;
+            logged.push(event_log::append(transaction, &Event::WantAdded { want })?);
             refreshed.wanted = Some(id);
         }
     }
+    Ok((refreshed, logged))
+}
+
+/// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
+/// year, ids, poster, aliases and Tags, and its Parts as a refresh adds them, so what is not
+/// on disk is `skipped`. Publishes `title_changed`. The same Title under another row is a
+/// conflict: two rows may both hold files, and merging them is a person's call.
+pub fn match_adopted(
+    connection: &mut Connection,
+    bus: &EventBus,
+    title_id: &TitleId,
+    metadata: &TitleMetadata,
+    today: &str,
+) -> Result<Title, StoreError> {
+    let transaction = connection.transaction()?;
+    let adopted = title(&transaction, title_id)?;
+    if held_by(&transaction, title_id, None)?.is_some() {
+        return Err(StoreError::Conflict(format!(
+            "title {title_id} has a Want; want_match matches it"
+        )));
+    }
+    if adopted.kind.is_show() != metadata.kind.is_show() {
+        return Err(StoreError::Conflict(format!(
+            "title {title_id} is a {}, the match a {}",
+            adopted.kind, metadata.kind
+        )));
+    }
+    let named = Named {
+        kind: metadata.kind,
+        name: &metadata.name,
+        year: metadata.year,
+        ids: &metadata.ids,
+    };
+    if let Some(same) = find_title(&transaction, &named, Some(title_id))? {
+        return Err(StoreError::Conflict(format!(
+            "title {same} is this {} already",
+            metadata.kind
+        )));
+    }
+    transaction.execute(
+        "UPDATE title SET name = ?2, year = COALESCE(?3, year), needs_pick = 0 WHERE id = ?1",
+        (title_id, &metadata.name, metadata.year),
+    )?;
+    set_kind(&transaction, title_id, metadata.kind)?;
+    let (_, mut logged) = refresh_in(&transaction, title_id, metadata, today)?;
+    let title = title(&transaction, title_id)?;
+    logged.push(event_log::append(
+        &transaction,
+        &Event::TitleChanged {
+            title: title.clone(),
+        },
+    )?);
     transaction.commit()?;
     publish(bus, logged);
-    Ok(refreshed)
+    Ok(title)
+}
+
+/// Marks a Title a scan adopted as needing a pick and publishes `title_changed`, unless it
+/// already was or has a Want by now.
+pub fn mark_adopted_needs_pick(
+    connection: &mut Connection,
+    bus: &EventBus,
+    title_id: &TitleId,
+) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    let changed = transaction.execute(
+        "UPDATE title SET needs_pick = 1 WHERE id = ?1 AND needs_pick = 0
+         AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id)",
+        [title_id],
+    )?;
+    if changed == 0 {
+        return Ok(());
+    }
+    let title = title(&transaction, title_id)?;
+    let logged = event_log::append(&transaction, &Event::TitleChanged { title })?;
+    transaction.commit()?;
+    bus.publish(logged);
+    Ok(())
+}
+
+/// Titles a scan adopted that no metadata source has filled in: in the Library with a file
+/// on disk, and no Want, whose match is the worker's other loop.
+const ADOPTED_UNMATCHED: &str = "title.metadata_at IS NULL AND title.removed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM want WHERE want.title_id = title.id)
+    AND EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
+        WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
+        AND media_file.gone_at IS NULL)";
+
+/// [`ADOPTED_UNMATCHED`] Titles the worker matches on its own, oldest adopted first: not
+/// waiting for a pick.
+pub fn adopted_to_match(connection: &Connection) -> Result<Vec<Title>, StoreError> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT {TITLE_COLUMNS} FROM title WHERE {ADOPTED_UNMATCHED} AND title.needs_pick = 0
+         ORDER BY title.id"
+    ))?;
+    let rows = statement.query_map([], |row| read_title(row, 0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
+
+/// How many Titles a scan adopted still wait for metadata, and of those how many need a pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdoptedUnmatched {
+    pub waiting: u32,
+    pub needs_pick: u32,
+}
+
+pub fn adopted_unmatched(connection: &Connection) -> Result<AdoptedUnmatched, StoreError> {
+    Ok(connection.query_row(
+        &format!(
+            "SELECT count(*), coalesce(sum(title.needs_pick), 0) FROM title
+             WHERE {ADOPTED_UNMATCHED}"
+        ),
+        [],
+        |row| {
+            Ok(AdoptedUnmatched {
+                waiting: row.get(0)?,
+                needs_pick: row.get(1)?,
+            })
+        },
+    )?)
+}
+
+/// Whether the Title is one [`adopted_to_match`] could return, needing a pick or not.
+pub fn is_adopted_unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM title WHERE title.id = ?1 AND {ADOPTED_UNMATCHED})"),
+        [id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Adds the metadata's Parts the Title lacks, under `scope`, and brings the release dates
@@ -1037,11 +1177,11 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         |row| {
             Ok(TitleSummary {
                 title: read_title(row, 0)?,
-                parts_wanted: row.get(13)?,
-                parts_available: row.get(14)?,
-                parts_unreleased: row.get(15)?,
-                parts_needs_help: row.get(16)?,
-                want_count: row.get(17)?,
+                parts_wanted: row.get(14)?,
+                parts_available: row.get(15)?,
+                parts_unreleased: row.get(16)?,
+                parts_needs_help: row.get(17)?,
+                want_count: row.get(18)?,
                 downloads: Vec::new(),
             })
         },
@@ -1069,7 +1209,7 @@ pub fn unmatched(connection: &Connection) -> Result<Vec<Want>, StoreError> {
 
 /// Unmatched Wants the worker tries on its own: not waiting for a pick.
 pub fn to_match(connection: &Connection) -> Result<Vec<Want>, StoreError> {
-    unmatched_where(connection, " AND want.needs_pick = 0")
+    unmatched_where(connection, " AND title.needs_pick = 0")
 }
 
 fn unmatched_where(connection: &Connection, and: &str) -> Result<Vec<Want>, StoreError> {
@@ -1580,7 +1720,7 @@ fn read_part(row: &Row<'_>) -> rusqlite::Result<Part> {
     })
 }
 
-/// The thirteen `TITLE_COLUMNS` from `first` on.
+/// The fourteen `TITLE_COLUMNS` from `first` on.
 fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
     Ok(Title {
         id: row.get(first)?,
@@ -1610,10 +1750,11 @@ fn read_title(row: &Row<'_>, first: usize) -> rusqlite::Result<Title> {
         profile_id: row.get::<_, Option<String>>(first + 9)?.map(ProfileId::new),
         follow: row.get(first + 10)?,
         removed: row.get(first + 11)?,
+        needs_pick: row.get(first + 12)?,
         tags: {
-            let text: String = row.get(first + 12)?;
+            let text: String = row.get(first + 13)?;
             let mut tags: Vec<Tag> =
-                serde_json::from_str(&text).map_err(|e| invalid(first + 12, e))?;
+                serde_json::from_str(&text).map_err(|e| invalid(first + 13, e))?;
             tags.sort();
             tags
         },
@@ -1631,14 +1772,13 @@ fn aliases_json(aliases: &[String]) -> Result<Option<String>, StoreError> {
 const TITLE_COLUMNS: &str =
     "title.id, title.kind, title.name, title.year, title.tmdb_id, title.imdb_id, title.tvdb_id,
      title.poster, title.aliases, title.profile_id, title.follow, title.removed_at IS NOT NULL,
-     (SELECT json_group_array(tag) FROM title_tag
+     title.needs_pick, (SELECT json_group_array(tag) FROM title_tag
          WHERE title_tag.title_id = title.id AND origin != 'removed')";
 
 /// `want` columns then `TITLE_COLUMNS`, which `format!` cannot splice into a `const`.
 fn select() -> String {
     format!(
-        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.needs_pick, want.added_at,
-             {TITLE_COLUMNS}
+        "SELECT want.id, want.scope, want.matched_at IS NOT NULL, want.added_at, {TITLE_COLUMNS}
          FROM want JOIN title ON title.id = want.title_id"
     )
 }
@@ -1648,7 +1788,6 @@ struct WantRow {
     id: WantId,
     scope: Scope,
     matched: bool,
-    needs_pick: bool,
     added_at: String,
     title: Title,
 }
@@ -1660,9 +1799,8 @@ impl WantRow {
             id: row.get(0)?,
             scope: serde_json::from_str(&scope).map_err(|e| invalid(1, e))?,
             matched: row.get(2)?,
-            needs_pick: row.get(3)?,
-            added_at: row.get(4)?,
-            title: read_title(row, 5)?,
+            added_at: row.get(3)?,
+            title: read_title(row, 4)?,
         })
     }
 
@@ -1680,7 +1818,6 @@ impl WantRow {
             scope: self.scope,
             profile_id,
             matched: self.matched,
-            needs_pick: self.needs_pick,
             progress: WantProgress::of(parts.iter().map(|part| part.state)),
             added_at: self.added_at,
         })
@@ -2523,6 +2660,7 @@ mod tests {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: Vec::new(),
         };
         let named = |name, year, ids| Named {

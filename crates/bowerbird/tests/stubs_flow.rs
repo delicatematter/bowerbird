@@ -509,7 +509,7 @@ async fn an_ambiguous_name_waits_for_a_pick() {
         let got = bowerbird
             .call("want_get", json!({"want_id": want_id}))
             .await;
-        if got["want"]["needs_pick"] == true {
+        if got["want"]["title"]["needs_pick"] == true {
             assert_eq!(got["want"]["matched"], false);
             break;
         }
@@ -517,7 +517,10 @@ async fn an_ambiguous_name_waits_for_a_pick() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let listed = bowerbird.call("want_list", json!({})).await;
-    assert_eq!(listed["wants"][0]["needs_pick"], true, "{listed:#}");
+    assert_eq!(
+        listed["wants"][0]["title"]["needs_pick"], true,
+        "{listed:#}"
+    );
     let attempts = bowerbird.call("match_attempt_list", json!({})).await;
     let years: Vec<&Value> = attempts["match_attempts"][0]["candidates"]
         .as_array()
@@ -541,7 +544,7 @@ async fn an_ambiguous_name_waits_for_a_pick() {
     let picked = json!({"want_id": want_id, "tmdb_id": 438_631});
     let matched = bowerbird.call("want_match", picked).await;
     assert_eq!(matched["want"]["title"]["year"], 2021);
-    assert_eq!(matched["want"]["needs_pick"], false);
+    assert_eq!(matched["want"]["title"]["needs_pick"], false);
     bowerbird.placed(want_id).await;
 }
 
@@ -760,6 +763,67 @@ async fn the_placement_script_puts_a_standup_special_and_a_drama_in_different_ro
     assert_eq!(events.len(), 1, "{events:#?}");
     assert_eq!(events[0]["tag"], "standup");
     assert_eq!(events[0]["title"]["id"], standup["id"]);
+}
+
+/// #233: films a person drops into a Root get their metadata with nobody asking, and a
+/// Tag that arrives later never moves a file already there.
+#[tokio::test]
+async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    for folder in ["Bo Burnham - Inside (2021)", "The Godfather (1972)"] {
+        let path = bowerbird.dir.join("films").join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join(format!("{folder}.mkv")), b"video").unwrap();
+    }
+    // The worker's own first scan may have taken them in already.
+    let scanned = bowerbird.call("library_scan", json!({})).await;
+    let films = &scanned["roots"]["films"];
+    let adopted = films["adopted"].as_array().unwrap().len();
+    assert_eq!(
+        films["known"].as_u64().unwrap() + adopted as u64,
+        2,
+        "{scanned:#}"
+    );
+
+    let started = Instant::now();
+    loop {
+        let waiting = bowerbird.call("match_attempt_list", json!({})).await;
+        if waiting["adopted_waiting"] == 0 {
+            break;
+        }
+        assert!(
+            started.elapsed() < PLACED_WITHIN,
+            "never matched: {waiting:#}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let listed = bowerbird.call("title_list", json!({})).await;
+    let title = |name: &str| {
+        listed["titles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|summary| &summary["title"])
+            .find(|title| title["name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {name}: {listed:#}"))
+    };
+    let (standup, drama) = (title("Bo Burnham: Inside"), title("The Godfather"));
+    assert_eq!(standup["ids"]["tmdb_id"], 823_754, "{standup:#}");
+    assert!(standup["poster"].is_string(), "{standup:#}");
+    let tags = |title: &Value| title["tags"].as_array().unwrap().clone();
+    assert!(tags(&standup).contains(&json!("standup")), "{standup:#}");
+    assert!(tags(&drama).contains(&json!("drama")), "{drama:#}");
+
+    // The script sends stand-up to its own Root, but this one's file is in films already.
+    let explained = bowerbird
+        .call("placement_explain", json!({"title_id": standup["id"]}))
+        .await;
+    assert_eq!(explained["choice"]["root_id"], "films", "{explained:#}");
+    let path = "Bo Burnham - Inside (2021)/Bo Burnham - Inside (2021).mkv";
+    assert_eq!(bowerbird.media_files(&standup["id"]).await, [path]);
+    assert!(bowerbird.dir.join("films").join(path).is_file());
 }
 
 /// Invariant 19: an agent adds an Indexer, changes a Profile's Tiers and the Placement script

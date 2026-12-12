@@ -21,7 +21,7 @@
 ### Titles match by name and exact year, offline
 **Chose:** reuse a film Title with an id the file carries, else whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.
 **Over:** asking a Metadata source during the scan.
-**Because:** a library of hundreds of films at TMDB's rate limit is minutes for one scan, and no credentials exist yet. Matching the Title to TMDB is the Metadata source's job later, as for `want_add`.
+**Because:** a library of hundreds of films at TMDB's rate limit is minutes for one scan, and no credentials exist yet. The worker matches adopted Titles to the Metadata source afterwards, a few at a time (metadata.md).
 **Revisit if:** off-by-one years (cinema versus digital release) leave duplicate Titles, or a Want added without a year (never reused, since its year is NULL) gets downloaded again over the adopted file.
 
 ### The folder decides film or show
@@ -95,6 +95,12 @@
 **Over:** failing the whole scan at the first refusal.
 **Because:** an unmounted Root looks exactly like one whose files were all deleted. Roots sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
+
+### A Root's missing folder is created only if it never held a file
+**Chose:** at startup and on each probe, the worker creates a Root's missing folder when its parent exists and no media file was ever recorded in the Root; otherwise the probe fails and the scan refuses, each logged once until it changes.
+**Over:** always creating it; never creating it.
+**Because:** a new Root (a fresh playground volume) should just work, but for a Root that held files a missing folder means a disk not mounted, and creating it would fill the disk underneath with placed files.
+**Revisit if:** a Root's parent is itself a mount point that may be missing.
 
 ### Scans run on a timer, and adopt what is new
 **Chose:** the worker scans every Root, one at a time, at startup and every `library.scan_interval_hours` (default 6, 0 off). A file not known is adopted unless `library.auto_import` is off; then it is listed `auto_import_off`, and `library_scan` with `auto_import: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.

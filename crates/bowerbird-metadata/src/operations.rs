@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::pick::{Pick, pick};
+use crate::pick::{Pick, find, pick};
 
 pub fn register(
     registry: &mut Registry,
@@ -185,6 +185,7 @@ impl Operation for TitleLookup {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: tags.clone(),
         };
         let script = self.placement.clone();
@@ -311,20 +312,7 @@ impl WantMatch {
                 format!("no {} named {:?}", want.title.kind, want.title.name),
             ),
         };
-        let mut seen = Vec::new();
-        for title in found.iter().take(5) {
-            let year = title.year.map(|y| format!(" ({y})")).unwrap_or_default();
-            let id = title.ids.tmdb_id.unwrap_or_default();
-            seen.push(format!("{}{year}: {id}", title.name));
-        }
-        Err(if seen.is_empty() {
-            error.with_hint("check the name and year, or pass tmdb_id")
-        } else {
-            error.with_hint(format!(
-                "pass tmdb_id; the source suggests {}",
-                seen.join(", ")
-            ))
-        })
+        Err(error.with_hint(suggest(&found)))
     }
 }
 
@@ -335,6 +323,12 @@ pub struct TitleRefreshInput {
     /// a Want.
     #[serde(default)]
     pub title_id: Option<TitleId>,
+    /// For a Title a library scan adopted that has no metadata yet, the one to match it
+    /// to, from match_attempt_list's candidates or title_search. Without it such a Title
+    /// is matched as the worker does: by its ids, else by the one result with its name
+    /// and year.
+    #[serde(default)]
+    pub tmdb_id: Option<u64>,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -368,7 +362,7 @@ pub struct TitleRefresh {
 
 impl Operation for TitleRefresh {
     const NAME: &'static str = "title_refresh";
-    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone.";
+    const DESCRIPTION: &'static str = "Fetch matched Titles again from the metadata source: adds newly announced episodes as Parts (skipped unless the Want's Scope takes future ones, or without a Want the show is followed, which gives them a Want) and updates changed release dates, leaving existing Parts' states alone. A Title a library scan adopted and nothing has matched yet is matched here, with tmdb_id when its name fits several.";
     type Input = TitleRefreshInput;
     type Output = TitleRefreshOutput;
 
@@ -377,7 +371,111 @@ impl Operation for TitleRefresh {
         _: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
+        if let Some(title_id) = &input.title_id {
+            let id = title_id.clone();
+            let adopted = self
+                .store
+                .call(move |connection| want::is_adopted_unmatched(connection, &id))
+                .await?;
+            if adopted {
+                return self.match_adopted(title_id, input.tmdb_id).await;
+            }
+        }
+        if input.tmdb_id.is_some() {
+            return Err(OperationError::new(
+                ErrorKind::Conflict,
+                "tmdb_id picks the match of a Title a scan adopted, and this is not one",
+            )
+            .with_hint("for a Want, want_match takes tmdb_id"));
+        }
         refresh(self.source.as_ref(), &self.store, &self.bus, input.title_id).await
+    }
+}
+
+impl TitleRefresh {
+    /// The worker's rule, unless `tmdb_id` picks. Several fitting results mark the Title as
+    /// needing a pick before the error, as the worker would.
+    async fn match_adopted(
+        &self,
+        title_id: &TitleId,
+        tmdb_id: Option<u64>,
+    ) -> Result<TitleRefreshOutput, OperationError> {
+        let id = title_id.clone();
+        let title = self
+            .store
+            .call(move |connection| want::title(connection, &id))
+            .await?;
+        let found = match tmdb_id {
+            Some(tmdb_id) => {
+                let ids = ExternalIds {
+                    tmdb_id: Some(tmdb_id),
+                    ..ExternalIds::default()
+                };
+                self.source.lookup(title.kind, &ids).await?
+            }
+            None => match find(self.source.as_ref(), &title).await {
+                Ok(found) => found,
+                Err(unmatched) => {
+                    if unmatched.needs_pick {
+                        let (bus, id) = (self.bus.clone(), title_id.clone());
+                        self.store
+                            .call(move |connection| {
+                                want::mark_adopted_needs_pick(connection, &bus, &id)
+                            })
+                            .await?;
+                    }
+                    let kind = if unmatched.needs_pick {
+                        ErrorKind::Conflict
+                    } else {
+                        ErrorKind::NotFound
+                    };
+                    return Err(OperationError::new(
+                        kind,
+                        format!("{} {:?}: {}", title.kind, title.name, unmatched.reason),
+                    )
+                    .with_hint(suggest(&unmatched.candidates)));
+                }
+            },
+        };
+        let today = bowerbird_core::date::today();
+        let (bus, id) = (self.bus.clone(), title_id.clone());
+        let added = self
+            .store
+            .call(move |connection| {
+                let before = want::parts(connection, &id)?;
+                want::match_adopted(connection, &bus, &id, &found, &today)?;
+                let after = want::parts(connection, &id)?;
+                Ok(after
+                    .into_iter()
+                    .filter(|part| !before.iter().any(|known| known.id == part.id))
+                    .map(|part| part.id)
+                    .collect())
+            })
+            .await?;
+        Ok(TitleRefreshOutput {
+            refreshed: vec![RefreshedTitle {
+                title_id: title_id.clone(),
+                added,
+                redated: Vec::new(),
+                wanted: None,
+            }],
+            failed: Vec::new(),
+        })
+    }
+}
+
+/// What to pass next, from what the source suggested.
+fn suggest(found: &[TitleMetadata]) -> String {
+    let mut seen = Vec::new();
+    for title in found.iter().take(5) {
+        let year = title.year.map(|y| format!(" ({y})")).unwrap_or_default();
+        let id = title.ids.tmdb_id.unwrap_or_default();
+        seen.push(format!("{}{year}: {id}", title.name));
+    }
+    if seen.is_empty() {
+        "check the name and year, or pass tmdb_id".into()
+    } else {
+        format!("pass tmdb_id; the source suggests {}", seen.join(", "))
     }
 }
 

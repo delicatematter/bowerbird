@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
+    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, Workspace,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
@@ -17,7 +17,7 @@ use bowerbird_library::{
     LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
     media_file, naming, root_storage,
 };
-use bowerbird_metadata::Pick;
+use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log, warning};
@@ -69,6 +69,35 @@ pub(crate) struct Inner {
     refreshed: Mutex<HashMap<TitleId, LastRefresh>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+}
+
+/// The worker's last probe of each Root, and the Library Config it probed under.
+#[derive(Default)]
+struct RootProbes {
+    library: Option<Library>,
+    roots: HashMap<RootId, LastProbe>,
+}
+
+struct LastProbe {
+    path: PathBuf,
+    /// The Library's Config changed since.
+    due: bool,
+    failed: Option<ProbeFailure>,
+}
+
+#[derive(Clone)]
+struct ProbeFailure {
+    at: Instant,
+    /// Whether the folder was there: its appearing is worth a probe at once.
+    existed: bool,
+    error: String,
+}
+
+async fn folder_exists(path: &Path) -> bool {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || path.is_dir())
+        .await
+        .unwrap_or(false)
 }
 
 /// What one advance did: the worker keeps going while a Job moves.
@@ -167,10 +196,10 @@ impl Engine {
         // Apart too: a scan of a slow disk never holds up Jobs.
         let library = self.clone();
         tokio::spawn(async move {
-            let mut probed = HashMap::new();
+            let mut probes = RootProbes::default();
             let mut scanned = None;
             loop {
-                library.probe_roots(&mut probed).await;
+                library.probe_roots(&mut probes).await;
                 library.scan_when_due(&mut scanned).await;
                 tokio::time::sleep(poll).await;
             }
@@ -190,20 +219,36 @@ impl Engine {
         });
     }
 
-    /// Probes each Root whose path is new since the last call: at startup and after a
-    /// Config change. One that could not be probed (not mounted or created yet) is tried
-    /// again every ten minutes.
-    async fn probe_roots(&self, probed: &mut HashMap<RootId, (PathBuf, Option<Instant>)>) {
+    /// Probes each Root at startup, again whenever the Library's Config changes, and a Root
+    /// that failed as soon as its folder appears, or else every ten minutes (a disk mounted
+    /// later). A missing folder is created first when the Root has never held a file. A
+    /// failure is logged once until it changes.
+    async fn probe_roots(&self, probes: &mut RootProbes) {
         const RETRY: Duration = Duration::from_secs(600);
         let Some(library) = self.inner.placement.library() else {
             return;
         };
+        if probes.library.as_ref() != Some(&library) {
+            probes.roots.retain(|id, _| library.roots.contains_key(id));
+            for last in probes.roots.values_mut() {
+                last.due = true;
+            }
+            probes.library = Some(library.clone());
+        }
         for (root_id, root) in &library.roots {
-            if let Some((path, failed)) = probed.get(root_id)
-                && *path == root.path
-                && failed.is_none_or(|at| at.elapsed() < RETRY)
+            let exists = folder_exists(&root.path).await;
+            if let Some(last) = probes.roots.get(root_id)
+                && !last.due
+                && last.path == root.path
+                && last
+                    .failed
+                    .as_ref()
+                    .is_none_or(|failed| failed.existed == exists && failed.at.elapsed() < RETRY)
             {
                 continue;
+            }
+            if !exists {
+                self.create_root_folder(root_id, &root.path).await;
             }
             let found = self
                 .inner
@@ -212,13 +257,35 @@ impl Engine {
                 .probe(root.path.clone())
                 .await
                 .map_err(|error| error.message);
-            let failed = found.is_err().then(Instant::now);
-            probed.insert(root_id.clone(), (root.path.clone(), failed));
-            match &found {
-                Ok(found) => tracing::info!(root = %root_id, filesystem = %found.filesystem,
-                    methods = ?found.methods, "probed a Root's storage"),
-                Err(error) => tracing::warn!(root = %root_id, %error, "probing a Root's storage"),
-            }
+            let before = probes
+                .roots
+                .get(root_id)
+                .and_then(|last| last.failed.clone());
+            let failed = match &found {
+                Ok(found) => {
+                    tracing::info!(root = %root_id, filesystem = %found.filesystem,
+                        methods = ?found.methods, "probed a Root's storage");
+                    None
+                }
+                Err(error) => {
+                    if before.as_ref().is_none_or(|before| before.error != *error) {
+                        tracing::warn!(root = %root_id, %error, "probing a Root's storage");
+                    }
+                    Some(ProbeFailure {
+                        at: Instant::now(),
+                        existed: folder_exists(&root.path).await,
+                        error: error.clone(),
+                    })
+                }
+            };
+            probes.roots.insert(
+                root_id.clone(),
+                LastProbe {
+                    path: root.path.clone(),
+                    due: false,
+                    failed,
+                },
+            );
             let (id, path) = (root_id.clone(), root.path.clone());
             let recorded = self
                 .inner
@@ -228,6 +295,35 @@ impl Engine {
             if let Err(error) = recorded {
                 tracing::error!(root = %root_id, %error, "recording a Root's probe");
             }
+        }
+    }
+
+    /// Only for a Root that never held a file: for one that did, a missing folder is a
+    /// disk not mounted, and creating it would fill the disk underneath. `create_dir`, not
+    /// `create_dir_all`: the parent must be there already.
+    async fn create_root_folder(&self, root_id: &RootId, path: &Path) {
+        let id = root_id.clone();
+        let fresh = self
+            .inner
+            .store
+            .call(move |c| media_file::root_is_new(c, &id))
+            .await;
+        match fresh {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => {
+                tracing::error!(root = %root_id, %error, "reading a Root's files");
+                return;
+            }
+        }
+        let folder = path.to_owned();
+        let created = tokio::task::spawn_blocking(move || std::fs::create_dir(folder)).await;
+        match created {
+            Ok(Ok(())) => tracing::info!(root = %root_id, path = %path.display(),
+                "created a Root's folder"),
+            // The probe that follows says what is wrong.
+            Ok(Err(_)) => {}
+            Err(error) => tracing::error!(root = %root_id, %error, "creating a Root's folder"),
         }
     }
 
@@ -405,6 +501,9 @@ impl Engine {
         if let Err(error) = self.refresh_shows(now).await {
             tracing::error!(%error, "refreshing shows");
         }
+        if let Err(error) = self.match_adopted(now).await {
+            tracing::error!(%error, "matching adopted Titles");
+        }
         if let Err(error) = self.search_due(now).await {
             tracing::error!(%error, "searching due Parts");
         }
@@ -431,7 +530,7 @@ impl Engine {
         let due = schedule::due(
             now,
             pending.into_iter().map(|want| {
-                let at = tried.get(&want.id).map_or(0, |tried| {
+                let at = tried.get(&want.title.id).map_or(0, |tried| {
                     schedule::match_due_at(tried.attempted_at, tried.attempts, backoff)
                 });
                 (want, Some(at))
@@ -445,51 +544,24 @@ impl Engine {
         Ok(())
     }
 
-    /// The Want's own ids are looked up as they are; otherwise only an unambiguous search
-    /// result is taken, and the rest is left for `want_match` with the candidates recorded.
-    /// Several fitting results mark the Want as needing a pick, and it is not tried again.
+    /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `want_match` with
+    /// the candidates recorded. Several fitting results mark the Title as needing a pick,
+    /// and it is not tried again.
     async fn match_want(&self, want: Want) -> Result<(), StoreError> {
-        let source = &self.inner.plugins.metadata_source;
-        let ids = &want.title.ids;
-        let mut needs_pick = false;
-        let looked_up = if ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some() {
-            source
-                .lookup(want.title.kind, ids)
-                .await
-                .map_err(|e| (e.to_string(), Vec::new()))
-        } else {
-            let query = TitleQuery {
-                kind: want.title.kind,
-                name: want.title.name.clone(),
-                year: want.title.year,
-            };
-            match source.search(&query).await {
-                Ok(found) => match bowerbird_metadata::pick(&want.title, &found) {
-                    Pick::One(ids) => source
-                        .lookup(want.title.kind, &ids)
-                        .await
-                        .map_err(|e| (e.to_string(), found)),
-                    Pick::Several { reason, .. } => {
-                        needs_pick = true;
-                        Err((reason, found))
-                    }
-                    Pick::Nothing(reason) => Err((reason, found)),
-                },
-                Err(error) => Err((error.to_string(), Vec::new())),
-            }
-        };
-        let want_id = want.id;
-        let (reason, candidates) = match looked_up {
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let found = bowerbird_metadata::find(source, &want.title).await;
+        let (want_id, title_id) = (want.id, want.title.id);
+        let unmatched = match found {
             Ok(metadata) => {
                 let bus = self.inner.bus.clone();
                 let today = date::today();
-                let id = want_id.clone();
+                let (id, title) = (want_id.clone(), title_id.clone());
                 let matched = self
                     .inner
                     .store
                     .call(move |c| {
                         let want = want::match_title(c, &bus, &id, &metadata, &today)?;
-                        match_attempt::clear(c, &id)?;
+                        match_attempt::clear(c, &title)?;
                         Ok(want)
                     })
                     .await;
@@ -499,20 +571,118 @@ impl Engine {
                         return Ok(());
                     }
                     // Matched by an agent meanwhile, or a Kind that disagrees.
-                    Err(StoreError::Conflict(reason)) => (reason, Vec::new()),
+                    Err(StoreError::Conflict(reason)) => NoMatch {
+                        reason,
+                        candidates: Vec::new(),
+                        needs_pick: false,
+                    },
                     Err(error) => return Err(error),
                 }
             }
             Err(unmatched) => unmatched,
         };
+        let NoMatch {
+            reason,
+            candidates,
+            needs_pick,
+        } = unmatched;
         tracing::info!(%want_id, %reason, needs_pick, "left pending for an agent");
         let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
-                match_attempt::record(c, &want_id, &reason, &candidates)?;
+                match_attempt::record(c, &title_id, &reason, &candidates)?;
                 if needs_pick {
                     want::mark_needs_pick(c, &bus, &want_id)?;
+                }
+                Ok(())
+            })
+            .await
+    }
+
+    /// Titles a scan adopted get their metadata as a Want's would, oldest first and paced
+    /// with Want matches, so a large library reaches the metadata source a few at a time.
+    /// Who still waits is in the store, so a restart resumes where it stopped.
+    async fn match_adopted(&self, now: i64) -> Result<(), StoreError> {
+        let mut pacer = self.inner.match_pacer.lock().await;
+        if !pacer.ready(now) {
+            return Ok(());
+        }
+        let backoff = self.inner.settings.match_backoff();
+        let (adopted, tried) = self
+            .inner
+            .store
+            .call(|c| {
+                match_attempt::sweep(c)?;
+                Ok((want::adopted_to_match(c)?, match_attempt::tried(c)?))
+            })
+            .await?;
+        // Oldest adopted first rather than most overdue: a library fills in the order it
+        // was taken in.
+        let due: Vec<Title> = adopted
+            .into_iter()
+            .filter(|title| {
+                tried.get(&title.id).is_none_or(|tried| {
+                    schedule::match_due_at(tried.attempted_at, tried.attempts, backoff) <= now
+                })
+            })
+            .collect();
+        let taken = pacer.take(now, due.len());
+        drop(pacer);
+        for title in due.into_iter().take(taken) {
+            self.match_one_adopted(title).await?;
+        }
+        Ok(())
+    }
+
+    async fn match_one_adopted(&self, title: Title) -> Result<(), StoreError> {
+        let source = self.inner.plugins.metadata_source.as_ref();
+        let found = bowerbird_metadata::find(source, &title).await;
+        let title_id = title.id;
+        let unmatched = match found {
+            Ok(metadata) => {
+                let bus = self.inner.bus.clone();
+                let today = date::today();
+                let id = title_id.clone();
+                let matched = self
+                    .inner
+                    .store
+                    .call(move |c| {
+                        let title = want::match_adopted(c, &bus, &id, &metadata, &today)?;
+                        match_attempt::clear(c, &id)?;
+                        Ok(title)
+                    })
+                    .await;
+                match matched {
+                    Ok(title) => {
+                        tracing::info!(title_id = %title.id, title = %title.name,
+                            "matched an adopted Title");
+                        return Ok(());
+                    }
+                    // Wanted meanwhile, or the same Title under another row.
+                    Err(StoreError::Conflict(reason)) => NoMatch {
+                        reason,
+                        candidates: Vec::new(),
+                        needs_pick: false,
+                    },
+                    Err(error) => return Err(error),
+                }
+            }
+            Err(unmatched) => unmatched,
+        };
+        let NoMatch {
+            reason,
+            candidates,
+            needs_pick,
+        } = unmatched;
+        tracing::info!(%title_id, %reason, needs_pick, "adopted Title left unmatched");
+        let bus = self.inner.bus.clone();
+        self.inner
+            .store
+            .call(move |c| {
+                match_attempt::record(c, &title_id, &reason, &candidates)?;
+                if needs_pick {
+                    want::mark_adopted_needs_pick(c, &bus, &title_id)?;
                 }
                 Ok(())
             })

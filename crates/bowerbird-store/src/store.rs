@@ -22,7 +22,10 @@ pub struct Migrations {
 /// Want, Title, Part and the event log. Applied before every other area's.
 pub const MIGRATIONS: Migrations = Migrations {
     area: "store",
-    steps: &[include_str!("../migrations/0001_model.sql")],
+    steps: &[
+        include_str!("../migrations/0001_model.sql"),
+        include_str!("../migrations/0002_title_metadata.sql"),
+    ],
 };
 
 #[derive(Debug, thiserror::Error)]

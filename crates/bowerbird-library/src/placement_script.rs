@@ -185,6 +185,7 @@ mod tests {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
         }
     }

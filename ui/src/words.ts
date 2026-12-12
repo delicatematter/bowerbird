@@ -49,7 +49,7 @@ export const helpLabel = (n: number) => `${n} ${n === 1 ? "needs" : "need"} help
 export type WantState = "pending" | "needs_pick" | "active" | "waiting" | "stuck";
 
 export function wantState(want: Want): WantState {
-  if (want.needs_pick) return "needs_pick";
+  if (want.title.needs_pick) return "needs_pick";
   if (!want.matched) return "pending";
   if (want.progress.needs_help > 0) return "stuck";
   if (want.progress.missing + want.progress.in_progress > 0) return "active";

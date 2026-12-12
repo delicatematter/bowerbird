@@ -7,7 +7,9 @@ use crate::id::{ProfileId, WantId};
 use crate::part::{Part, PartState};
 use crate::title::Title;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+// Serialized by hand only to leave `scope.future` out for a film, which has no Parts
+// announced later.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
     pub title: Title,
@@ -17,13 +19,43 @@ pub struct Want {
     pub profile_id: ProfileId,
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
-    /// Unmatched because its name fits several Titles and nothing narrows them: it waits
-    /// for want_match with a tmdb_id, unlike one not matched yet, which the worker retries.
-    #[serde(default)]
-    pub needs_pick: bool,
     pub progress: WantProgress,
     /// RFC 3339, UTC.
     pub added_at: String,
+}
+
+impl Serialize for Want {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Shown<'a> {
+            id: &'a WantId,
+            title: &'a Title,
+            scope: ShownScope<'a>,
+            profile_id: &'a ProfileId,
+            matched: bool,
+            progress: &'a WantProgress,
+            added_at: &'a str,
+        }
+        #[derive(Serialize)]
+        struct ShownScope<'a> {
+            selection: &'a Selection,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            future: Option<bool>,
+        }
+        Shown {
+            id: &self.id,
+            title: &self.title,
+            scope: ShownScope {
+                selection: &self.scope.selection,
+                future: self.title.kind.is_show().then_some(self.scope.future),
+            },
+            profile_id: &self.profile_id,
+            matched: self.matched,
+            progress: &self.progress,
+            added_at: &self.added_at,
+        }
+        .serialize(serializer)
+    }
 }
 
 /// Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
@@ -33,9 +65,20 @@ pub struct Want {
 pub struct Scope {
     #[serde(default)]
     pub selection: Selection,
-    /// Whether Parts announced later join, unless a chosen season already names them.
+    /// Whether Parts announced later join, unless a chosen season already names them. Only a
+    /// show has it.
     #[serde(default = "default_future")]
+    #[schemars(skip_serializing_if = "is_film_scope")]
     pub future: bool,
+}
+
+/// Only for the schema: whether `future` is shown depends on the Want's Kind.
+#[allow(
+    dead_code,
+    reason = "named by the JsonSchema derive, which never calls it"
+)]
+fn is_film_scope(_: &bool) -> bool {
+    false
 }
 
 fn default_future() -> bool {

@@ -13,10 +13,10 @@ use crate::store::StoreError;
 pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
     let (unmatched, needs_pick, matched, oldest): (i64, i64, i64, Option<i64>) = connection
         .query_row(
-            "SELECT coalesce(sum(matched_at IS NULL AND needs_pick = 0), 0),
-                 coalesce(sum(needs_pick = 1), 0), coalesce(sum(matched_at IS NOT NULL), 0),
-                 min(unixepoch(added_at))
-             FROM want",
+            "SELECT coalesce(sum(matched_at IS NULL AND title.needs_pick = 0), 0),
+                 coalesce(sum(matched_at IS NULL AND title.needs_pick = 1), 0),
+                 coalesce(sum(matched_at IS NOT NULL), 0), min(unixepoch(want.added_at))
+             FROM want JOIN title ON title.id = want.title_id",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;

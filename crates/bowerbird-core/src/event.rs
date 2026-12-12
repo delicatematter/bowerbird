@@ -45,7 +45,8 @@ pub enum Event {
     WantCancelled {
         want: Want,
     },
-    /// A Title's Profile or follow choice changed outside a Want.
+    /// A Title changed outside a Want: its Profile or follow choice, or the metadata
+    /// source matched one a scan adopted, or found several it could be.
     TitleChanged {
         title: Title,
     },
@@ -281,6 +282,7 @@ mod tests {
             profile_id: None,
             follow: false,
             removed: false,
+            needs_pick: false,
             tags: Vec::new(),
         }
     }
@@ -294,7 +296,6 @@ mod tests {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
                 matched: false,
-                needs_pick: false,
                 progress: WantProgress::default(),
                 added_at: "2026-12-11T00:00:00Z".into(),
             },
