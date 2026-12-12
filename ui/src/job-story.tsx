@@ -10,6 +10,7 @@ import {
   missedWords,
   releasesWords,
   seedersWords,
+  sizeLabel,
   stepWords,
   timeLabel,
 } from "./words";
@@ -97,14 +98,15 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
             <code className="release">{picked.name}</code>
             <span className="muted"> from {listWords(picked.indexers)}</span>
             <p>
-              At level {chosen.level} of {chosen.levels} of its Profile, {chosen.level_name.replace(/^level \d+, /, "")}
-              {chosen.on_target ? ", on target" : ", off target"}
+              {pickedSize(picked.judged)}At level {chosen.level} of {chosen.levels} of its Profile,{" "}
+              {chosen.level_name.replace(/^level \d+, /, "")}
+              {chosen.largest ? ", which takes the largest" : chosen.on_target ? ", on target" : ", off target"}
               {picked.judged.revision > 1 && `, a PROPER or REPACK`}
               {picked.judged.parts > 1 && `, holding ${picked.judged.parts} episodes`}
               {`, ${seedersWords(picked.judged.seeders)}`}.{" "}
               {chosen.decided_by === "only"
                 ? "It was the only acceptable release."
-                : `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable; it won on ${DECIDED_BY_WORDS[chosen.decided_by]}.`}
+                : `${chosen.acceptable - 1} other ${chosen.acceptable === 2 ? "release was" : "releases were"} acceptable; it won on ${wonOn(chosen)}.`}
             </p>
             {accepted.length > 0 && (
               <details>
@@ -173,6 +175,20 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
       )}
     </dl>
   );
+}
+
+/** "18.0 GB, 9.0 GB/h. ", with "(running time assumed)" when the metadata gave none. */
+function pickedSize(judged: Judged): string {
+  const size = judged.size == null ? null : sizeLabel(judged.size * Math.max(judged.parts, 1));
+  const words = [size, judged.per_hour].filter(Boolean).join(", ");
+  if (!words) return "";
+  return `${words}${judged.per_hour && judged.running_assumed ? " (running time assumed)" : ""}. `;
+}
+
+/** A Level that takes the largest has no target to be closer to. */
+function wonOn(chosen: Chosen): string {
+  if (chosen.largest && (chosen.decided_by === "distance" || chosen.decided_by === "size")) return "being the largest";
+  return DECIDED_BY_WORDS[chosen.decided_by as Exclude<Chosen["decided_by"], "only">];
 }
 
 /** A Step that refused the Release says why; the give-up after it says it once. */

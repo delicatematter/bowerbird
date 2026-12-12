@@ -112,12 +112,24 @@ export type ClientDownloadId = string;
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
+/** One Release a collecting Job has kept. */
+export type CollectedRelease = {
+  /** The Level it meets, 1 best. */
+  level: number;
+  name: string;
+  on_target: boolean;
+  /** RFC 3339, UTC: its publish time, else when it was first seen. */
+  published_at: string;
+};
+
 /** A Job collecting for some of a Want's Parts: what it has seen and when it chooses. */
 export type Collecting = {
   /** The best of them now. */
   best: string;
   /** RFC 3339, UTC. */
   choose_at: string;
+  /** Every Release kept so far, the first published first. */
+  collected: CollectedRelease[];
   job_id: JobId;
   /** The Level it meets, 1 best. */
   level: number;
@@ -1357,6 +1369,8 @@ export type StepDetail = {
   ruled_out: RuledOut | null;
   /** Every Rule's Decision, rejects included. */
   rules: RuleDecision[];
+  /** `per_hour` is over a running time assumed, the metadata source giving none. */
+  running_assumed: boolean;
   /** Absent when the Indexer did not say. */
   seeders: number | null;
   /** Bytes per Part it holds; absent when the Indexer did not say. */
@@ -1369,6 +1383,11 @@ export type StepDetail = {
   distinct: number;
   /** Every Release judged, each Indexer's sighting counted. */
   found: number;
+  /**
+   * Its Level takes the largest on offer (`Level::takes_largest`): say so, not
+   * closeness to a target.
+   */
+  largest: boolean;
   /** 1 is best. */
   level: number;
   level_name: string;
@@ -1607,8 +1626,16 @@ export type Token = {
 /** A Token's id, `token_` and 17 letters or digits. */
 export type TokenId = string;
 
-/** A Level's numbers for a two-hour film, in GB; absent for no limit or no target. */
+/**
+ * What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
+ * limit or no target.
+ */
 export type TwoHours = {
+  /**
+   * Its target is past its max, so it takes the largest on offer and nothing is on
+   * target: say that, not the target, which is then absent here.
+   */
+  largest: boolean;
   max_gb: number | null;
   min_gb: number | null;
   on_target_max_gb: number | null;
@@ -1625,6 +1652,11 @@ export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | 
 export type Unmatched = {
   path: LibraryPath;
   reason: Unmatchable;
+};
+
+export type Untried = {
+  part_id: PartId;
+  release_names: string[];
 };
 
 /** Whether a Release replaces the file on disk, and why. */
@@ -1991,6 +2023,11 @@ export type RefusalClearOutput = {
 export type RefusalListOutput = {
   /** Newest first. */
   refusals: Refusal[];
+  /**
+   * For each Part with Refusals: the acceptable Releases the Job that last gave up on
+   * one found and never tried. `refusal_clear` with `keep` tries them.
+   */
+  untried: Untried[];
 };
 
 export type ReleaseExplainOutput = {
@@ -2827,6 +2864,12 @@ export type ProfileListInput = Record<string, never>;
 export type QbittorrentListInput = Record<string, never>;
 
 export type RefusalClearInput = {
+  /**
+   * Forget nothing: Decide still skips the Releases given up on, so the next search
+   * tries those `refusal_list` says were never tried. Only takes the Part out of
+   * needs_help.
+   */
+  keep?: boolean;
   part_id: PartId;
   /** Only this one; every Refusal of the Part when absent. */
   refusal_id?: RefusalId | null;

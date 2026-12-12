@@ -28,6 +28,12 @@
 **Over:** service hostnames in Compose and a second set of files for a local run.
 **Because:** one copy cannot drift. Download and Library paths sit under `/tmp/bowerbird-playground` in both for the same reason.
 
+### An out-today film whose first search starts its Releases
+**Chose:** a made-up film, Kestrel Point, out on digital the day the Stubs start. The Torznab Stub publishes its Releases from the first search for it, a 1080p web, a 2160p web, a PROPER and a remux minutes apart in the order the measured timings give (#329), each dated when it appears, through searches and the Feed alike. `hold_feed_at` holds that clock for a test on a Playground clock.
+**Over:** starting at Stub start; starting when the Feed is first read.
+**Because:** a Want added after release chooses at once, so collecting shows only for releases still to come. Every other Title is long out. Starting at Stub start would publish everything before anyone wants it; the Feed is read whether anything is wanted or not. The first search comes with `want_add`, so the sequence starts when someone wants the film.
+**Revisit if:** a test wants the sequence again in one Stub run; it runs once per process.
+
 ### Misbehaving Releases by name, on by default
 **Chose:** the torrent client Stub stalls with no data, stalls a third done with no seeders, errors, leaves only a sample or will not add a Release whose group is `STALL`, `NOSEEDS`, `ERROR`, `SAMPLE` or `REJECT`. Gladiator, Pulp Fiction, Inception, Interstellar and Whiplash each get one such Release that wins Decide.
 **Over:** a Stubs flag that turns misbehaviour on.

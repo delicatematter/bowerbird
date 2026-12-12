@@ -1,4 +1,4 @@
 # A 4K Blu-ray encode: above web (about 9 GB/h), below a remux (about 32).
-description: Takes only a 4K release of 11 to 28 GB/h, about 22 to 55 GB for a two-hour film, on target near 16 GB/h.
+description: Takes only a 4K release of 11 to 28 GB/h, about 22 to 56 GB for a two-hour film, on target near 16 GB/h.
 levels:
   - {resolution: 2160p, min_gb_per_hour: 11, max_gb_per_hour: 28, target_gb_per_hour: 16}

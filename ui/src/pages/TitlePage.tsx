@@ -196,7 +196,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
       <Placement title={title} />
 
       <section className="panel">
-        <h2>Quality</h2>
+        <h2>Profile</h2>
         {title.profile_id == null && !title.never_upgrade && (
           <p className="muted">
             No Profile: it was found on disk, so it is not upgraded until it has one. Choose one here, or give the

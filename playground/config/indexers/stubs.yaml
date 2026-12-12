@@ -1,1 +1,3 @@
 url: http://127.0.0.1:7981/
+# Every half minute, not 15: the out-today film's Releases come minutes apart.
+feed_interval_minutes: 0.5

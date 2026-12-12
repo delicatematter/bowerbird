@@ -495,6 +495,7 @@ impl GeneratedCatalogue {
                 pack: Pack::Loose,
                 facts,
                 on_disk: released && kept,
+                out_today: false,
             });
         }
         let troubled = trouble(&mut films, today);

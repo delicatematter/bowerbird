@@ -155,6 +155,14 @@ impl Stubs {
         self.feed_clock.hold(since_start);
     }
 
+    /// Stops the Torznab Stub's clock, its Feed's and the out-today film's, at `at`, Unix
+    /// seconds: to keep step with a Bowerbird on a Playground clock.
+    pub fn hold_feed_at(&self, at: i64) {
+        if let Ok(at) = jiff::Timestamp::from_second(at) {
+            self.feed_clock.hold_at(at);
+        }
+    }
+
     /// What `tmdb.url` points at.
     pub fn tmdb_url(&self) -> String {
         format!("http://{}/3", self.tmdb)

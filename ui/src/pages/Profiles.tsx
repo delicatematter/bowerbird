@@ -59,15 +59,25 @@ function ProfileCard({ profile }: { profile: ProfileSummary }) {
               <td className="muted">{index + 1}</td>
               <td className="level-name">{level.resolution}</td>
               <td>{perHourRange(level)}</td>
-              <td>{level.target_gb_per_hour == null ? "none" : `${level.target_gb_per_hour} GB/h`}</td>
               <td>
-                {gbRange(level.two_hours.min_gb, level.two_hours.max_gb, " GB")}
+                {level.two_hours.largest
+                  ? "the largest on offer"
+                  : level.target_gb_per_hour == null
+                    ? "none"
+                    : `${level.target_gb_per_hour} GB/h`}
+              </td>
+              <td>
+                {level.two_hours.largest
+                  ? "the largest on offer"
+                  : gbRange(level.two_hours.min_gb, level.two_hours.max_gb, " GB")}
                 {level.two_hours.target_gb != null && `, target ${level.two_hours.target_gb} GB`}
               </td>
               <td>
-                {level.two_hours.on_target_min_gb == null
-                  ? "never: nothing replaces a file within it"
-                  : gbRange(level.two_hours.on_target_min_gb, level.two_hours.on_target_max_gb, " GB")}
+                {level.two_hours.largest
+                  ? "never: it takes the largest on offer, and nothing replaces a file within it"
+                  : level.two_hours.on_target_min_gb == null
+                    ? "never: nothing replaces a file within it"
+                    : gbRange(level.two_hours.on_target_min_gb, level.two_hours.on_target_max_gb, " GB")}
               </td>
             </tr>
           ))}

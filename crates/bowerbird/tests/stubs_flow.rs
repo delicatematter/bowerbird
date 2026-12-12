@@ -11,13 +11,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_engine::AfterPlacing;
 use bowerbird_stubs::{
-    GeneratedCatalogue, JELLYFIN_CALLS_PATH, PACK_SEQUENCE, QbittorrentStubSettings, StubSettings,
-    Stubs, wait,
+    GeneratedCatalogue, JELLYFIN_CALLS_PATH, OUT_TODAY, OUT_TODAY_SEQUENCE, PACK_SEQUENCE,
+    QbittorrentStubSettings, StubSettings, Stubs, wait,
 };
 use serde_json::{Value, json};
 
@@ -25,6 +25,9 @@ use serde_json::{Value, json};
 /// wait gets as long, so only something that never happens fails one.
 const WITHIN: Duration = Duration::from_secs(20);
 const QUICK: Range<Duration> = Duration::from_millis(10)..Duration::from_millis(50);
+
+/// The Playground clock for tests that start on one: two minutes pass each second.
+const CLOCK_RATE: u32 = 120;
 
 /// A round of the Stub's Feed through its catalogue takes about four seconds.
 const FEED_EVERY: Duration = Duration::from_millis(100);
@@ -36,6 +39,8 @@ const SEED_TOKEN: &str = "bbt_stubs-flow-test-token";
 enum Indexer {
     /// Searched, Feed off.
     Searched,
+    /// Searched, and its Feed followed.
+    SearchedAndFollowed,
     /// `/quiet/`: every search finds nothing, so only its Feed can bring a Release.
     QuietFeed,
     /// `/packs/`: as `/quiet/`, with the season-pack sequence for its Feed.
@@ -153,6 +158,28 @@ impl Bowerbird {
         comb_always: bool,
         shadow: bool,
     ) -> Self {
+        let options = (indexer, after_placing, comb_always, shadow);
+        Self::launch(dir, stubs, options, None).await
+    }
+
+    /// Searched and followed, on the Playground clock [`CLOCK_RATE`] times real time from
+    /// `since`, Unix seconds: the Stubs keep step by `hold_feed_at`.
+    async fn start_on_clock(dir: &Path, stubs: Stubs, since: i64) -> Self {
+        let options = (
+            Indexer::SearchedAndFollowed,
+            AfterPlacing::Keep,
+            false,
+            false,
+        );
+        Self::launch(dir, stubs, options, Some(since)).await
+    }
+
+    async fn launch(
+        dir: &Path,
+        stubs: Stubs,
+        (indexer, after_placing, comb_always, shadow): (Indexer, AfterPlacing, bool, bool),
+        clock_since: Option<i64>,
+    ) -> Self {
         let write = |path: &str, body: &str| {
             let path = dir.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -183,7 +210,7 @@ takeover: {{radarr: {{url: '{radarr}', api_key: {{file: '{data}/arr_key'}}}},
            sonarr: {{url: '{sonarr}', api_key: {{file: '{data}/arr_key'}}}},
            rate_limit: {{per_minute: 6000, burst: 100}}}}
 engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
-downloads: {{give_up_after_minutes: 0.03, after_placing: {after_placing}}}
+downloads: {{give_up_after_minutes: {give_up}, after_placing: {after_placing}}}
 indexers: {{feed_interval_minutes: 0.01{comb}}}
 ",
                 tmdb = stubs.tmdb_url(),
@@ -192,6 +219,8 @@ indexers: {{feed_interval_minutes: 0.01{comb}}}
                 radarr = stubs.radarr_url(),
                 sonarr = stubs.sonarr_url(),
                 after_placing = after_placing.as_str(),
+                // A fast clock would give up on a Download in milliseconds.
+                give_up = if clock_since.is_some() { 60.0 } else { 0.03 },
                 comb = if comb_always {
                     ", comb_per_hour: 3600, comb_min_interval_hours: 0"
                 } else {
@@ -201,6 +230,7 @@ indexers: {{feed_interval_minutes: 0.01{comb}}}
         );
         let indexer = match indexer {
             Indexer::Searched => format!("url: '{}'\nfeed: false\n", stubs.torznab_url()),
+            Indexer::SearchedAndFollowed => format!("url: '{}'\n", stubs.torznab_url()),
             Indexer::QuietFeed => format!("url: '{}quiet/'\n", stubs.torznab_url()),
             Indexer::PacksFeed => format!("url: '{}packs/'\n", stubs.torznab_url()),
             Indexer::Keyed { in_path } => format!(
@@ -239,9 +269,11 @@ placement_script: |
                 bystanders.push((dir.join(&path), path.into_bytes()));
             }
         }
+        let clock = clock_since.map(|since| format!("--playground-clock={CLOCK_RATE}@{since}"));
         let mut child = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
             .args(["serve", "--settings"])
             .arg(dir.join("settings.yaml"))
+            .args(clock)
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -1600,6 +1632,118 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
     );
 }
 
+fn real_seconds() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
+}
+
+/// Now on a Bowerbird started on the Playground clock from `since`, Unix seconds.
+#[allow(clippy::cast_possible_truncation, reason = "Unix seconds")]
+fn clock_now(since: i64) -> i64 {
+    #[allow(clippy::cast_precision_loss, reason = "Unix seconds fit an f64")]
+    let since_f = since as f64;
+    (since_f + (real_seconds() - since_f) * f64::from(CLOCK_RATE)) as i64
+}
+
+/// choosing.md through the Stubs' out-today film: collected while its Releases come, chosen
+/// at the stated time, and its remux, a higher level, collected and taken once it is out.
+#[tokio::test]
+async fn a_film_out_today_is_collected_then_chosen_and_its_remux_taken_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = stub_settings(dir.path(), QUICK);
+    // The usual Feed then holds still while the test moves the Stub's clock.
+    settings.feed_every = Duration::from_secs(3600);
+    let stubs = Stubs::start(settings).await.unwrap();
+    #[allow(clippy::cast_possible_truncation, reason = "Unix seconds")]
+    let since = real_seconds() as i64;
+    let bowerbird = Bowerbird::start_on_clock(dir.path(), stubs, since).await;
+    // The playground's 4k-in-minutes: a remux level over an unsized web one.
+    let profile = json!({"choose_after_hours": 0.1, "levels": [
+        {"resolution": "2160p", "min_gb_per_hour": 20, "max_gb_per_hour": 45,
+         "target_gb_per_hour": 32},
+        {"resolution": "2160p"},
+        {"resolution": "1080p"},
+    ]});
+    let item = json!([{"kind": "profile", "id": "4k-in-minutes", "item": profile}]);
+    bowerbird.config_apply(item).await;
+    // Ahead of Bowerbird's clock, so the Feed brings the next two before it chooses.
+    let first = clock_now(since) + 10 * 60;
+    let at = |minutes: u64| first + i64::try_from(minutes * 60).unwrap();
+    let timestamp = bowerbird_core::date::timestamp;
+    bowerbird.stubs.hold_feed_at(first);
+    let add = json!({"kind": "film", "name": OUT_TODAY.0, "profile_id": "4k-in-minutes"});
+    let want = bowerbird.call("want_add", add).await;
+    let collecting = async |count: usize| {
+        bowerbird
+            .until(&format!("{count} collected"), async || {
+                let got = bowerbird
+                    .call("want_get", json!({"want_id": want["id"]}))
+                    .await;
+                let collecting = &got["want"]["collecting"][0];
+                match collecting["collected"].as_array() {
+                    Some(collected) if collected.len() == count => Ok(collecting.clone()),
+                    _ => Err(format!("{got:#}")),
+                }
+            })
+            .await
+    };
+    let seen = collecting(1).await;
+    let choose_at = timestamp(at(6));
+    assert_eq!(seen["choose_at"], json!(choose_at), "{seen:#}");
+    assert_eq!(
+        seen["collected"][0]["published_at"],
+        json!(timestamp(first))
+    );
+    for (count, &(minutes, ..)) in (2..).zip(&OUT_TODAY_SEQUENCE[1..3]) {
+        bowerbird.stubs.hold_feed_at(at(minutes));
+        collecting(count).await;
+    }
+    let seen = collecting(3).await;
+    // The name carries the film's year, which moves with the real date: match the tag.
+    let proper = OUT_TODAY_SEQUENCE[2].1;
+    assert!(
+        seen["best"].as_str().unwrap().ends_with(proper) && seen["level"] == json!(2),
+        "{seen:#}"
+    );
+
+    let placed = bowerbird.placed(&want["id"]).await;
+    let title_id = &placed["want"]["title"]["id"];
+    let jobs = bowerbird
+        .call("job_list", json!({"title_id": title_id}))
+        .await;
+    let job = &jobs["items"][0];
+    assert!(
+        job["release_name"].as_str().unwrap().ends_with(proper),
+        "{jobs:#}"
+    );
+    let chose = async |job_id: &Value| {
+        let job = bowerbird.call("job_get", json!({"job_id": job_id})).await;
+        let steps = job["steps"].as_array().unwrap();
+        let choose = steps.iter().find(|step| step["step"] == "choose").unwrap();
+        choose["happened_at"].as_str().unwrap().to_owned()
+    };
+    assert!(
+        chose(&job["id"]).await >= choose_at,
+        "chosen at the time it said"
+    );
+
+    // A higher level: collected from its own publish time, then taken.
+    let remux = OUT_TODAY_SEQUENCE[3];
+    bowerbird.stubs.hold_feed_at(at(remux.0));
+    bowerbird.upgraded(title_id, "Remux").await;
+    let jobs = bowerbird
+        .call("job_list", json!({"title_id": title_id}))
+        .await;
+    let job = &jobs["items"][0];
+    assert!(
+        job["release_name"].as_str().unwrap().ends_with(remux.1),
+        "{jobs:#}"
+    );
+    assert!(chose(&job["id"]).await >= timestamp(at(remux.0 + 6)));
+}
+
 #[tokio::test]
 async fn a_show_episode_want_is_placed_from_the_stubs() {
     let dir = tempfile::tempdir().unwrap();
@@ -2138,6 +2282,68 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
         .find(|step| step["step"] == "needs help")
         .unwrap();
     assert_eq!(step["detail"]["release_names"], json!(names), "{step:#}");
+}
+
+/// #354: under `any`, Arrival has four acceptable Releases and `engine.max_failures` stops
+/// after three, as designed. The reason says one was left; searching again with the
+/// Refusals kept tries it.
+#[tokio::test]
+async fn a_part_that_stops_with_releases_left_says_so_and_tries_them_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Arrival", "year": 2016, "profile_id": "any"});
+    let want = bowerbird.call("want_add", add).await;
+    let needs_help = async |count: usize| {
+        bowerbird
+            .until(
+                &format!("Arrival needs help, {count} given up on"),
+                async || {
+                    let listed = bowerbird
+                        .call("event_list", json!({"name": "part_needs_help"}))
+                        .await;
+                    let items = listed["items"].as_array().unwrap();
+                    items
+                        .iter()
+                        .find(|event| event["release_names"].as_array().unwrap().len() == count)
+                        .cloned()
+                        .ok_or_else(|| format!("{listed:#}"))
+                },
+            )
+            .await
+    };
+    let stopped = needs_help(3).await;
+    assert_eq!(
+        stopped["reason"],
+        "Stopped after 3 Releases given up on in a row: an encrypted archive, and Bowerbird \
+         has no password for it. 1 more acceptable Release was on offer and not tried: \
+         Clear and search again to try it.",
+        "{stopped:#}"
+    );
+    let left = "Arrival.2016.720p.WEB-DL.DDP5.1.x264-NESTLE";
+    let refused = bowerbird
+        .call("refusal_list", json!({"want_id": want["id"]}))
+        .await;
+    assert_eq!(
+        refused["untried"],
+        json!([{"part_id": stopped["part"]["id"], "release_names": [left]}]),
+        "{refused:#}"
+    );
+
+    let keep = json!({"part_id": stopped["part"]["id"], "keep": true});
+    let cleared = bowerbird.call("refusal_clear", keep).await;
+    assert_eq!(cleared["cleared"], 0, "{cleared:#}");
+    bowerbird
+        .call("want_search", json!({"want_id": want["id"]}))
+        .await;
+    let again = needs_help(4).await;
+    assert_eq!(again["release_names"][0], left, "{again:#}");
+    assert!(
+        again["reason"]
+            .as_str()
+            .unwrap()
+            .ends_with("Clear them to search again."),
+        "none left: {again:#}"
+    );
 }
 
 #[tokio::test]

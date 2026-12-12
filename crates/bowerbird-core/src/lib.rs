@@ -55,7 +55,7 @@ pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{
-    Announced, Collecting, FileNumbering, PartChange, PartNumber, Scope, Selection, Want,
-    WantProgress, WouldTake,
+    Announced, CollectedRelease, Collecting, FileNumbering, PartChange, PartNumber, Scope,
+    Selection, Want, WantProgress, WouldTake,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningKind};

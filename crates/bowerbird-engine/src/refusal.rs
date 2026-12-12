@@ -60,11 +60,13 @@ pub(crate) struct NeedsHelp {
 
 /// Why the Part needs help, when `refused` (newest first, the one just made included)
 /// has `max_failures` or more since `last_success`, the Part's last Job that succeeded.
-/// The same reason given each time is said once.
+/// The same reason given each time is said once. `untried` acceptable Releases were left:
+/// stopping bounds the downloads, so a person decides whether they are worth it.
 pub(crate) fn needs_help(
     refused: &[Refused],
     last_success: Option<&JobId>,
     max_failures: u32,
+    untried: usize,
 ) -> Option<NeedsHelp> {
     let in_a_row: Vec<&Refused> = refused
         .iter()
@@ -80,11 +82,20 @@ pub(crate) fn needs_help(
     } else {
         format!("; the last: {latest}")
     };
-    Some(NeedsHelp {
-        reason: format!(
-            "{} given up on in a row{why}. Clear them to search again.",
-            crate::decide::releases_words(in_a_row.len())
+    let given_up = crate::decide::releases_words(in_a_row.len());
+    let reason = match untried {
+        0 => format!("{given_up} given up on in a row{why}. Clear them to search again."),
+        1 => format!(
+            "Stopped after {given_up} given up on in a row{why}. 1 more acceptable Release \
+             was on offer and not tried: Clear and search again to try it."
         ),
+        n => format!(
+            "Stopped after {given_up} given up on in a row{why}. {n} more acceptable \
+             Releases were on offer and not tried: Clear and search again to try them."
+        ),
+    };
+    Some(NeedsHelp {
+        reason,
         release_names: in_a_row
             .iter()
             .map(|refused| refused.release_name.clone())
@@ -148,6 +159,31 @@ pub(crate) fn last_success(
     )?)
 }
 
+/// The acceptable Releases the Job judged that are not among `refused`: what is left to
+/// try when it stops. By name, as Decide matches Refusals.
+pub(crate) fn untried(
+    connection: &Connection,
+    job_id: &JobId,
+    refused: &[Refused],
+) -> Result<Vec<String>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT release_name FROM step_result
+         WHERE job_id = ?1 AND step = 'rule chain' AND outcome = 'accepted'
+             AND release_name IS NOT NULL
+         GROUP BY release_name ORDER BY min(id)",
+    )?;
+    let names = statement.query_map([job_id], |row| row.get::<_, String>(0))?;
+    let mut untried: Vec<String> = Vec::new();
+    for name in names {
+        let name = name?;
+        let known = |other: &String| other.eq_ignore_ascii_case(&name);
+        if !refused.iter().any(|refused| refused.is(&name)) && !untried.iter().any(known) {
+            untried.push(name);
+        }
+    }
+    Ok(untried)
+}
+
 /// Newest first.
 pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, StoreError> {
     let ids: Vec<&str> = parts.iter().map(|id| id.as_str()).collect();
@@ -173,21 +209,28 @@ pub(crate) fn list(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refu
 }
 
 /// Deletes one of the Part's Refusals, or all of them, and takes the Part out of
-/// `needs_help`. Logs `refusal_cleared` unless nothing changed; publish it after commit.
+/// `needs_help`; with `keep`, deletes none. Logs `refusal_cleared` unless nothing changed;
+/// publish it after commit.
 pub(crate) fn clear(
     connection: &mut Connection,
     part_id: &PartId,
     id: Option<&RefusalId>,
+    keep: bool,
     by: String,
 ) -> Result<(u32, Part, Option<LoggedEvent>), StoreError> {
     let transaction = connection.transaction()?;
     let before = want::part(&transaction, part_id)?;
-    let deleted = transaction.execute(
-        "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
-        (part_id, id.map(RefusalId::as_str)),
-    )?;
+    let deleted = if keep {
+        0
+    } else {
+        transaction.execute(
+            "DELETE FROM refusal WHERE part_id = ?1 AND (?2 IS NULL OR id = ?2)",
+            (part_id, id.map(RefusalId::as_str)),
+        )?
+    };
     if let Some(id) = id
         && deleted == 0
+        && !keep
     {
         return Err(StoreError::NotFound(format!(
             "refusal {id} of part {part_id}"
@@ -237,9 +280,9 @@ mod tests {
     #[test]
     fn a_part_needs_help_after_max_failures_in_a_row() {
         let two = [refused(5), refused(4)];
-        assert_eq!(needs_help(&two, None, 3), None);
+        assert_eq!(needs_help(&two, None, 3, 0), None);
         let three = [refused(6), refused(5), refused(4)];
-        let help = needs_help(&three, None, 3).unwrap();
+        let help = needs_help(&three, None, 3, 0).unwrap();
         assert_eq!(
             help.reason,
             "3 Releases given up on in a row: stalled. Clear them to search again."
@@ -254,13 +297,18 @@ mod tests {
         );
         let mixed = [refused_for(6, "encrypted"), refused(5), refused(4)];
         assert_eq!(
-            needs_help(&mixed, None, 3).unwrap().reason,
+            needs_help(&mixed, None, 3, 0).unwrap().reason,
             "3 Releases given up on in a row; the last: encrypted. Clear them to search again."
         );
+        assert_eq!(
+            needs_help(&three, None, 3, 1).unwrap().reason,
+            "Stopped after 3 Releases given up on in a row: stalled. 1 more acceptable Release \
+             was on offer and not tried: Clear and search again to try it."
+        );
         // A success between them starts the count again.
-        assert_eq!(needs_help(&three, Some(&job_id(4)), 3), None);
-        assert!(needs_help(&three, Some(&job_id(3)), 3).is_some());
+        assert_eq!(needs_help(&three, Some(&job_id(4)), 3, 0), None);
+        assert!(needs_help(&three, Some(&job_id(3)), 3, 0).is_some());
         // Zero would mean never trying; one is the least.
-        assert!(needs_help(&three[..1], None, 0).is_some());
+        assert!(needs_help(&three[..1], None, 0, 0).is_some());
     }
 }

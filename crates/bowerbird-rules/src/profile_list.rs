@@ -30,14 +30,19 @@ pub struct ProfileSummary {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LevelSummary {
+    /// As written, so it can be copied into a Profile.
     #[serde(flatten)]
     pub level: Level,
     pub two_hours: TwoHours,
 }
 
-/// A Level's numbers for a two-hour film, in GB; absent for no limit or no target.
+/// What a Level's numbers mean to a person: for a two-hour film, in GB; absent for no
+/// limit or no target.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TwoHours {
+    /// Its target is past its max, so it takes the largest on offer and nothing is on
+    /// target: say that, not the target, which is then absent here.
+    pub largest: bool,
     pub min_gb: Option<f64>,
     pub max_gb: Option<f64>,
     pub target_gb: Option<f64>,
@@ -50,9 +55,10 @@ impl TwoHours {
     fn of(level: &Level, tolerance_percent: f64) -> Self {
         let (min, max) = level.range();
         let hours = |gb: f64| gb * 2.0;
-        let target = level.target_gb_per_hour;
+        let target = level.target_gb_per_hour.filter(|_| !level.takes_largest());
         let off = |target: f64| target * tolerance_percent / 100.0;
         Self {
+            largest: level.takes_largest(),
             min_gb: min.map(hours),
             max_gb: max.map(hours),
             target_gb: target.map(hours),

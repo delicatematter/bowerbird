@@ -60,6 +60,11 @@ const FILMS: &[(&str, u64, &str, &str)] = &[
     ("Whiplash", 244786, "tt2582802", "2014-10-10"),
 ];
 
+/// A made-up film out on digital today, whatever day the Stubs start: the Torznab Stub
+/// publishes its Releases one by one from the first search for it, so a Want for it
+/// collects before it chooses. Title, TMDB id, IMDb id; ids past any real film's.
+pub const OUT_TODAY: (&str, u64, &str) = ("Kestrel Point", 1_990_001, "tt9990001");
+
 /// What the Classifier reads: genres, studio or network, original language, country of
 /// origin and keywords, as TMDB words them. Titles not listed have none.
 const FACTS: &[(&str, Facts)] = &[
@@ -322,6 +327,8 @@ pub struct Film {
     pub facts: Facts,
     /// In the library tree a generated catalogue writes.
     pub on_disk: bool,
+    /// Out on digital today: see [`OUT_TODAY`].
+    pub out_today: bool,
 }
 
 impl Film {
@@ -465,7 +472,23 @@ impl Catalogue {
                     .map_or(Pack::Loose, |&(_, pack)| pack),
                 facts: facts(title),
                 on_disk: false,
+                out_today: false,
             })
+            .chain(std::iter::once({
+                let (title, tmdb_id, imdb_id) = OUT_TODAY;
+                Film {
+                    tmdb_id,
+                    imdb_id,
+                    title,
+                    // Digital comes 90 days after the cinema.
+                    cinema: add_days(today, -90),
+                    misbehaving: None,
+                    pack: Pack::Loose,
+                    facts: Facts::default(),
+                    on_disk: false,
+                    out_today: true,
+                }
+            }))
             .collect();
         let rows = SHOWS.iter().map(|row| (row, false));
         let shows = rows

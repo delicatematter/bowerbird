@@ -191,6 +191,11 @@ impl CompiledProfile {
         self.levels.len()
     }
 
+    /// See [`Level::takes_largest`].
+    pub fn takes_largest(&self, index: usize) -> bool {
+        self.levels.get(index).is_some_and(Level::takes_largest)
+    }
+
     /// `level 1, 2160p`.
     pub fn level_name(&self, index: usize) -> String {
         match self.levels.get(index) {
@@ -391,6 +396,8 @@ impl CompiledProfile {
                 let (min, max) = level.range();
                 let why = if let Some(refused) = &refused {
                     refused.clone()
+                } else if met && level.takes_largest() {
+                    "meets it; it takes the largest on offer".to_owned()
                 } else if met {
                     match (level.target_gb_per_hour, on_target) {
                         (None, _) => "meets it; it has no target".to_owned(),

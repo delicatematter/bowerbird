@@ -6,15 +6,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
-use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId};
+use bowerbird_core::id::{JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleMetadata,
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, Collecting, Event, EventBus, ExternalIds, FileNumbering, Kind,
-    LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Resolution, Scope, Selection,
-    Tag, Title, Want, WantProgress, WouldTake,
+    AbsoluteNumbers, Announced, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
+    FileNumbering, Kind, LoggedEvent, Part, PartChange, PartNumber, PartState, Quality, Resolution,
+    Scope, Selection, Tag, Title, Want, WantProgress, WouldTake,
 };
 use rusqlite::ToSql;
 use rusqlite::types::Type;
@@ -444,6 +444,11 @@ pub fn with_collecting(connection: &Connection, wants: &mut [Want]) -> Result<()
          WHERE job.title_id = ?1 AND job.state = 'running' AND job.choose_at IS NOT NULL
          ORDER BY job.id DESC",
     )?;
+    let mut kept = connection.prepare(
+        "SELECT release, min(published_at), min(level), max(on_target) FROM collected_release
+         WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
+         GROUP BY release_id ORDER BY min(published_at), release_id",
+    )?;
     for want in wants {
         let rows = statement.query_map([&want.title.id], |row| {
             let release: String = row.get(3)?;
@@ -459,12 +464,22 @@ pub fn with_collecting(connection: &Connection, wants: &mut [Want]) -> Result<()
         })?;
         want.collecting.clear();
         for row in rows {
-            let (job_id, choose_at, releases, release, level, on_target) = row?;
-            let best = serde_json::from_str::<serde_json::Value>(&release)
-                .ok()
-                .and_then(|release| release["name"].as_str().map(str::to_owned))
-                .unwrap_or_default();
+            let (job_id, choose_at, releases, release, level, on_target): (JobId, _, _, _, _, _) =
+                row?;
+            let best = release_name(&release);
+            let collected = kept
+                .query_map([&job_id], |row| {
+                    let level: i64 = row.get(2)?;
+                    Ok(CollectedRelease {
+                        name: release_name(&row.get::<_, String>(0)?),
+                        published_at: row.get(1)?,
+                        level: u32::try_from(level + 1).unwrap_or(u32::MAX),
+                        on_target: row.get(3)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
             want.collecting.push(Collecting {
+                collected,
                 job_id,
                 choose_at,
                 releases,
@@ -475,6 +490,14 @@ pub fn with_collecting(connection: &Connection, wants: &mut [Want]) -> Result<()
         }
     }
     Ok(())
+}
+
+/// A collected Release's name from its stored JSON; empty when unreadable.
+fn release_name(release: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(release)
+        .ok()
+        .and_then(|release| release["name"].as_str().map(str::to_owned))
+        .unwrap_or_default()
 }
 
 /// A file is in the Library for it now, so no shadowed choice stands in for one.

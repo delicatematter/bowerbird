@@ -153,6 +153,9 @@ pub enum StepDetail {
         /// `17.5 GB/h`; absent when the size is unknown.
         #[serde(default)]
         per_hour: Option<String>,
+        /// `per_hour` is over a running time assumed, the metadata source giving none.
+        #[serde(default)]
+        running_assumed: bool,
         /// How many Parts it holds: more than one is a season pack or multi-episode file.
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
@@ -181,6 +184,10 @@ pub enum StepDetail {
         /// Levels in the Profile.
         levels: usize,
         on_target: bool,
+        /// Its Level takes the largest on offer (`Level::takes_largest`): say so, not
+        /// closeness to a target.
+        #[serde(default)]
+        largest: bool,
         decided_by: DecidedBy,
     },
     /// Something better than what is held appeared: the Job collects what else appears

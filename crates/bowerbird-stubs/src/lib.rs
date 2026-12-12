@@ -20,9 +20,10 @@ pub mod tmdb_fixtures;
 mod torznab;
 pub mod wait;
 
+pub use catalogue::OUT_TODAY;
 pub use generated_catalogue::{GeneratedCatalogue, Trouble, Troubled};
 pub use jellyfin::{JELLYFIN_CALLS_PATH, JellyfinCall};
 pub use library_tree::{LibraryTree, write_library_tree};
 pub use qbittorrent::QbittorrentStubSettings;
 pub use stubs::{BindError, REQUESTS_PATH, StubSettings, Stubs, today};
-pub use torznab::PACK_SEQUENCE;
+pub use torznab::{OUT_TODAY_SEQUENCE, PACK_SEQUENCE};

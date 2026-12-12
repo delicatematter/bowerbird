@@ -68,6 +68,15 @@ pub struct RefusalListInput {
 pub struct RefusalListOutput {
     /// Newest first.
     pub refusals: Vec<Refusal>,
+    /// For each Part with Refusals: the acceptable Releases the Job that last gave up on
+    /// one found and never tried. `refusal_clear` with `keep` tries them.
+    pub untried: Vec<Untried>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Untried {
+    pub part_id: PartId,
+    pub release_names: Vec<String>,
 }
 
 pub struct RefusalList {
@@ -113,10 +122,26 @@ impl Operation for RefusalList {
                     .into_iter()
                     .map(|part| part.id)
                     .collect();
-                refusal::list(c, &parts)
+                let refusals = refusal::list(c, &parts)?;
+                let mut untried = Vec::new();
+                for (part_id, refused) in refusal::refused(c, &parts)? {
+                    let Some(newest) = refused.first() else {
+                        continue;
+                    };
+                    let release_names = refusal::untried(c, &newest.job_id, &refused)?;
+                    if !release_names.is_empty() {
+                        untried.push(Untried {
+                            part_id,
+                            release_names,
+                        });
+                    }
+                }
+                untried.sort_by(|a, b| a.part_id.cmp(&b.part_id));
+                Ok((refusals, untried))
             })
             .await?;
-        Ok(RefusalListOutput { refusals })
+        let (refusals, untried) = refusals;
+        Ok(RefusalListOutput { refusals, untried })
     }
 }
 
@@ -127,6 +152,11 @@ pub struct RefusalClearInput {
     /// Only this one; every Refusal of the Part when absent.
     #[serde(default)]
     pub refusal_id: Option<RefusalId>,
+    /// Forget nothing: Decide still skips the Releases given up on, so the next search
+    /// tries those `refusal_list` says were never tried. Only takes the Part out of
+    /// needs_help.
+    #[serde(default)]
+    pub keep: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -143,8 +173,9 @@ pub struct RefusalClear {
 impl Operation for RefusalClear {
     const NAME: &'static str = "refusal_clear";
     const DESCRIPTION: &'static str = "Forget one or every refused Release of a Part, so \
-        Decide may pick it again, and take the Part out of needs_help. The worker searches it \
-        again on its schedule; want_search does it now.";
+        Decide may pick it again, and take the Part out of needs_help. With keep, forget none: \
+        the next search tries the Releases refusal_list lists as untried. The worker searches \
+        it again on its schedule; want_search does it now.";
     type Input = RefusalClearInput;
     type Output = RefusalClearOutput;
 
@@ -156,7 +187,9 @@ impl Operation for RefusalClear {
         let by = context.caller.to_string();
         let (cleared, part, logged) = self
             .store
-            .call(move |c| refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), by))
+            .call(move |c| {
+                refusal::clear(c, &input.part_id, input.refusal_id.as_ref(), input.keep, by)
+            })
             .await?;
         if let Some(logged) = logged {
             self.bus.publish(logged);

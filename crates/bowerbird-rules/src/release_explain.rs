@@ -239,7 +239,7 @@ fn explain(
             ranked,
         });
     }
-    rank(&mut explained);
+    rank(&mut explained, &|level| profile.takes_largest(level));
     Ok(explained)
 }
 
@@ -261,7 +261,7 @@ impl ExplainedRelease {
 }
 
 /// Takeable first, each part best first.
-fn rank(releases: &mut [ExplainedRelease]) {
+fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool) {
     releases.sort_by(|a, b| {
         b.takeable()
             .cmp(&a.takeable())
@@ -270,7 +270,9 @@ fn rank(releases: &mut [ExplainedRelease]) {
     // Level, on target and revision are already in `why`.
     let won_on = match releases {
         [best, next, ..] if best.takeable() && next.takeable() => {
+            let largest = (best.ranked.fit).is_some_and(|fit| takes_largest(fit.level));
             match best.ranked.decided_by(&next.ranked) {
+                DecidedBy::Distance | DecidedBy::Size if largest => ", the largest",
                 DecidedBy::Parts => ", holds more Parts",
                 DecidedBy::Distance => ", closer to the target",
                 DecidedBy::Size => ", as close to the target and larger",
@@ -462,7 +464,7 @@ mod tests {
         assert!(first[0].why.ends_with("the lower Release id"), "{first:#?}");
         let mut reversed = run_over("1080p", &names_given, None);
         reversed.reverse();
-        rank(&mut reversed);
+        rank(&mut reversed, &|_| false);
         assert_eq!(first[0].name, reversed[0].name);
     }
 }

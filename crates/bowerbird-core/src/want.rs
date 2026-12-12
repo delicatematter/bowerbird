@@ -64,6 +64,20 @@ pub struct Collecting {
     /// The Level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
+    /// Every Release kept so far, the first published first.
+    #[serde(default)]
+    pub collected: Vec<CollectedRelease>,
+}
+
+/// One Release a collecting Job has kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CollectedRelease {
+    pub name: String,
+    /// RFC 3339, UTC: its publish time, else when it was first seen.
+    pub published_at: String,
+    /// The Level it meets, 1 best.
+    pub level: u32,
+    pub on_target: bool,
 }
 
 impl Serialize for Want {

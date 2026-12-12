@@ -134,12 +134,26 @@ export function WantPage({ wantId }: { wantId: string }) {
             );
           })}
           {want.collecting.map((collecting) => (
-            <p key={collecting.job_id}>
+            <div key={collecting.job_id}>
               <b>Collecting: </b>
               {releasesWords(collecting.releases)} better than what is held so far; the best is{" "}
               <code>{collecting.best}</code>, at level {collecting.level}
               {collecting.on_target && ", on target"}. Bowerbird chooses at {timeLabel(collecting.choose_at)}.
-            </p>
+              {collecting.collected.length > 0 && (
+                <ul className="story-releases">
+                  {collecting.collected.map((seen) => (
+                    <li key={`${seen.name}@${seen.published_at}`}>
+                      <code className="release">{seen.name}</code>
+                      <span className="muted">
+                        {" "}
+                        · level {seen.level}
+                        {seen.on_target && ", on target"} · out {timeLabel(seen.published_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           ))}
           {want.matched && (
             <p className="muted">
@@ -203,7 +217,7 @@ export function WantPage({ wantId }: { wantId: string }) {
       )}
 
       <section className="panel">
-        <h2>Quality</h2>
+        <h2>Profile</h2>
         <ProfileChooser
           current={want.profile_id}
           note="It stays with the show or film once everything is in, and decides its upgrades."
@@ -478,21 +492,39 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
     `refusal_list:${titleId}:${ids}`,
-    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [] })),
+    () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [], untried: [] })),
     (change) => change.kind === "event" && ["release_refused", "refusal_cleared"].includes(change.event.name),
   );
   if (parts.length === 0) return null;
   const refusals = loaded.status === "ready" ? loaded.value.refusals : [];
   const film = parts.length === 1 && parts[0]?.season == null;
+  // Acceptable releases never tried: clearing a Part with some keeps its given-up ones skipped,
+  // so these are. Per Part: one with none left must forget its given-up ones, or it searches,
+  // finds nothing and is stuck with no panel to clear it.
+  const left = (loaded.status === "ready" ? loaded.value.untried : []).filter(
+    (one) => one.release_names.length > 0 && parts.some((part) => part.id === one.part_id),
+  );
+  const untried = left.flatMap((one) => one.release_names);
+  const keeps = (partId: (typeof parts)[number]["id"]) => left.some((one) => one.part_id === partId);
+  const keep = left.length > 0;
+  const keepAll = parts.every((part) => keeps(part.id));
 
   const clear = async () => {
     setBusy(true);
     setError(undefined);
     let cleared = 0;
-    const forgot = () => `Forgot ${cleared} ${cleared === 1 ? "release" : "releases"}.`;
+    let done = 0;
+    const forgot = () =>
+      [
+        keepAll ? "" : `Forgot ${cleared} ${cleared === 1 ? "release" : "releases"}.`,
+        keepAll ? "Kept skipping the releases given up on." : keep ? "Kept skipping them where others were left to try." : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
     try {
       for (const part of parts) {
-        cleared += (await call<RefusalClearOutput>("refusal_clear", { part_id: part.id })).cleared;
+        cleared += (await call<RefusalClearOutput>("refusal_clear", { part_id: part.id, keep: keeps(part.id) })).cleared;
+        done += 1;
       }
       const { jobs } = await call<WantSearchOutput>("want_search", { want_id: want.id });
       onChanged(`${forgot()} ${searchedWords(jobs.length)}`);
@@ -502,7 +534,7 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
       setError(failed);
       // Some Parts are already cleared: reread, and say so in the notice, since this panel
       // and its error go away once no Part needs help.
-      if (cleared > 0) onChanged(`${forgot()} Then it failed: ${failed.message}`);
+      if (done > 0) onChanged(`${forgot()} Then it failed: ${failed.message}`);
     } finally {
       setBusy(false);
     }
@@ -511,7 +543,14 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   return (
     <section className="panel needs-help">
       <h2>{film ? "Why it needs help" : `${parts.length} ${parts.length === 1 ? "episode needs" : "episodes need"} help`}</h2>
-      <p className="muted">Bowerbird gave up on each release below and stopped searching.</p>
+      <p className="muted">
+        Bowerbird gave up on each release below and stopped searching
+        {keep &&
+          `; ${untried.length} more acceptable ${
+            untried.length === 1 ? "release was" : "releases were"
+          } on offer and not tried: ${untried.join(", ")}`}
+        .
+      </p>
       {loaded.status === "failed" && <ErrorBox error={loaded.error} />}
       {parts.map((part) => {
         const mine = refusals.filter((refusal) => refusal.part_id === part.id);
@@ -559,7 +598,13 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
       <div className="actions">
         {confirming ? (
           <span className="confirm" role="alert">
-            Forget these releases and search again? Any of them may be chosen again.{" "}
+            {!keep
+              ? "Forget these releases and search again? Any of them may be chosen again."
+              : `Search again, trying the ${untried.length === 1 ? "release" : `${untried.length} releases`} not tried yet? ${
+                  keepAll
+                    ? "The ones given up on stay skipped."
+                    : "Episodes with releases left to try keep the given-up ones skipped; the rest forget theirs, and any of those may be chosen again."
+                }`}{" "}
             <button type="button" className="primary" disabled={busy} onClick={() => void clear()}>
               Clear and search again
             </button>{" "}

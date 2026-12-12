@@ -50,6 +50,20 @@ const QUALITIES: &[(&str, f64, u32)] = &[
     // Hardcoded subtitles, which `reject_hardcoded_subs` turns away.
     ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
 ];
+/// The out-today film's Releases ([`crate::catalogue::OUT_TODAY`]): minutes after its first
+/// search, tag, GiB, seeders. In the order of the measured timings (#329): 1080p web, 2160p
+/// web a few minutes later, a proper of it, a remux well after; 4.0, 9.0, 9.0 and 32.9 GB/h.
+pub const OUT_TODAY_SEQUENCE: &[(u64, &str, f64, u32)] = &[
+    (0, "1080p.WEB-DL.DDP5.1.H.264-TWIG", 7.5, 400),
+    (2, "2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS", 16.8, 250),
+    (4, "PROPER.2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS", 16.8, 120),
+    (
+        15,
+        "2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+        61.3,
+        60,
+    ),
+];
 const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
 /// A misbehaving film's extra Releases: twins of BOWER and PLUME with more seeders, so
 /// Decide takes one first under `any` and under `1080p`.
@@ -94,21 +108,38 @@ static SEASON_EPISODE: LazyLock<regex::Regex> = LazyLock::new(|| {
 const FEED_GROUP: &str = "FEED";
 const FEED_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 150);
 
-/// Where the Feed's clock stands: real time, or held a set time after the stub started so
-/// a test reads pages from a Feed that does not move. A hold overrides the Playground clock.
+/// Where the Feed's clock stands, and the out-today film's: real time, or held so a test
+/// reads pages from a Feed that does not move. A hold overrides the Playground clock.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct FeedClock(Arc<Mutex<Option<Duration>>>);
+pub(crate) struct FeedClock(Arc<Mutex<Option<Held>>>);
+
+#[derive(Debug, Clone, Copy)]
+enum Held {
+    /// This long after the stub started.
+    Since(Duration),
+    /// At this moment: to keep step with a Bowerbird on a Playground clock.
+    At(Timestamp),
+}
 
 impl FeedClock {
     pub(crate) fn hold(&self, since_start: Duration) {
+        self.set(Held::Since(since_start));
+    }
+
+    pub(crate) fn hold_at(&self, at: Timestamp) {
+        self.set(Held::At(at));
+    }
+
+    fn set(&self, hold: Held) {
         if let Ok(mut held) = self.0.lock() {
-            *held = Some(since_start);
+            *held = Some(hold);
         }
     }
 
     fn now(&self, started: Timestamp) -> Timestamp {
         match self.0.lock().ok().and_then(|held| *held) {
-            Some(since_start) => started + since_start,
+            Some(Held::Since(since_start)) => started + since_start,
+            Some(Held::At(at)) => at,
             None => now(),
         }
     }
@@ -121,6 +152,7 @@ pub(crate) fn router(catalogue: Arc<Catalogue>, feed_every: Duration, clock: Fee
         feed_every: feed_every.max(Duration::from_millis(1)),
         clock,
         keys: Mutex::default(),
+        first_asked: Mutex::default(),
     });
     let busy = Router::new()
         .route("/busy/{seconds}/api", get(busy))
@@ -176,9 +208,47 @@ struct TorznabStub {
     clock: FeedClock,
     /// Every `apikey` a search sent: the only keys `/linked/` and `/passkey/` links take.
     keys: Mutex<HashSet<String>>,
+    /// When each out-today film was first searched for, by TMDB id: its Releases are
+    /// published from then on.
+    first_asked: Mutex<HashMap<u64, Timestamp>>,
 }
 
 impl TorznabStub {
+    /// Keeps the out-today Releases published by `now`, each dated when it was, and starts
+    /// a film's sequence at `now` if this is its first search.
+    fn published_by(&self, now: Timestamp, releases: Vec<StubRelease>) -> Vec<StubRelease> {
+        let Ok(mut first_asked) = self.first_asked.lock() else {
+            return releases;
+        };
+        releases
+            .into_iter()
+            .filter_map(|mut release| {
+                let Some(after) = release.after_first_asked else {
+                    return Some(release);
+                };
+                let tmdb = release.ids.tmdb.unwrap_or_default();
+                let at = *first_asked.entry(tmdb).or_insert(now) + after;
+                release.published_at = Some(at);
+                (at <= now).then_some(release)
+            })
+            .collect()
+    }
+
+    /// Every out-today Release published by `now`, newest first; none before a search.
+    fn out_today_feed(&self, now: Timestamp) -> Vec<StubRelease> {
+        let asked: Vec<u64> = match self.first_asked.lock() {
+            Ok(first_asked) => first_asked.keys().copied().collect(),
+            Err(_) => return Vec::new(),
+        };
+        let releases = (self.catalogue.films.iter())
+            .filter(|film| asked.contains(&film.tmdb_id))
+            .flat_map(film_releases)
+            .collect();
+        let mut published = self.published_by(now, releases);
+        published.sort_by_key(|release| std::cmp::Reverse(release.published_at));
+        published
+    }
+
     /// The Feed newest first from `offset`: one Release per Feed entry, the first at start
     /// and one more every `feed_every`, cycling through the catalogue.
     fn feed(&self, now: Timestamp, offset: usize, limit: usize) -> Vec<StubRelease> {
@@ -234,8 +304,10 @@ impl TorznabStub {
     /// episode out by `at` of a show still airing, and an entry of the usual Feed.
     fn week_entry(&self, k: usize, at: Timestamp) -> Option<StubRelease> {
         let n = k / 4;
-        let films = &self.catalogue.films;
-        let film = (!films.is_empty()).then(|| &films[n % films.len()])?;
+        let films: Vec<&Film> = (self.catalogue.films.iter())
+            .filter(|film| !film.out_today)
+            .collect();
+        let film = (!films.is_empty()).then(|| films[n % films.len()])?;
         let round = n / films.len();
         let base = format!("{}.{}", dotted(film.title), film.year());
         let (tag, gib, seeders) = match (k % 4, n % 2) {
@@ -285,11 +357,11 @@ impl TorznabStub {
         let published = usize::try_from(elapsed.as_nanos() / every)
             .unwrap_or(usize::MAX)
             .saturating_add(1);
-        let newest = published.saturating_sub(1);
         let mut page = Vec::new();
         for k in (0..published).rev().skip(offset).take(limit) {
-            let ago = u32::try_from(newest - k).unwrap_or(u32::MAX);
-            let at = now - self.feed_every * ago;
+            // From the start, not back from now: a date that moved with each read would put
+            // a Release published between two reads behind the Cursor, never to be read.
+            let at = self.started + self.feed_every * u32::try_from(k).unwrap_or(u32::MAX);
             let Some(mut release) = entry(k, at) else {
                 continue;
             };
@@ -317,6 +389,7 @@ pub(crate) fn feed_entries(catalogue: &Catalogue) -> Vec<StubRelease> {
     let films = catalogue
         .films
         .iter()
+        .filter(|film| !film.out_today)
         .flat_map(|film| film_releases(film).into_iter().next().map(|r| (film, r)));
     let mut entries: Vec<StubRelease> = Vec::new();
     for (film, mut release) in films {
@@ -358,6 +431,8 @@ pub struct StubRelease {
     pub published: Date,
     /// To the second, for the Feed; `published` at noon otherwise.
     pub published_at: Option<Timestamp>,
+    /// An out-today Release: published this long after its film's first search.
+    pub after_first_asked: Option<Duration>,
     pub ids: Ids,
     /// One per episode for a season pack; empty for a single video.
     pub files: Vec<String>,
@@ -606,14 +681,22 @@ fn answer(
         let page = match how {
             Answer::Week => stub.week_feed(at, offset, limit),
             Answer::Packs => stub.packs_feed(at, offset, limit),
-            _ => stub.feed(at, offset, limit),
+            _ => {
+                // The usual Feed and the out-today Releases, merged newest first.
+                let usual = stub.feed(at, 0, offset.saturating_add(limit));
+                let mut merged = stub.out_today_feed(at);
+                merged.extend(usual);
+                merged.sort_by_key(|release| std::cmp::Reverse(release.published_at));
+                merged.into_iter().skip(offset).take(limit).collect()
+            }
         };
         return xml(rss(&page.iter().collect::<Vec<_>>(), links));
     }
     let mut releases = if matches!(how, Answer::Quiet | Answer::Packs) {
         Vec::new()
     } else {
-        search(&stub.catalogue, stub.today(), mode, params)
+        let found = search(&stub.catalogue, stub.today(), mode, params);
+        stub.published_by(stub.clock.now(stub.started), found)
     };
     if how == Answer::FewSeeders {
         for release in &mut releases {
@@ -731,6 +814,27 @@ pub fn search(
 fn film_releases(film: &Film) -> Vec<StubRelease> {
     let base = format!("{}.{}", dotted(film.title), film.year());
     let pack = film.pack;
+    let ids = || Ids {
+        imdb: Some(film.imdb_id),
+        tmdb: Some(film.tmdb_id),
+        tvdb: None,
+    };
+    if film.out_today {
+        return (OUT_TODAY_SEQUENCE.iter())
+            .map(|&(minutes, tag, gib, seeders)| StubRelease {
+                name: format!("{base}.{tag}"),
+                bytes: (gib * GIB) as u64,
+                seeders,
+                category: FILM_CATEGORY,
+                published: film.digital(),
+                published_at: None,
+                after_first_asked: Some(Duration::from_secs(minutes * 60)),
+                ids: ids(),
+                files: Vec::new(),
+                pack,
+            })
+            .collect();
+    }
     let misbehaving = film.misbehaving.into_iter().flat_map(|misbehaviour| {
         MISBEHAVING_QUALITIES
             .iter()
@@ -750,11 +854,8 @@ fn film_releases(film: &Film) -> Vec<StubRelease> {
             category: FILM_CATEGORY,
             published: film.digital(),
             published_at: None,
-            ids: Ids {
-                imdb: Some(film.imdb_id),
-                tmdb: Some(film.tmdb_id),
-                tvdb: None,
-            },
+            after_first_asked: None,
+            ids: ids(),
             files: Vec::new(),
             pack,
         })
@@ -813,6 +914,7 @@ fn anime_releases(show: &Show, today: Date, absolute: Option<u32>) -> Vec<StubRe
                 category: ANIME_CATEGORY,
                 published: episode.air,
                 published_at: None,
+                after_first_asked: None,
                 ids: ids.clone(),
                 files: Vec::new(),
                 pack: Pack::Loose,
@@ -846,6 +948,7 @@ fn episode_releases(show: &Show, episode: &Episode) -> Vec<StubRelease> {
             category: TV_CATEGORY,
             published: episode.air,
             published_at: None,
+            after_first_asked: None,
             ids: show_ids(show),
             files: Vec::new(),
             pack: Pack::Loose,
@@ -873,6 +976,7 @@ fn pack(show: &Show, season: &Season) -> StubRelease {
         category: TV_CATEGORY,
         published: season.episodes.last().map_or(show.first_air, |e| e.air),
         published_at: None,
+        after_first_asked: None,
         ids: show_ids(show),
         files,
         pack: Pack::Loose,
@@ -1069,6 +1173,7 @@ mod tests {
             feed_every: Duration::from_secs(20),
             clock: FeedClock::default(),
             keys: Mutex::default(),
+            first_asked: Mutex::default(),
         };
         let at = |seconds: i64| Timestamp::from_second(1_000_000 + seconds).unwrap();
         let names = |page: Vec<StubRelease>| -> Vec<String> {
@@ -1108,6 +1213,7 @@ mod tests {
             feed_every: Duration::from_secs(600),
             clock: FeedClock::default(),
             keys: Mutex::default(),
+            first_asked: Mutex::default(),
         };
         let today = bowerbird_core::date::days(&stub.catalogue.today.to_string()).unwrap();
         let start = Timestamp::from_second(today * 86_400).unwrap();
@@ -1128,6 +1234,58 @@ mod tests {
             stub.week_entry(2, in_a_week).map(|release| release.name),
             Some(names[2].clone()),
             "a week on, a later episode is out"
+        );
+    }
+
+    #[test]
+    fn the_out_today_film_publishes_its_releases_from_its_first_search() {
+        let stub = TorznabStub {
+            catalogue: Arc::new(catalogue()),
+            started: Timestamp::from_second(1_000_000).unwrap(),
+            feed_every: Duration::from_secs(3600),
+            clock: FeedClock::default(),
+            keys: Mutex::default(),
+            first_asked: Mutex::default(),
+        };
+        let at = |minutes: i64| Timestamp::from_second(1_000_000 + minutes * 60).unwrap();
+        let out_today = |feed: &[StubRelease]| -> Vec<String> {
+            (feed.iter())
+                .filter(|release| release.after_first_asked.is_some())
+                .map(|release| release.name.clone())
+                .collect()
+        };
+        assert!(
+            out_today(&stub.out_today_feed(at(60))).is_empty(),
+            "never searched"
+        );
+        let params = HashMap::from([("q".to_owned(), "Kestrel Point".to_owned())]);
+        let today = stub.catalogue.today;
+        let search = |now| stub.published_by(now, search(&stub.catalogue, today, "movie", &params));
+        let first = search(at(10));
+        assert_eq!(out_today(&first).len(), 1);
+        assert_eq!(first[0].published_at, Some(at(10)));
+        let later = search(at(16));
+        assert_eq!(out_today(&later).len(), 3, "{later:?}");
+        assert_eq!(
+            later[2].published_at,
+            Some(at(14)),
+            "dated when it appeared"
+        );
+        assert_eq!(
+            out_today(&stub.out_today_feed(at(30))),
+            [
+                "Kestrel.Point.2026.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-BOWER",
+                "Kestrel.Point.2026.PROPER.2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS",
+                "Kestrel.Point.2026.2160p.WEB-DL.DDP5.1.HDR.HEVC-GLOSS",
+                "Kestrel.Point.2026.1080p.WEB-DL.DDP5.1.H.264-TWIG",
+            ],
+            "newest first"
+        );
+        assert!(
+            !feed_entries(&stub.catalogue)
+                .iter()
+                .any(|release| release.name.starts_with("Kestrel")),
+            "not in the usual Feed"
         );
     }
 }

@@ -1422,6 +1422,7 @@ impl Engine {
                     level_name: profile.level_name(fit.level),
                     levels: profile.level_count(),
                     on_target: fit.on_target,
+                    largest: profile.takes_largest(fit.level),
                     decided_by,
                 })
             });
@@ -2023,8 +2024,9 @@ impl Engine {
                         .unwrap_or_default();
                     refused.insert(0, this.clone());
                     let last_success = refusal::last_success(c, &part_id)?;
+                    let untried = refusal::untried(c, &this.job_id, &refused)?.len();
                     if let Some(message) =
-                        refusal::needs_help(&refused, last_success.as_ref(), max_failures)
+                        refusal::needs_help(&refused, last_success.as_ref(), max_failures, untried)
                     {
                         help.push((part_id, message));
                     }
@@ -3648,6 +3650,7 @@ fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
             .measured
             .bytes_per_hour()
             .map(bowerbird_core::words::per_hour),
+        running_assumed: judged.measured.running.assumed,
         parts: judged.held.len(),
         revision: judged.revision,
         seeders: judged.release.seeders,

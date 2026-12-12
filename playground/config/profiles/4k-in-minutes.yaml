@@ -1,0 +1,10 @@
+# For the out-today film, Kestrel Point: it collects for 6 minutes instead of an hour, so
+# choosing can be watched (README.md). A remux level above a web one, as in choosing.md:
+# the web copy now, the remux once it is out. The Stubs' files are tiny, so the web level
+# leaves size out: with a range, the file held would meet no level and nothing replace it.
+description: Takes a 4K remux, 20 to 45 GB/h, and a 4K web release meanwhile, then 1080p; chooses 6 minutes after the first better release is published.
+choose_after_hours: 0.1
+levels:
+  - {resolution: 2160p, min_gb_per_hour: 20, max_gb_per_hour: 45, target_gb_per_hour: 32}
+  - {resolution: 2160p}
+  - {resolution: 1080p}

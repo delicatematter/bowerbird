@@ -94,6 +94,13 @@ impl Level {
         (min, max)
     }
 
+    /// A target past the max, as built-in `any` writes "the largest on offer": the closest
+    /// in range is then the largest, so a person reads that and not the numbers.
+    pub fn takes_largest(&self) -> bool {
+        let (_, max) = self.range();
+        matches!((self.target_gb_per_hour, max), (Some(target), Some(max)) if target > max)
+    }
+
     /// False without a target, or when no size in range is within `tolerance_percent` of it.
     pub fn can_be_on_target(&self, tolerance_percent: f64) -> bool {
         let Some(target) = self.target_gb_per_hour else {
