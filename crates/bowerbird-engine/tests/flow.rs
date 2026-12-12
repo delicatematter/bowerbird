@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
@@ -16,8 +17,8 @@ use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
-    TitleMetadata,
+    ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
+    ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError,
@@ -162,6 +163,23 @@ fn harness(shadow: bool, processors: bool) -> Harness {
 }
 
 fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harness {
+    // FakeContainerReader reads no container.
+    harness_reading(
+        shadow,
+        processors,
+        releases,
+        Arc::new(FakeContainerReader),
+        true,
+    )
+}
+
+fn harness_reading(
+    shadow: bool,
+    processors: bool,
+    releases: Vec<Release>,
+    container_reader: Arc<dyn ContainerReader>,
+    place_unchecked: bool,
+) -> Harness {
     let dir = TempDir::new().unwrap();
     let store = Store::new(
         StoreSettings {
@@ -187,7 +205,7 @@ fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harne
             Vec::new()
         },
         matcher: Arc::new(FakeMatcher),
-        container_reader: Arc::new(FakeContainerReader),
+        container_reader,
         placer: placer.clone(),
     };
     let placement = placement("films", PathBuf::from("/films"));
@@ -196,6 +214,7 @@ fn harness_with(shadow: bool, processors: bool, releases: Vec<Release>) -> Harne
         workspace_dir: dir.path().join("workspaces"),
         // Every due Want and Part in one `schedule`.
         start_spacing_seconds: 1,
+        place_unchecked,
         ..EngineSettings::default()
     };
     let engine = Engine::new(
@@ -505,6 +524,7 @@ async fn a_restart_resumes_a_download() {
         EngineSettings {
             shadow: true,
             workspace_dir: h._dir.path().join("workspaces"),
+            place_unchecked: true,
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
@@ -572,6 +592,7 @@ async fn a_failed_processor_needs_help() {
         EngineSettings {
             shadow: false,
             workspace_dir: h._dir.path().join("workspaces"),
+            place_unchecked: true,
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
@@ -777,6 +798,7 @@ async fn upgrades_climb_the_tiers_and_retire_the_old_file() {
         EngineSettings {
             shadow: false,
             workspace_dir: h._dir.path().join("workspaces"),
+            place_unchecked: true,
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
@@ -897,6 +919,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             shadow,
             workspace_dir: h._dir.path().join("workspaces"),
             start_spacing_seconds: 1,
+            place_unchecked: true,
             ..EngineSettings::default()
         };
         let all = all.clone();
@@ -1005,6 +1028,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
             shadow: false,
             workspace_dir: h._dir.path().join("workspaces"),
             start_spacing_seconds: 1,
+            place_unchecked: true,
             ..EngineSettings::default()
         },
         DownloadSettings::default(),
@@ -1367,4 +1391,125 @@ async fn a_shadowed_part_with_a_broken_profile_stays_wanted() {
         h.engine.tick().await.unwrap();
     }
     assert!(h.jobs().await > 1, "the comb looked again");
+}
+
+/// One Download of real files under the Harness's directory, read by `HeaderReader`: the
+/// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
+async fn read_and_place(
+    files: &[(&str, Vec<u8>)],
+    place_unchecked: bool,
+) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
+    let h = harness_reading(
+        false,
+        false,
+        vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
+        Arc::new(bowerbird_process::HeaderReader),
+        place_unchecked,
+    );
+    let mut download = Vec::new();
+    for (name, bytes) in files {
+        let path = h._dir.path().join("downloads").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        download.push(DownloadFile {
+            path,
+            bytes: bytes.len() as u64,
+        });
+    }
+    let want_id = h.matched_want().await;
+    let jobs = h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    h.client
+        .complete(&ClientDownloadId::new("fake-1"), download);
+    h.engine.tick().await.unwrap();
+    let (_, steps) = h.job(&jobs[0]).await;
+    let (cause, unchecked) = h
+        .store
+        .call(|c| {
+            let cause = c
+                .query_row(
+                    "SELECT json_extract(payload, '$.cause') FROM event
+                     WHERE name = 'release_refused'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let mut statement = c.prepare("SELECT unchecked FROM media_file")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            Ok((cause, rows.collect::<Result<Vec<_>, _>>()?))
+        })
+        .await
+        .unwrap();
+    (steps, cause, unchecked)
+}
+
+fn verify_step(steps: &[StepResult]) -> (StepOutcome, &str) {
+    let step = steps.iter().find(|s| s.step == "verify").unwrap();
+    (step.outcome, step.reason.as_str())
+}
+
+#[tokio::test]
+async fn an_avi_sample_is_refused_like_a_matroska_one() {
+    let ninety = Duration::from_secs(90);
+    let samples = [
+        ("dune.mkv", bowerbird_stubs::mkv::tiny(ninety, 1920, 1080)),
+        ("dune.avi", bowerbird_stubs::avi::tiny(ninety, 1920, 1080)),
+    ];
+    for (name, bytes) in samples {
+        let (steps, cause, placed) = read_and_place(&[(name, bytes)], false).await;
+        assert_eq!(
+            verify_step(&steps),
+            (
+                StepOutcome::Rejected,
+                format!("{name}: runs 1m 30s, too short for a film: a sample").as_str()
+            ),
+            "{steps:#?}"
+        );
+        assert_eq!(cause.as_deref(), Some("verify"), "{name}");
+        assert!(placed.is_empty(), "{name} was placed");
+    }
+    let film = bowerbird_stubs::avi::tiny(Duration::from_secs(6720), 1920, 800);
+    let (steps, cause, placed) = read_and_place(&[("Dune/dune.avi", film)], false).await;
+    assert_eq!(
+        verify_step(&steps),
+        (StepOutcome::Ok, "dune.avi: 1h 52m, 1920x800"),
+        "{steps:#?}"
+    );
+    assert_eq!(
+        (cause, placed),
+        (None, vec![None]),
+        "checked, so not marked"
+    );
+}
+
+#[tokio::test]
+async fn a_disc_image_is_placed_only_when_the_setting_allows() {
+    let iso = || vec![("Dune/dune.iso", b"CD001".to_vec())];
+    let (steps, cause, placed) = read_and_place(&iso(), false).await;
+    assert_eq!(
+        verify_step(&steps),
+        (
+            StepOutcome::Rejected,
+            "dune.iso: a disc image, not read, and engine.place_unchecked is off"
+        ),
+        "{steps:#?}"
+    );
+    assert_eq!(cause.as_deref(), Some("unchecked"));
+    assert!(placed.is_empty(), "refused by default");
+
+    let (steps, cause, placed) = read_and_place(&iso(), true).await;
+    assert_eq!(
+        verify_step(&steps),
+        (
+            StepOutcome::Ok,
+            "dune.iso: a disc image, not read: only its size was checked"
+        ),
+        "{steps:#?}"
+    );
+    assert_eq!(cause, None);
+    assert_eq!(
+        placed,
+        [Some("disc".to_owned())],
+        "marked on the media file"
+    );
 }

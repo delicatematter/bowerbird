@@ -1,14 +1,16 @@
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
-use bowerbird_core::plugin::{Container, ContainerReader, Picture};
+use bowerbird_core::plugin::{Container, ContainerReader, Picture, unchecked};
 use bowerbird_core::{ErrorKind, OperationError};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// Matroska and MP4 headers. Proves the container, not that every frame decodes: archive
-/// checksums and torrent piece hashes cover truncation.
+use crate::{avi, mpeg_ts};
+
+/// Matroska, MP4, AVI and MPEG-TS headers. Proves the container, not that every frame
+/// decodes: archive checksums and torrent piece hashes cover truncation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HeaderReader;
 
@@ -35,28 +37,46 @@ impl ContainerReader for HeaderReader {
 }
 
 fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
+    if unchecked(path).is_some() {
+        return Ok(None);
+    }
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
     let matroska = matches!(extension.as_str(), "mkv" | "mk3d" | "webm");
-    let mp4 = matches!(extension.as_str(), "mp4" | "m4v" | "mov");
-    if !matroska && !mp4 {
-        return Ok(None);
-    }
-    let file = File::open(path).map_err(|error| {
+    let avi = matches!(extension.as_str(), "avi" | "divx");
+    let mpeg_ts = matches!(extension.as_str(), "ts" | "m2ts" | "mts");
+    let unavailable = |error: std::io::Error| {
         OperationError::new(
             ErrorKind::Unavailable,
-            format!("opening {}: {error}", path.display()),
+            format!("reading {}: {error}", path.display()),
         )
-    })?;
+    };
+    let mut file = File::open(path).map_err(unavailable)?;
     let invalid = |format: &str, error: &dyn std::fmt::Display| {
         OperationError::new(
             ErrorKind::InvalidInput,
             format!("not a readable {format} file: {error}"),
         )
     };
+    if avi {
+        let head = read_at(&mut file, 0, avi::HEAD).map_err(unavailable)?;
+        return avi::read(&head)
+            .map(Some)
+            .map_err(|error| invalid("AVI", &error));
+    }
+    if mpeg_ts {
+        let size = file.metadata().map_err(unavailable)?.len();
+        let head = read_at(&mut file, 0, mpeg_ts::HEAD).map_err(unavailable)?;
+        // Empty when the head holds the whole file.
+        let tail_start = size.saturating_sub(mpeg_ts::TAIL).max(mpeg_ts::HEAD);
+        let tail = read_at(&mut file, tail_start, mpeg_ts::TAIL).map_err(unavailable)?;
+        return mpeg_ts::read(&head, &tail)
+            .map(Some)
+            .map_err(|error| invalid("MPEG-TS", &error));
+    }
     if matroska {
         let parsed = matroska::Matroska::open(BufReader::new(file))
             .map_err(|error| invalid("Matroska", &error))?;
@@ -79,15 +99,7 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         matroska_tags(&parsed.tags, &mut container);
         return Ok(Some(container));
     }
-    let size = file
-        .metadata()
-        .map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("reading {}: {error}", path.display()),
-            )
-        })?
-        .len();
+    let size = file.metadata().map_err(unavailable)?.len();
     let parsed =
         re_mp4::Mp4::read(BufReader::new(file), size).map_err(|error| invalid("MP4", &error))?;
     let header = &parsed.moov.mvhd;
@@ -124,6 +136,14 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
         }
     }
     Ok(Some(container))
+}
+
+/// Up to `length` bytes from `start`: fewer at the end of the file.
+fn read_at(file: &mut File, start: u64, length: u64) -> std::io::Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(length).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn non_empty(text: String) -> Option<String> {
@@ -239,10 +259,45 @@ mod tests {
         assert!(HeaderReader.read(&mp4).await.is_err(), "a fake MP4");
         let avi = dir.path().join("film.avi");
         std::fs::write(&avi, b"RIFF").unwrap();
+        assert!(HeaderReader.read(&avi).await.is_err(), "a fake AVI");
+        let iso = dir.path().join("film.iso");
+        std::fs::write(&iso, b"CD001").unwrap();
         assert_eq!(
-            HeaderReader.read(&avi).await.unwrap(),
+            HeaderReader.read(&iso).await.unwrap(),
             None,
-            "AVI is not read"
+            "a disc image is not read"
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_avi_and_transport_streams_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let avi = dir.path().join("film.avi");
+        std::fs::write(
+            &avi,
+            bowerbird_stubs::avi::tiny(Duration::from_secs(6720), 720, 304),
+        )
+        .unwrap();
+        let container = HeaderReader.read(&avi).await.unwrap().unwrap();
+        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+        let m2ts = dir.path().join("film.m2ts");
+        let header = crate::sequence_header::build::h264(1920, 1080);
+        let mut stream = mpeg_ts::build::ts(6720, 0x1B, &header, true);
+        // Past the head, so the last clock comes from the tail.
+        let packets = stream.clone();
+        while stream.len() < (mpeg_ts::HEAD + mpeg_ts::TAIL * 2) as usize {
+            stream.extend_from_slice(&packets[192 * 3..192 * 6]);
+        }
+        stream.extend_from_slice(&packets[192 * 6..]);
+        std::fs::write(&m2ts, &stream).unwrap();
+        let container = HeaderReader.read(&m2ts).await.unwrap().unwrap();
+        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+        assert_eq!(
+            container.picture,
+            Some(Picture {
+                width: 1920,
+                height: 1080
+            })
         );
     }
 }

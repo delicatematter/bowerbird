@@ -207,6 +207,7 @@ fn engine_with(
         shadow: false,
         workspace_dir: dir.path().join("workspaces"),
         start_spacing_seconds: 1,
+        place_unchecked: true,
         ..EngineSettings::default()
     };
     Engine::new(

@@ -2,9 +2,11 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::path::Path;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
+use bowerbird_core::plugin::{Unchecked, unchecked};
 use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision};
 use bowerbird_store::want;
 use bowerbird_store::{Migrations, StoreError};
@@ -144,6 +146,7 @@ pub fn adopt(
                 bytes: file.bytes,
                 quality: file.film.parsed.quality,
                 revision: file.film.parsed.revision,
+                unchecked: unchecked_on_disk(&file.path),
             },
         )?;
         adoption.adopted.push(Adopted {
@@ -206,6 +209,7 @@ pub fn adopt(
                         bytes: episode.bytes,
                         quality: episode.quality,
                         revision: episode.revision,
+                        unchecked: unchecked_on_disk(&episode.path),
                     },
                 )?;
                 adoption.adopted.push(Adopted {
@@ -390,6 +394,9 @@ pub struct NewMediaFile {
     pub bytes: u64,
     pub quality: Quality,
     pub revision: Revision,
+    /// The container is one Bowerbird does not read. A placed one had only its size held
+    /// to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+    pub unchecked: Option<Unchecked>,
 }
 
 /// A media file row.
@@ -402,6 +409,15 @@ pub struct MediaFile {
     pub bytes: u64,
     pub quality: Quality,
     pub revision: Revision,
+    /// The container is one Bowerbird does not read. A placed one had only its size held
+    /// to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+    pub unchecked: Option<Unchecked>,
+}
+
+/// An adopted file is never verified; this records only whether its container is one
+/// Bowerbird reads.
+pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
+    unchecked(Path::new(path.as_str()))
 }
 
 /// The Part's row already at the path is taken over: the Placement replaced its file. A
@@ -410,11 +426,12 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
     let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
     // On a conflict the row keeps its id, and RETURNING gives that one.
     let id = connection.query_row(
-        "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, revision)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, revision,
+             unchecked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (root_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
              quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
-             gone_at = NULL,
+             gone_at = NULL, unchecked = excluded.unchecked,
              added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          RETURNING id",
         (
@@ -425,6 +442,7 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
             bytes,
             serde_json::to_string(&file.quality)?,
             serde_json::to_string(&file.revision)?,
+            file.unchecked.map(Unchecked::as_str),
         ),
         |row| row.get(0),
     )?;
@@ -437,7 +455,7 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
 pub fn live(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
-        "SELECT id, part_id, root_id, path, bytes, quality, revision FROM media_file
+        "SELECT id, part_id, root_id, path, bytes, quality, revision, unchecked FROM media_file
          WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY id DESC",
         part_id.as_str(),
     )
@@ -450,7 +468,7 @@ pub fn live_of_title(
 ) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
-        "SELECT media_file.id, part_id, root_id, path, bytes, quality, revision
+        "SELECT media_file.id, part_id, root_id, path, bytes, quality, revision, unchecked
          FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
          ORDER BY part.season, part.number, part.id, media_file.id DESC",
@@ -475,11 +493,21 @@ fn read(connection: &Connection, sql: &str, id: &str) -> Result<Vec<MediaFile>, 
             })?,
             row.get::<_, String>(5)?,
             row.get::<_, String>(6)?,
+            row.get::<_, Option<String>>(7)?
+                .map(|word| word.parse::<Unchecked>())
+                .transpose()
+                .map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        7,
+                        rusqlite::types::Type::Text,
+                        e.into(),
+                    )
+                })?,
         ))
     })?;
     let mut files = Vec::new();
     for row in rows {
-        let (id, part_id, root_id, path, bytes, quality, revision) = row?;
+        let (id, part_id, root_id, path, bytes, quality, revision, unchecked) = row?;
         files.push(MediaFile {
             id,
             part_id,
@@ -488,6 +516,7 @@ fn read(connection: &Connection, sql: &str, id: &str) -> Result<Vec<MediaFile>, 
             bytes,
             quality: serde_json::from_str(&quality)?,
             revision: serde_json::from_str(&revision)?,
+            unchecked,
         });
     }
     Ok(files)

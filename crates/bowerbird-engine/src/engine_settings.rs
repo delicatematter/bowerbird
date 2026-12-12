@@ -43,6 +43,10 @@ pub struct EngineSettings {
     /// Whether `title_remove` deletes the Title's files from disk. Off, they stay and a
     /// scan leaves them alone.
     pub delete_removed_files: bool,
+    /// Whether to place a video whose container Bowerbird does not read: a disc image or
+    /// folder (ISO, `VIDEO_TS`, `BDMV`), WMV, FLV and the like. Only its size is checked,
+    /// against the Profile, and the media file says so. Off, such a Release is refused.
+    pub place_unchecked: bool,
 }
 
 impl Default for EngineSettings {
@@ -59,6 +63,7 @@ impl Default for EngineSettings {
             ended_refresh_interval_hours: 7 * 24,
             max_failures: 3,
             delete_removed_files: false,
+            place_unchecked: false,
         }
     }
 }

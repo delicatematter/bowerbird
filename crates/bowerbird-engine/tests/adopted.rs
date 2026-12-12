@@ -113,6 +113,7 @@ impl Harness {
         let settings = EngineSettings {
             start_spacing_seconds,
             workspace_dir: dir.path().join("workspaces"),
+            place_unchecked: true,
             ..EngineSettings::default()
         };
         Self {

@@ -223,6 +223,7 @@ impl Operation for LibraryAdopt {
                             bytes,
                             quality: parsed.quality,
                             revision: parsed.revision,
+                            unchecked: media_file::unchecked_on_disk(&input.path),
                         },
                     )?;
                     adopted.push(Adopted {

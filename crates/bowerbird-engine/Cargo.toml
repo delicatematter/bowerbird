@@ -23,7 +23,9 @@ tracing.workspace = true
 
 [dev-dependencies]
 bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-process.workspace = true
 bowerbird-script.workspace = true
+bowerbird-stubs.workspace = true
 futures.workspace = true
 metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true

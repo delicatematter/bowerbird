@@ -15,6 +15,8 @@ CREATE TABLE media_file (
     -- Set when a library_scan found the file missing from disk. Kept, like a replaced row, so
     -- the Part's history stays and the file is known again if it comes back.
     gone_at TEXT,
+    -- An Unchecked word when the file went in without its container read.
+    unchecked TEXT,
     UNIQUE (root_id, path, part_id)
 ) STRICT;
 

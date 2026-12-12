@@ -3,6 +3,7 @@
 //! network.
 
 mod arr;
+pub mod avi;
 mod catalogue;
 mod jellyfin;
 mod magnet;

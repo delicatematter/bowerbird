@@ -437,6 +437,7 @@ mod tests {
                     bytes: 100,
                     quality: Quality::default(),
                     revision: Revision::default(),
+                    unchecked: None,
                 };
                 media_file::record(connection, &file("old.mkv"))?;
                 let new = media_file::record(connection, &file("new.mkv"))?;

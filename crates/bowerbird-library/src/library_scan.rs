@@ -1087,6 +1087,7 @@ mod tests {
                     bytes: 2000,
                     quality: Default::default(),
                     revision: Default::default(),
+                    unchecked: None,
                 };
                 let id = media_file::record(connection, &file)?;
                 media_file::retire(connection, &part, &id)?;

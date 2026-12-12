@@ -1,0 +1,197 @@
+//! AVI's RIFF headers: `avih`, each stream's `strh` and `strf`, and OpenDML's `dmlh`.
+
+use std::time::Duration;
+
+use bowerbird_core::plugin::{Container, Picture};
+
+/// How much of the file's start is read: `hdrl` sits there, before the frames.
+pub(crate) const HEAD: u64 = 1 << 20;
+
+/// What `head`, the file's first bytes, say. `Err` is why it is no AVI file.
+pub(crate) fn read(head: &[u8]) -> Result<Container, String> {
+    if head.get(..4) != Some(b"RIFF") || head.get(8..12) != Some(b"AVI ") {
+        return Err("no RIFF AVI header".to_owned());
+    }
+    let body = head.get(12..).unwrap_or_default();
+    let hdrl = chunks(body)
+        .find_map(|(id, data)| list(id, data, b"hdrl"))
+        .ok_or("no hdrl header list")?;
+    let mut main = None;
+    let mut video = None;
+    let mut grand_frames = 0;
+    for (id, data) in chunks(hdrl) {
+        match &id {
+            b"avih" => main = MainHeader::parse(data),
+            b"LIST" => {
+                if let Some(strl) = list(id, data, b"strl")
+                    && video.is_none()
+                {
+                    video = VideoStream::parse(strl);
+                } else if let Some(odml) = list(id, data, b"odml") {
+                    for (id, data) in chunks(odml) {
+                        if &id == b"dmlh" {
+                            grand_frames = le32(data, 0).unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let main = main.ok_or("no avih header")?;
+    // avih counts only the first RIFF of an OpenDML file over 1 GB; dmlh and strh the whole.
+    let frames = [
+        main.total_frames,
+        grand_frames,
+        video.map_or(0, |v| v.length),
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(0);
+    let frame_seconds = match video {
+        Some(v) if v.scale > 0 && v.rate > 0 => f64::from(v.scale) / f64::from(v.rate),
+        _ => f64::from(main.microseconds_per_frame) / 1e6,
+    };
+    let duration = Duration::try_from_secs_f64(f64::from(frames) * frame_seconds)
+        .ok()
+        .filter(|d| !d.is_zero());
+    let picture = video.map(|v| match v.picture {
+        Some(picture) => picture,
+        None => Picture {
+            width: main.width,
+            height: main.height,
+        },
+    });
+    Ok(Container {
+        duration,
+        picture,
+        ..Container::default()
+    })
+}
+
+struct MainHeader {
+    microseconds_per_frame: u32,
+    total_frames: u32,
+    width: u32,
+    height: u32,
+}
+
+impl MainHeader {
+    fn parse(data: &[u8]) -> Option<Self> {
+        Some(Self {
+            microseconds_per_frame: le32(data, 0)?,
+            total_frames: le32(data, 16)?,
+            width: le32(data, 32)?,
+            height: le32(data, 36)?,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct VideoStream {
+    scale: u32,
+    rate: u32,
+    length: u32,
+    /// From `strf`'s BITMAPINFOHEADER; `None` leaves avih's.
+    picture: Option<Picture>,
+}
+
+impl VideoStream {
+    /// `None` for a stream that is not video.
+    fn parse(strl: &[u8]) -> Option<Self> {
+        let mut found = None;
+        for (id, data) in chunks(strl) {
+            match &id {
+                b"strh" => {
+                    if data.get(..4) != Some(b"vids") {
+                        return None;
+                    }
+                    found = Some(Self {
+                        scale: le32(data, 20)?,
+                        rate: le32(data, 24)?,
+                        length: le32(data, 32)?,
+                        picture: None,
+                    });
+                }
+                b"strf" => {
+                    let width = le32(data, 4).map(|w| (w as i32).unsigned_abs());
+                    // Negative for a top-down bitmap.
+                    let height = le32(data, 8).map(|h| (h as i32).unsigned_abs());
+                    if let (Some(stream), Some(width), Some(height)) = (&mut found, width, height)
+                        && width > 0
+                        && height > 0
+                    {
+                        stream.picture = Some(Picture { width, height });
+                    }
+                }
+                _ => {}
+            }
+        }
+        found
+    }
+}
+
+/// A `LIST` chunk's contents when its type is `kind`.
+fn list<'a>(id: [u8; 4], data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+    (&id == b"LIST" && data.get(..4) == Some(kind)).then(|| data.get(4..).unwrap_or_default())
+}
+
+/// RIFF chunks, each cut short where `data` ends: the head of a file ends mid-chunk.
+fn chunks(mut data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+    std::iter::from_fn(move || {
+        let id: [u8; 4] = data.get(..4)?.try_into().ok()?;
+        let size = usize::try_from(le32(data, 4)?).ok()?;
+        let rest = data.get(8..)?;
+        let body = rest.get(..size).unwrap_or(rest);
+        // A chunk is padded to an even size.
+        data = rest
+            .get(size.saturating_add(size & 1)..)
+            .unwrap_or_default();
+        Some((id, body))
+    })
+}
+
+fn le32(data: &[u8], at: usize) -> Option<u32> {
+    let bytes = data.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes(bytes.try_into().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_stubs::avi;
+
+    use super::*;
+
+    #[test]
+    fn reads_duration_and_picture() {
+        let container = read(&avi::tiny(Duration::from_secs(6720), 720, 304)).unwrap();
+        assert_eq!(container.duration, Some(Duration::from_secs(6720)));
+        assert_eq!(
+            container.picture,
+            Some(Picture {
+                width: 720,
+                height: 304
+            })
+        );
+    }
+
+    #[test]
+    fn truncated_or_hostile_headers_never_panic() {
+        let whole = avi::tiny(Duration::from_secs(90), 640, 272);
+        for end in 0..whole.len() {
+            let _ = read(&whole[..end]);
+        }
+        let mut huge = whole.clone();
+        // A chunk claiming 4 GB.
+        huge[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+        let _ = read(&huge);
+        assert_eq!(
+            read(b"RIFF\0\0\0\0WAVEfmt "),
+            Err("no RIFF AVI header".to_owned())
+        );
+        assert_eq!(
+            read(b"RIFF\0\0\0\0AVI JUNK\0\0\0\0"),
+            Err("no hdrl header list".to_owned())
+        );
+    }
+}

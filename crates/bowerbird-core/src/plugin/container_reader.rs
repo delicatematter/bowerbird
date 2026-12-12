@@ -6,10 +6,49 @@ use futures::future::BoxFuture;
 use crate::ExternalIds;
 use crate::operation::OperationError;
 use crate::parsed_release::Resolution;
+use crate::text_enum;
+
+text_enum! {
+    /// Why a media file's container is one Bowerbird does not read.
+    pub enum Unchecked ("unchecked reason") {
+        /// A disc image or a file of a disc folder (ISO, IMG, VOB, `VIDEO_TS`, `BDMV`).
+        Disc = "disc",
+        /// A container Bowerbird does not read: WMV, FLV, MPEG-PS, …
+        Container = "container",
+    }
+}
+
+/// Matroska, MP4, AVI and MPEG-TS.
+const READ: &[&str] = &[
+    "mkv", "mk3d", "webm", "mp4", "m4v", "mov", "avi", "divx", "ts", "m2ts", "mts",
+];
+
+const DISC_IMAGES: &[&str] = &["iso", "img", "vob"];
+
+/// Why the container at `path` cannot be read, by its name alone; `None` when it can. A
+/// file anywhere under a `VIDEO_TS` or `BDMV` folder is part of a disc, whatever its
+/// extension.
+pub fn unchecked(path: &Path) -> Option<Unchecked> {
+    let in_disc_folder = path.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        name.eq_ignore_ascii_case("VIDEO_TS") || name.eq_ignore_ascii_case("BDMV")
+    });
+    let extension = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if in_disc_folder || DISC_IMAGES.contains(&extension.as_str()) {
+        Some(Unchecked::Disc)
+    } else if READ.contains(&extension.as_str()) {
+        None
+    } else {
+        Some(Unchecked::Container)
+    }
+}
 
 /// Reads a video's container headers without decoding a frame.
 pub trait ContainerReader: Send + Sync {
-    /// `Ok(None)` for a container it does not read (AVI, TS, disc images); an error when
+    /// `Ok(None)` for a container it does not read ([`unchecked`] says why); an error when
     /// the file claims a container it reads but is not one.
     fn read<'a>(
         &'a self,
@@ -60,6 +99,23 @@ impl Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchecked_by_name() {
+        let cases = [
+            ("Dune (2021)/Dune.mkv", None),
+            ("dune.AVI", None),
+            ("dune.m2ts", None),
+            ("Dune/BDMV/STREAM/00001.m2ts", Some(Unchecked::Disc)),
+            ("Dune/video_ts/VTS_01_1.VOB", Some(Unchecked::Disc)),
+            ("Dune.2021.iso", Some(Unchecked::Disc)),
+            ("dune.wmv", Some(Unchecked::Container)),
+            ("dune", Some(Unchecked::Container)),
+        ];
+        for (path, want) in cases {
+            assert_eq!(unchecked(Path::new(path)), want, "{path}");
+        }
+    }
 
     #[test]
     fn resolution_from_picture_size() {

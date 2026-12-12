@@ -12,7 +12,7 @@ mod placer;
 mod processor;
 mod rule;
 
-pub use container_reader::{Container, ContainerReader, Picture};
+pub use container_reader::{Container, ContainerReader, Picture, Unchecked, unchecked};
 pub use download_client::{
     ClientDownloadId, DownloadClient, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, RemoveFiles,

@@ -19,5 +19,8 @@ text_enum! {
         Verify = "verify",
         /// No video in it matched the Part.
         NoVideo = "no_video",
+        /// Its video's container is not read (a disc image, WMV, …) and
+        /// `engine.place_unchecked` is off.
+        Unchecked = "unchecked",
     }
 }

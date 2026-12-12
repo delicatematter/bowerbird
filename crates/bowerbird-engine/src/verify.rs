@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bowerbird_core::plugin::Container;
+use bowerbird_core::plugin::{Container, Unchecked};
 use bowerbird_core::{Kind, Quality};
 use bowerbird_rules::CompiledProfile;
 
@@ -69,6 +69,36 @@ pub(crate) fn verify(
         _ => format!("{runs}, {size}"),
     };
     Ok(Verified { quality, reason })
+}
+
+/// What an Unchecked video is, for a step result or a Refusal.
+pub(crate) fn unchecked_reason(why: Unchecked) -> &'static str {
+    match why {
+        Unchecked::Disc => "a disc image, not read",
+        Unchecked::Container => "a container Bowerbird does not read",
+    }
+}
+
+/// A video whose container is not read, once `engine.place_unchecked` allows it: its size
+/// must still fit a Tier of the Profile. `Err` is why the Release is refused.
+pub(crate) fn size_only(
+    why: Unchecked,
+    claimed: Quality,
+    profile: Option<&CompiledProfile>,
+) -> Result<String, String> {
+    if let Some(profile) = profile
+        && profile.tier(&claimed).is_none()
+    {
+        return Err(format!(
+            "{}, and {claimed} matches no Tier of {}",
+            unchecked_reason(why),
+            profile.id()
+        ));
+    }
+    Ok(format!(
+        "{}: only its size was checked",
+        unchecked_reason(why)
+    ))
 }
 
 fn runtime(duration: Duration) -> String {

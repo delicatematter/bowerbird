@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, Workspace,
+    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, Unchecked, Workspace,
+    unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
@@ -2096,19 +2097,36 @@ impl Engine {
                 .find(|file| file.path == path)
                 .map(|file| file.bytes / parts_in_file);
             let claimed = parsed.quality.with_size(size);
+            let mut unchecked_why = None;
             let checked = match plugins.container_reader.read(&path).await {
-                Ok(None) => None,
-                Ok(Some(container)) => Some(
-                    verify::verify(title.kind, &container, claimed, profile)
-                        .map(|v| (v.quality, v.reason)),
-                ),
-                Err(error) => Some(Err(format!("unreadable: {}", error.message))),
+                Ok(Some(container)) => verify::verify(title.kind, &container, claimed, profile)
+                    .map(|v| {
+                        parsed.quality = v.quality;
+                        v.reason
+                    })
+                    .map_err(|reason| (RefusalCause::Verify, reason)),
+                Ok(None) => {
+                    let why = unchecked(&path).unwrap_or(Unchecked::Container);
+                    unchecked_why = Some(why);
+                    if self.inner.settings.place_unchecked {
+                        verify::size_only(why, claimed, profile)
+                            .map_err(|reason| (RefusalCause::Verify, reason))
+                    } else {
+                        let reason = format!(
+                            "{}, and engine.place_unchecked is off",
+                            verify::unchecked_reason(why)
+                        );
+                        Err((RefusalCause::Unchecked, reason))
+                    }
+                }
+                Err(error) => Err((
+                    RefusalCause::Verify,
+                    format!("unreadable: {}", error.message),
+                )),
             };
             let file_name = path.file_name().unwrap_or_default().to_string_lossy();
             match checked {
-                None => {}
-                Some(Ok((quality, reason))) => {
-                    parsed.quality = quality;
+                Ok(reason) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
                         "verify",
@@ -2116,7 +2134,7 @@ impl Engine {
                         format!("{file_name}: {reason}"),
                     ));
                 }
-                Some(Err(reason)) => {
+                Err((cause, reason)) => {
                     let reason = format!("{file_name}: {reason}");
                     steps.push(NewStepResult::new(
                         Stage::Place,
@@ -2124,14 +2142,14 @@ impl Engine {
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
-                    return refused(Stage::Place, &wanted, (RefusalCause::Verify, reason), steps);
+                    return refused(Stage::Place, &wanted, (cause, reason), steps);
                 }
             }
-            verified.push((path, parts, parsed));
+            verified.push((path, parts, parsed, unchecked_why));
         }
         let mut media_files = Vec::new();
         let mut events = Vec::new();
-        for (path, parts, parsed) in verified {
+        for (path, parts, parsed, unchecked_why) in verified {
             let existing = {
                 let (part, id) = (parts[0].clone(), root_id.clone());
                 self.inner
@@ -2194,6 +2212,7 @@ impl Engine {
                     bytes: placed.bytes,
                     quality: parsed.quality,
                     revision: parsed.revision,
+                    unchecked: unchecked_why,
                 });
                 events.push(Event::PartAvailable {
                     title: title.clone(),

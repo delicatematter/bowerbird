@@ -593,6 +593,11 @@ export type MediaFile = {
   quality: Quality;
   revision: Revision;
   root_id: string;
+  /**
+   * The container is one Bowerbird does not read. A placed one had only its size held
+   * to the Profile's Tiers; an adopted one, like every adopted file, was not checked.
+   */
+  unchecked: Unchecked | null;
 };
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
@@ -792,7 +797,7 @@ export type Refusal = {
  * Why a Release was refused, as one word: what `bowerbird_refusals_total` counts by.
  * The Refusal's reason says the rest.
  */
-export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video";
+export type RefusalCause = "stalled" | "not_added" | "failed" | "vanished" | "short" | "processor" | "verify" | "no_video" | "unchecked";
 
 /** One offering as an Indexer found it. */
 export type Release = {
@@ -1212,6 +1217,9 @@ export type Token = {
   /** The user it signs in as. */
   user: Email;
 };
+
+/** Why a media file's container is one Bowerbird does not read. */
+export type Unchecked = "disc" | "container";
 
 export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_import_off" | "removed";
 
