@@ -19,9 +19,31 @@
 **Revisit if:** `serve` should fail at start on a bad path; open eagerly there.
 
 ### Append-only enforced by triggers
-**Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort.
-**Over:** a convention.
-**Because:** costs nothing and catches the mistake in the crate that makes it. Pruning old Events will have to drop the triggers in a migration, on purpose.
+**Chose:** `BEFORE UPDATE` and `BEFORE DELETE` triggers on `event` that abort; the delete one only for Events less than a day old.
+**Over:** a convention, or dropping the delete trigger for Retention.
+**Because:** costs nothing and catches the mistake in the crate that makes it, while Retention (at least a day, `events.keep_days`) can still delete.
+
+### Backups copy with `VACUUM INTO` on their own connection
+**Chose:** a read-only second connection runs `VACUUM INTO`; the copy is switched to rollback journal, and the Config directory is copied beside it into one folder, written hidden and renamed when done.
+**Over:** the store's connection, the online backup API, or copying files.
+**Because:** the image has no shell or sqlite3, and a file copy of a WAL database loses commits. On the store's connection the copy would hold the lock and stall Jobs; its own connection reads one snapshot while writes go on. One folder restores the whole state.
+**Revisit if:** the database grows large enough that a full copy per day hurts; then the online backup API in steps.
+
+### Restore is by hand
+**Chose:** stop, put the files in place, start; `backup-check` is a CLI command rather than an operation, so it can read any path.
+**Over:** a `backup_restore` operation.
+**Because:** swapping the database under a running process needs every handle reopened and the worker stopped, which is a lot of code for a rare act. An operation that reads arbitrary paths would let a caller probe the filesystem.
+
+### Retention reads other areas' tables
+**Chose:** `retention` deletes from `job`, `job_part`, `step_result` and checks `refusal` and `sink_cursor` directly.
+**Over:** each area pruning its own tables.
+**Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests migrate the other areas' SQL by path.
+**Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
+
+### Housekeeping runs apart from the Engine
+**Chose:** its own task, started by `serve`, waking every ten minutes.
+**Over:** a step in the Engine's worker.
+**Because:** a Backup or a long prune never holds up Jobs, and Backups need the Config directory, which the Engine does not know.
 
 ### Want operations live in the store crate
 **Chose:** `want_add`, `want_list` and `want_get` sit in `bowerbird-store` next to the Want tables.

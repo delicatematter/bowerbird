@@ -14,7 +14,7 @@ use bowerbird_events::Events;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, SetGauges, track_requests};
 use bowerbird_settings::SettingsSection;
-use bowerbird_store::Store;
+use bowerbird_store::{Housekeeping, Store};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -43,12 +43,18 @@ impl SettingsSection for ServeSettings {
     const KEY: &'static str = "serve";
 }
 
+/// What runs in the background while `serve` does.
+pub struct Workers {
+    pub engine: Engine,
+    pub housekeeping: Housekeeping,
+}
+
 pub async fn serve(
     registry: Arc<Registry>,
     auth: Auth,
     store: Store,
     events: &Events,
-    engine: &Engine,
+    workers: &Workers,
     settings: ServeSettings,
     observability: &Observability,
 ) -> anyhow::Result<()> {
@@ -71,14 +77,15 @@ pub async fn serve(
     // Each Webhook checks its own secret.
     .merge(events.router(registry))
     // Outside auth: a scraper and the kubelet have no credentials.
-    .merge(observability.router(set_gauges(store.clone(), engine.clone())))
+    .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
     .merge(probes(store))
     .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
     events.start_sinks().await?;
-    engine.start();
+    workers.engine.start();
+    workers.housekeeping.start();
     tracing::info!(%listen, "serving");
     axum::serve(listener, router)
         .with_graceful_shutdown({

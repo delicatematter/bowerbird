@@ -4,6 +4,7 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 
 - Design: [issue #1](https://github.com/delicatematter/bowerbird/issues/1)
 - Architecture notes: [`docs/architecture/`](docs/architecture/README.md)
+- Backing up and restoring: [`docs/restore.md`](docs/restore.md)
 
 ## Hard rules
 

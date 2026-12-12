@@ -224,6 +224,30 @@ pub enum Event {
         id: ConfigItemId,
         reason: String,
     },
+    /// A copy of the database and the Config directory was written under `backups.dir`.
+    BackupCreated {
+        /// The Caller, as `Caller` displays; none when Housekeeping's schedule made it.
+        by: Option<String>,
+        /// The Backup's folder name, as `backup_list` shows it.
+        backup: String,
+        size_bytes: u64,
+    },
+    /// Housekeeping's scheduled Backup failed; it tries again an interval later.
+    BackupFailed {
+        reason: String,
+    },
+    BackupRemoved {
+        /// The Caller; none when `backups.keep` let it go.
+        by: Option<String>,
+        /// The Backup's folder name, as `backup_list` shows it.
+        backup: String,
+    },
+    /// Retention deleted Events and finished Jobs older than `events.keep_days` and
+    /// `jobs.keep_days`.
+    HistoryPruned {
+        events: u64,
+        jobs: u64,
+    },
 }
 
 impl Event {
@@ -259,6 +283,10 @@ impl Event {
             Self::FeedGap { .. } => "feed_gap",
             Self::IndexerFailing { .. } => "indexer_failing",
             Self::SinkFailing { .. } => "sink_failing",
+            Self::BackupCreated { .. } => "backup_created",
+            Self::BackupFailed { .. } => "backup_failed",
+            Self::BackupRemoved { .. } => "backup_removed",
+            Self::HistoryPruned { .. } => "history_pruned",
         }
     }
 }

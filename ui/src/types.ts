@@ -16,6 +16,20 @@ export type AllWord = "all";
 /** The main audio track's format. Atmos rides on TrueHD or E-AC-3 and is not told apart. */
 export type Audio = "aac" | "ac3" | "eac3" | "dts" | "dts_hd" | "dts_x" | "truehd" | "flac" | "opus" | "mp3";
 
+export type Backup = {
+  /** RFC 3339, UTC. */
+  created_at: string;
+  name: BackupName;
+  /** The database and Config files together. */
+  size_bytes: number;
+};
+
+/**
+ * A Backup's folder name: `2026-12-12T101500Z-schema9`, when it was made and the
+ * database's schema version. One path component, so it never leaves `backups.dir`.
+ */
+export type BackupName = string;
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -507,6 +521,26 @@ export type LoggedEvent = {
   kind: string;
   name: "sink_failing";
   reason: string;
+} | {
+  /** The Backup's folder name, as `backup_list` shows it. */
+  backup: string;
+  /** The Caller, as `Caller` displays; none when Housekeeping's schedule made it. */
+  by: string | null;
+  name: "backup_created";
+  size_bytes: number;
+} | {
+  name: "backup_failed";
+  reason: string;
+} | {
+  /** The Backup's folder name, as `backup_list` shows it. */
+  backup: string;
+  /** The Caller; none when `backups.keep` let it go. */
+  by: string | null;
+  name: "backup_removed";
+} | {
+  events: number;
+  jobs: number;
+  name: "history_pruned";
 });
 
 export type MatchAttempt = {
@@ -1205,6 +1239,24 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
 export type WarningKind = "still_wanted" | "file_gone";
 
+export type BackupCreateOutput = {
+  backup: Backup;
+  duration_ms: number;
+};
+
+export type BackupListOutput = {
+  /** Newest first. */
+  backups: Backup[];
+};
+
+export type BackupRemoveOutput = {
+  /** RFC 3339, UTC. */
+  created_at: string;
+  name: BackupName;
+  /** The database and Config files together. */
+  size_bytes: number;
+};
+
 export type CacheClearOutput = {
   cleared: string[];
 };
@@ -1735,6 +1787,15 @@ export type WarningAnswerOutput = {
 
 export type WarningListOutput = {
   warnings: Warning[];
+};
+
+export type BackupCreateInput = Record<string, never>;
+
+export type BackupListInput = Record<string, never>;
+
+export type BackupRemoveInput = {
+  /** As backup_list names it. */
+  name: BackupName;
 };
 
 export type CacheClearInput = {

@@ -196,6 +196,13 @@ async fn catch_up(
             if batch.len() > MAX_BEHIND as usize {
                 return Ok(Err(event_log::last_id(connection)?));
             }
+            // Retention deleted the cursor, so `after` reads nothing ever again.
+            if batch.is_empty()
+                && let Some(after) = &after
+                && !event_log::contains(connection, after)?
+            {
+                return Ok(Err(event_log::last_id(connection)?));
+            }
             Ok(Ok(batch))
         })
         .await
@@ -440,6 +447,19 @@ mod tests {
         fixture.append(0, 1).await;
         let mut stream = fixture.open(Some(&EventId::generate())).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
+    }
+
+    /// Retention may delete the Event a stream already stands on.
+    #[tokio::test]
+    async fn a_stream_whose_cursor_was_pruned_reloads_at_the_newest_event() {
+        let fixture = fixture();
+        let logged = fixture.append(0, 2).await;
+        let (sender, mut receiver) = mpsc::channel(QUEUE);
+        let mut cursor = Some(EventId::generate());
+        let sent = catch_up(&fixture.store, &mut cursor, &sender).await;
+        assert!(matches!(sent, Ok(false)));
+        assert_eq!(cursor.as_ref(), Some(&logged[1].id));
+        assert!(receiver.try_recv().is_ok(), "a reload was sent");
     }
 
     #[tokio::test]

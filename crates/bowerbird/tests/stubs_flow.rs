@@ -1472,3 +1472,69 @@ async fn a_misnamed_file_is_identified_and_junk_ignored() {
         ["Filme/the.matrix.mkv"]
     );
 }
+
+/// A Backup taken mid-download passes backup-check, and a Bowerbird started on its files
+/// has the same Want, Title and history.
+#[tokio::test]
+async fn a_backup_taken_mid_download_restores_to_the_same_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let takes = Duration::from_secs(2)..Duration::from_secs(3);
+    let bowerbird = Bowerbird::start_downloading_for(dir.path(), takes).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021,
+                     "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let started = Instant::now();
+    while !bowerbird
+        .events_of(&want["id"])
+        .await
+        .contains(&"release_grabbed".to_owned())
+    {
+        assert!(started.elapsed() < PLACED_WITHIN, "never grabbed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let created = bowerbird.call("backup_create", json!({})).await;
+    let name = created["backup"]["name"].as_str().unwrap().to_owned();
+    let wants = want_ids(&bowerbird).await;
+    assert_eq!(wants, [want["id"].clone()]);
+    let history = bowerbird.events_of(&want["id"]).await;
+    let listed = bowerbird.call("backup_list", json!({})).await;
+    assert!(
+        listed["backups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|backup| backup["name"] == name),
+        "{listed:#}"
+    );
+    drop(bowerbird);
+
+    let folder = dir.path().join("backups").join(&name);
+    let checked = Command::new(env!("CARGO_BIN_EXE_bowerbird"))
+        .arg("backup-check")
+        .arg(&folder)
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(checked["wants"], 1, "{checked:#}");
+    assert_eq!(checked["titles"], 1, "{checked:#}");
+
+    // Restore by hand, as docs/restore.md says: the files in place, then start.
+    let restored = tempfile::tempdir().unwrap();
+    std::fs::copy(
+        folder.join("bowerbird.db"),
+        restored.path().join("bowerbird.db"),
+    )
+    .unwrap();
+    assert!(folder.join("config/indexers/stubs.yaml").is_file());
+    let bowerbird = Bowerbird::start(restored.path()).await;
+    assert_eq!(want_ids(&bowerbird).await, wants);
+    let restored_history = bowerbird.events_of(&want["id"]).await;
+    assert_eq!(restored_history[..history.len()], history[..]);
+}
+
+async fn want_ids(bowerbird: &Bowerbird) -> Vec<Value> {
+    let listed = bowerbird.call("want_list", json!({})).await;
+    let wants = listed["wants"].as_array().unwrap();
+    wants.iter().map(|want| want["id"].clone()).collect()
+}

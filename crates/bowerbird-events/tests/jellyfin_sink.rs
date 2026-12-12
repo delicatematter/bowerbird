@@ -116,6 +116,7 @@ impl Harness {
                 profile_id: None,
                 follow: false,
                 removed: false,
+                needs_pick: false,
                 tags: Vec::new(),
             },
             want_id: None,

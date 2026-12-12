@@ -17,6 +17,36 @@ pub fn today() -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// `seconds` as RFC 3339 in UTC, `YYYY-MM-DDTHH:MM:SSZ`: the store's timestamp form.
+pub fn timestamp(seconds: i64) -> String {
+    let (year, month, day) = civil(seconds.div_euclid(86_400));
+    let time = seconds.rem_euclid(86_400);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time / 3600,
+        time % 3600 / 60,
+        time % 60
+    )
+}
+
+/// The inverse of [`timestamp`].
+pub fn seconds(timestamp: &str) -> Option<i64> {
+    let day = days(timestamp)?;
+    let field = |range: std::ops::Range<usize>, max: i64| {
+        let value: i64 = timestamp.get(range)?.parse().ok()?;
+        (0..=max).contains(&value).then_some(value)
+    };
+    let well_formed = timestamp.len() == 20
+        && timestamp.get(10..11) == Some("T")
+        && timestamp.get(13..14) == Some(":")
+        && timestamp.get(16..17) == Some(":")
+        && timestamp.ends_with('Z');
+    if !well_formed {
+        return None;
+    }
+    Some(day * 86_400 + field(11..13, 23)? * 3600 + field(14..16, 59)? * 60 + field(17..19, 59)?)
+}
+
 /// Days since 1970-01-01; `None` unless `date` starts with `YYYY-MM-DD`, so a timestamp
 /// such as TMDB's `2021-10-22T00:00:00.000Z` reads as its date.
 pub fn days(date: &str) -> Option<i64> {
@@ -90,6 +120,17 @@ mod tests {
         ] {
             assert_eq!(days(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn timestamp_and_seconds_agree() {
+        assert_eq!(timestamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(timestamp(1_781_258_115), "2026-06-12T09:55:15Z");
+        for at in [0, 59, 86_399, 951_782_400, 1_781_258_115] {
+            assert_eq!(seconds(&timestamp(at)), Some(at), "{at}");
+        }
+        assert_eq!(seconds("2026-06-12T24:00:00Z"), None);
+        assert_eq!(seconds("2026-06-12 09:55:15Z"), None);
     }
 
     #[test]

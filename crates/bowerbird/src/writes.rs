@@ -29,6 +29,8 @@ const WRITES: &[(&str, &str)] = &[
     ("library_adopt", "event library_adopted"),
     ("library_ignore", "event library_ignored"),
     ("config_apply", "event config_applied"),
+    ("backup_create", "event backup_created"),
+    ("backup_remove", "event backup_removed"),
     (
         "place_file",
         "none: a local disk check, outside the Library",

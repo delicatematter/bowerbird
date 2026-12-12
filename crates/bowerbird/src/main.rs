@@ -17,7 +17,7 @@ use bowerbird_http::HttpClient;
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
-use bowerbird_store::Store;
+use bowerbird_store::{Backups, Housekeeping, Store};
 
 /// The registry, and what `serve` runs beside it.
 struct App {
@@ -25,6 +25,7 @@ struct App {
     auth: Auth,
     events: Events,
     engine: Engine,
+    housekeeping: Housekeeping,
     store: Store,
 }
 
@@ -67,7 +68,22 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     let auth = Auth::new(settings.section()?, store.clone())?;
     bowerbird_auth::register(&mut registry, &auth)?;
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let mut config = bowerbird_config::Config::new(settings.section()?, store.clone(), bus.clone());
+    let config_settings: bowerbird_config::ConfigSettings = settings.section()?;
+    let backup_settings: bowerbird_store::BackupSettings = settings.section()?;
+    let backups = Backups::new(
+        &backup_settings,
+        store.clone(),
+        bus.clone(),
+        config_settings.dir.clone(),
+    );
+    let housekeeping = Housekeeping::new(
+        store.clone(),
+        backups.clone(),
+        backup_settings,
+        settings.section()?,
+        settings.section()?,
+    );
+    let mut config = bowerbird_config::Config::new(config_settings, store.clone(), bus.clone());
     let libraries = config.kind_validated(bowerbird_library::validate_library(&scripts))?;
     let placement = bowerbird_library::PlacementScript::new(&scripts, libraries);
     bowerbird_metadata::register(&mut registry, &metadata_source, &store, &bus, &placement)?;
@@ -76,7 +92,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &scripts,
     );
     bowerbird_rules::register(&mut registry, &profiles)?;
-    bowerbird_store::register(&mut registry, &store, &bus, &profiles)?;
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &backups)?;
     let indexers = config.kind::<bowerbird_torznab::Indexer>()?;
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
@@ -129,6 +145,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         auth,
         events,
         engine,
+        housekeeping,
         store,
     })
 }
