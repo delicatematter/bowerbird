@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile,
-    Release, Root, Scope, Storage,
+    Release, Root, Scope, Storage, WantDetail,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, IndexerSettings, Plugins};
 use bowerbird_library::PlacementScript;
@@ -837,7 +837,7 @@ impl Run {
         let want = self
             .store
             .call(move |c| {
-                let mut wants = [want::get(c, &id)?];
+                let mut wants = [WantDetail::from(want::get(c, &id)?)];
                 want::with_missed(c, &mut wants)?;
                 let [want] = wants;
                 Ok(want)

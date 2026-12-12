@@ -1,20 +1,36 @@
-//! A store with the tables Retention reads from other areas, migrated from their own SQL
-//! so the tests follow any change to it.
+//! A store with every area's tables, as the binary migrates them, from their own SQL so
+//! tests anywhere follow any change to it: the store reads other areas' tables.
 
+use std::path::Path;
+
+#[cfg(test)]
 use bowerbird_core::id::{EventId, IndexerId};
+#[cfg(test)]
 use bowerbird_core::{Event, date};
+#[cfg(test)]
 use rusqlite::Connection;
-use tempfile::TempDir;
 
 use crate::{Migrations, Store};
 
-const OTHERS: &[Migrations] = &[
-    Migrations {
-        area: "events",
-        steps: &[include_str!(
-            "../../bowerbird-events/migrations/0001_sink_cursor.sql"
-        )],
-    },
+/// One area's single migration, by crate.
+macro_rules! area {
+    ($area:literal, $file:literal) => {
+        Migrations {
+            area: $area,
+            steps: &[include_str!(concat!(
+                "../../bowerbird-",
+                $area,
+                "/migrations/",
+                $file
+            ))],
+        }
+    };
+}
+
+/// `main.rs`'s `AREAS`, which a test there checks.
+pub const OTHERS: &[Migrations] = &[
+    area!("events", "0001_sink_cursor.sql"),
+    area!("auth", "0001_auth.sql"),
     Migrations {
         area: "engine",
         steps: &[
@@ -23,14 +39,21 @@ const OTHERS: &[Migrations] = &[
             include_str!("../../bowerbird-engine/migrations/0003_placing.sql"),
             include_str!("../../bowerbird-engine/migrations/0004_placing_without_job_fk.sql"),
             include_str!("../../bowerbird-engine/migrations/0005_collected_quality.sql"),
+            include_str!("../../bowerbird-engine/migrations/0006_indexer_failing.sql"),
         ],
     },
+    area!("library", "0001_media_file.sql"),
+    area!("schedules", "0001_schedule.sql"),
+    area!("onboarding", "0001_onboarding.sql"),
+    area!("indexers", "0001_indexer_rate_limit.sql"),
 ];
 
-pub(crate) fn store(dir: &TempDir) -> Store {
-    Store::new(dir.path().join("data/bowerbird.db"), OTHERS)
+/// `bowerbird.db` in `dir`.
+pub fn store(dir: impl AsRef<Path>) -> Store {
+    Store::new(dir.as_ref().join("bowerbird.db"), OTHERS)
 }
 
+#[cfg(test)]
 /// An Event logged at `at` (Unix seconds), `extra` added to its payload.
 pub(crate) fn event_at(connection: &Connection, at: i64, extra: &[(&str, &str)]) -> EventId {
     let mut payload = serde_json::to_value(Event::FeedGap {
@@ -53,6 +76,7 @@ pub(crate) fn event_at(connection: &Connection, at: i64, extra: &[(&str, &str)])
     id
 }
 
+#[cfg(test)]
 pub(crate) fn title(connection: &Connection, id: &str) {
     connection
         .execute(
@@ -62,6 +86,7 @@ pub(crate) fn title(connection: &Connection, id: &str) {
         .unwrap();
 }
 
+#[cfg(test)]
 /// A Job for `parts` (created as needed) ended at `at`.
 pub(crate) fn job(
     connection: &Connection,
@@ -101,6 +126,7 @@ pub(crate) fn job(
         .unwrap();
 }
 
+#[cfg(test)]
 pub(crate) fn ids(connection: &Connection, sql: &str) -> Vec<String> {
     let mut statement = connection.prepare(sql).unwrap();
     statement

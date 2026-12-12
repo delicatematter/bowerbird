@@ -91,27 +91,15 @@ fn counts(connection: &Connection, sql: &str) -> Result<HashMap<String, i64>, St
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "tests set up and remove their own files"
-)]
 mod tests {
-    use std::path::PathBuf;
-
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::{EventBus, ExternalIds, Scope};
     use metrics_exporter_prometheus::PrometheusBuilder;
 
     use super::*;
-    use crate::Store;
+    use crate::testing;
     use crate::want::{self, NewWant};
-
-    fn temp_path() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bowerbird-{}-gauges", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir.join("bowerbird.db")
-    }
 
     fn film(name: &str, tmdb_id: u64, digital: &str) -> (NewWant, TitleMetadata) {
         let want = NewWant {
@@ -161,17 +149,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_scrape_counts_wants_and_parts_by_state() {
-        let path = temp_path();
-        let store = Store::new(path.clone(), &[]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
         let recorder = PrometheusBuilder::new().build_recorder();
         let handle = recorder.handle();
         store
             .call(move |connection| {
-                // The library area's table, which the Want lifecycle reads.
-                connection.execute_batch(
-                    "CREATE TABLE media_file (id TEXT PRIMARY KEY, part_id TEXT,
-                         root_id TEXT, replaced_by TEXT, gone_at TEXT)",
-                )?;
                 let bus = EventBus::default();
                 let today = "2026-12-11";
                 let (dune, dune_metadata) = film("Dune", 438631, "2021-10-22");
@@ -180,7 +163,8 @@ mod tests {
                 let dune_part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &dune_part, PartState::Available)?;
                 connection.execute(
-                    "INSERT INTO media_file (id, part_id) VALUES ('dune', ?1)",
+                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
+                     VALUES ('dune', ?1, 'films', 'Dune.mkv', 1, '{}')",
                     [&dune_part],
                 )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");
@@ -196,7 +180,6 @@ mod tests {
             })
             .await
             .unwrap();
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
         let rendered = handle.render();
         let expect = [
             (r#"bowerbird_wants{state="matched"}"#, 2.0),

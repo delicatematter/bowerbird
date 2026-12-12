@@ -3,7 +3,7 @@ import { useChoices } from "./common";
 import type { Collecting, ProfileSummary } from "./types";
 import { levelWords, qualityLead, sizeLabel, timeLabel } from "./words";
 
-export function ChoosingTable({ collecting, profileId }: { collecting: Collecting; profileId: string }) {
+export function ChoosingTable({ collecting, profileId }: { collecting: Collecting; profileId: string | null }) {
   const choices = useChoices();
   const profile: ProfileSummary | undefined =
     choices.status === "ready" ? choices.value.profiles.find((p) => p.id === profileId) : undefined;

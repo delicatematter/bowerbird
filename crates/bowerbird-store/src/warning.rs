@@ -21,17 +21,35 @@ use crate::event_log;
 use crate::store::StoreError;
 use crate::want;
 
+/// What a Warning is about: one of these, by kind.
+#[derive(Debug, Clone)]
+pub enum Subject {
+    Title(TitleId),
+    /// A `scan_refused`'s.
+    Root(RootId),
+    /// A `metadata_unavailable`'s.
+    MetadataSource(MetadataSourceName),
+    /// An `indexer_failing`'s.
+    Indexer(IndexerId),
+}
+
+impl Subject {
+    /// The `title_id`, `root_id`, `metadata_source` and `indexer_id` columns.
+    fn columns(&self) -> [Option<&str>; 4] {
+        match self {
+            Self::Title(id) => [Some(id.as_str()), None, None, None],
+            Self::Root(id) => [None, Some(id.as_str()), None, None],
+            Self::MetadataSource(source) => [None, None, Some(source.as_str()), None],
+            Self::Indexer(id) => [None, None, None, Some(id.as_str())],
+        }
+    }
+}
+
 /// A Warning to raise.
 #[derive(Debug, Clone)]
 pub struct NewWarning {
     pub kind: WarningKind,
-    pub title_id: Option<TitleId>,
-    /// For a `scan_refused`, instead of a Title.
-    pub root_id: Option<RootId>,
-    /// For a `metadata_unavailable`, instead of a Title.
-    pub metadata_source: Option<MetadataSourceName>,
-    /// For an `indexer_failing`, instead of a Title.
-    pub indexer_id: Option<IndexerId>,
+    pub subject: Subject,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     /// Relative to their Root.
@@ -41,18 +59,19 @@ pub struct NewWarning {
 }
 
 /// Logs `warning_raised` in the caller's transaction; publish the Event after commit.
-/// Open Warnings of the same kind about the same Title or Root are raised again with it.
+/// Open Warnings of the same kind about the same subject are raised again with it.
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
+    let [title_id, root_id, metadata_source, indexer_id] = new.subject.columns();
     connection.execute(
         "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
          WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND metadata_source IS ?4
          AND indexer_id IS ?5 AND dismissed_at IS NOT NULL",
         (
             new.kind.as_str(),
-            new.title_id.as_ref().map(TitleId::as_str),
-            new.root_id.as_ref().map(RootId::as_str),
-            new.metadata_source.map(MetadataSourceName::as_str),
-            new.indexer_id.as_ref().map(IndexerId::as_str),
+            title_id,
+            root_id,
+            metadata_source,
+            indexer_id,
         ),
     )?;
     let id = WarningId::generate();
@@ -63,13 +82,13 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
         (
             &id,
             new.kind.as_str(),
-            new.title_id.as_ref().map(TitleId::as_str),
-            new.root_id.as_ref().map(RootId::as_str),
+            title_id,
+            root_id,
             new.want_id.as_ref().map(WantId::as_str),
             serde_json::to_string(&new.part_ids)?,
             &new.message,
-            new.metadata_source.map(MetadataSourceName::as_str),
-            new.indexer_id.as_ref().map(IndexerId::as_str),
+            metadata_source,
+            indexer_id,
             serde_json::to_string(&new.paths)?,
             &new.reason,
         ),
@@ -281,7 +300,8 @@ pub fn close_settled(
     title_id: &TitleId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
-    for warning in of_title(connection, title_id, WarningKind::StillWanted)? {
+    let subject = Subject::Title(title_id.clone());
+    for warning in open_about(connection, &subject, WarningKind::StillWanted)? {
         if !warning.parts.iter().any(|part| waiting(part.state)) {
             logged.push(close(connection, &warning.id)?);
         }
@@ -297,32 +317,28 @@ fn waiting(state: PartState) -> bool {
     )
 }
 
-/// Open Warnings of `kind` about the Title, oldest first.
-pub fn of_title(
+/// Open Warnings of `kind` about `subject`, oldest first.
+pub fn open_about(
     connection: &Connection,
-    title_id: &TitleId,
+    subject: &Subject,
     kind: WarningKind,
 ) -> Result<Vec<Warning>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT id FROM warning WHERE title_id = ?1 AND kind = ?2 ORDER BY id")?;
+    let [title_id, root_id, metadata_source, indexer_id] = subject.columns();
+    let mut statement = connection.prepare(
+        "SELECT id FROM warning WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3
+         AND metadata_source IS ?4 AND indexer_id IS ?5 ORDER BY id",
+    )?;
     let ids = statement
-        .query_map((title_id, kind.as_str()), |row| row.get::<_, WarningId>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| get(connection, id)).collect()
-}
-
-/// Open Warnings of `kind` about the Root, oldest first.
-pub fn of_root(
-    connection: &Connection,
-    root_id: &RootId,
-    kind: WarningKind,
-) -> Result<Vec<Warning>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT id FROM warning WHERE root_id = ?1 AND kind = ?2 ORDER BY id")?;
-    let ids = statement
-        .query_map((root_id.as_str(), kind.as_str()), |row| {
-            row.get::<_, WarningId>(0)
-        })?
+        .query_map(
+            (
+                kind.as_str(),
+                title_id,
+                root_id,
+                metadata_source,
+                indexer_id,
+            ),
+            |row| row.get::<_, WarningId>(0),
+        )?
         .collect::<Result<Vec<_>, _>>()?;
     ids.iter().map(|id| get(connection, id)).collect()
 }
@@ -336,17 +352,16 @@ pub fn source_unavailable(
     message: String,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    if !of_metadata_source(&transaction, source)?.is_empty() {
+    let subject = Subject::MetadataSource(source);
+    let kind = WarningKind::MetadataUnavailable;
+    if !open_about(&transaction, &subject, kind)?.is_empty() {
         return Ok(());
     }
     let logged = raise(
         &transaction,
         &NewWarning {
-            kind: WarningKind::MetadataUnavailable,
-            metadata_source: Some(source),
-            indexer_id: None,
-            title_id: None,
-            root_id: None,
+            kind,
+            subject,
             want_id: None,
             part_ids: Vec::new(),
             paths: Vec::new(),
@@ -366,7 +381,11 @@ pub fn source_available(
     source: MetadataSourceName,
 ) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
-    let open = of_metadata_source(&transaction, source)?;
+    let open = open_about(
+        &transaction,
+        &Subject::MetadataSource(source),
+        WarningKind::MetadataUnavailable,
+    )?;
     let logged = open
         .iter()
         .map(|warning| close(&transaction, &warning.id))
@@ -379,21 +398,6 @@ pub fn source_available(
     Ok(closed)
 }
 
-fn of_metadata_source(
-    connection: &Connection,
-    source: MetadataSourceName,
-) -> Result<Vec<Warning>, StoreError> {
-    let mut statement = connection
-        .prepare("SELECT id FROM warning WHERE metadata_source = ?1 AND kind = ?2 ORDER BY id")?;
-    let ids = statement
-        .query_map(
-            (source.as_str(), WarningKind::MetadataUnavailable.as_str()),
-            |row| row.get::<_, WarningId>(0),
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| get(connection, id)).collect()
-}
-
 /// Raises the Indexer's `indexer_failing`, or rewords the open one when `reason`
 /// changed: one per Indexer, saying since when it has failed. Logs `warning_raised` in
 /// the caller's transaction; `None` when the open one already says so.
@@ -403,21 +407,13 @@ pub fn indexer_failing(
     reason: &str,
     now: i64,
 ) -> Result<Option<LoggedEvent>, StoreError> {
-    let open: Option<(WarningId, String)> = connection
-        .query_row(
-            "SELECT id, raised_at FROM warning WHERE indexer_id = ?1 AND kind = ?2",
-            (indexer_id.as_str(), WarningKind::IndexerFailing.as_str()),
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((id, since)) = open else {
+    let subject = Subject::Indexer(indexer_id.clone());
+    let kind = WarningKind::IndexerFailing;
+    let Some(open) = open_about(connection, &subject, kind)?.pop() else {
         let since = date::timestamp(now);
         let new = NewWarning {
-            kind: WarningKind::IndexerFailing,
-            indexer_id: Some(indexer_id.clone()),
-            title_id: None,
-            root_id: None,
-            metadata_source: None,
+            kind,
+            subject,
             want_id: None,
             part_ids: Vec::new(),
             paths: Vec::new(),
@@ -426,16 +422,16 @@ pub fn indexer_failing(
         };
         return raise(connection, &new).map(Some);
     };
-    let message = format!("{indexer_id}: {reason} since {since}");
+    let message = format!("{indexer_id}: {reason} since {}", open.raised_at);
     let changed = connection.execute(
         "UPDATE warning SET message = ?2, reason = ?3, dismissed_by = NULL, dismissed_at = NULL
          WHERE id = ?1 AND message != ?2",
-        (&id, &message, reason),
+        (&open.id, &message, reason),
     )?;
     if changed == 0 {
         return Ok(None);
     }
-    let warning = get(connection, &id)?;
+    let warning = get(connection, &open.id)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
 }
 
@@ -445,15 +441,11 @@ pub fn indexer_working(
     connection: &Connection,
     indexer_id: &IndexerId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut statement =
-        connection.prepare("SELECT id FROM warning WHERE indexer_id = ?1 AND kind = ?2")?;
-    let ids = statement
-        .query_map(
-            (indexer_id.as_str(), WarningKind::IndexerFailing.as_str()),
-            |row| row.get::<_, WarningId>(0),
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| close(connection, id)).collect()
+    let subject = Subject::Indexer(indexer_id.clone());
+    open_about(connection, &subject, WarningKind::IndexerFailing)?
+        .iter()
+        .map(|warning| close(connection, &warning.id))
+        .collect()
 }
 
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
@@ -667,16 +659,12 @@ pub fn ask_still_wanted(
             [_] => format!("{}: 1 episode", want.title.name),
             _ => format!("{}: {} episodes", want.title.name, waiting.len()),
         };
-        let message =
-            format!("{what} out over {after_days} days and nothing found yet. Still wanted?");
+        let message = format!("{what} out {after_days}+ days, nothing found");
         logged.push(raise(
             &transaction,
             &NewWarning {
                 kind: WarningKind::StillWanted,
-                metadata_source: None,
-                indexer_id: None,
-                title_id: Some(want.title.id),
-                root_id: None,
+                subject: Subject::Title(want.title.id),
                 want_id: Some(want_id),
                 part_ids: waiting.into_iter().map(|part| part.id).collect(),
                 paths: Vec::new(),

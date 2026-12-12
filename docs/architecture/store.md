@@ -3,8 +3,14 @@
 ### Each area brings its own Migrations
 **Chose:** a crate with tables exports a `Migrations` (area name plus embedded SQL steps); the binary lists them in `Store::new`; `migration_version` keeps one version per area.
 **Over:** one shared migrations directory, or one global `user_version`.
-**Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier. One exception: events migration 0002 deletes from the store's `event` table, because a Sink's cursor has to move in the same step.
+**Because:** parallel crates never touch the same migration file or fight over the next number. The cost: foreign keys across areas only point at tables of areas listed earlier.
 **Revisit if:** areas need to migrate each other's tables.
+
+### Schemas are rewritten in place
+**Chose:** a schema change edits the area's migrations, folded into one step (the engine's six fold in #437); a local store is wiped. No upgrade steps, backfills, table-exists checks or readers for old rows.
+**Over:** stacking a migration per change.
+**Because:** there are no users and no data to keep; every fallback is code that guards nothing.
+**Revisit if:** a store holds data someone needs kept.
 
 ### One connection behind a mutex, on the blocking pool
 **Chose:** one `rusqlite::Connection` behind a `std::sync::Mutex`, every call through `spawn_blocking`.
@@ -55,5 +61,5 @@
 ### Re-scoping reads the library's `media_file`
 **Chose:** `want::rescope` queries `media_file` to tell a skipped Part with a file (`available`) from one without.
 **Over:** passing the answer in, or a column on `part`.
-**Because:** one `EXISTS` beats plumbing; the binary always migrates the library area. The cost: store tests that re-scope create the table themselves.
+**Because:** one `EXISTS` beats plumbing; the binary always migrates the library area.
 **Revisit if:** the store must run without the library area.

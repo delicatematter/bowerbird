@@ -402,7 +402,7 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   const downloading = downloadsLabel(summary.downloads);
   if (out === 0 && unreleased === 0) {
     // A Want without Parts is not matched yet; the metadata source adds them.
-    return <span className="card-state">{summary.want_count > 0 ? "Not matched" : "Not wanted"}</span>;
+    return <span className="card-state">{summary.want_state != null ? "Not matched" : "Not wanted"}</span>;
   }
   const help = summary.parts_needs_help;
   if (title.kind === "film") {

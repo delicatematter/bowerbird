@@ -9,8 +9,8 @@ use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 /// One area's tables: migrations in order, embedded with `include_str!`. A crate with
-/// tables exports one and the binary passes it to [`Store::new`]; never edit another
-/// area's migrations once merged, append a new one.
+/// tables exports one and the binary passes it to [`Store::new`]. A schema change rewrites
+/// the area's migrations in place: there is no data to keep, so a local store is wiped.
 #[derive(Debug)]
 pub struct Migrations {
     /// Key in `migration_version`; never rename it.
@@ -21,16 +21,7 @@ pub struct Migrations {
 /// Want, Title, Part and the event log. Applied before every other area's.
 pub const MIGRATIONS: Migrations = Migrations {
     area: "store",
-    steps: &[
-        include_str!("../migrations/0001_model.sql"),
-        include_str!("../migrations/0002_title_metadata.sql"),
-        include_str!("../migrations/0003_metadata_sources.sql"),
-        include_str!("../migrations/0004_last_profile.sql"),
-        include_str!("../migrations/0005_part_absolute.sql"),
-        include_str!("../migrations/0006_indexer_warning.sql"),
-        include_str!("../migrations/0007_warning_facts.sql"),
-        include_str!("../migrations/0008_download_reported_at.sql"),
-    ],
+    steps: &[include_str!("../migrations/0001_model.sql")],
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -56,8 +47,6 @@ pub enum StoreError {
     /// The row is not in a state that allows the change.
     #[error("{0}")]
     Conflict(String),
-    #[error("{path}: {source}")]
-    Io { path: PathBuf, source: io::Error },
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
     #[error(transparent)]

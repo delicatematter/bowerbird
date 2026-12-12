@@ -9,8 +9,8 @@ pub mod retention;
 mod retention_settings;
 mod store;
 pub mod tag;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod want;
 mod want_settings;
 pub mod warning;

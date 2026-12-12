@@ -18,6 +18,10 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
+[features]
+# `testing::store`, for other crates' tests.
+testing = []
+
 [dev-dependencies]
 metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true

@@ -20,7 +20,7 @@ type Chosen = Extract<StepDetail, { name: "chosen" }>;
 type CollectingStep = Extract<StepDetail, { name: "collecting" }>;
 
 /** An open Job collecting, with its Want's Profile for the Level words. */
-export type Choosing = { collecting: Collecting; profileId: string };
+export type Choosing = { collecting: Collecting; profileId: string | null };
 
 /** One Release however many Indexers offered it: Decide judges each sighting alike. */
 type Offered = { name: string; indexers: string[]; step: StepResult; judged: Judged };

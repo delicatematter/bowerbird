@@ -400,12 +400,12 @@ mod tests {
     use bowerbird_store::want::NewWant;
 
     use super::*;
-    use crate::media_file::{LibraryPath, MIGRATIONS, NewMediaFile};
+    use crate::media_file::{LibraryPath, NewMediaFile};
 
     #[tokio::test]
     async fn title_get_groups_by_season_with_live_files_only() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().join("bowerbird.db"), &[MIGRATIONS]);
+        let store = bowerbird_store::testing::store(&dir);
         let title_id = store
             .call(|connection| {
                 let want = want::add(

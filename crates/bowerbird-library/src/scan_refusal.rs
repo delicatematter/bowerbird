@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use bowerbird_core::id::RootId;
 use bowerbird_core::{ErrorKind, LoggedEvent, OperationError, WarningKind, text_enum};
 use bowerbird_store::StoreError;
-use bowerbird_store::warning::{self, NewWarning};
+use bowerbird_store::warning::{self, NewWarning, Subject};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -106,7 +106,8 @@ pub(crate) fn refused(
         .and_then(|mut kept| kept.insert(key, refusal.clone()))
         .map(|before| before.cause);
     let transaction = connection.transaction()?;
-    let open = warning::of_root(&transaction, root_id, WarningKind::ScanRefused)?;
+    let subject = Subject::Root(root_id.clone());
+    let open = warning::open_about(&transaction, &subject, WarningKind::ScanRefused)?;
     // After a restart nothing is kept: the open Warning stands.
     let same = before.is_none_or(|cause| cause == refusal.cause);
     if !open.is_empty() && same {
@@ -124,10 +125,7 @@ pub(crate) fn refused(
         &transaction,
         &NewWarning {
             kind: WarningKind::ScanRefused,
-            metadata_source: None,
-            indexer_id: None,
-            title_id: None,
-            root_id: Some(root_id.clone()),
+            subject,
             want_id: None,
             part_ids: Vec::new(),
             paths: Vec::new(),
@@ -144,7 +142,8 @@ pub(crate) fn close(
     connection: &Connection,
     root_id: &RootId,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    warning::of_root(connection, root_id, WarningKind::ScanRefused)?
+    let subject = Subject::Root(root_id.clone());
+    warning::open_about(connection, &subject, WarningKind::ScanRefused)?
         .iter()
         .map(|open| warning::close(connection, &open.id))
         .collect()

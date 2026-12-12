@@ -205,7 +205,7 @@ function Steps({ job }: { job: JobSummary }) {
       if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps };
       const { want } = await call<WantGetOutput>("want_get", { want_id: job.want_id }).catch(() => ({ want: undefined }));
       const collecting = want?.collecting.find((one) => one.job_id === job.id);
-      return { steps, choosing: collecting && want ? { collecting, profileId: want.profile_id } : undefined };
+      return { steps, choosing: collecting && want ? { collecting, profileId: want.title.profile_id } : undefined };
     },
     false,
   );

@@ -26,7 +26,7 @@ use bowerbird_library::{
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
-use bowerbird_store::warning::{self, NewWarning};
+use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::{Mutex, Notify};
 
@@ -3568,10 +3568,7 @@ impl Engine {
         );
         let new = NewWarning {
             kind: WarningKind::VideosBeside,
-            metadata_source: None,
-            indexer_id: None,
-            title_id: Some(title.id.clone()),
-            root_id: None,
+            subject: Subject::Title(title.id.clone()),
             want_id: None,
             part_ids: vec![file.part_id.clone()],
             paths: beside
@@ -3581,12 +3578,11 @@ impl Engine {
             reason: None,
             message,
         };
-        let title_id = title.id.clone();
         let logged = self
             .inner
             .store
             .call(move |c| {
-                let open = warning::of_title(c, &title_id, WarningKind::VideosBeside)?;
+                let open = warning::open_about(c, &new.subject, new.kind)?;
                 if let Some(same) = open.iter().find(|w| w.message == new.message) {
                     return warning::again(c, &same.id);
                 }

@@ -120,10 +120,6 @@ where
             .filter_map(|(key, entry)| pick(key, &entry.value))
             .collect()
     }
-
-    pub fn remove(&self, key: &K) {
-        lock::lock_or_reset(&self.inner.entries).remove(key);
-    }
 }
 
 impl<K, V> Inner<K, V> {

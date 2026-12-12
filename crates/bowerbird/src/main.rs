@@ -28,7 +28,18 @@ use bowerbird_rules::Profiles;
 use bowerbird_schedules::Schedules;
 use bowerbird_script::ScriptHost;
 use bowerbird_settings::Settings;
-use bowerbird_store::{Retention, Store};
+use bowerbird_store::{Migrations, Retention, Store};
+
+/// A crate with tables adds its `Migrations` here.
+const AREAS: &[Migrations] = &[
+    bowerbird_events::MIGRATIONS,
+    bowerbird_auth::MIGRATIONS,
+    bowerbird_engine::MIGRATIONS,
+    bowerbird_library::MIGRATIONS,
+    bowerbird_schedules::MIGRATIONS,
+    bowerbird_onboarding::MIGRATIONS,
+    bowerbird_indexers::MIGRATIONS,
+];
 
 /// The registry, and what `serve` runs beside it.
 struct App {
@@ -66,19 +77,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         .map(|client| client as Arc<dyn DownloadClient>);
     bowerbird_qbittorrent::register(&mut registry, qbittorrent)?;
     let bus = EventBus::default();
-    // A crate with tables adds its `Migrations` to this list.
-    let store = Store::new(
-        database,
-        &[
-            bowerbird_events::MIGRATIONS,
-            bowerbird_auth::MIGRATIONS,
-            bowerbird_engine::MIGRATIONS,
-            bowerbird_library::MIGRATIONS,
-            bowerbird_schedules::MIGRATIONS,
-            bowerbird_onboarding::MIGRATIONS,
-            bowerbird_indexers::MIGRATIONS,
-        ],
-    );
+    let store = Store::new(database, AREAS);
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));
@@ -325,6 +324,18 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    /// The store can't depend on the area crates, so its test copy is checked here.
+    #[test]
+    fn test_store_migrates_as_the_binary() {
+        let migrations = |areas: &[Migrations]| -> Vec<(&str, Vec<&str>)> {
+            areas.iter().map(|m| (m.area, m.steps.to_vec())).collect()
+        };
+        assert_eq!(
+            migrations(bowerbird_store::testing::OTHERS),
+            migrations(AREAS)
+        );
+    }
 
     /// Others' numbers: the metadata sources' and Newznab's categories.
     const EXTERNAL: [&str; 3] = [".tmdb_id", ".tvdb_id", ".Category.id"];

@@ -74,10 +74,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()
     });
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_library::MIGRATIONS],
-    );
+    let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::fake::want_add_profiles();

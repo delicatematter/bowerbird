@@ -13,7 +13,6 @@ use bowerbird_cache::{CacheSettings, Caches};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::{HttpClient, HttpSettings};
-use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -100,10 +99,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         dir: dir.path().join("cache"),
         ..CacheSettings::default()
     });
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_library::MIGRATIONS],
-    );
+    let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_rules::fake::want_add_profiles();

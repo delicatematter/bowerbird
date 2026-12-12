@@ -34,6 +34,7 @@ import type {
   TitleMetadata,
   TitleSearchOutput,
   Want,
+  WantDetail,
   WantGetOutput,
   WantMatchOutput,
   WantRescopeOutput,
@@ -160,7 +161,7 @@ export function WantPage({ wantId }: { wantId: string }) {
       )}
 
       {want.collecting.map((collecting) => (
-        <Choosing key={collecting.job_id} collecting={collecting} profileId={want.profile_id} />
+        <Choosing key={collecting.job_id} collecting={collecting} profileId={want.title.profile_id} />
       ))}
 
       {got.downloads.length > 0 && (
@@ -191,7 +192,7 @@ export function WantPage({ wantId }: { wantId: string }) {
 }
 
 /** State, Profile and times, as a small grid. */
-function Facts({ want, files }: { want: Want; files: number }) {
+function Facts({ want, files }: { want: WantDetail; files: number }) {
   const now = useNow();
   const choosing = want.collecting[0];
   return (
@@ -217,7 +218,7 @@ function Facts({ want, files }: { want: Want; files: number }) {
       <dt>Profile</dt>
       <dd>
         <ProfileSetting
-          current={want.profile_id}
+          current={want.title.profile_id}
           onChoose={(profile_id) => call<Want>("want_set", { want_id: want.id, profile_id })}
         />
       </dd>
@@ -239,7 +240,7 @@ function Facts({ want, files }: { want: Want; files: number }) {
   );
 }
 
-function Choosing({ collecting, profileId }: { collecting: Collecting; profileId: string }) {
+function Choosing({ collecting, profileId }: { collecting: Collecting; profileId: string | null }) {
   return (
     <section className="panel">
       <h2>Choosing</h2>

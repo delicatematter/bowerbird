@@ -172,7 +172,8 @@ impl Harness {
         let name = name.to_owned();
         self.store
             .call(move |c| {
-                let (title_id, _) = want::film_title(c, &name, year, &ids)?.unwrap();
+                let (title_id, _) =
+                    want::title_for(c, Kind::Film, &name, Some(year), &ids)?.unwrap();
                 let part_id = want::film_part(c, &title_id)?;
                 c.execute(
                     "UPDATE part SET state = 'available' WHERE id = ?1",

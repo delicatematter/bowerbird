@@ -108,10 +108,6 @@ impl FileCache {
         })
         .await
     }
-
-    pub async fn remove(&self, key: &str) -> io::Result<()> {
-        remove_if_present(&self.inner.dir, &self.inner.dir.join(file_name(key))).await
-    }
 }
 
 /// Hashed so any key (a URL with an API key in it) is a safe, fixed-length file name.

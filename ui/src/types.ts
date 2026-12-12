@@ -116,7 +116,7 @@ export type CollectedRelease = {
   on_target: boolean;
   /** RFC 3339, UTC: its publish time, else when it was first seen. */
   published_at: string;
-  /** Size per Part. Absent when collected before this was kept. */
+  /** Size per Part. */
   quality: Quality | null;
 };
 
@@ -1446,10 +1446,10 @@ export type ScheduleRunId = string;
  */
 export type Scope = {
   /**
-   * Whether Parts announced later join, unless a chosen season already names them. Only a
-   * show has it.
+   * Whether Parts announced later join, unless a chosen season already names them. False for
+   * a film.
    */
-  future?: boolean;
+  future: boolean;
   selection: Selection;
   /**
    * Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
@@ -1465,8 +1465,8 @@ export type Scope = {
  */
 export type ScopeInput = {
   /**
-   * Whether Parts announced later join, unless a chosen season already names them. Only a
-   * show has it.
+   * Whether Parts announced later join, unless a chosen season already names them. False for
+   * a film.
    */
   future?: boolean;
   selection?: Selection;
@@ -1847,8 +1847,6 @@ export type TitleSummary = {
   /** Parts not out yet and not `skipped`; not in `parts_out`. */
   parts_unreleased: number;
   title: Title;
-  /** 1 while a Want for it is open, else 0. */
-  want_count: number;
   /** Its open Want's `state`. */
   want_state: WantState | null;
 };
@@ -1933,13 +1931,35 @@ export type ValidationError = {
 /** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
 
+/** Its Profile is its Title's `profile_id`, which stays with the Title once the Want is gone. */
 export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
+  id: WantId;
   /**
-   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-   * Only `want_list` and `want_get` fill it.
+   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
+   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
    */
+  live: boolean;
+  /** False until a metadata source matches the Title; the Parts come with the match. */
+  matched: boolean;
+  progress: WantProgress;
+  scope: Scope;
+  /** One word for where it stands, the same in every answer and on every page. */
+  state: WantState;
+  title: Title;
+  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
+  would_take: WouldTake[];
+};
+
+/**
+ * A Want with what only `want_list` and `want_get` read: its last search and what its
+ * Jobs saw.
+ */
+export type WantDetail = {
+  /** RFC 3339, UTC. */
+  added_at: string;
+  /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
   collecting: Collecting[];
   id: WantId;
   /**
@@ -1951,21 +1971,13 @@ export type Want = {
   matched: boolean;
   /**
    * For its missing Parts whose last search took nothing, what that search saw, newest
-   * first. Only `want_list` and `want_get` fill it.
+   * first.
    */
   missed: Missed[];
-  /**
-   * The Title's: a Want and its Title share one Profile, which stays with the Title
-   * once the Want is gone.
-   */
-  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
-  /**
-   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-   * `want_get` fill it.
-   */
-  searched_at: string | null;
+  /** When a Job last searched for any of its Parts; RFC 3339, UTC. */
+  searched_at?: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
@@ -2740,11 +2752,6 @@ export type UserSetOutput = {
 export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /**
-   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-   * Only `want_list` and `want_get` fill it.
-   */
-  collecting: Collecting[];
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2753,23 +2760,8 @@ export type WantAddOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * For its missing Parts whose last search took nothing, what that search saw, newest
-   * first. Only `want_list` and `want_get` fill it.
-   */
-  missed: Missed[];
-  /**
-   * The Title's: a Want and its Title share one Profile, which stays with the Title
-   * once the Want is gone.
-   */
-  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
-  /**
-   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-   * `want_get` fill it.
-   */
-  searched_at: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
@@ -2780,11 +2772,6 @@ export type WantAddOutput = {
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /**
-   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-   * Only `want_list` and `want_get` fill it.
-   */
-  collecting: Collecting[];
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2793,23 +2780,8 @@ export type WantCancelOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * For its missing Parts whose last search took nothing, what that search saw, newest
-   * first. Only `want_list` and `want_get` fill it.
-   */
-  missed: Missed[];
-  /**
-   * The Title's: a Want and its Title share one Profile, which stays with the Title
-   * once the Want is gone.
-   */
-  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
-  /**
-   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-   * `want_get` fill it.
-   */
-  searched_at: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
@@ -2825,11 +2797,11 @@ export type WantGetOutput = {
   seasons: PartGroup[];
   /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
   shadow: boolean;
-  want: Want;
+  want: WantDetail;
 };
 
 export type WantListOutput = {
-  items: Want[];
+  items: WantDetail[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
   /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
@@ -2841,11 +2813,6 @@ export type WantListOutput = {
 export type WantLiveOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /**
-   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-   * Only `want_list` and `want_get` fill it.
-   */
-  collecting: Collecting[];
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2854,23 +2821,8 @@ export type WantLiveOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * For its missing Parts whose last search took nothing, what that search saw, newest
-   * first. Only `want_list` and `want_get` fill it.
-   */
-  missed: Missed[];
-  /**
-   * The Title's: a Want and its Title share one Profile, which stays with the Title
-   * once the Want is gone.
-   */
-  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
-  /**
-   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-   * `want_get` fill it.
-   */
-  searched_at: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
@@ -2903,11 +2855,6 @@ export type WantSearchOutput = {
 export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
-  /**
-   * Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-   * Only `want_list` and `want_get` fill it.
-   */
-  collecting: Collecting[];
   id: WantId;
   /**
    * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
@@ -2916,23 +2863,8 @@ export type WantSetOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
-  /**
-   * For its missing Parts whose last search took nothing, what that search saw, newest
-   * first. Only `want_list` and `want_get` fill it.
-   */
-  missed: Missed[];
-  /**
-   * The Title's: a Want and its Title share one Profile, which stays with the Title
-   * once the Want is gone.
-   */
-  profile_id: ProfileId;
   progress: WantProgress;
   scope: Scope;
-  /**
-   * When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-   * `want_get` fill it.
-   */
-  searched_at: string | null;
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;

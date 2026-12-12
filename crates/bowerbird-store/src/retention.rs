@@ -282,8 +282,8 @@ mod tests {
                 job(c, "job_6a", "title_warned", &["part_6"], "failed", old - DAY);
                 job(c, "job_6b", "title_warned", &["part_6"], "failed", old);
                 c.execute(
-                    "INSERT INTO warning (id, kind, title_id, part_ids, message)
-                     VALUES ('warning_1', 'file_gone', 'title_warned', '[]', 'gone')",
+                    "INSERT INTO warning (id, kind, title_id, part_ids, paths, message)
+                     VALUES ('warning_1', 'file_gone', 'title_warned', '[]', '[]', 'gone')",
                     [],
                 )?;
                 job(c, "job_7a", "title_a", &["part_7"], "failed", old - DAY);

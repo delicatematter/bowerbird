@@ -155,8 +155,13 @@ pub fn adopt(
             adoption.leave(file.path, Unmatchable::AutoImportOff);
             continue;
         }
-        let Some((title_id, title_created)) =
-            want::film_title(connection, &file.film.name, file.film.year, &file.ids)?
+        let Some((title_id, title_created)) = want::title_for(
+            connection,
+            Kind::Film,
+            &file.film.name,
+            Some(file.film.year),
+            &file.ids,
+        )?
         else {
             adoption.leave(file.path, Unmatchable::Removed);
             continue;
@@ -232,7 +237,13 @@ pub fn adopt(
                 None => {
                     let found = match folder_title(connection, root_id, &show.folder)? {
                         Some(id) => Some((id, false)),
-                        None => want::show_title(connection, show.kind, &show.name, show.year)?,
+                        None => want::title_for(
+                            connection,
+                            show.kind,
+                            &show.name,
+                            show.year,
+                            &ExternalIds::default(),
+                        )?,
                     };
                     let Some(found) = found else {
                         adoption.leave(episode.path, Unmatchable::Removed);

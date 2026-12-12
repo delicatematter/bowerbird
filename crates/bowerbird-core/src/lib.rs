@@ -58,6 +58,6 @@ pub use text_enum::UnknownVariant;
 pub use title::{ExternalIds, Kind, Title};
 pub use want::{
     Announced, CollectedRelease, Collecting, FileNumbering, PartActivity, PartChange, PartNumber,
-    Scope, Selection, Want, WantProgress, WantState, WouldTake,
+    Scope, Selection, Want, WantDetail, WantProgress, WantState, WouldTake,
 };
 pub use warning::{Dismissal, Warning, WarningAnswer, WarningKind};

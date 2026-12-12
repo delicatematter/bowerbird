@@ -3,50 +3,58 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, JobId, PartId, ProfileId, WantId};
+use crate::id::{IndexerId, JobId, PartId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::text_enum;
 use crate::title::Title;
 
-// Serialized by hand only to leave `scope.future` and `scope.specials` out for a film,
-// which has no Parts announced later.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+/// Its Profile is its Title's `profile_id`, which stays with the Title once the Want is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Want {
     pub id: WantId,
     pub title: Title,
     pub scope: Scope,
-    /// The Title's: a Want and its Title share one Profile, which stays with the Title
-    /// once the Want is gone.
-    pub profile_id: ProfileId,
     /// False until a metadata source matches the Title; the Parts come with the match.
     pub matched: bool,
     pub progress: WantProgress,
     /// One word for where it stands, the same in every answer and on every page.
-    #[serde(default)]
     pub state: WantState,
     /// While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
     /// shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-    #[serde(default)]
     pub live: bool,
     /// What shadowed Jobs chose for its Parts, one entry per decision, newest first.
-    #[serde(default)]
     pub would_take: Vec<WouldTake>,
     /// RFC 3339, UTC.
     pub added_at: String,
-    /// When a Job last searched for any of its Parts; RFC 3339, UTC. Only `want_list` and
-    /// `want_get` fill it.
-    #[serde(default)]
+}
+
+/// A Want with what only `want_list` and `want_get` read: its last search and what its
+/// Jobs saw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct WantDetail {
+    #[serde(flatten)]
+    pub want: Want,
+    /// When a Job last searched for any of its Parts; RFC 3339, UTC.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub searched_at: Option<String>,
     /// For its missing Parts whose last search took nothing, what that search saw, newest
-    /// first. Only `want_list` and `want_get` fill it.
-    #[serde(default)]
+    /// first.
     pub missed: Vec<Missed>,
     /// Jobs collecting Releases better than what is held, to choose among at `choose_at`.
-    /// Only `want_list` and `want_get` fill it.
-    #[serde(default)]
     pub collecting: Vec<Collecting>,
+}
+
+impl From<Want> for WantDetail {
+    fn from(want: Want) -> Self {
+        Self {
+            want,
+            searched_at: None,
+            missed: Vec::new(),
+            collecting: Vec::new(),
+        }
+    }
 }
 
 /// A Job collecting for some of a Want's Parts: what it has seen and when it chooses.
@@ -64,7 +72,6 @@ pub struct Collecting {
     pub level: u32,
     pub on_target: bool,
     /// Every Release kept so far, best first as the Job ranks them.
-    #[serde(default)]
     pub collected: Vec<CollectedRelease>,
 }
 
@@ -73,69 +80,17 @@ pub struct Collecting {
 pub struct CollectedRelease {
     pub name: String,
     /// Every Indexer that offered it.
-    #[serde(default)]
     pub indexers: Vec<IndexerId>,
     /// RFC 3339, UTC: its publish time, else when it was first seen.
     pub published_at: String,
     /// The Level it meets, 1 best.
     pub level: u32,
     pub on_target: bool,
-    /// Size per Part. Absent when collected before this was kept.
-    #[serde(default)]
+    /// Size per Part.
+    // #437: required once the engine's `collected_release.quality` is NOT NULL.
     pub quality: Option<Quality>,
     /// Its size against the running time of the Parts it holds.
-    #[serde(default)]
     pub bytes_per_hour: Option<u64>,
-}
-
-impl Serialize for Want {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Shown<'a> {
-            id: &'a WantId,
-            title: &'a Title,
-            scope: ShownScope<'a>,
-            profile_id: &'a ProfileId,
-            matched: bool,
-            progress: &'a WantProgress,
-            state: WantState,
-            live: bool,
-            would_take: &'a [WouldTake],
-            added_at: &'a str,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            searched_at: Option<&'a str>,
-            missed: &'a [Missed],
-            collecting: &'a [Collecting],
-        }
-        #[derive(Serialize)]
-        struct ShownScope<'a> {
-            selection: &'a Selection,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            future: Option<bool>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            specials: Option<bool>,
-        }
-        Shown {
-            id: &self.id,
-            title: &self.title,
-            scope: ShownScope {
-                selection: &self.scope.selection,
-                future: self.title.kind.is_show().then_some(self.scope.future),
-                specials: self.title.kind.is_show().then_some(self.scope.specials),
-            },
-            profile_id: &self.profile_id,
-            matched: self.matched,
-            progress: &self.progress,
-            state: self.state,
-            live: self.live,
-            would_take: &self.would_take,
-            added_at: &self.added_at,
-            searched_at: self.searched_at.as_deref(),
-            missed: &self.missed,
-            collecting: &self.collecting,
-        }
-        .serialize(serializer)
-    }
 }
 
 /// The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
@@ -161,10 +116,9 @@ pub struct WouldTake {
 pub struct Scope {
     #[serde(default)]
     pub selection: Selection,
-    /// Whether Parts announced later join, unless a chosen season already names them. Only a
-    /// show has it.
+    /// Whether Parts announced later join, unless a chosen season already names them. False for
+    /// a film.
     #[serde(default = "default_future")]
-    #[schemars(skip_serializing_if = "is_film_scope")]
     pub future: bool,
     /// Whether season 0 (specials) joins `all` and `future`. Off by default: specials are
     /// rarely what a request for a whole show means. A chosen season 0 or special counts
@@ -175,15 +129,6 @@ pub struct Scope {
 
 fn is_false(value: &bool) -> bool {
     !value
-}
-
-/// Only for the schema: whether `future` is shown depends on the Want's Kind.
-#[allow(
-    dead_code,
-    reason = "named by the JsonSchema derive, which never calls it"
-)]
-fn is_film_scope(_: &bool) -> bool {
-    false
 }
 
 fn default_future() -> bool {
@@ -334,7 +279,6 @@ pub struct PartChange {
 
 /// Where a Want stands: its Parts in scope, each counted once under its [`WantState`] word.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
 pub struct WantProgress {
     /// Parts in scope.
     pub parts: u32,
@@ -419,13 +363,6 @@ text_enum! {
         /// Nothing it covers is out yet, or no Part is known.
         Unreleased = "unreleased",
         Available = "available",
-    }
-}
-
-/// Read before this field existed; the next read of the Want says it right.
-impl Default for WantState {
-    fn default() -> Self {
-        Self::NotMatched
     }
 }
 
@@ -539,15 +476,6 @@ mod tests {
             (progress.choosing, progress.searching, progress.queued),
             (1, 1, 1)
         );
-    }
-
-    #[test]
-    fn text_matches_serde() {
-        for state in PartState::ALL {
-            assert_eq!(serde_json::json!(state), serde_json::json!(state.as_str()));
-            assert_eq!(state.as_str().parse::<PartState>(), Ok(*state));
-        }
-        assert!("done".parse::<PartState>().is_err(), "unknown word parses");
     }
 
     use crate::id::PartId;

@@ -1,8 +1,8 @@
 use bowerbird_core::id::{ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, Limit, Offset, Operation, OperationError,
-    Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want, Warning, WarningAnswer,
-    date,
+    Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want, WantDetail, Warning,
+    WarningAnswer, date,
 };
 use bowerbird_rules::Profiles;
 use schemars::JsonSchema;
@@ -139,9 +139,10 @@ impl Operation for WantAdd {
         Ok(self
             .store
             .call(move |connection| {
+                let profile_id = new.profile_id.clone();
                 let want = want::add(connection, &bus, new)?;
                 // The Want is already added and published; failing here would report it as not.
-                if let Err(error) = want::set_last_profile(connection, &caller, &want.profile_id) {
+                if let Err(error) = want::set_last_profile(connection, &caller, &profile_id) {
                     tracing::warn!(%error, "could not remember the last-used Profile");
                 }
                 Ok(want)
@@ -174,7 +175,7 @@ pub struct WantListOutput {
     /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
     pub shadow: bool,
     #[serde(flatten)]
-    pub page: Page<Want>,
+    pub page: Page<WantDetail>,
 }
 
 pub struct WantList {
@@ -205,8 +206,8 @@ impl Operation for WantList {
         let (wants, total) = self
             .store
             .call(move |connection| {
-                let (mut wants, total) =
-                    want::list(connection, name.as_deref(), offset.get(), limit)?;
+                let (wants, total) = want::list(connection, name.as_deref(), offset.get(), limit)?;
+                let mut wants: Vec<WantDetail> = wants.into_iter().map(WantDetail::from).collect();
                 for want in &mut wants {
                     want::with_searched_at(connection, want)?;
                 }
@@ -232,7 +233,7 @@ pub struct WantGetInput {
 pub struct WantGetOutput {
     /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
     pub shadow: bool,
-    pub want: Want,
+    pub want: WantDetail,
     /// Every Part of the Title by season, `skipped` ones too. A film's one group has no
     /// season.
     pub seasons: Vec<PartGroup>,
@@ -285,11 +286,11 @@ impl Operation for WantGet {
         let output = self
             .store
             .call(move |connection| {
-                let mut want = want::get(connection, &input.want_id)?;
+                let mut want = WantDetail::from(want::get(connection, &input.want_id)?);
                 want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, std::slice::from_mut(&mut want))?;
-                let parts = want::parts(connection, &want.title.id)?;
+                let parts = want::parts(connection, &want.want.title.id)?;
                 Ok(WantGetOutput {
                     shadow,
                     want,
@@ -629,12 +630,8 @@ pub struct WarningAnswerOp {
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
-    const DESCRIPTION: &'static str = "Answer a Warning, which closes it. still_wanted takes \
-        keep (asked again after wants.ask_after_days) or cancel (cancels the Want). \
-        file_gone takes want (its Parts are wanted again, by the Title's Want or a new one with \
-        the Title's Profile or profile_id) or remove (the Title leaves the Library, unless \
-        other files of it are on disk; its files are deleted only with \
-        engine.delete_removed_files on). videos_beside takes keep, which only closes it.";
+    const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
+        it. `want` on a Title with no Profile yet needs profile_id.";
     type Input = WarningAnswerInput;
     type Output = Warning;
 

@@ -12,7 +12,6 @@ use bowerbird_core::plugin::{MetadataSource, Parser as _};
 use bowerbird_core::{CallContext, Caller, EventBus, Part, Registry, Title};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_library::naming::placed_path;
-use bowerbird_store::Store;
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::{Value, json};
 
@@ -40,10 +39,7 @@ async fn surface() -> Surface {
         ..HttpSettings::default()
     })
     .unwrap();
-    let store = Store::new(
-        dir.path().join("bowerbird.db"),
-        &[bowerbird_library::MIGRATIONS],
-    );
+    let store = bowerbird_store::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     bowerbird_store::register(

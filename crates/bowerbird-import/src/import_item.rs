@@ -299,7 +299,6 @@ mod tests {
     use std::collections::BTreeMap;
 
     use bowerbird_core::{ExternalIds, Kind, Root};
-    use bowerbird_store::Store;
 
     use super::*;
     use crate::monitored::{EpisodeMonitoring, SeasonMonitoring, ShowMonitoring};
@@ -343,11 +342,7 @@ mod tests {
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError> + Send + 'static,
     ) -> T {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(
-            dir.path().join("bowerbird.db"),
-            &[bowerbird_library::MIGRATIONS],
-        );
-        store.call(f).await.unwrap()
+        bowerbird_store::testing::store(&dir).call(f).await.unwrap()
     }
 
     fn film(name: &str, tmdb_id: u64, monitored: bool, file: Option<&str>) -> SourceItem {

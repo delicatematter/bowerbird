@@ -22,7 +22,15 @@ CREATE TABLE title (
     -- A show whose newly announced episodes get a Want by themselves.
     follow INTEGER NOT NULL DEFAULT 0,
     -- Taken out of the Library; a scan does not take its files in again.
-    removed_at TEXT
+    removed_at TEXT,
+    -- 1 when the name matched several Titles and nothing narrowed them: the worker stops
+    -- trying until want_match picks one or want_add asks again. On the Title, since one a
+    -- scan adopted has no Want and can need one too.
+    needs_pick INTEGER NOT NULL DEFAULT 0,
+    -- When a metadata source last filled the Title in; NULL for one a scan adopted that has
+    -- not been matched yet. Ids alone do not say so: a scan reads them from containers and
+    -- .nfo files.
+    metadata_at TEXT
 ) STRICT;
 
 CREATE TABLE part (
@@ -47,7 +55,12 @@ CREATE TABLE part (
     -- WouldTake (JSON): the Release a shadowed Job chose for it, until a file is recorded.
     would_take TEXT,
     -- When a Job last searched for it, or judged what a Feed offered for it.
-    searched_at TEXT
+    searched_at TEXT,
+    -- A person answered keep on a `parts_unlisted` naming this Part: refreshes stop asking.
+    unlisted_kept INTEGER NOT NULL DEFAULT 0,
+    -- The episode's number across seasons as the metadata source gives it; NULL where it
+    -- gives none, and Absolute numbers are counted.
+    absolute INTEGER
 ) STRICT;
 
 CREATE INDEX part_title_id ON part (title_id);
@@ -69,9 +82,6 @@ CREATE TABLE want (
     scope TEXT NOT NULL,
     -- NULL until a metadata source matches the Title.
     matched_at TEXT,
-    -- 1 when the name matched several Titles and nothing narrowed them: the worker stops
-    -- trying until want_match picks one or want_add asks again.
-    needs_pick INTEGER NOT NULL DEFAULT 0,
     -- 1 when its Jobs grab for real while engine.shadow is on.
     live INTEGER NOT NULL DEFAULT 0,
     -- When a person last said it is still wanted; the next ask waits from here.
@@ -90,6 +100,14 @@ CREATE TABLE warning (
     -- A JSON array of part ids.
     part_ids TEXT NOT NULL,
     message TEXT NOT NULL,
+    -- The Metadata source a `metadata_unavailable` is about; NULL for every other kind.
+    metadata_source TEXT,
+    -- The Indexer an `indexer_failing` is about; NULL for every other kind.
+    indexer_id TEXT,
+    -- A JSON array of the files it is about, relative to their Root.
+    paths TEXT NOT NULL,
+    -- Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`.
+    reason TEXT,
     raised_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     -- Set together by warning_dismiss; cleared when it is raised again.
     dismissed_by TEXT,
@@ -97,6 +115,13 @@ CREATE TABLE warning (
 ) STRICT;
 
 CREATE INDEX warning_title_id ON warning (title_id);
+
+-- The Profile of the Want each caller added last: adding the next one offers it first, in
+-- any browser. `caller` is the Caller as Events name it.
+CREATE TABLE last_profile (
+    caller TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL
+) STRICT;
 
 -- `seq` is the log's order, not `id`: two processes (the CLI and `serve`) can write ids
 -- out of order, and a Sink's cursor must never skip an Event.

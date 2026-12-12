@@ -21,6 +21,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+bowerbird-store = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 
 [lints]

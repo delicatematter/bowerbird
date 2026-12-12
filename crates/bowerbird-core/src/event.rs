@@ -380,7 +380,7 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::id::{ProfileId, TitleId};
+    use crate::id::TitleId;
     use crate::title::{Kind, Title};
     use crate::want::{Scope, WantProgress};
 
@@ -410,16 +410,12 @@ mod tests {
                 id: WantId::generate(),
                 title: dune(),
                 scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
                 matched: false,
                 progress: WantProgress::default(),
                 state: crate::want::WantState::Missing,
                 live: false,
                 would_take: Vec::new(),
                 added_at: "2026-12-11T00:00:00Z".into(),
-                searched_at: None,
-                missed: Vec::new(),
-                collecting: Vec::new(),
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());

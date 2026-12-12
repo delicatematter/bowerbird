@@ -20,7 +20,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, Profile, Release, Root,
-    Scope, Storage, Want, date,
+    Scope, Storage, Want, WantDetail, date,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
@@ -329,11 +329,11 @@ impl Harness {
     }
 
     /// The Want as its page shows it.
-    async fn want(&self) -> Want {
+    async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
         self.store
             .call(move |c| {
-                let mut want = want::of_title(c, &title_id)?.unwrap();
+                let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
                 want::with_collecting(c, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })
@@ -593,7 +593,7 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
         let want = h
             .store
             .call(move |c| {
-                let mut want = want::of_title(c, &title_id)?.unwrap();
+                let mut want = WantDetail::from(want::of_title(c, &title_id)?.unwrap());
                 want::with_collecting(c, std::slice::from_mut(&mut want))?;
                 Ok(want)
             })

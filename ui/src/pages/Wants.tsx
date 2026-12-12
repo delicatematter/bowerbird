@@ -136,7 +136,7 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
         )}
       </td>
       <td className="profile" data-label="Profile">
-        {want.profile_id}
+        {want.title.profile_id}
       </td>
       <td className="muted added" data-label="Added">
         <Ago at={want.added_at} />

@@ -15,7 +15,7 @@ use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, ReleaseId, Roo
 use bowerbird_core::plugin::{FeedPage, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, EventBus, ExternalIds, Kind, Library, OperationError, Profile,
-    Release, Root, Scope, Storage,
+    Release, Root, Scope, Storage, WantDetail,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, Feed, IndexerSettings, Indexers, Plugins,
@@ -591,7 +591,7 @@ impl Harness {
         let id = want_id.clone();
         self.store
             .call(move |c| {
-                let mut want = want::get(c, &id)?;
+                let mut want = WantDetail::from(want::get(c, &id)?);
                 want::with_searched_at(c, &mut want)?;
                 Ok(want.searched_at)
             })
