@@ -298,9 +298,8 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
   const pick = useAction();
   const [picked, setPicked] = useState<TitleMetadata>();
   const choose = (title: TitleMetadata) => {
-    if (title.ids.tmdb_id == null) return;
     setPicked(title);
-    pick.run(() => call("title_refresh", { title_id: attempt.title_id, tmdb_id: title.ids.tmdb_id }));
+    pick.run(() => call("title_refresh", { title_id: attempt.title_id, ...title.ids }));
   };
   const filling = pick.pending || (picked !== undefined && !pick.error);
   const some = attempt.candidates.length > 0;
@@ -668,7 +667,8 @@ function Identify({ rootId, file, onBack }: { rootId: string; file: Unmatched; o
     })
       .then(async (adopted) => {
         // The poster and Tags; the file is in the library either way.
-        if (adopted.title.ids.tmdb_id != null) {
+        const { tmdb_id, tvdb_id, imdb_id } = adopted.title.ids;
+        if (tmdb_id != null || tvdb_id != null || imdb_id != null) {
           await call("title_refresh", { title_id: adopted.title.id }).catch(() => undefined);
         }
         announceChange();

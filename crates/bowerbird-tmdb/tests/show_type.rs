@@ -51,10 +51,7 @@ async fn surface() -> Surface {
         &store,
         &bus,
         &bowerbird_rules::fake::want_add_profiles(),
-        bowerbird_store::WantView {
-            shadow: true,
-            ..Default::default()
-        },
+        bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();

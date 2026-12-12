@@ -83,16 +83,19 @@ const COUNTED: [keyof WantProgress, string][] = [
 ];
 
 /**
- * "23 of 27 episodes in library · 4 not out yet", the same on every page. `parts` counts every
- * episode wanted, out or not.
+ * "23 of 27 wanted episodes in library · 4 not out yet", the same on every page. `parts` is
+ * the base `unit` names: a Want's Parts out or not, a season's episodes, a show's aired ones.
  */
-export function countsWords(progress: Partial<WantProgress> & { parts: number; available: number }): string {
+export function countsWords(
+  progress: Partial<WantProgress> & { parts: number; available: number },
+  unit = "wanted episode",
+): string {
   const rest = COUNTED.flatMap(([field, word]) => {
     const n = progress[field] ?? 0;
     if (n === 0) return [];
     return [field === "needs_help" ? helpLabel(n) : `${n} ${word}`];
   });
-  return [`${progress.available} of ${countOf(progress.parts, "episode")} in library`, ...rest].join(" · ");
+  return [`${progress.available} of ${countOf(progress.parts, unit)} in library`, ...rest].join(" · ");
 }
 
 export function tone(state: PartState | WantState): string {
@@ -559,6 +562,7 @@ export function missedWords(missed: Missed): string {
   const { releases, causes, best, profile_id } = missed;
   const holding = causes.filter((cause) => cause.ruled_out !== "parts");
   let words: string;
+  // #476: also reads so when no Indexer was asked; the step result does not say how many were.
   if (releases === 0) words = "Nothing on offer";
   else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") words = "Only season packs, 1 episode missing";
   else if (causes.length === 1 && causes[0]?.ruled_out === "no_level") words = `No release fits ${profile_id}`;

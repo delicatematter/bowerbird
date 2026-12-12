@@ -31,6 +31,7 @@ import type {
   RefusalListOutput,
   Scope,
   TitleGetOutput,
+  TitleMetadata,
   TitleSearchOutput,
   Want,
   WantGetOutput,
@@ -228,18 +229,11 @@ function Facts({ want, files }: { want: Want; files: number }) {
           <dd>{want.searched_at ? <Ago at={want.searched_at} /> : "never"}</dd>
         </>
       )}
-      {choosing ? (
+      {choosing && (
         <>
           <dt>Chooses at</dt>
           <dd>{shortTimeLabel(choosing.choose_at, now)}</dd>
         </>
-      ) : (
-        want.comb_due_at && (
-          <>
-            <dt>Next search</dt>
-            <dd>{new Date(want.comb_due_at).getTime() <= now ? "now" : shortTimeLabel(want.comb_due_at, now)}</dd>
-          </>
-        )
       )}
     </dl>
   );
@@ -303,9 +297,9 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
     false,
   );
   const [error, setError] = useState<OperationError>();
-  const pick = (tmdb_id: number) => {
+  const pick = (picked: TitleMetadata) => {
     setError(undefined);
-    call<WantMatchOutput>("want_match", { want_id: want.id, tmdb_id })
+    call<WantMatchOutput>("want_match", { want_id: want.id, ...picked.ids })
       .then(onMatched)
       .catch((e: unknown) => setError(toOperationError(e)));
   };
@@ -326,7 +320,7 @@ function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void })
             <dd>{countOf(0, isShow(title.kind) ? "show" : "film")}</dd>
           </dl>
         ) : (
-          <Candidates found={found.value.titles} onPick={(t) => t.ids.tmdb_id != null && pick(t.ids.tmdb_id)} />
+          <Candidates found={found.value.titles} onPick={pick} />
         ))}
       {error && <ErrorBox error={error} />}
     </section>

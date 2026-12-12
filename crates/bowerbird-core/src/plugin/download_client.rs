@@ -97,6 +97,8 @@ pub struct DownloadProgress {
     pub bytes_per_second: Option<u64>,
     pub seconds_left: Option<u64>,
     pub message: Option<String>,
+    /// RFC 3339, UTC: when the client gave these figures. Pages show them as of then.
+    pub reported_at: String,
 }
 
 impl DownloadProgress {
@@ -104,6 +106,7 @@ impl DownloadProgress {
         client_download_id: ClientDownloadId,
         part_ids: Vec<PartId>,
         status: &DownloadStatus,
+        reported_at: String,
     ) -> Self {
         let progress = if status.progress.is_nan() {
             0.0
@@ -120,6 +123,7 @@ impl DownloadProgress {
             bytes_per_second: status.bytes_per_second,
             seconds_left: status.seconds_left,
             message: status.message.clone(),
+            reported_at,
         }
     }
 }

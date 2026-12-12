@@ -14,7 +14,7 @@ bowerbird_core::text_enum! {
         /// Newest first, as the Cursor needs.
         #[default]
         NewestFirst = "newest_first",
-        /// No Feed: Indexers using it are searched daily and by the comb.
+        /// No Feed: the `missing_search` Schedule searches Indexers using it.
         NoFeed = "none",
     }
 }

@@ -290,33 +290,19 @@ main {
   display: flex;
 }
 
-/* Stripes that drift, so a bar for a Download still reads as live between refreshes. */
-.bar-fill.moving {
+.bar-fill.fetching {
   background: repeating-linear-gradient(
     -45deg,
     var(--blue) 0 6px,
     var(--blue-soft) 6px 12px
   );
-  background-size: 17px 100%;
-  animation: drift 1s linear infinite;
-  /* The bar takes a step each second; linear over that second reads as steady motion. */
-  transition: width 1s linear;
 }
 
 .bar-fill.queued {
   background: var(--accent);
 }
 
-@keyframes drift {
-  to {
-    background-position: 17px 0;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .bar-fill.moving {
-    animation: none;
-  }
   tr.arrived {
     animation: none;
   }

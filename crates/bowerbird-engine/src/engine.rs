@@ -2098,7 +2098,12 @@ impl Engine {
             status.state,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
         ) {
-            let progress = DownloadProgress::new(id.clone(), job.part_ids.clone(), &status);
+            let progress = DownloadProgress::new(
+                id.clone(),
+                job.part_ids.clone(),
+                &status,
+                date::timestamp(date::now_seconds()),
+            );
             let download = progress.clone();
             let written = self
                 .inner

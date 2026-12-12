@@ -40,7 +40,6 @@ const FOCUS = "bowerbird:focus-search";
 /** #346: the local answer at every key, the metadata source after this pause. */
 const PAUSE_MS = 500;
 const FOUND = 8;
-const SHOW_KINDS: Kind[] = ["show", "daily_show", "anime"];
 
 /** Puts the cursor in the search bar, as `/` does. */
 export function focusSearch() {
@@ -451,12 +450,13 @@ function FoundFailed(props: { error: OperationError; name: string; year?: number
 
 /**
  * Adding a Want: the Profile this person used last (else the Library's default), for a show its
- * Kind and episodes, and the Root when there is more than one. Enter adds, Escape cancels.
+ * episodes, and the Root when there is more than one. Enter adds, Escape cancels.
  */
 function AddDialog(props: { pick: Pick; onAdd: (pick: Pick, profileId: string, scope?: Scope) => void; onClose: () => void; adding: boolean }) {
   const { onAdd, onClose, adding } = props;
-  const [kind, setKind] = useState(props.pick.kind);
-  const pick = { ...props.pick, kind };
+  // #465 (Anime), #466 (Daily show): the Kind choice comes back here once they work.
+  const { pick } = props;
+  const { kind } = pick;
   const show = isShow(kind);
   const choices = useChoices();
   const lookup = useLoad<TitleLookupOutput | undefined>(
@@ -530,16 +530,6 @@ function AddDialog(props: { pick: Pick; onAdd: (pick: Pick, profileId: string, s
             </p>
           </div>
         </div>
-        {show && (
-          <div className="segmented" role="group" aria-label="Kind">
-            {SHOW_KINDS.map((k) => (
-              <button key={k} type="button" className={kind === k ? "on" : undefined} onClick={() => setKind(k)}>
-                {KIND_LABEL[k]}
-                {looked?.suggested_kind === k && k !== kind && " (suggested)"}
-              </button>
-            ))}
-          </div>
-        )}
         <dl className="facts">
           <dt>
             <label htmlFor="add-profile">Profile</label>

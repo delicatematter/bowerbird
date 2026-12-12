@@ -199,35 +199,20 @@ export function Ago({ at }: { at: string }) {
   );
 }
 
-/** Carries the bar on at the Download's speed between the stream's updates, short of done. */
-function estimate(download: DownloadProgress & { at?: number }, now: number): DownloadProgress {
-  const { at, bytes, bytes_per_second: speed } = download;
-  if (download.state !== "downloading" || !at || !bytes || !speed) return download;
-  const seconds = Math.max(0, (now - at) / 1000);
-  return {
-    ...download,
-    progress: Math.min(0.999, download.progress + (seconds * speed) / bytes),
-    seconds_left: download.seconds_left == null ? null : Math.max(1, download.seconds_left - seconds),
-  };
-}
-
-/** A running Download: a bar, then percentage, speed and time left; or that it is queued. */
+/** A running Download as the client last reported it, and when; or that it is queued. */
 export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
   const { compact } = props;
   // Ticks each second, which also picks up the stream's newest copy.
-  const now = useNow();
-  const download = estimate(liveDownload(props.download), now);
+  useNow();
+  const download = liveDownload(props.download);
   const queued = download.state === "queued";
+  const downloading = download.state === "downloading";
   const words = queued
     ? [DOWNLOAD_STATE_LABEL.queued]
     : [
-        download.state === "downloading" ? percent(download.progress) : DOWNLOAD_STATE_LABEL[download.state],
-        download.state === "downloading" && download.bytes_per_second
-          ? `${sizeLabel(download.bytes_per_second)}/s`
-          : undefined,
-        download.state === "downloading" && download.seconds_left != null
-          ? `${durationLabel(download.seconds_left)} left`
-          : undefined,
+        downloading ? percent(download.progress) : DOWNLOAD_STATE_LABEL[download.state],
+        downloading && download.bytes_per_second ? `${sizeLabel(download.bytes_per_second)}/s` : undefined,
+        downloading && download.seconds_left != null ? `${durationLabel(download.seconds_left)} left` : undefined,
         !compact && download.bytes ? sizeLabel(download.bytes) : undefined,
       ];
   return (
@@ -240,11 +225,13 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
         aria-valuenow={Math.round(download.progress * 100)}
       >
         <div
-          className={queued ? "bar-fill queued" : "bar-fill moving"}
+          className={queued ? "bar-fill queued" : "bar-fill fetching"}
           style={{ width: `${download.progress * 100}%` }}
         />
       </div>
-      <span className="download-words">{words.filter(Boolean).join(" · ")}</span>
+      <span className="download-words">
+        {words.filter(Boolean).join(" · ")} · <Ago at={download.reported_at} />
+      </span>
       {!compact && download.message && <span className="muted"> {download.message}</span>}
     </div>
   );

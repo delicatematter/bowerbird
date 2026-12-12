@@ -366,13 +366,15 @@ function DownloadingCard({ summary }: { summary: TitleSummary }) {
 }
 
 function Card({ summary }: { summary: TitleSummary }) {
-  const { title, parts_out: out, parts_available: available, downloads } = summary;
-  const ratio = out === 0 ? 0 : available / out;
-  // The share of the Parts out that the running Downloads have fetched so far.
+  const { title, parts_available: available, downloads } = summary;
+  // A show's held episodes count against every episode out, wanted or not.
+  const base = title.kind === "film" ? summary.parts_out : summary.parts_out_all;
+  const ratio = base === 0 ? 0 : available / base;
+  // The share of the base the running Downloads have fetched, as the client last reported.
   const fetching =
-    out === 0
+    base === 0
       ? 0
-      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / out;
+      : downloads.reduce((sum, d) => sum + (d.state === "queued" ? 0 : d.progress * d.part_ids.length), 0) / base;
   return (
     <li>
       <Link to={`/titles/${title.id}`} className="card">
@@ -386,7 +388,7 @@ function Card({ summary }: { summary: TitleSummary }) {
           <div className="bar" aria-hidden="true">
             <div className={ratio >= 1 ? "bar-fill done" : "bar-fill"} style={{ width: `${ratio * 100}%` }} />
             {fetching > 0 && (
-              <div className="bar-fill moving" style={{ width: `${Math.min(fetching, 1 - ratio) * 100}%` }} />
+              <div className="bar-fill fetching" style={{ width: `${Math.min(fetching, 1 - ratio) * 100}%` }} />
             )}
           </div>
         </div>
@@ -411,7 +413,7 @@ function Completeness({ summary }: { summary: TitleSummary }) {
   return (
     <>
       <span className="card-state">
-        {countsWords({ parts: out + unreleased, available })}
+        {countsWords({ parts: summary.parts_out_all, available }, "aired episode")}
         {downloading && ` · ${downloading}`}
       </span>
       {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}

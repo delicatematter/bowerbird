@@ -577,26 +577,23 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
         .await
         .unwrap();
     assert!(steps <= 6, "only the last search's step results: {steps}");
-    let (searched, due) = h.search_times(&alien).await;
     // The comb takes Dune, then Alien a spacing (15 minutes) later.
     let last = start + 30 * 24 * HOUR + MINUTE + 15 * MINUTE;
-    assert_eq!(searched, Some(bowerbird_core::date::timestamp(last)));
-    assert_eq!(due, Some(bowerbird_core::date::timestamp(last + 24 * HOUR)));
+    assert_eq!(
+        h.searched_at(&alien).await,
+        Some(bowerbird_core::date::timestamp(last))
+    );
 }
 
 impl Harness {
+    /// The Want's `searched_at`, as `want_get` gives it.
     async fn searched_at(&self, want_id: &WantId) -> Option<String> {
-        self.search_times(want_id).await.0
-    }
-
-    /// The Want's `searched_at` and `comb_due_at`, as `want_get` gives them.
-    async fn search_times(&self, want_id: &WantId) -> (Option<String>, Option<String>) {
         let id = want_id.clone();
         self.store
             .call(move |c| {
                 let mut want = want::get(c, &id)?;
-                want::with_search_times(c, &mut want, false, 24 * HOUR)?;
-                Ok((want.searched_at, want.comb_due_at))
+                want::with_searched_at(c, &mut want)?;
+                Ok(want.searched_at)
             })
             .await
             .unwrap()

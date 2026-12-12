@@ -16,10 +16,13 @@ function bySeason(episodes: Episode[]): Season[] {
     .map(([season, list]) => ({ season, episodes: list.sort((a, b) => a.number - b.number) }));
 }
 
-/** Whether a known episode is in the Scope's Selection; `future` only reaches later ones. */
+/**
+ * Whether a known episode is in the Scope's Selection; `future` only reaches later ones. The
+ * server's `Scope::includes` for a Part known now, specials rule included.
+ */
 export function inScope(scope: Scope, episode: PartNumber): boolean {
   const selection = scope.selection;
-  if (selection === "all") return true;
+  if (selection === "all") return !!scope.specials || episode.season !== 0;
   return (
     selection.seasons.includes(episode.season) ||
     selection.parts.some((p) => p.season === episode.season && p.number === episode.number)

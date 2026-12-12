@@ -19,7 +19,7 @@ pub trait IndexerProtocol: Send + Sync {
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>>;
 
-    /// Whether the worker follows this Indexer's Feed. One without is searched daily.
+    /// Whether the worker follows this Indexer's Feed. One without is searched by the `missing_search` Schedule.
     fn has_feed(&self) -> bool {
         false
     }

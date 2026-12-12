@@ -10,7 +10,7 @@ export type { LiveMessage, Nudge } from "./live-hub";
 
 const listeners = new Set<(change: LiveMessage) => void>();
 // Newest progress per Download, newer than any page's copy while the stream is up.
-const downloads = new Map<string, DownloadProgress & { at: number }>();
+const downloads = new Map<string, DownloadProgress>();
 
 export function onChange(listener: (change: LiveMessage) => void): () => void {
   listeners.add(listener);
@@ -20,13 +20,13 @@ export function onChange(listener: (change: LiveMessage) => void): () => void {
 export function emit(change: LiveMessage) {
   if (change.kind === "reload") downloads.clear();
   if (change.kind === "nudge" && change.nudge.name === "download") {
-    downloads.set(change.nudge.download.client_download_id, { ...change.nudge.download, at: Date.now() });
+    downloads.set(change.nudge.download.client_download_id, change.nudge.download);
   }
   for (const listener of listeners) listener(change);
 }
 
-/** The stream's copy of a Download when it has one, with when it arrived. */
-export function liveDownload(download: DownloadProgress): DownloadProgress & { at?: number } {
+/** The stream's copy of a Download when it has one. */
+export function liveDownload(download: DownloadProgress): DownloadProgress {
   return downloads.get(download.client_download_id) ?? download;
 }
 
@@ -142,7 +142,7 @@ export function named(event: LoggedEvent): { titles: string[]; wants: string[]; 
 const clockListeners = new Set<() => void>();
 let clock: ReturnType<typeof setInterval> | undefined;
 
-/** The time, re-rendering every second: relative times and moving bars tick together. */
+/** The time, re-rendering every second: relative times tick, and bars pick up the stream's newest report. */
 export function useNow(): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

@@ -418,7 +418,6 @@ mod tests {
                 would_take: Vec::new(),
                 added_at: "2026-12-11T00:00:00Z".into(),
                 searched_at: None,
-                comb_due_at: None,
                 missed: Vec::new(),
                 collecting: Vec::new(),
             },

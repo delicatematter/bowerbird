@@ -13,13 +13,13 @@
 **Revisit if:** someone scrolls past a few thousand cards and it drags; offset paging is fine while the list stays in the thousands.
 
 ### A new Want's Scope is previewed in the browser
-**Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope. An existing Want previews with `want_rescope`'s plan.
+**Chose:** `title_lookup` fetches the show's episodes without storing anything; the browser counts which fall in the chosen Scope, with `Scope::includes`' rule that specials join `all` only when asked. An existing Want previews with `want_rescope`'s plan.
 **Over:** a `plan` on `want_add`, or adding the Want paused and re-scoping it.
 **Because:** the episodes exist only after match, so a plan on `want_add` would have to match too; a paused Want left behind by a closed tab is litter, and the worker could match it first. Counting a Selection over known episodes is a few lines; `future` cannot change the count before saving.
 **Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.
 
 ### Pages follow the Live stream, and re-read what an Event names
-**Chose:** one server-sent events stream; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar; the bar carries on at the Download's speed between Nudges. Values are kept per load key, so a page come back to draws at once. A re-read comes 150 ms after the first change and then at most once a second while changes keep coming (`rereader`); components on one key share each read.
+**Chose:** one server-sent events stream; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar, shown as the client reported it and when; nothing moves between Nudges. Values are kept per load key, so a page come back to draws at once. A re-read comes 150 ms after the first change and then at most once a second while changes keep coming (`rereader`); components on one key share each read.
 **Over:** a websocket; patching page data in the browser from Event payloads; polling.
 **Because:** the stream only flows one way, and SSE is a plain authenticated GET the browser reconnects and the auth layer already covers. Re-reading the operation keeps the server's logic (counts, states, sort order) in one place; mirroring it in the browser would drift. Activity is the exception: an Event is its own line, so it is prepended as it arrives.
 **Revisit if:** re-reads per Event show up in load. At 565 Titles being matched the Library re-reads its page about once a second, each a few milliseconds of server time.

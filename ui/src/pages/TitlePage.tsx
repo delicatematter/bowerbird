@@ -269,31 +269,23 @@ const KIND_TAGS: Record<Kind, string[]> = {
 function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
   const action = useAction();
-  // Shown at once, until the server's answer agrees.
-  const [adding, setAdding] = useState<string[]>([]);
+  // A new Tag shows once the server has it: it normalises what was typed ("Stand Up" is stand-up).
   const [removing, setRemoving] = useState<string[]>([]);
   useEffect(() => {
-    setAdding((before) => before.filter((tag) => !title.tags.includes(tag)));
     setRemoving((before) => before.filter((tag) => title.tags.includes(tag)));
   }, [title.tags.join(",")]);
   useEffect(() => {
-    if (!action.error) return;
-    setAdding([]);
-    setRemoving([]);
+    if (action.error) setRemoving([]);
   }, [action.error]);
-  const set = (operation: "tag_add" | "tag_remove", tag: string) => {
-    if (operation === "tag_add") setAdding((before) => [...before, tag]);
-    else setRemoving((before) => [...before, tag]);
-    action.run(() => call<Title>(operation, { title_id: title.id, tag }));
-  };
   const add = (event: FormEvent) => {
     event.preventDefault();
     const tag = typed.trim();
     if (!tag) return;
-    setTyped("");
-    set("tag_add", tag);
+    action.run(
+      () => call<Title>("tag_add", { title_id: title.id, tag }),
+      () => setTyped(""),
+    );
   };
-  const tags = [...title.tags, ...adding.filter((tag) => !title.tags.includes(tag))];
   const origins = useLoad(
     `tag_list:${title.id}:${title.tags.join(",")}`,
     () => call<TagListOutput>("tag_list", { title_id: title.id }),
@@ -308,25 +300,27 @@ function TagEditor({ title }: { title: Title }) {
   // and the Placement script would lose it.
   const known = origins.status === "ready";
   const fixed = KIND_TAGS[title.kind].filter((tag) => !known || derived.has(tag));
-  const remove = (tag: string) => set("tag_remove", tag);
-  const pending = [...adding, ...removing];
+  const remove = (tag: string) => {
+    setRemoving((before) => [...before, tag]);
+    action.run(() => call<Title>("tag_remove", { title_id: title.id, tag }));
+  };
   // Until the origins load, every Tag shows as the Classifier's.
-  const added = known ? tags.filter((tag) => !derived.has(tag)) : [];
-  const classified = known ? tags.filter((tag) => derived.has(tag)) : tags;
+  const added = known ? title.tags.filter((tag) => !derived.has(tag)) : [];
+  const classified = known ? title.tags.filter((tag) => derived.has(tag)) : title.tags;
   return (
     <div className="tag-editor">
       {(classified.length > 0 || added.length === 0) && (
-        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={pending} />
+        <Tags tags={classified} onRemove={remove} fixed={fixed} pending={removing} />
       )}
       {added.length > 0 && (
         <div className="tags-added">
           <span className="muted">Added:</span>
-          <Tags tags={added} onRemove={remove} pending={pending} />
+          <Tags tags={added} onRemove={remove} pending={removing} />
         </div>
       )}
       <form className="toolbar" onSubmit={add}>
         <input placeholder="Add a tag" value={typed} onChange={(event) => setTyped(event.target.value)} />
-        <button type="submit" disabled={!typed.trim()}>
+        <button type="submit" disabled={!typed.trim() || action.pending}>
           Add
         </button>
       </form>
@@ -563,20 +557,21 @@ function Season(props: {
 }) {
   const { group, filesByPart, downloadByPart } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
-  const wanted = group.parts.filter((part) => part.state !== "skipped").length;
   return (
     <section className="panel">
       <div className="panel-head">
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
-          {wanted === 0
-            ? "None wanted"
-            : countsWords({
-                parts: wanted,
-                available: count("available"),
-                needs_help: count("needs_help"),
-                unreleased: count("unreleased"),
-              })}
+          {countsWords(
+            {
+              parts: group.parts.length,
+              available: count("available"),
+              needs_help: count("needs_help"),
+              missing: count("missing"),
+              unreleased: count("unreleased"),
+            },
+            "episode",
+          )}
         </span>
       </div>
       <table className="episodes">

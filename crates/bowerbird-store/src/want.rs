@@ -390,31 +390,13 @@ pub fn set_searched(connection: &Connection, ids: &[PartId]) -> Result<(), Store
     Ok(())
 }
 
-/// Fills `searched_at` and `comb_due_at` from the Parts in its Scope. Shadowed, a Part with a shadowed choice
-/// counts as in the Library, as the worker treats it.
-pub fn with_search_times(
-    connection: &Connection,
-    want: &mut Want,
-    shadow: bool,
-    comb_min_interval_seconds: i64,
-) -> Result<(), StoreError> {
-    let (searched_at, comb_due_at) = connection.query_row(
-        "SELECT max(searched_at),
-             min(CASE WHEN state = ?2 AND NOT (?3 AND would_take IS NOT NULL) THEN
-                 coalesce(strftime('%Y-%m-%dT%H:%M:%SZ', unixepoch(searched_at) + ?4,
-                     'unixepoch'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END)
-         FROM part WHERE title_id = ?1 AND state != ?5",
-        (
-            &want.title.id,
-            PartState::Missing.as_str(),
-            shadow && !want.live,
-            comb_min_interval_seconds,
-            PartState::Skipped.as_str(),
-        ),
-        |row| Ok((row.get(0)?, row.get(1)?)),
+/// Fills `searched_at` from the Parts in its Scope.
+pub fn with_searched_at(connection: &Connection, want: &mut Want) -> Result<(), StoreError> {
+    want.searched_at = connection.query_row(
+        "SELECT max(searched_at) FROM part WHERE title_id = ?1 AND state != ?2",
+        (&want.title.id, PartState::Skipped.as_str()),
+        |row| row.get(0),
     )?;
-    want.searched_at = searched_at;
-    want.comb_due_at = comb_due_at;
     Ok(())
 }
 
@@ -1865,6 +1847,9 @@ pub struct TitleSummary {
     pub parts_unreleased: u32,
     /// Of `parts_out`, the ones in `needs_help`.
     pub parts_needs_help: u32,
+    /// Every Part out, `skipped` ones too: those out by their release dates and any counted
+    /// in `parts_out`.
+    pub parts_out_all: u32,
     /// 1 while a Want for it is open, else 0.
     pub want_count: u32,
     /// Its open Want's `state`.
@@ -1988,6 +1973,7 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
             parts_available: row.get(17)?,
             parts_unreleased: row.get(18)?,
             parts_needs_help: row.get(19)?,
+            parts_out_all: 0,
             want_count: row.get(20)?,
             want_state: None,
             held: row.get(21)?,
@@ -2001,11 +1987,36 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         .collect();
     let mut downloads = downloads(connection, &ids)?;
     let mut states = want_states(connection, &ids)?;
+    let mut out_all = out_all(connection, &ids)?;
     for summary in &mut titles {
         summary.downloads = downloads.remove(&summary.title.id).unwrap_or_default();
         summary.want_state = states.remove(&summary.title.id);
+        summary.parts_out_all = out_all.remove(&summary.title.id).unwrap_or_default();
     }
     Ok(TitleListPage { titles, total })
+}
+
+/// Each Title's Parts out today by their release dates, or held as out (`parts_out`).
+/// Read through `ReleaseDates::is_out`, so the count agrees with the worker's.
+fn out_all(
+    connection: &Connection,
+    title_ids: &[TitleId],
+) -> Result<HashMap<TitleId, u32>, StoreError> {
+    let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
+    let mut statement = connection.prepare(&format!(
+        "{PART_SELECT} WHERE title_id IN (SELECT value FROM json_each(?1))"
+    ))?;
+    let rows = statement.query_map([serde_json::to_string(&ids)?], read_part)?;
+    let today = bowerbird_core::date::today();
+    let mut out_all: HashMap<TitleId, u32> = HashMap::new();
+    for part in rows {
+        let part = part?;
+        let counted = !matches!(part.state, PartState::Skipped | PartState::Unreleased);
+        if counted || part.release_dates.is_out(&today) {
+            *out_all.entry(part.title_id).or_default() += 1;
+        }
+    }
+    Ok(out_all)
 }
 
 /// Wants no metadata source has matched yet, oldest first.
@@ -2679,7 +2690,6 @@ impl WantRow {
             would_take,
             added_at: self.added_at,
             searched_at: None,
-            comb_due_at: None,
             missed: Vec::new(),
             collecting: Vec::new(),
         })
@@ -3032,7 +3042,8 @@ mod tests {
             let download = |state: &str| {
                 connection.execute(
                     "UPDATE part SET download = json_object('client_download_id', 'abc',
-                         'part_ids', json_array(id), 'state', ?2, 'progress', 0.5)
+                         'part_ids', json_array(id), 'state', ?2, 'progress', 0.5,
+                         'reported_at', '2026-12-12T00:00:00Z')
                      WHERE id = ?1",
                     (&p[1].id, state),
                 )
@@ -3062,6 +3073,28 @@ mod tests {
             };
             let listed = titles(connection, &filter)?;
             assert_eq!(listed.titles[0].want_state, Some(WantState::NeedsHelp));
+            Ok(())
+        })
+        .await;
+    }
+
+    /// `parts_out_all` counts a skipped Part that is out, and an `unreleased` one whose
+    /// date has passed, but not one still to come.
+    #[tokio::test]
+    async fn parts_out_all_counts_every_part_out() {
+        with_store("out-all", |connection| {
+            let bus = EventBus::default();
+            let want = add(connection, &bus, show(Scope::default()))?;
+            let want = match_title(connection, &bus, &want.id, &show_metadata(), TODAY)?;
+            let p = parts(connection, &want.title.id)?;
+            set_part_state(connection, &p[0].id, PartState::Skipped)?;
+            set_part_state(connection, &p[2].id, PartState::Unreleased)?;
+            let filter = TitleFilter {
+                limit: 10,
+                ..TitleFilter::default()
+            };
+            let listed = &titles(connection, &filter)?.titles[0];
+            assert_eq!((listed.parts_out, listed.parts_out_all), (1, 3));
             Ok(())
         })
         .await;

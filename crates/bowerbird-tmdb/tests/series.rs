@@ -112,10 +112,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         &store,
         &bus,
         &profiles,
-        bowerbird_store::WantView {
-            shadow: true,
-            ..Default::default()
-        },
+        bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();

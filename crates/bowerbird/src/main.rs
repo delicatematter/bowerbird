@@ -141,10 +141,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &store,
         &bus,
         &profiles,
-        bowerbird_store::WantView {
-            shadow,
-            comb_min_interval_seconds: indexer_settings.comb_min_interval(),
-        },
+        bowerbird_store::WantView { shadow },
         &wants.default_profile,
     )?;
     bowerbird_import::register(

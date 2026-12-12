@@ -155,8 +155,6 @@ impl Operation for WantAdd {
 pub struct WantView {
     /// `engine.shadow`.
     pub shadow: bool,
-    /// `indexers.comb_min_interval_hours`, in seconds.
-    pub comb_min_interval_seconds: i64,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -210,12 +208,7 @@ impl Operation for WantList {
                 let (mut wants, total) =
                     want::list(connection, name.as_deref(), offset.get(), limit)?;
                 for want in &mut wants {
-                    want::with_search_times(
-                        connection,
-                        want,
-                        view.shadow,
-                        view.comb_min_interval_seconds,
-                    )?;
+                    want::with_searched_at(connection, want)?;
                 }
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &mut wants)?;
@@ -288,18 +281,12 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let view = self.view;
-        let shadow = view.shadow;
+        let shadow = self.view.shadow;
         let output = self
             .store
             .call(move |connection| {
                 let mut want = want::get(connection, &input.want_id)?;
-                want::with_search_times(
-                    connection,
-                    &mut want,
-                    shadow,
-                    view.comb_min_interval_seconds,
-                )?;
+                want::with_searched_at(connection, &mut want)?;
                 want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 want::with_collecting(connection, std::slice::from_mut(&mut want))?;
                 let parts = want::parts(connection, &want.title.id)?;
