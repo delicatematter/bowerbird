@@ -11,11 +11,11 @@ import type {
   ImportGetOutput,
   OnboardingGetOutput,
   RootListOutput,
-  ScheduleListOutput,
   SourceFound,
+  TimeUnit,
   When,
 } from "../types";
-import { loadSchedules } from "./Schedules";
+import { EveryInputs, loadSchedules } from "./Schedules";
 
 /** Media paths, an import from Radarr and Sonarr, then the first scan; `onboarding_get` sends a person here until a Root exists or they skip. */
 export const ONBOARDING_PATH = "/start";
@@ -180,55 +180,28 @@ function Paths({ onNext }: { onNext: () => void }) {
   );
 }
 
-type First = "now" | "at" | "later";
-type Then = "6h" | "daily" | "weekly" | "never";
-
-/** `at` on `day` (0 today, 1 tomorrow) by the server's clock and offset; whole seconds, as the server takes them. */
-function instantOf(serverNow: string, offset: string, at: string, day: number): string {
-  const sign = offset.startsWith("-") ? -1 : 1;
-  const [oh, om] = offset.slice(1).split(":").map(Number);
-  const shift = sign * ((oh ?? 0) * 60 + (om ?? 0)) * 60_000;
-  const [h, m] = at.split(":").map(Number);
-  const local = Date.parse(serverNow) + shift;
-  const midnight = Math.floor(local / 86_400_000) * 86_400_000;
-  return new Date(midnight + day * 86_400_000 + ((h ?? 0) * 60 + (m ?? 0)) * 60_000 - shift)
-    .toISOString()
-    .replace(/\.\d{3}Z$/, "Z");
-}
+type First = "now" | "later";
 
 function FirstScan() {
   const loaded = useLoad("schedule_list", loadSchedules, false);
   const [first, setFirst] = useState<First>("now");
-  const [at, setAt] = useState("03:00");
-  const [day, setDay] = useState(1);
-  const [then, setThen] = useState<Then>("6h");
+  const [typed, setTyped] = useState<string | null>(null);
+  const [unit, setUnit] = useState<TimeUnit | null>(null);
   const save = useAction();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const scan = loaded.value.schedules.find((s) => s.name === "library_scan");
   if (!scan) return null;
-  const when: When =
-    then === "daily" ? { daily: { at } } : then === "weekly" ? { weekly: { day: "sunday", at } } : { every: { minutes: 360 } };
-  // "today" at a time already past means the same time tomorrow, not a scan at once.
-  const upcoming = (now: string, offset: string) => {
-    const chosen = instantOf(now, offset, at, day);
-    return Date.parse(chosen) > Date.parse(now) ? chosen : instantOf(now, offset, at, day + 1);
-  };
-  const done = async (list: ScheduleListOutput) => {
-    const id = scan.id;
-    if (then === "never") {
-      await call("schedule_set", { schedule_id: id, on: false });
-      // Not awaited: the scan can outlast the page, and the Library fills as it goes.
-      if (first === "now") void call("schedule_run", { schedule_id: id });
-      return;
-    }
-    const next_run_at = first === "now" ? list.now : first === "at" ? upcoming(list.now, scan.utc_offset) : undefined;
-    await call("schedule_set", { schedule_id: id, on: true, when, next_run_at });
-  };
+  const every = typed ?? String(scan.when.every);
+  const when: When = { every: Number(every), unit: unit ?? scan.when.unit };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.run(
-      () => loadSchedules().then(done),
+      async () => {
+        await call("schedule_set", { schedule_id: scan.id, on: true, when });
+        // Not awaited: the scan can outlast the page, and the Library fills as it goes.
+        if (first === "now") void call("schedule_run", { schedule_id: scan.id });
+      },
       () => navigate("/"),
     );
   };
@@ -236,33 +209,19 @@ function FirstScan() {
     <form className="sign-in-form" onSubmit={submit}>
       <fieldset>
         <legend>First scan</legend>
-        {(["now", "at", "later"] as First[]).map((value) => (
+        {(["now", "later"] as First[]).map((value) => (
           <label key={value} className="check">
             <input type="radio" name="first" checked={first === value} onChange={() => setFirst(value)} />{" "}
-            {value === "now" ? "Now" : value === "at" ? "At" : "Not yet"}
+            {value === "now" ? "Now" : "Not yet"}
           </label>
         ))}
-        {first === "at" && (
-          <span>
-            <input type="time" aria-label="At" required value={at} onChange={(e) => setAt(e.target.value)} />{" "}
-            <select aria-label="Day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
-              <option value={0}>today</option>
-              <option value={1}>tomorrow</option>
-            </select>
-          </span>
-        )}
       </fieldset>
-      <label>
-        Then
-        <select value={then} onChange={(e) => setThen(e.target.value as Then)}>
-          <option value="6h">Every 6 h</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="never" disabled={first === "at"}>
-            Never
-          </option>
-        </select>
-      </label>
+      <fieldset>
+        <legend>Every</legend>
+        <span className="when-editor">
+          <EveryInputs every={every} unit={when.unit} onEvery={setTyped} onUnit={setUnit} />
+        </span>
+      </fieldset>
       {save.error && <ErrorBox error={save.error} />}
       <button type="submit" className="primary" disabled={save.pending}>
         Done

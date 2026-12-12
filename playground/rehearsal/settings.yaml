@@ -28,6 +28,6 @@ engine:
   adopted_calls_per_minute: 6000
 schedules:
   defaults:
-    feed_poll: {when: {every: {minutes: 0.25}}}
+    feed_poll: {when: {every: 1, unit: minutes}}
     # The rehearsal times the first scan itself.
     library_scan: {on: false}

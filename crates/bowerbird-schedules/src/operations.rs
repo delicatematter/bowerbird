@@ -20,8 +20,6 @@ pub fn register(registry: &mut Registry, schedules: &Schedules) -> Result<(), Re
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ScheduleListOutput {
     pub schedules: Vec<Schedule>,
-    /// The server's clock, RFC 3339 in UTC: a time picked for a next run is read against it.
-    pub now: String,
 }
 
 pub struct ScheduleList(Schedules);
@@ -30,9 +28,9 @@ impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
     const DESCRIPTION: &'static str = "Every Schedule: the recurring work Bowerbird does by \
         itself (feed_poll, missing_search, library_scan, title_refresh, retention), \
-        each with whether it is on, when it runs (every so many minutes, daily at a time, or \
-        weekly on a day at a time, in schedules.utc_offset), its next run, whether it runs \
-        now, and its last few runs with what each did.";
+        each with whether it is on, how often it runs (every N minutes, hours or days, counted \
+        from the last run's start), its next run, whether it runs now, and \
+        its last few runs with what each did.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ScheduleListOutput;
@@ -40,7 +38,6 @@ impl Operation for ScheduleList {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<ScheduleListOutput, OperationError> {
         Ok(ScheduleListOutput {
             schedules: self.0.list().await?,
-            now: date::timestamp(date::now_seconds()),
         })
     }
 }
@@ -78,12 +75,11 @@ pub struct ScheduleSetInput {
     /// Off, it never runs by itself; schedule_run still runs it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// `{"every": {"minutes": 15}}`, `{"daily": {"at": "03:00"}}` or
-    /// `{"weekly": {"day": "sunday", "at": "03:00"}}`.
+    /// `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days.
     #[serde(default)]
     pub when: Option<When>,
     /// RFC 3339: its next run, e.g. a first Library scan a minute from now. Without it, a
-    /// Schedule turned on or retimed next runs at the first slot after now.
+    /// Schedule turned on or retimed next runs one `when` from now.
     #[serde(default)]
     pub next_run_at: Option<String>,
 }

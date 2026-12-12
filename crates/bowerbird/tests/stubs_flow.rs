@@ -117,6 +117,7 @@ struct Bowerbird {
     /// Every line Bowerbird logged, and every operation answer this test saw.
     log: Arc<Mutex<Vec<String>>>,
     answers: Mutex<Vec<(String, String)>>,
+    feed_poller: tokio::task::JoinHandle<()>,
 }
 
 /// Files in every Root before Bowerbird starts that no scenario names, some beside where
@@ -132,6 +133,7 @@ const BYSTANDERS: &[&str] = &[
 
 impl Drop for Bowerbird {
     fn drop(&mut self) {
+        self.feed_poller.abort();
         let _ = self.child.kill();
         let _ = self.child.wait();
         if std::thread::panicking() {
@@ -278,7 +280,6 @@ qbittorrent: {{url: '{qbittorrent}', save_path: '{data}/downloads'}}
 engine: {{shadow: {shadow}, poll_interval_seconds: 1, start_spacing_seconds: 0}}
 downloads: {{give_up_after_minutes: {give_up}, after_placing: {after_placing}}}
 indexers: {{feed_max_pages: 10{comb}}}
-schedules: {{defaults: {{feed_poll: {{when: {{every: {{minutes: 0.01}}}}}}}}}}
 ",
                 metadata = match sources {
                     Sources::Tmdb => format!(
@@ -376,10 +377,13 @@ placement_script: |
         let clock = clock_since.map(|since| format!("--playground-clock={CLOCK_RATE}@{since}"));
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
         let (child, address) = serve(dir, clock, &log).await;
+        let url = format!("http://{address}");
+        let http = reqwest::Client::new();
         let bowerbird = Self {
             child,
-            url: format!("http://{address}"),
-            http: reqwest::Client::new(),
+            feed_poller: poll_feeds(http.clone(), url.clone()),
+            url,
+            http,
             dir: dir.to_owned(),
             jellyfin: stubs.jellyfin_url(),
             bystanders,
@@ -402,6 +406,8 @@ placement_script: |
         let (child, address) = serve(&self.dir, None, &self.log).await;
         self.child = child;
         self.url = format!("http://{address}");
+        self.feed_poller.abort();
+        self.feed_poller = poll_feeds(self.http.clone(), self.url.clone());
         self.startup_scan_finished().await;
     }
 
@@ -842,6 +848,31 @@ fn levels(listed: &Value, id: &str) -> Vec<Value> {
 }
 
 /// Starts `bowerbird serve` on `dir`'s settings; every line it logs goes to `log`.
+/// Runs `feed_poll` every second: its Schedule's shortest cadence, a minute, is too slow
+/// for a flow. A run refused as overlapping one already going is no matter.
+fn poll_feeds(http: reqwest::Client, url: String) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let call = |name: &str, input: Value| {
+            http.post(format!("{url}/api/v1/operations/{name}"))
+                .bearer_auth(SEED_TOKEN)
+                .json(&input)
+                .send()
+        };
+        let mut second = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            second.tick().await;
+            if let Ok(response) = call("schedule_list", json!({})).await
+                && let Ok(listed) = response.json::<Value>().await
+                && let Some(feed_poll) = listed["schedules"]
+                    .as_array()
+                    .and_then(|all| all.iter().find(|s| s["name"] == "feed_poll"))
+            {
+                let _ = call("schedule_run", json!({"schedule_id": feed_poll["id"]})).await;
+            }
+        }
+    })
+}
+
 async fn serve(
     dir: &Path,
     clock: Option<String>,
@@ -1442,7 +1473,6 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
     for folder in &folders[..8] {
         std::fs::remove_dir_all(films.join(folder)).unwrap();
     }
-    // Every two seconds or so, as the worker scans.
     let data = bowerbird.dir.display();
     let library = json!({
         "roots": {
@@ -1463,9 +1493,9 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
         .iter()
         .find(|schedule| schedule["name"] == "library_scan")
         .unwrap();
-    let every = json!({"every": {"minutes": 0.03}});
-    let input = json!({"schedule_id": scan["id"], "when": every});
-    bowerbird.call("schedule_set", input).await;
+    bowerbird
+        .call("schedule_run", json!({"schedule_id": scan["id"]}))
+        .await;
 
     let refused = bowerbird
         .until("the worker's scan to refuse films", async || {
@@ -1490,6 +1520,9 @@ async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_con
     );
     bowerbird
         .until("the worker's scan to refuse films again", async || {
+            bowerbird
+                .call("schedule_run", json!({"schedule_id": scan["id"]}))
+                .await;
             let listed = bowerbird.call("root_list", json!({})).await;
             if listed["roots"]["films"]["refused"]["at"] == refused["at"] {
                 Err(format!("{listed:#}"))

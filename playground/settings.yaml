@@ -30,8 +30,8 @@ engine:
 # and the out-today film's Releases, minutes apart, are read as they come.
 schedules:
   defaults:
-    library_scan: {when: {every: {minutes: 1}}}
-    feed_poll: {when: {every: {minutes: 0.5}}}
+    library_scan: {when: {every: 1, unit: minutes}}
+    feed_poll: {when: {every: 1, unit: minutes}}
 downloads:
   # The best Releases of Gladiator and Pulp Fiction stall in the Stubs; give up soon.
   give_up_after_minutes: 2

@@ -1406,8 +1406,6 @@ export type Schedule = {
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
-  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
-  utc_offset: UtcOffset;
   when: When;
 };
 
@@ -1727,8 +1725,7 @@ export type Tag = string;
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
 
-/** A time of day, HH:MM on a 24-hour clock, in schedules.utc_offset. */
-export type TimeOfDay = string;
+export type TimeUnit = "minutes" | "hours" | "days";
 
 export type Title = {
   /**
@@ -1906,9 +1903,6 @@ export type User = {
 /** A User's id, `user_` and 17 letters or digits. */
 export type UserId = string;
 
-/** Hours and minutes east of UTC, +HH:MM or -HH:MM. */
-export type UtcOffset = string;
-
 export type ValidationError = {
   /** Dotted path inside the item; empty for the item as a whole. */
   field: string;
@@ -2027,22 +2021,10 @@ export type WarningId = string;
 
 export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing";
 
-export type Weekday = "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
-
-/** When a Schedule runs. */
+/** When a Schedule runs: every this many units, counted from the last run's start. */
 export type When = {
-  every: {
-    minutes: number;
-  };
-} | {
-  daily: {
-    at: TimeOfDay;
-  };
-} | {
-  weekly: {
-    at: TimeOfDay;
-    day: Weekday;
-  };
+  every: number;
+  unit: TimeUnit;
 };
 
 /**
@@ -2394,14 +2376,10 @@ export type ScheduleGetOutput = {
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
-  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
-  utc_offset: UtcOffset;
   when: When;
 };
 
 export type ScheduleListOutput = {
-  /** The server's clock, RFC 3339 in UTC: a time picked for a next run is read against it. */
-  now: string;
   schedules: Schedule[];
 };
 
@@ -2429,8 +2407,6 @@ export type ScheduleSetOutput = {
   running_since: string | null;
   /** The last few, newest first; the first may still be running. */
   runs: ScheduleRun[];
-  /** `schedules.utc_offset`, which `when`'s time of day is read in. */
-  utc_offset: UtcOffset;
   when: When;
 };
 
@@ -3372,16 +3348,13 @@ export type ScheduleRunInput = {
 export type ScheduleSetInput = {
   /**
    * RFC 3339: its next run, e.g. a first Library scan a minute from now. Without it, a
-   * Schedule turned on or retimed next runs at the first slot after now.
+   * Schedule turned on or retimed next runs one `when` from now.
    */
   next_run_at?: string | null;
   /** Off, it never runs by itself; schedule_run still runs it. */
   on?: boolean | null;
   schedule_id: ScheduleId;
-  /**
-   * `{"every": {"minutes": 15}}`, `{"daily": {"at": "03:00"}}` or
-   * `{"weekly": {"day": "sunday", "at": "03:00"}}`.
-   */
+  /** `{"every": 6, "unit": "hours"}`; unit is minutes, hours or days. */
   when?: When | null;
 };
 

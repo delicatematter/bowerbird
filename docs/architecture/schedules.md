@@ -22,14 +22,14 @@
 **Because:** people and agents change them while it runs, as with Warnings; Config is the user's files and settings are read once. A default only seeds: changing it later moves nothing already stored, so a test or playground setup sets it before first start.
 **Revisit if:** operators want Schedules in Git; then a Config kind, with `schedule_set` writing it.
 
-### A fixed UTC offset, no time zone database
-**Chose:** `daily` and `weekly` times are read at `schedules.utc_offset` (`+HH:MM`, default `+00:00`). No daylight saving.
-**Over:** IANA zones through `chrono-tz` or the system's zoneinfo.
-**Because:** the container has no zoneinfo, and a zone database is a dependency to keep current for one hour twice a year. A daily run at 03:00 that drifts to 04:00 in summer harms nothing.
-**Revisit if:** someone times something where the hour matters.
+### Every N minutes, hours or days
+**Chose:** a Schedule's `when` is `{every: N, unit: minutes|hours|days}`, N a whole number from 1, and its next run is the last run's start plus that. No time of day, no weekday, no UTC offset.
+**Over:** keeping `daily` and `weekly` beside `every`; a duration string such as `6h`, which no other setting uses (they put the unit in the key, `*_hours`).
+**Because:** the project asked for one way to read every row. The cost: a daily job has no fixed hour. Running, it slips by at most a second a run (a run starts up to a second after due and the next counts from there), about six minutes a year for a daily one; a restart before it is due moves nothing. Down past it, it runs once at start and its hour moves to then. Run now runs one off-schedule without moving it; `schedule_set` with `next_run_at` moves it.
+**Revisit if:** something needs a fixed hour of the day.
 
 ### No overlap, one catch-up, run now regardless
-**Chose:** a Schedule running is not started again: `schedule_run` answers Conflict and an on-time run waits. Due while Bowerbird was down, it runs once at start and its next run counts from then. An off Schedule never runs by itself; `schedule_run` runs it and leaves it off. A new `every` Schedule runs at first start, as the loops it replaced did; `daily` and `weekly` wait for their time.
+**Chose:** a Schedule running is not started again: `schedule_run` answers Conflict and an on-time run waits. Due while Bowerbird was down, it runs once at start and its next run counts from then. An off Schedule never runs by itself; `schedule_run` runs it and leaves it off. A new Schedule runs at first start, as the loops it replaced did.
 **Over:** queueing a second run, or replaying every missed slot.
 **Because:** each Schedule's work covers everything due, so a second run or a replay does the same work twice.
 

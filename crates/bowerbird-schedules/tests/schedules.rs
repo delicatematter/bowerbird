@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use bowerbird_core::id::ScheduleId;
-use bowerbird_core::schedule::{ScheduleName, TimeOfDay, UtcOffset, Weekday, When};
+use bowerbird_core::schedule::{ScheduleName, TimeUnit, When};
 use bowerbird_core::{ErrorKind, EventBus, OperationError, date};
 use bowerbird_schedules::{
     BUILT_IN, Outcome, Run, Schedule, ScheduleRun, ScheduleSettings, Schedules, work,
@@ -27,23 +27,24 @@ struct Harness {
     gate: Arc<Semaphore>,
 }
 
-fn harness(offset: &str) -> Harness {
-    harness_in(Arc::new(TempDir::new().unwrap()), offset)
+fn harness() -> Harness {
+    harness_in(Arc::new(TempDir::new().unwrap()))
 }
 
 /// Another process's view: its own store connection and Schedules on `dir`'s database.
-fn harness_in(dir: Arc<TempDir>, offset: &str) -> Harness {
+fn harness_in(dir: Arc<TempDir>) -> Harness {
     let store = Store::new(
         StoreSettings {
             path: dir.path().join("bowerbird.db"),
         },
         &[bowerbird_schedules::MIGRATIONS],
     );
-    let settings = ScheduleSettings {
-        utc_offset: offset.parse().unwrap(),
-        ..ScheduleSettings::default()
-    };
-    let schedules = Schedules::new(store.clone(), EventBus::default(), settings).unwrap();
+    let schedules = Schedules::new(
+        store.clone(),
+        EventBus::default(),
+        ScheduleSettings::default(),
+    )
+    .unwrap();
     let runs: Arc<Vec<AtomicU32>> = Arc::new(BUILT_IN.iter().map(|_| AtomicU32::new(0)).collect());
     let gate = Arc::new(Semaphore::new(1000));
     for (index, built_in) in BUILT_IN.iter().enumerate() {
@@ -133,16 +134,15 @@ impl Harness {
     }
 }
 
-fn at(text: &str) -> TimeOfDay {
-    text.parse().unwrap()
-}
-
 #[tokio::test]
 async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
-    let h = harness("+00:00");
+    let h = harness();
     let now = date::now_seconds();
     h.schedules.run_due_at(now).await.unwrap();
-    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
+    assert!(
+        BUILT_IN.iter().all(|b| h.runs_of(b.name) == 1),
+        "every built-in runs at first start"
+    );
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     assert_eq!(scan.runs.len(), 1);
     assert_eq!(scan.runs[0].outcome.as_deref(), Some("done"));
@@ -156,7 +156,7 @@ async fn a_new_schedule_every_so_often_runs_at_once_and_then_at_its_interval() {
 
 #[tokio::test]
 async fn an_off_schedule_never_runs_but_run_now_still_does() {
-    let h = harness("+00:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let off = h.set(&scan.id, Some(false), None).await;
     assert!(!off.on);
@@ -185,47 +185,43 @@ async fn an_off_schedule_never_runs_but_run_now_still_does() {
 
 #[tokio::test]
 async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
-    let h = harness("+02:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let now = date::now_seconds();
-    h.schedules.run_due_at(now).await.unwrap();
-    let daily = When::Daily { at: at("03:30") };
-    h.set(&scan.id, None, Some(daily)).await;
+    h.schedules.run_due_at(date::now_seconds()).await.unwrap();
+    let half_hour = When::new(30, TimeUnit::Minutes);
+    let before = date::now_seconds();
+    h.set(&scan.id, None, Some(half_hour)).await;
+    let after = date::now_seconds();
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    let offset: UtcOffset = "+02:00".parse().unwrap();
-    assert_eq!(next, daily.next_after(now, offset));
-    // 03:30 at +02:00 is 01:30 UTC.
     assert!(
-        date::timestamp(next).ends_with("T01:30:00Z"),
-        "{}",
-        date::timestamp(next)
+        (before + 1800..=after + 1800).contains(&next),
+        "one cadence from the change"
     );
     h.schedules.run_due_at(next - 1).await.unwrap();
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 1);
     h.schedules.run_due_at(next).await.unwrap();
     assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2);
-    let after = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    assert_eq!(after, next + 86_400, "then the same time tomorrow");
+    assert_eq!(
+        h.next_run(ScheduleName::LibraryScan).await,
+        Some(next + 1800),
+        "then from that run's start"
+    );
 
-    let weekly = When::Weekly {
-        day: Weekday::Sunday,
-        at: at("04:00"),
-    };
-    h.set(&scan.id, None, Some(weekly)).await;
+    let two_days = When::new(2, TimeUnit::Days);
+    let before = date::now_seconds();
+    let retimed = h.set(&scan.id, None, Some(two_days)).await;
+    let after = date::now_seconds();
+    assert_eq!(retimed.when, two_days);
     let next = h.next_run(ScheduleName::LibraryScan).await.unwrap();
-    let local = next + offset.seconds();
-    // 1970-01-01, day 0, was a Thursday: Sunday is day 3 of the week counted from it.
-    assert_eq!(local.div_euclid(86_400).rem_euclid(7), 3, "a Sunday");
-    assert_eq!(local.rem_euclid(86_400), 4 * 3600, "at 04:00 there");
-    assert!(next > now && next <= now + 7 * 86_400);
+    assert!((before + 2 * 86_400..=after + 2 * 86_400).contains(&next));
 }
 
 #[tokio::test]
 async fn a_schedule_due_while_down_runs_once_not_once_per_missed_slot() {
-    let h = harness("+00:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let now = date::now_seconds();
-    let hourly = When::Every { minutes: 60.0 };
+    let hourly = When::new(1, TimeUnit::Hours);
     let week_ago = now - 7 * 86_400;
     h.schedules
         .set(&scan.id, None, Some(hourly), Some(week_ago), "test".into())
@@ -242,7 +238,7 @@ async fn a_schedule_due_while_down_runs_once_not_once_per_missed_slot() {
 
 #[tokio::test]
 async fn two_runs_of_one_schedule_never_overlap() {
-    let h = harness("+00:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let held = h.gate.acquire_many(1000).await.unwrap();
     let first = {
@@ -292,8 +288,8 @@ async fn two_runs_of_one_schedule_never_overlap() {
 
 #[tokio::test]
 async fn two_processes_on_one_store_never_overlap_a_run() {
-    let serve = harness("+00:00");
-    let cli = harness_in(Arc::clone(&serve.dir), "+00:00");
+    let serve = harness();
+    let cli = harness_in(Arc::clone(&serve.dir));
     let held = serve.gate.acquire_many(1000).await.unwrap();
     let first = serve.hold_a_scan().await;
     let scan = cli.schedule(ScheduleName::LibraryScan).await;
@@ -340,7 +336,7 @@ async fn two_processes_on_one_store_never_overlap_a_run() {
 
 #[tokio::test]
 async fn a_run_whose_process_died_ends_interrupted_at_the_next_run() {
-    let h = harness("+00:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
     let id = scan.id.clone();
     let dead = bowerbird_core::id::ScheduleRunId::generate();
@@ -369,7 +365,7 @@ async fn a_run_whose_process_died_ends_interrupted_at_the_next_run() {
 
 #[tokio::test]
 async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
-    let h = harness("+00:00");
+    let h = harness();
     let retention = h.schedule(ScheduleName::Retention).await;
     let run = h.schedules.run(&retention.id, "test".into()).await.unwrap();
     assert_eq!(run.outcome.as_deref(), Some("0 pruned"));
@@ -392,9 +388,9 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
 
 #[tokio::test]
 async fn a_bad_time_or_an_off_next_run_is_refused() {
-    let h = harness("+00:00");
+    let h = harness();
     let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let zero = When::Every { minutes: 0.0 };
+    let zero = When::new(0, TimeUnit::Minutes);
     let refused = h
         .schedules
         .set(&scan.id, None, Some(zero), None, "test".into())

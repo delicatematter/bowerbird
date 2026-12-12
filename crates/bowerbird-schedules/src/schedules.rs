@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::id::{ScheduleId, ScheduleRunId};
-use bowerbird_core::schedule::{ScheduleName, UtcOffset, When};
+use bowerbird_core::schedule::{ScheduleName, When};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -96,8 +96,6 @@ pub struct Schedule {
     pub running_since: Option<String>,
     /// The last few, newest first; the first may still be running.
     pub runs: Vec<ScheduleRun>,
-    /// `schedules.utc_offset`, which `when`'s time of day is read in.
-    pub utc_offset: UtcOffset,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -136,7 +134,6 @@ pub struct Schedules {
 struct Inner {
     store: Store,
     bus: EventBus,
-    offset: UtcOffset,
     defaults: Vec<BuiltIn>,
     works: Mutex<HashMap<ScheduleName, Work>>,
     /// This process's runs, by name, each holding its Schedule's lock file, which keeps
@@ -172,7 +169,6 @@ impl Schedules {
                 database: store.path().to_owned(),
                 store,
                 bus,
-                offset: settings.utc_offset,
                 defaults,
                 works: Mutex::default(),
                 running: Mutex::default(),
@@ -302,7 +298,7 @@ impl Schedules {
             return Err(overlap(row.name, since));
         };
         let asked = by.is_some();
-        let next = (!asked && row.on).then(|| row.when.next_after(now, self.inner.offset));
+        let next = (!asked && row.on).then(|| row.when.next_after(now));
         let timing = serde_json::to_string(&row.when)
             .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
         let (schedule_id, id, recorded_by) = (row.id.clone(), run_id.clone(), by.clone());
@@ -523,7 +519,7 @@ impl Schedules {
     }
 
     /// Switches a Schedule on or off, retimes it, or moves its next run. Turned on or
-    /// retimed without `next_run_at`, it next runs at the first slot after now.
+    /// retimed without `next_run_at`, it next runs one `when` from now.
     pub async fn set(
         &self,
         id: &ScheduleId,
@@ -554,7 +550,7 @@ impl Schedules {
             (false, None) => None,
             (true, Some(at)) => Some(at),
             (true, None) if turned_on || when.is_some() || row.next_run_at.is_none() => {
-                Some(row.when.next_after(now, self.inner.offset))
+                Some(row.when.next_after(now))
             }
             (true, None) => row.next_run_at,
         };
@@ -627,7 +623,6 @@ impl Schedules {
             next_run_at: row.next_run_at.filter(|_| row.on).map(date::timestamp),
             running_since,
             runs,
-            utc_offset: self.inner.offset,
         })
     }
 
@@ -641,13 +636,12 @@ impl Schedules {
     /// Seeds any built-in Schedule the store has not seen, then reads them all.
     async fn rows(&self) -> Result<Vec<Row>, StoreError> {
         let defaults = self.inner.defaults.clone();
-        let offset = self.inner.offset;
         let now = date::now_seconds();
         self.inner
             .store
             .call(move |c| {
                 for default in &defaults {
-                    seed(c, default, now, offset)?;
+                    seed(c, default, now)?;
                 }
                 let mut rows = Vec::new();
                 for default in &defaults {
@@ -678,9 +672,8 @@ impl Schedules {
     }
 }
 
-/// A new Schedule repeating every so often runs at once, as its loop did before it was a
-/// Schedule; one at a time of day waits for it.
-fn seed(c: &Connection, default: &BuiltIn, now: i64, offset: UtcOffset) -> Result<(), StoreError> {
+/// A new Schedule runs at once, as its loop did before it was a Schedule.
+fn seed(c: &Connection, default: &BuiltIn, now: i64) -> Result<(), StoreError> {
     let known = c
         .query_row(
             "SELECT 1 FROM schedule WHERE name = ?1",
@@ -691,10 +684,6 @@ fn seed(c: &Connection, default: &BuiltIn, now: i64, offset: UtcOffset) -> Resul
     if known.is_some() {
         return Ok(());
     }
-    let next = match default.when {
-        When::Every { .. } => now,
-        when => when.next_after(now, offset),
-    };
     c.execute(
         "INSERT INTO schedule (id, name, enabled, timing, next_run_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
@@ -702,7 +691,7 @@ fn seed(c: &Connection, default: &BuiltIn, now: i64, offset: UtcOffset) -> Resul
             default.name.as_str(),
             default.on,
             serde_json::to_string(&default.when)?,
-            default.on.then_some(next),
+            default.on.then_some(now),
         ],
     )?;
     Ok(())

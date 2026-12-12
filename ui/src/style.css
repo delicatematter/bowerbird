@@ -1591,13 +1591,17 @@ tr.arrived {
 
 .when-editor {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
 }
 
 .when-editor input[type="number"] {
-  width: 5rem;
+  width: 4.5rem;
+}
+
+.sign-in-form label.check {
+  flex-direction: row;
+  align-items: center;
 }
 
 .onboarding .sign-in-form {

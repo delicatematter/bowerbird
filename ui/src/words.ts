@@ -232,15 +232,9 @@ export function timeLabel(rfc3339: string): string {
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** "every 15 min", "every 6 h", "daily 03:00", "sunday 03:00". */
+/** "every 15 minutes", "every 1 day". */
 export function whenLabel(when: When): string {
-  if ("every" in when) {
-    const minutes = when.every.minutes;
-    if (minutes < 1) return `every ${Math.round(minutes * 60)} s`;
-    return minutes % 60 === 0 ? `every ${minutes / 60} h` : `every ${minutes} min`;
-  }
-  if ("daily" in when) return `daily ${when.daily.at}`;
-  return `${when.weekly.day} ${when.weekly.at}`;
+  return `every ${when.every} ${when.every === 1 ? when.unit.slice(0, -1) : when.unit}`;
 }
 
 /** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
