@@ -95,6 +95,7 @@ mod tests {
         Container {
             duration: Some(Duration::from_secs(seconds)),
             picture: Some(Picture { width, height }),
+            ..Container::default()
         }
     }
 
@@ -170,6 +171,7 @@ mod tests {
                 Container {
                     duration: None,
                     picture: None,
+                    ..Container::default()
                 },
                 None,
                 Err("the container gives no duration"),
@@ -180,6 +182,7 @@ mod tests {
                 Container {
                     duration: Some(Duration::from_secs(6000)),
                     picture: None,
+                    ..Container::default()
                 },
                 None,
                 Err("the container has no video track"),

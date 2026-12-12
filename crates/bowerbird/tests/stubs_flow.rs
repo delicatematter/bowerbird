@@ -309,6 +309,63 @@ async fn a_film_want_is_placed_from_the_stubs() {
     assert_eq!(jobs["jobs"], json!([]), "nothing downloaded twice");
 }
 
+/// INVARIANTS.md 14: a film deleted by hand is a Warning a person answers, never a
+/// download; removed, it is not taken in again when it reappears.
+#[tokio::test]
+async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "1080p"});
+    let want = bowerbird.call("want_add", add).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    let title_id = &placed["want"]["title"]["id"];
+    let files = bowerbird.media_files(title_id).await;
+    let on_disk = bowerbird.dir.join("films").join(&files[0]);
+    let film = std::fs::read(&on_disk).unwrap();
+    std::fs::remove_file(&on_disk).unwrap();
+
+    // The film is the Root's only file: past max_gone_percent, as an unmounted disk is.
+    let scanned = bowerbird
+        .call("library_scan", json!({"confirm_gone": true}))
+        .await;
+    assert_eq!(
+        scanned["roots"]["films"]["gone"],
+        json!(files),
+        "{scanned:#}"
+    );
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    let warning = &warnings["warnings"][0];
+    assert_eq!(warning["kind"], "file_gone", "{warnings:#}");
+    assert_eq!(warning["answers"], json!(["want", "remove"]));
+    let jobs = || bowerbird.call("job_list", json!({"title_id": title_id}));
+    let before = jobs().await["jobs"].as_array().unwrap().len();
+    // Several polls: a Part put back to missing would be searched in one.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(jobs().await["jobs"].as_array().unwrap().len(), before);
+    let title = bowerbird
+        .call("title_get", json!({"title_id": title_id}))
+        .await;
+    assert_eq!(
+        title["seasons"][0]["parts"][0]["state"], "skipped",
+        "{title:#}"
+    );
+
+    bowerbird
+        .call(
+            "warning_answer",
+            json!({"warning_id": warning["id"], "answer": "remove"}),
+        )
+        .await;
+    std::fs::write(&on_disk, film).unwrap();
+    bowerbird.call("library_scan", json!({})).await;
+    let listed = bowerbird.call("title_list", json!({"name": "Dune"})).await;
+    assert_eq!(listed["titles"], json!([]), "removed stays removed");
+    assert_eq!(
+        bowerbird.call("warning_list", json!({})).await["warnings"],
+        json!([])
+    );
+}
+
 /// #181: a film held in 1080p is replaced once its Profile prefers
 /// 4K and a 4K release is out, and the 4K file then stays.
 #[tokio::test]

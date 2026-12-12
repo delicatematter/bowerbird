@@ -214,6 +214,8 @@ function describe(event: LoggedEvent) {
       return <><TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "warning_answered":
       return <>Answered “{event.answer}” for <TitleName title={event.warning.title} /></>;
+    case "warning_closed":
+      return <>Settled by itself for <TitleName title={event.warning.title} />: {event.warning.message}</>;
     case "release_chosen":
       return (
         <>

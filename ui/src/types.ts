@@ -379,6 +379,9 @@ export type LoggedEvent = {
   name: "warning_answered";
   warning: Warning;
 } | {
+  name: "warning_closed";
+  warning: Warning;
+} | {
   /** The Caller who applied it, as `Caller` displays; empty on rows logged before it. */
   by: string;
   changes: ConfigChange[];
@@ -745,6 +748,17 @@ export type RootChoice = {
   root_id: string;
 };
 
+/** A Root's last probe. */
+export type RootProbe = {
+  /** Why the probe could not write in the Root. */
+  error?: string | null;
+  found?: StorageProbe | null;
+  /** The path probed; a probe of another path says nothing about this one. */
+  path: string;
+  /** RFC 3339, UTC. */
+  probed_at: string;
+};
+
 /** What a scan found in one Root. */
 export type RootScan = {
   /**
@@ -753,13 +767,28 @@ export type RootScan = {
    */
   adopted: Adopted[];
   /**
-   * Media files missing from disk, now marked gone. A Part left without a file is
-   * `missing` again, unless `skipped`.
+   * Media files missing from disk, now marked gone. Each Title that lost its file
+   * raises a `file_gone` Warning; nothing is fetched until a person answers it.
    */
   gone: LibraryPath[];
   /** Files already recorded by an earlier scan or placement. */
   known: number;
+  /**
+   * Why this Root was not scanned (unmounted, unreadable, too much gone), changing
+   * nothing in it. The other Roots are scanned regardless.
+   */
+  refused?: string | null;
   unmatched: Unmatched[];
+};
+
+export type RootStatus = {
+  /** What a placement here tries, in order: Config's, else the probe's, else `zfs`'s. */
+  effective_methods: PlacementMethod[];
+  path: string;
+  /** Absent until the worker of a running `serve` has probed this path. */
+  probe?: RootProbe | null;
+  /** As Config gives it; unset fields mean the probe decides. */
+  storage: Storage;
 };
 
 /** One Rule's verdict on one Release, with a reason a person can read later. */
@@ -867,6 +896,27 @@ export type StepResult = {
   step: string;
 };
 
+/** How a storage path behaves: the Placement methods tried there, in order. */
+export type Storage = {
+  /**
+   * Unset: what a probe of the path finds, for a Root; `zfs`'s order when nothing was
+   * probed.
+   */
+  filesystem?: FilesystemPreset | null;
+  /** Wins over `filesystem`. */
+  placement_methods?: PlacementMethod[] | null;
+};
+
+/** What a probe of a directory found. */
+export type StorageProbe = {
+  /** What did not, and why. */
+  fell_back: Fallback[];
+  /** e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux. */
+  filesystem: string;
+  /** What worked, in the order a placement tries them. */
+  methods: PlacementMethod[];
+};
+
 /**
  * A plain lowercase word about a Title: `standup`, `comedy`, `japanese`, `1990s`. Letters
  * and digits, with `-` between words (`science-fiction`, `warner-bros-pictures`).
@@ -968,7 +1018,7 @@ export type TitleTag = {
   tag: Tag;
 };
 
-export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable";
+export type Unmatchable = "no_title" | "no_year" | "no_video" | "disc_folder" | "extra_video" | "no_episode" | "no_show_folder" | "not_utf8" | "unreadable" | "auto_import_off" | "removed";
 
 export type Unmatched = {
   path: LibraryPath;
@@ -1049,9 +1099,9 @@ export type Warning = {
   want_id: string | null;
 };
 
-export type WarningAnswer = "keep" | "cancel";
+export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
-export type WarningKind = "still_wanted";
+export type WarningKind = "still_wanted" | "file_gone";
 
 export type ApiTokenAddOutput = {
   api_token: ApiToken;
@@ -1234,6 +1284,10 @@ export type ReleaseParseOutput = {
   /** The primary title first, then alternatives split on `AKA` or ` / `. */
   titles: string[];
   year: number | null;
+};
+
+export type RootListOutput = {
+  roots: Record<string, RootStatus>;
 };
 
 export type ScriptCheckOutput = {
@@ -1618,6 +1672,11 @@ export type JobListInput = {
 
 export type LibraryScanInput = {
   /**
+   * Adopt new files, or only list them, for this scan. Default: the Library's
+   * `auto_import`.
+   */
+  auto_import?: boolean | null;
+  /**
    * Mark files gone even when more are missing than `max_gone_percent`, or a Root is
    * empty. Check the Roots are mounted first.
    */
@@ -1704,6 +1763,8 @@ export type ReleaseParseInput = {
   /** A release or file name, not a Unix path (names use `/` themselves), e.g. `Some.Film.2019.2160p.UHD.BluRay.x265-GROUP`. */
   name: string;
 };
+
+export type RootListInput = Record<string, never>;
 
 export type ScriptCheckInput = {
   /** Run one function on sample input under the same limits as production. */
@@ -1860,6 +1921,8 @@ export type WantSetInput = {
 export type WarningAnswerInput = {
   /** One of the Warning's `answers`. */
   answer: WarningAnswer;
+  /** For `want` on a Title with no Profile yet, such as one only a scan adopted. */
+  profile_id?: string | null;
   warning_id: string;
 };
 

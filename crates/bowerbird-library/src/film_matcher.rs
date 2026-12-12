@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher, Parser};
-use bowerbird_core::{ParsedRelease, Part, Title, text_enum};
+use bowerbird_core::{ExternalIds, ParsedRelease, Part, Title, text_enum};
 use bowerbird_parser::FilmParser;
 use regex::Regex;
 
@@ -74,7 +74,20 @@ text_enum! {
         NotUtf8 = "not_utf8",
         /// A folder the process may not read.
         Unreadable = "unreadable",
+        /// A new file, left alone because the Library's `auto_import` is off.
+        AutoImportOff = "auto_import_off",
+        /// A new file of a Title taken out of the Library: never taken in again by a scan.
+        Removed = "removed",
     }
+}
+
+/// What a file says about itself beyond its name: the title, year and ids written into
+/// its container, or into an `.nfo` beside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Clues {
+    pub title: Option<String>,
+    pub year: Option<u16>,
+    pub ids: ExternalIds,
 }
 
 /// What a name on disk says about the film in it.
@@ -109,6 +122,40 @@ impl FilmMatcher {
             (Some((name, None)), Some((_, year))) => (name, year),
             (None, Some(from_file)) => from_file,
             (Some(from_folder), None) => from_folder,
+            (None, None) => return Err(Unmatchable::NoTitle),
+        };
+        if name.trim().is_empty() {
+            return Err(Unmatchable::NoTitle);
+        }
+        let year = year.ok_or(Unmatchable::NoYear)?;
+        Ok(Identified { name, year, parsed })
+    }
+
+    /// For a file the names could not place: a written title and year win, since they
+    /// come as a pair; what is missing comes from the names. Still `no_title` or `no_year`
+    /// when neither has it.
+    pub fn identify_with(
+        &self,
+        folder: Option<&str>,
+        file: &str,
+        clues: &Clues,
+    ) -> Result<Identified, Unmatchable> {
+        let parsed = FilmParser.parse(file);
+        let named = folder.and_then(named_folder);
+        let folder_parsed = folder.map(|folder| FilmParser.parse(folder));
+        let name_title = named
+            .as_ref()
+            .map(|(name, _)| name.clone())
+            .or_else(|| folder_parsed.as_ref()?.title().map(str::to_owned))
+            .or_else(|| parsed.title().map(str::to_owned));
+        let name_year = named
+            .as_ref()
+            .map(|(_, year)| *year)
+            .or(folder_parsed.as_ref().and_then(|p| p.year))
+            .or(parsed.year);
+        let (name, year) = match (&clues.title, name_title) {
+            (Some(title), _) => (title.clone(), clues.year.or(name_year)),
+            (None, Some(name)) => (name, name_year.or(clues.year)),
             (None, None) => return Err(Unmatchable::NoTitle),
         };
         if name.trim().is_empty() {

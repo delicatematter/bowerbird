@@ -12,7 +12,7 @@ use crate::text_enum;
 /// The one Library: the Roots it spans, the Placement script that picks one for a Title,
 /// and how placed files are named. Its file is `config/library/library.yaml`; an item
 /// under any other id is ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
     pub roots: BTreeMap<RootId, Root>,
@@ -29,6 +29,14 @@ pub struct Library {
     /// from disk before it asks for `confirm_gone`. Default 10.
     #[serde(default = "default_max_gone_percent")]
     pub max_gone_percent: u8,
+    /// Hours between the worker's scans of every Root; 0 scans only on request. Default 6.
+    #[serde(default = "default_scan_interval_hours")]
+    pub scan_interval_hours: f64,
+    /// A scan adopts a file it does not know. Off, such files are listed as unmatched
+    /// (`auto_import_off`) and only `library_scan` with `auto_import: true` adopts them.
+    /// Default on.
+    #[serde(default = "default_auto_import")]
+    pub auto_import: bool,
 }
 
 /// A place on disk the Library spans.
@@ -43,6 +51,14 @@ pub struct Root {
 
 fn default_max_gone_percent() -> u8 {
     10
+}
+
+fn default_scan_interval_hours() -> f64 {
+    6.0
+}
+
+fn default_auto_import() -> bool {
+    true
 }
 
 impl Library {
@@ -92,8 +108,18 @@ impl ConfigKind for Library {
         if self.max_gone_percent > 100 {
             errors.push(ValidationError::new("max_gone_percent", "must be 0 to 100"));
         }
+        if !(self.scan_interval_hours.is_finite() && self.scan_interval_hours >= 0.0) {
+            errors.push(ValidationError::new(
+                "scan_interval_hours",
+                "must be 0 (off) or more",
+            ));
+        }
         let naming = &self.naming;
         // An episode file without its number would overwrite the season's other episodes.
+        // A folder Bowerbird creates is `Title (Year)`, always with the year (INVARIANTS.md 13).
+        if !naming.folder.contains("{year}") {
+            errors.push(ValidationError::new("naming.folder", "must contain {year}"));
+        }
         let templates = [
             ("naming.folder", &naming.folder, "{title}"),
             ("naming.file", &naming.file, "{title}"),
@@ -221,12 +247,14 @@ mod tests {
                 ..NamingScheme::default()
             },
             max_gone_percent: 10,
+            scan_interval_hours: 6.0,
+            auto_import: true,
         }
     }
 
     #[test]
     fn roots_are_checked() {
-        let mut bad = library("{title}", "{title}");
+        let mut bad = library("{title} ({year})", "{title}");
         bad.default_root = RootId::new("shows");
         bad.roots.insert(
             RootId::new("Standup"),
@@ -273,11 +301,12 @@ mod tests {
     #[test]
     fn bad_templates_are_refused() {
         for (folder, file, field) in [
-            ("{title} {resolution}", "{title}", "naming.folder"),
-            ("{title", "{title}", "naming.folder"),
-            ("{title}", "title}", "naming.file"),
-            ("{title}", "{year}/{title}", "naming.file"),
-            ("{title}", "{year}", "naming.file"),
+            ("{title} ({year}) {resolution}", "{title}", "naming.folder"),
+            ("{title ({year})", "{title}", "naming.folder"),
+            ("{title}", "{title}", "naming.folder"),
+            ("{title} ({year})", "title}", "naming.file"),
+            ("{title} ({year})", "{year}/{title}", "naming.file"),
+            ("{title} ({year})", "{year}", "naming.file"),
         ] {
             let errors = library(folder, file).validate();
             assert_eq!(errors.len(), 1, "{folder:?} {file:?}: {errors:?}");

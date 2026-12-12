@@ -52,6 +52,7 @@ pub fn register(
         .register(WarningAnswerOp {
             store: store.clone(),
             bus: bus.clone(),
+            profiles: profiles.clone(),
         })?;
     Ok(())
 }
@@ -421,17 +422,24 @@ pub struct WarningAnswerInput {
     pub warning_id: WarningId,
     /// One of the Warning's `answers`.
     pub answer: WarningAnswer,
+    /// For `want` on a Title with no Profile yet, such as one only a scan adopted.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
 }
 
 pub struct WarningAnswerOp {
     store: Store,
     bus: EventBus,
+    profiles: Profiles,
 }
 
 impl Operation for WarningAnswerOp {
     const NAME: &'static str = "warning_answer";
     const DESCRIPTION: &'static str = "Answer a Warning, which closes it. still_wanted takes \
-        keep (asked again after wants.ask_after_days) or cancel (cancels the Want).";
+        keep (asked again after wants.ask_after_days) or cancel (cancels the Want). \
+        file_gone takes want (its Parts are wanted again, by the Title's Want or a new one with \
+        the Title's Profile or profile_id) or remove (the Title leaves the Library, unless \
+        other files of it are on disk).";
     type Input = WarningAnswerInput;
     type Output = Warning;
 
@@ -440,11 +448,20 @@ impl Operation for WarningAnswerOp {
         _: CallContext,
         input: WarningAnswerInput,
     ) -> Result<Warning, OperationError> {
+        if let Some(profile_id) = &input.profile_id {
+            check_profile(&self.profiles, profile_id)?;
+        }
         let bus = self.bus.clone();
         Ok(self
             .store
             .call(move |connection| {
-                warning::answer(connection, &bus, &input.warning_id, input.answer)
+                warning::answer(
+                    connection,
+                    &bus,
+                    &input.warning_id,
+                    input.answer,
+                    input.profile_id,
+                )
             })
             .await?)
     }

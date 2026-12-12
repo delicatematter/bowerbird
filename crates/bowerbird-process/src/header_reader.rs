@@ -70,10 +70,14 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
                 }),
                 _ => None,
             });
-        return Ok(Some(Container {
+        let mut container = Container {
             duration: parsed.info.duration,
             picture,
-        }));
+            title: parsed.info.title.clone().and_then(non_empty),
+            ..Container::default()
+        };
+        matroska_tags(&parsed.tags, &mut container);
+        return Ok(Some(container));
     }
     let size = file
         .metadata()
@@ -104,7 +108,77 @@ fn read_headers(path: &Path) -> Result<Option<Container>, OperationError> {
             width: track.width.into(),
             height: track.height.into(),
         });
-    Ok(Some(Container { duration, picture }))
+    let mut container = Container {
+        duration,
+        picture,
+        ..Container::default()
+    };
+    let udta = parsed
+        .moov
+        .udta
+        .as_ref()
+        .and_then(|udta| udta.meta.as_ref());
+    for meta in [parsed.moov.meta.as_ref(), udta].into_iter().flatten() {
+        if let re_mp4::MetaBox::Mdir { ilst: Some(ilst) } = meta {
+            mp4_tags(ilst, &mut container);
+        }
+    }
+    Ok(Some(container))
+}
+
+fn non_empty(text: String) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// The first four digits that make a plausible year: `1988`, `1988-07-15`.
+fn year(text: &str) -> Option<u16> {
+    let digits = text.trim().get(..4)?;
+    let year: u16 = digits.parse().ok()?;
+    (1870..=2200).contains(&year).then_some(year)
+}
+
+/// Matroska's official tag names; a nested SimpleTag is not read.
+fn matroska_tags(tags: &[matroska::Tag], container: &mut Container) {
+    for simple in tags.iter().flat_map(|tag| &tag.simple) {
+        let Some(matroska::TagValue::String(value)) = &simple.value else {
+            continue;
+        };
+        match simple.name.to_ascii_uppercase().as_str() {
+            "TITLE" if container.title.is_none() => container.title = non_empty(value.clone()),
+            "DATE_RELEASED" | "DATE_RECORDED" | "DATE" if container.year.is_none() => {
+                container.year = year(value);
+            }
+            "IMDB" if container.ids.imdb_id.is_none() => {
+                let id = value.trim();
+                if id.strip_prefix("tt").is_some_and(|digits| {
+                    (7..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+                }) {
+                    container.ids.imdb_id = Some(id.to_owned());
+                }
+            }
+            // `movie/603` as the spec writes it, or a bare number.
+            "TMDB" if container.ids.tmdb_id.is_none() => {
+                let id = value.trim();
+                let id = id.strip_prefix("movie/").unwrap_or(id);
+                container.ids.tmdb_id = id.parse().ok();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn mp4_tags(ilst: &re_mp4::IlstBox, container: &mut Container) {
+    use re_mp4::Metadata as _;
+    if container.title.is_none() {
+        container.title = ilst.title().map(|t| t.into_owned()).and_then(non_empty);
+    }
+    if container.year.is_none() {
+        container.year = ilst
+            .items
+            .get(&re_mp4::MetadataKey::Year)
+            .and_then(|item| year(&String::from_utf8_lossy(&item.data.data)));
+    }
 }
 
 #[cfg(test)]
@@ -129,8 +203,28 @@ mod tests {
                     width: 1920,
                     height: 800
                 }),
+                ..Container::default()
             }
         );
+    }
+
+    #[tokio::test]
+    async fn reads_the_title_and_ids_written_into_a_matroska_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stirb.langsam.mkv");
+        let tags = [
+            ("DATE_RELEASED", "1988-07-15"),
+            ("IMDB", "tt0095016"),
+            ("TMDB", "movie/562"),
+        ];
+        let bytes = mkv::tagged(Duration::from_secs(7920), 1920, 1080, "Die Hard", &tags);
+        std::fs::write(&path, bytes).unwrap();
+        let container = HeaderReader.read(&path).await.unwrap().unwrap();
+        assert_eq!(container.title.as_deref(), Some("Die Hard"));
+        assert_eq!(container.year, Some(1988));
+        assert_eq!(container.ids.imdb_id.as_deref(), Some("tt0095016"));
+        assert_eq!(container.ids.tmdb_id, Some(562));
+        assert_eq!(container.duration, Some(Duration::from_secs(7920)));
     }
 
     #[tokio::test]

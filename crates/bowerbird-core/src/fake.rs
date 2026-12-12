@@ -294,6 +294,18 @@ impl Placer for FakePlacer {
         }))
         .boxed()
     }
+
+    fn probe(
+        &self,
+        _: std::path::PathBuf,
+    ) -> BoxFuture<'_, Result<crate::plugin::StorageProbe, OperationError>> {
+        future::ready(Ok(crate::plugin::StorageProbe {
+            filesystem: "fake".into(),
+            methods: vec![PlacementMethod::Copy],
+            fell_back: Vec::new(),
+        }))
+        .boxed()
+    }
 }
 
 #[cfg(test)]

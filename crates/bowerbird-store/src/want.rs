@@ -42,20 +42,38 @@ pub fn add(
 ) -> Result<Want, StoreError> {
     check_scope(input.kind, &input.scope)?;
     let transaction = connection.transaction()?;
+    let (id, logged) = add_in(&transaction, input, None)?;
+    let want = snapshot(&transaction, &id, &logged)?;
+    transaction.commit()?;
+    publish(bus, logged);
+    Ok(want)
+}
+
+/// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
+/// `input` names; publish the Events after commit.
+pub(crate) fn add_in(
+    transaction: &Connection,
+    input: NewWant,
+    title_id: Option<TitleId>,
+) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
     let named = Named {
         kind: input.kind,
         name: &input.name,
         year: input.year,
         ids: &input.ids,
     };
-    let title_id = match find_title(&transaction, &named, None)? {
+    let found = match title_id {
+        Some(id) => Some(id),
+        None => find_title(transaction, &named, None)?,
+    };
+    let title_id = match found {
         Some(id) => {
-            set_missing_ids(&transaction, &id, &input.ids)?;
+            set_missing_ids(transaction, &id, &input.ids)?;
             // A scan guessed the show Kind; the person adding the Want knows it.
-            set_kind(&transaction, &id, input.kind)?;
+            set_kind(transaction, &id, input.kind)?;
             id
         }
-        None => insert_title(&transaction, &named)?,
+        None => insert_title(transaction, &named)?,
     };
     transaction.execute(
         "UPDATE title SET profile_id = ?2, follow = ?3, removed_at = NULL WHERE id = ?1",
@@ -66,16 +84,16 @@ pub fn add(
         ),
     )?;
     let mut logged = Vec::new();
-    let id = match held_by(&transaction, &title_id, None)? {
+    let id = match held_by(transaction, &title_id, None)? {
         Some(id) => {
             let today = bowerbird_core::date::today();
-            set_scope(&transaction, &id, &input.scope, &today)?;
-            let want = get(&transaction, &id)?;
+            set_scope(transaction, &id, &input.scope, &today)?;
+            let want = get(transaction, &id)?;
             logged.push(event_log::append(
-                &transaction,
+                transaction,
                 &Event::WantChanged { want },
             )?);
-            logged.extend(fulfil(&transaction, &title_id)?);
+            logged.extend(fulfil(transaction, &title_id)?);
             id
         }
         None => {
@@ -84,15 +102,12 @@ pub fn add(
                 "INSERT INTO want (id, title_id, scope) VALUES (?1, ?2, ?3)",
                 (&id, &title_id, serde_json::to_string(&input.scope)?),
             )?;
-            let want = get(&transaction, &id)?;
-            logged.push(event_log::append(&transaction, &Event::WantAdded { want })?);
+            let want = get(transaction, &id)?;
+            logged.push(event_log::append(transaction, &Event::WantAdded { want })?);
             id
         }
     };
-    let want = snapshot(&transaction, &id, &logged)?;
-    transaction.commit()?;
-    publish(bus, logged);
-    Ok(want)
+    Ok((id, logged))
 }
 
 /// A show with `future` on follows: its newly announced episodes are wanted by themselves.
@@ -1085,18 +1100,19 @@ pub fn part(connection: &Connection, id: &PartId) -> Result<Part, StoreError> {
         .ok_or_else(|| StoreError::NotFound(format!("part {id}")))
 }
 
-/// The film Title with this year and a name that compares equal, or a new one; `true` when
-/// it was created. `None` when that Title was removed: its files are left alone.
+/// The film Title with one of `ids`, else with this year and a name that compares equal, or
+/// a new one; `true` when it was created. `None` when that Title was removed: its files are left alone.
 pub fn film_title(
     connection: &Connection,
     name: &str,
     year: u16,
+    ids: &ExternalIds,
 ) -> Result<Option<(TitleId, bool)>, StoreError> {
     let named = Named {
         kind: Kind::Film,
         name,
         year: Some(year),
-        ids: &ExternalIds::default(),
+        ids,
     };
     match find_title(connection, &named, None)? {
         Some(id) if title(connection, &id)?.removed => Ok(None),
@@ -2059,14 +2075,15 @@ mod tests {
     async fn a_removed_title_is_hidden_and_not_adopted() {
         with_store("removed", |connection| {
             let bus = EventBus::default();
-            let (id, created) = film_title(connection, "Dune", 2021)?.unwrap();
+            let (id, created) =
+                film_title(connection, "Dune", 2021, &ExternalIds::default())?.unwrap();
             assert!(created);
             let transaction = connection.transaction()?;
             let (removed, logged) = remove_title(&transaction, &id)?;
             transaction.commit()?;
             assert!(removed.removed && logged.is_empty());
             assert_eq!(
-                film_title(connection, "Dune", 2021)?,
+                film_title(connection, "Dune", 2021, &ExternalIds::default())?,
                 None,
                 "a scan leaves it"
             );
@@ -2079,6 +2096,50 @@ mod tests {
             assert_eq!(back.title.id, id, "asking again brings it back");
             assert!(!back.title.removed);
             assert_eq!(titles(connection, &filter)?.total, 1);
+            Ok(())
+        })
+        .await;
+    }
+
+    /// `ask` wants the gone film again under a new Want; `remove` takes it out.
+    #[tokio::test]
+    async fn a_gone_file_is_asked_for_again_or_removed() {
+        with_store("file-gone", |connection| {
+            let bus = EventBus::default();
+            let gone = |connection: &mut Connection, name: &str| {
+                let (title_id, _) =
+                    film_title(connection, name, 2021, &ExternalIds::default())?.unwrap();
+                let part_id = film_part(connection, &title_id)?;
+                set_part_state(connection, &part_id, PartState::Skipped)?;
+                warning::raise(
+                    connection,
+                    &warning::NewWarning {
+                        kind: WarningKind::FileGone,
+                        title_id: title_id.clone(),
+                        want_id: None,
+                        part_ids: vec![part_id.clone()],
+                        message: "gone".into(),
+                    },
+                )?;
+                let id = warning::list(connection)?.pop().unwrap().id;
+                Ok::<_, StoreError>((title_id, part_id, id))
+            };
+            let (dune, part, asked) = gone(connection, "Dune")?;
+            let refused = warning::answer(connection, &bus, &asked, WarningAnswer::Want, None);
+            assert!(
+                matches!(refused, Err(StoreError::Conflict(_))),
+                "no Profile: {refused:?}"
+            );
+            let profile = Some(ProfileId::new("hd"));
+            warning::answer(connection, &bus, &asked, WarningAnswer::Want, profile)?;
+            assert_eq!(super::part(connection, &part)?.state, PartState::Missing);
+            let want = of_title(connection, &dune)?.unwrap();
+            assert_eq!(want.profile_id.as_str(), "hd");
+
+            let (heat, _, removed) = gone(connection, "Heat")?;
+            warning::answer(connection, &bus, &removed, WarningAnswer::Remove, None)?;
+            assert!(title(connection, &heat)?.removed);
+            assert!(warning::list(connection)?.is_empty());
             Ok(())
         })
         .await;
@@ -2126,7 +2187,7 @@ mod tests {
                 [WarningAnswer::Keep, WarningAnswer::Cancel]
             );
 
-            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Keep)?;
+            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Keep, None)?;
             assert!(warning::list(connection)?.is_empty());
             assert!(get(connection, &want.id).is_ok(), "kept, still searched");
             let soon = "2027-01-01";
@@ -2146,7 +2207,7 @@ mod tests {
             );
 
             let open = warning::list(connection)?;
-            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Cancel)?;
+            warning::answer(connection, &bus, &open[0].id, WarningAnswer::Cancel, None)?;
             assert!(matches!(
                 get(connection, &want.id),
                 Err(StoreError::NotFound(_))
@@ -2352,7 +2413,8 @@ mod tests {
     async fn a_want_reuses_the_title_a_scan_adopted() {
         with_store("reuse", |connection| {
             let bus = EventBus::default();
-            let (adopted, created) = film_title(connection, "Dune", 2021)?.unwrap();
+            let (adopted, created) =
+                film_title(connection, "Dune", 2021, &ExternalIds::default())?.unwrap();
             assert!(created);
             let part = film_part(connection, &adopted)?;
             place(connection, &part)?;

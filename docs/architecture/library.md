@@ -7,13 +7,19 @@
 **Revisit if:** Roots arrive that were not organised by Radarr.
 
 ### No year, no match
-**Chose:** a film with no year in folder or file name is reported `no_year` and not adopted.
+**Chose:** a film with no year in its names, inside its container or in an `.nfo` beside it is reported `no_year` and not adopted.
 **Over:** adopting it by name alone.
 **Because:** remakes share names, and a wrong adoption marks a Part `available` that is not, so it is never fetched.
 **Revisit if:** the scan can ask a Metadata source to pick the year.
 
+### What the name cannot place is looked at inside
+**Chose:** for a new film whose names give no title or year, read the container's headers (Matroska segment title and tags, MP4 `©nam`/`©day`, `IMDB`/`TMDB` tags), then `<stem>.nfo` or `movie.nfo`; a written title and year win as a pair. Every new film's ids are read too, so a translated name joins the Title that has them. Known files are never read again.
+**Over:** listing it unrecognised; asking TMDB by the file's name; reading every file each scan.
+**Because:** a person's library has files named by hand (`stirb.langsam.mkv`) that a tagger or Kodi labelled; headers and a small text file cost milliseconds, a metadata search per file costs the rate limit. Show episodes are not looked at: their folder already names the show.
+**Revisit if:** files with neither tags nor `.nfo` stay a large share of `no_year`.
+
 ### Titles match by name and exact year, offline
-**Chose:** reuse a film Title whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.
+**Chose:** reuse a film Title with an id the file carries, else whose year is equal and whose name is equal ignoring case and punctuation; otherwise create one.
 **Over:** asking a Metadata source during the scan.
 **Because:** a library of hundreds of films at TMDB's rate limit is minutes for one scan, and no credentials exist yet. Matching the Title to TMDB is the Metadata source's job later, as for `want_add`.
 **Revisit if:** off-by-one years (cinema versus digital release) leave duplicate Titles, or a Want added without a year (never reused, since its year is NULL) gets downloaded again over the adopted file.
@@ -72,8 +78,26 @@
 **Because:** a CLI or stdio MCP scan runs in its own process, so an in-memory list never reached `serve`'s UI. The Event would need `Unmatched` and `Unmatchable` moved into core and a field the log keeps forever, for a list the next scan replaces.
 **Revisit if:** a Sink needs the skipped paths.
 
-### A rescan marks deleted files gone, behind a guard
-**Chose:** a recorded media file whose path no longer exists (`NotFound` only) gets `gone_at`; a Part left with no live file goes from `available` to `missing`, so the Want's normal schedule searches it again, and a `skipped` Part stays skipped. A gone file that comes back is adopted again. The scan refuses, changing nothing in that Root, when the Root is empty or more than `max_gone_percent` (default 10) of its files are gone, unless `confirm_gone` is set.
-**Over:** deleting the rows; marking gone with no limit; refusing an empty root even when confirmed.
-**Because:** an unmounted Root looks exactly like one whose files were all deleted, and marking them gone would queue it all for download. A deliberate cleanup removes a few Titles; a lost disk or mount removes far more, and a refused scan costs one rerun. Keeping the row keeps the Part's history. A confirmed empty Root lets one that really was emptied catch up.
-**Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed, or scans run on a schedule, where a refusal would also stop adoption.
+### A file gone from disk is a Warning, not a download
+**Chose:** a recorded media file whose path no longer exists (`NotFound` only) gets `gone_at`; a Part left with no live file goes `skipped` and its Title raises one `file_gone` Warning, answered `want` (the Parts go `missing` under the Title's Want, or a new Want for just them) or `remove` (`title_remove`, unless other files of it are on disk). The file coming back, or another taking its place, closes the Warning (`warning_closed`).
+**Over:** `missing` again so the schedule fetches it; deleting the rows.
+**Because:** people delete files on purpose (INVARIANTS.md 14). `skipped` is the state that fetches nothing and that `want`, through the Want's Scope, turns back into `missing`. Keeping the row keeps the Part's history and lets a returning file revive it.
+**Revisit if:** people want a Part kept `available` while its Warning is open.
+
+### The unmounted-disk guard refuses one Root, not the scan
+**Chose:** a Root that is empty but has recorded files, or has more than `max_gone_percent` (default 10) of them gone, or cannot be read, is refused, changing nothing in it, unless `confirm_gone` is set; the other Roots are scanned and the refusal is that Root's `refused`. The operation fails only when every Root refuses.
+**Over:** failing the whole scan at the first refusal.
+**Because:** an unmounted Root looks exactly like one whose files were all deleted. Roots sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
+**Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
+
+### Scans run on a timer, and adopt what is new
+**Chose:** the worker scans every Root, one at a time, at startup and every `library.scan_interval_hours` (default 6, 0 off). A file not known is adopted unless `library.auto_import` is off; then it is listed `auto_import_off`, and `library_scan` with `auto_import: true` takes it in. A removed Title is never taken in again: its gone rows are not revived and its new files are listed `removed`.
+**Over:** a filesystem watcher; scanning only on request.
+**Because:** a person adds films by hand and expects them to show up (INVARIANTS.md 13). Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
+**Revisit if:** a scan of a cold spinning-disk Root takes long enough to matter every few hours.
+
+### What exists keeps its folder; what Bowerbird makes has the year
+**Chose:** a placed file joins the folder the Title's live files already have in that Root (its Part's, else its season's, else the show's, with our season folder); only a folder Bowerbird makes follows `naming.folder`, which must hold `{year}`, and a Title without a year gets none. Files are named by our pattern either way.
+**Over:** placing every file at the scheme's path.
+**Because:** never renaming or moving what exists includes not splitting a Title across a person's folder and ours on an upgrade (INVARIANTS.md 13). `Title (Year)` keeps remakes apart.
+**Revisit if:** people want a rename-to-scheme operation.

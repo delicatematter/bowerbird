@@ -58,6 +58,10 @@ pub enum Event {
         warning: Warning,
         answer: WarningAnswer,
     },
+    /// Closed without an answer: what it asked about settled itself, as a file that came back.
+    WarningClosed {
+        warning: Warning,
+    },
     ConfigApplied {
         /// The Caller who applied it, as `Caller` displays; empty on rows logged before it.
         #[serde(default)]
@@ -170,6 +174,7 @@ impl Event {
             Self::TitleRemoved { .. } => "title_removed",
             Self::WarningRaised { .. } => "warning_raised",
             Self::WarningAnswered { .. } => "warning_answered",
+            Self::WarningClosed { .. } => "warning_closed",
             Self::ConfigApplied { .. } => "config_applied",
             Self::ReleaseChosen { .. } => "release_chosen",
             Self::ReleaseGrabbed { .. } => "release_grabbed",

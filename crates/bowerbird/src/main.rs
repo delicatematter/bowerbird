@@ -75,7 +75,13 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_torznab::register(&mut registry, indexers.clone(), http.clone())?;
     let torznab = bowerbird_torznab::Indexers::new(indexers, http.clone());
     let indexers: Arc<dyn Indexers> = Arc::new(move || torznab.indexers());
-    bowerbird_library::register(&mut registry, &store, &bus, &placement)?;
+    bowerbird_library::register(
+        &mut registry,
+        &store,
+        &bus,
+        &placement,
+        Arc::new(bowerbird_process::HeaderReader),
+    )?;
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     bowerbird_config::register(&mut registry, &config)?;

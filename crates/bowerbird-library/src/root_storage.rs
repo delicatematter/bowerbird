@@ -1,0 +1,152 @@
+//! What placing a file in each Root can do, as the worker's probe found it, and
+//! `root_list`, which shows it beside what Config says.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use bowerbird_core::id::RootId;
+use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
+use bowerbird_core::{CallContext, NoInput, Operation, OperationError, Storage};
+use bowerbird_store::{Store, StoreError};
+use rusqlite::{Connection, OptionalExtension};
+use schemars::JsonSchema;
+use serde::Serialize;
+
+use crate::library_scan::no_library;
+use crate::placement_script::PlacementScript;
+
+/// A Root's last probe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct RootProbe {
+    /// The path probed; a probe of another path says nothing about this one.
+    pub path: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub found: Option<StorageProbe>,
+    /// Why the probe could not write in the Root.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// RFC 3339, UTC.
+    pub probed_at: String,
+}
+
+impl RootProbe {
+    /// What the probe found usable, when it probed this path.
+    pub fn methods_at(&self, path: &std::path::Path) -> Option<&[PlacementMethod]> {
+        (self.path == path)
+            .then_some(self.found.as_ref())
+            .flatten()
+            .map(|found| found.methods.as_slice())
+    }
+}
+
+pub fn record(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &std::path::Path,
+    probed: &Result<StorageProbe, String>,
+) -> Result<(), StoreError> {
+    let (found, error) = match probed {
+        Ok(found) => (Some(serde_json::to_string(found)?), None),
+        Err(error) => (None, Some(error.as_str())),
+    };
+    connection.execute(
+        "INSERT INTO root_storage (root_id, path, found, error) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (root_id) DO UPDATE SET path = excluded.path, found = excluded.found,
+             error = excluded.error, probed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+        (root_id.as_str(), path.to_string_lossy(), found, error),
+    )?;
+    Ok(())
+}
+
+pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe>, StoreError> {
+    let row = connection
+        .query_row(
+            "SELECT path, found, error, probed_at FROM root_storage WHERE root_id = ?1",
+            [root_id.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((path, found, error, probed_at)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(RootProbe {
+        path: PathBuf::from(path),
+        found: found.map(|f| serde_json::from_str(&f)).transpose()?,
+        error,
+        probed_at,
+    }))
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RootListOutput {
+    pub roots: BTreeMap<RootId, RootStatus>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct RootStatus {
+    pub path: PathBuf,
+    /// As Config gives it; unset fields mean the probe decides.
+    pub storage: Storage,
+    /// Absent until the worker of a running `serve` has probed this path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<RootProbe>,
+    /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
+    pub effective_methods: Vec<PlacementMethod>,
+}
+
+pub struct RootList {
+    pub(crate) store: Store,
+    pub(crate) placement: PlacementScript,
+}
+
+impl Operation for RootList {
+    const NAME: &'static str = "root_list";
+    const DESCRIPTION: &'static str = "List the Library's Roots with the filesystem under each \
+        and what placing a file there can do (block_share, reflink, hardlink, copy), as \
+        `serve` found by trying each once with a small file in the Root at startup and after \
+        a Config change, and the methods a placement uses: Config's storage when it names \
+        them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
+        trying it; it is assumed on ZFS only.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = RootListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<RootListOutput, OperationError> {
+        let Some(library) = self.placement.library() else {
+            return Err(no_library());
+        };
+        let ids: Vec<RootId> = library.roots.keys().cloned().collect();
+        let probes = self
+            .store
+            .call(move |connection| {
+                ids.into_iter()
+                    .map(|id| Ok((get(connection, &id)?, id)))
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .await?;
+        let mut roots = BTreeMap::new();
+        for (probe, id) in probes {
+            let Some(root) = library.root(&id) else {
+                continue;
+            };
+            let detected = probe.as_ref().and_then(|p| p.methods_at(&root.path));
+            roots.insert(
+                id,
+                RootStatus {
+                    path: root.path.clone(),
+                    storage: root.storage.clone(),
+                    effective_methods: root.storage.methods_with(detected).to_vec(),
+                    probe,
+                },
+            );
+        }
+        Ok(RootListOutput { roots })
+    }
+}

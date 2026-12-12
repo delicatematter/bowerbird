@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use bowerbird_core::OperationError;
 use bowerbird_core::plugin::{
-    DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath,
+    DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
+use bowerbird_core::{ErrorKind, OperationError};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -30,6 +30,67 @@ impl Placer for FilePlacer {
         };
         async move { Ok(placement.place().await?) }.boxed()
     }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        async move {
+            let probed = tokio::task::spawn_blocking(move || probe(&dir))
+                .await
+                .map_err(|_| OperationError::new(ErrorKind::Internal, "the probe panicked"))?;
+            probed.map_err(|error| {
+                OperationError::new(ErrorKind::Unavailable, format!("probing: {error}"))
+                    .with_hint("check the Root exists and the process may write to it")
+            })
+        }
+        .boxed()
+    }
+}
+
+/// Places a small file once by each method inside `dir`, removing what it wrote. Sharing
+/// comes first, as in the presets: `block_share` only on ZFS, since `copy_file_range`
+/// succeeds everywhere and on ext4 is a plain copy in the kernel; `reflink` wherever
+/// `FICLONE` worked, because it shares or fails.
+pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
+    let source = temp_path(dir, OsStr::new("probe"));
+    // A few blocks, so a filesystem that clones only whole blocks has some.
+    fs::write(&source, vec![0x42; 64 * 1024])?;
+    let mut worked = Vec::new();
+    let mut fell_back = Vec::new();
+    for method in [
+        PlacementMethod::BlockShare,
+        PlacementMethod::Reflink,
+        PlacementMethod::Hardlink,
+        PlacementMethod::Copy,
+    ] {
+        let temp = temp_path(dir, OsStr::new("probe"));
+        match write_temp(method, &source, &temp) {
+            Ok(()) => worked.push(method),
+            Err(error) => fell_back.push(Fallback {
+                method,
+                error: error.to_string(),
+            }),
+        }
+        let _ = fs::remove_file(&temp);
+    }
+    let _ = fs::remove_file(&source);
+    let filesystem = crate::filesystem::filesystem(dir);
+    let zfs = filesystem == "zfs";
+    if !zfs
+        && let Some(at) = worked
+            .iter()
+            .position(|m| *m == PlacementMethod::BlockShare)
+    {
+        worked.remove(at);
+        fell_back.push(Fallback {
+            method: PlacementMethod::BlockShare,
+            error: format!("copy_file_range shares blocks only on ZFS here, not {filesystem}"),
+        });
+    }
+    // BlockShare before Reflink: FICLONE fails between ZFS datasets.
+    Ok(StorageProbe {
+        filesystem,
+        methods: worked,
+        fell_back,
+    })
 }
 
 /// Whether `error` means "not possible here, try the next method" rather than a real
@@ -464,6 +525,24 @@ mod tests {
         assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, 4));
         fs::write(dir.path("library/film.mkv"), b"edited").unwrap();
         assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
+    }
+
+    #[test]
+    fn a_probe_leaves_nothing_and_always_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe = probe(dir.path()).unwrap();
+        assert_eq!(
+            probe.methods.last(),
+            Some(&PlacementMethod::Copy),
+            "{probe:?}"
+        );
+        assert!(
+            probe.methods.contains(&PlacementMethod::Hardlink),
+            "{probe:?}"
+        );
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(super::probe(&dir.path().join("absent")).is_err());
     }
 
     #[tokio::test]

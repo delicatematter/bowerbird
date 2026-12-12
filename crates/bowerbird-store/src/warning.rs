@@ -1,8 +1,11 @@
 //! Warning rows: open ones only. Answering deletes the row; the event log keeps it.
 
-use bowerbird_core::id::{PartId, TitleId, WantId, WarningId};
+use std::collections::BTreeSet;
+
+use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    Event, EventBus, LoggedEvent, PartState, Warning, WarningAnswer, WarningKind, date,
+    Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning, WarningAnswer,
+    WarningKind, date,
 };
 use rusqlite::{Connection, OptionalExtension, Row};
 
@@ -98,12 +101,36 @@ impl WarningRow {
     }
 }
 
-/// Acts on the answer and closes the Warning, logging `warning_answered`.
+/// Closes a Warning nobody answered because what it asked about settled itself; logs
+/// `warning_closed` in the caller's transaction.
+pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, StoreError> {
+    let warning = get(connection, id)?;
+    connection.execute("DELETE FROM warning WHERE id = ?1", [id])?;
+    event_log::append(connection, &Event::WarningClosed { warning })
+}
+
+/// Open Warnings of `kind` about the Title, oldest first.
+pub fn of_title(
+    connection: &Connection,
+    title_id: &TitleId,
+    kind: WarningKind,
+) -> Result<Vec<Warning>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT id FROM warning WHERE title_id = ?1 AND kind = ?2 ORDER BY id")?;
+    let ids = statement
+        .query_map((title_id, kind.as_str()), |row| row.get::<_, WarningId>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| get(connection, id)).collect()
+}
+
+/// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
+/// is for `want` on a Title that has no Profile yet, as one only a scan adopted.
 pub fn answer(
     connection: &mut Connection,
     bus: &EventBus,
     id: &WarningId,
     answer: WarningAnswer,
+    profile_id: Option<ProfileId>,
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
     let warning = get(&transaction, id)?;
@@ -134,6 +161,26 @@ pub fn answer(
             let want = want::get(&transaction, want_id)?;
             logged.push(want::cancel_in(&transaction, &want)?);
         }
+        (WarningKind::FileGone, WarningAnswer::Want, _) => {
+            logged.extend(want_again(&transaction, &warning, profile_id)?);
+        }
+        (WarningKind::FileGone, WarningAnswer::Remove, _) => {
+            // A show with other files on disk keeps them; its gone Parts stay unwanted.
+            // Otherwise this is Engine::remove_title with no live files to delete: keep
+            // the two in step.
+            if !has_live_file(&transaction, &warning.title.id)? {
+                let (_, cancelled) = want::remove_title(&transaction, &warning.title.id)?;
+                logged.extend(cancelled);
+                let title = want::title(&transaction, &warning.title.id)?;
+                logged.push(event_log::append(
+                    &transaction,
+                    &Event::TitleRemoved {
+                        title,
+                        files_deleted: false,
+                    },
+                )?);
+            }
+        }
         _ => {}
     }
     transaction.commit()?;
@@ -141,6 +188,72 @@ pub fn answer(
         bus.publish(event);
     }
     Ok(warning)
+}
+
+/// The gone Parts are wanted again: `missing`, under the Title's Want, or a new Want for
+/// just them with the Title's Profile (or `profile_id`).
+fn want_again(
+    connection: &Connection,
+    warning: &Warning,
+    profile_id: Option<ProfileId>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let title = &warning.title;
+    for part in &warning.parts {
+        if want::part(connection, &part.id)?.state == PartState::Skipped {
+            want::set_part_state(connection, &part.id, PartState::Missing)?;
+        }
+    }
+    if want::of_title(connection, &title.id)?.is_some() {
+        return Ok(Vec::new());
+    }
+    let Some(profile_id) = profile_id.or_else(|| title.profile_id.clone()) else {
+        return Err(StoreError::Conflict(format!(
+            "{} has no Profile yet: answer want with a profile_id",
+            title.name
+        )));
+    };
+    let parts: BTreeSet<PartNumber> = warning
+        .parts
+        .iter()
+        .filter_map(|part| {
+            Some(PartNumber {
+                season: part.season?,
+                number: part.number?,
+            })
+        })
+        .collect();
+    let selection = if title.kind.is_show() && !parts.is_empty() {
+        Selection::Chosen {
+            seasons: BTreeSet::new(),
+            parts,
+        }
+    } else {
+        Selection::All
+    };
+    let input = want::NewWant {
+        kind: title.kind,
+        name: title.name.clone(),
+        year: title.year,
+        ids: title.ids.clone(),
+        scope: Scope {
+            selection,
+            // Wanting again what was lost does not follow the show.
+            future: false,
+        },
+        profile_id,
+    };
+    let (_, logged) = want::add_in(connection, input, Some(title.id.clone()))?;
+    Ok(logged)
+}
+
+/// Reads the library area's `media_file` table, which the binary always migrates.
+fn has_live_file(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
+             WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL)",
+        [title_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Raises a `still_wanted` Warning for each matched Want with a Part out at least

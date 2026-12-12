@@ -23,6 +23,8 @@ pub use metadata_source::{
     MetadataSource, PartMetadata, ReleaseDates, ShowStatus, TitleFacts, TitleMetadata, TitleQuery,
 };
 pub use parser::Parser;
-pub use placer::{DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath};
+pub use placer::{
+    DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
+};
 pub use processor::{Processed, Processor, Workspace};
 pub use rule::{Candidate, Decision, Rule, Verdict};

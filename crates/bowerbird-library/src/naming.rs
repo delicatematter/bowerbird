@@ -11,27 +11,56 @@ use crate::media_file::LibraryPath;
 #[error("invalid naming template: {0}")]
 pub struct NamingError(String);
 
+/// A folder in the Root that already holds the Title's files. What exists is never
+/// renamed or moved (INVARIANTS.md 13), so a new file joins it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExistingFolder {
+    /// Holds the Part's file, or another episode of its season: the new file goes in it.
+    /// Empty for a file loose at the Root.
+    Folder(LibraryPath),
+    /// The show's folder, with no file of this season yet: the season folder is ours.
+    Show(LibraryPath),
+}
+
 /// `<folder>/<file>.<extension>`, or `<folder>/<season_folder>/<episode_file>.<extension>`
 /// for a Part with a season; relative to the Library's root. `parsed` is the placed file's
-/// Release, for quality and edition.
+/// Release, for quality and edition. Inside `existing` when the Title has a folder already;
+/// a folder made anew needs the Title's year.
 pub fn placed_path(
     scheme: &NamingScheme,
     title: &Title,
     part: &Part,
     parsed: &ParsedRelease,
     extension: &str,
+    existing: Option<&ExistingFolder>,
 ) -> Result<LibraryPath, NamingError> {
     let render = |template: &str| render(template, title, part, parsed);
-    let folder = render(&scheme.folder)?;
+    let file = match part.season {
+        Some(_) => render(&scheme.episode_file)?,
+        None => render(&scheme.file)?,
+    };
+    let file = format!("{file}.{extension}");
+    let folder = match existing {
+        Some(ExistingFolder::Folder(folder)) if folder.as_str().is_empty() => {
+            return Ok(LibraryPath::new(file));
+        }
+        Some(ExistingFolder::Folder(folder)) => {
+            return Ok(LibraryPath::new(format!("{folder}/{file}")));
+        }
+        Some(ExistingFolder::Show(folder)) => folder.to_string(),
+        None if title.year.is_none() => {
+            return Err(NamingError(format!(
+                "{} has no year yet, and a folder Bowerbird makes always has one",
+                title.name
+            )));
+        }
+        None => render(&scheme.folder)?,
+    };
     if part.season.is_some() {
         let season = render(&scheme.season_folder)?;
-        let file = render(&scheme.episode_file)?;
-        return Ok(LibraryPath::new(format!(
-            "{folder}/{season}/{file}.{extension}"
-        )));
+        return Ok(LibraryPath::new(format!("{folder}/{season}/{file}")));
     }
-    let file = render(&scheme.file)?;
-    Ok(LibraryPath::new(format!("{folder}/{file}.{extension}")))
+    Ok(LibraryPath::new(format!("{folder}/{file}")))
 }
 
 fn render(
@@ -181,6 +210,7 @@ mod tests {
             &part(Some(2), Some(5)),
             &parsed,
             "mkv",
+            None,
         );
         assert_eq!(
             path.unwrap().as_str(),
@@ -213,7 +243,6 @@ mod tests {
                 "mp4",
                 "AC-DC - Let There Be Rock (1980)/AC-DC - Let There Be Rock (1980) [WEBDL-720p].mp4",
             ),
-            ("Nameless", None, "Nameless", "avi", "Nameless/Nameless.avi"),
         ];
         for (name, year, release, extension, expected) in cases {
             let parsed = FilmParser.parse(release);
@@ -223,6 +252,7 @@ mod tests {
                 &part(None, None),
                 &parsed,
                 extension,
+                None,
             )
             .unwrap();
             assert_eq!(path.as_str(), expected, "{release}");
@@ -232,12 +262,17 @@ mod tests {
     #[test]
     fn a_name_that_renders_empty_is_refused() {
         let parsed = FilmParser.parse("x.mkv");
+        let scheme = NamingScheme {
+            file: "{title}".into(),
+            ..NamingScheme::default()
+        };
         let path = placed_path(
-            &NamingScheme::default(),
-            &title("..", None),
+            &scheme,
+            &title("..", Some(2000)),
             &part(None, None),
             &parsed,
             "mkv",
+            None,
         );
         assert!(path.is_err(), "{path:?}");
     }
@@ -256,11 +291,117 @@ mod tests {
             &part(None, None),
             &parsed,
             "mkv",
+            None,
         );
         assert_eq!(
             path.unwrap().as_str(),
             "Blade Runner (1982)/Blade Runner (1982) Final Cut [Bluray-1080p].mkv"
         );
+    }
+
+    /// What it checks, the Title, Part and Release, the folder there is, the path or an error.
+    type Case<'a> = (
+        &'a str,
+        &'a Title,
+        Part,
+        &'a ParsedRelease,
+        Option<ExistingFolder>,
+        Result<&'a str, ()>,
+    );
+
+    /// What exists keeps its folder; what Bowerbird makes is `Title (Year)`, with the year.
+    #[test]
+    fn existing_folders_are_kept_and_new_ones_have_the_year() {
+        let film = FilmParser.parse("Die.Hard.1988.2160p.UHD.BluRay.REMUX-GROUP");
+        let episode = SeriesParser.parse("Severance.S02E05.1080p.WEB-DL-GROUP");
+        let folder = |path: &str| Some(ExistingFolder::Folder(LibraryPath::new(path)));
+        let show = |path: &str| Some(ExistingFolder::Show(LibraryPath::new(path)));
+        let severance = Title {
+            kind: Kind::Series,
+            ..title("Severance", Some(2022))
+        };
+        let undated = Title {
+            kind: Kind::Series,
+            ..title("Severance", None)
+        };
+        let cases: [Case; 8] = [
+            (
+                "an upgrade joins the person's folder, named by our pattern",
+                &title("Die Hard", Some(1988)),
+                part(None, None),
+                &film,
+                folder("Stirb langsam [1988]"),
+                Ok("Stirb langsam [1988]/Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "a film loose at the Root stays loose",
+                &title("Die Hard", Some(1988)),
+                part(None, None),
+                &film,
+                folder(""),
+                Ok("Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "a new film gets Title (Year)",
+                &title("Die Hard", Some(1988)),
+                part(None, None),
+                &film,
+                None,
+                Ok("Die Hard (1988)/Die Hard (1988) [Remux-2160p].mkv"),
+            ),
+            (
+                "a new film without a year gets no folder",
+                &title("Die Hard", None),
+                part(None, None),
+                &film,
+                None,
+                Err(()),
+            ),
+            (
+                "an episode joins its season's folder",
+                &severance,
+                part(Some(2), Some(5)),
+                &episode,
+                folder("severance/S2"),
+                Ok("severance/S2/Severance - S02E05 [WEBDL-1080p].mkv"),
+            ),
+            (
+                "a new season goes in the show's folder",
+                &severance,
+                part(Some(2), Some(5)),
+                &episode,
+                show("severance"),
+                Ok("severance/Season 02/Severance - S02E05 [WEBDL-1080p].mkv"),
+            ),
+            (
+                "a show's folder kept needs no year",
+                &undated,
+                part(Some(2), Some(5)),
+                &episode,
+                show("Severance"),
+                Ok("Severance/Season 02/Severance - S02E05 [WEBDL-1080p].mkv"),
+            ),
+            (
+                "a new show folder needs one",
+                &undated,
+                part(Some(2), Some(5)),
+                &episode,
+                None,
+                Err(()),
+            ),
+        ];
+        for (case, title, part, parsed, existing, expected) in cases {
+            let path = placed_path(
+                &NamingScheme::default(),
+                title,
+                &part,
+                parsed,
+                "mkv",
+                existing.as_ref(),
+            );
+            let path = path.as_ref().map(LibraryPath::as_str).map_err(|_| ());
+            assert_eq!(path, expected, "{case}");
+        }
     }
 
     /// The name we write must parse back to the same quality, or a rescan would forget it.

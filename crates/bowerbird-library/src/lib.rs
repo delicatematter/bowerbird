@@ -9,10 +9,12 @@ pub mod media_file;
 pub mod naming;
 mod operations;
 mod placement_script;
+mod recognise;
+pub mod root_storage;
 
 pub use bowerbird_store::want::TitleSummary;
 pub use episode_matcher::{EpisodeMatcher, KindMatcher};
-pub use film_matcher::{FilmMatcher, Identified, Unmatchable, is_sample, is_video};
+pub use film_matcher::{Clues, FilmMatcher, Identified, Unmatchable, is_sample, is_video};
 pub use library_scan::{
     LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched, LibraryUnmatchedOutput,
     RootScan, Unmatched,

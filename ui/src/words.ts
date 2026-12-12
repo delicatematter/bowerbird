@@ -180,8 +180,8 @@ export function episodesLabel(numbers: PartNumber[]): string {
 }
 
 export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
-  no_title: "No title in the folder or file name",
-  no_year: "No year in the name, and remakes share names",
+  no_title: "No title in the name, nor inside the file or an .nfo beside it",
+  no_year: "No year in the name, nor inside the file or an .nfo; remakes share names",
   no_video: "No video file in the folder",
   disc_folder: "A disc folder (BDMV or VIDEO_TS), not a video file",
   extra_video: "A second video file; the larger one is the film",
@@ -189,6 +189,8 @@ export const UNMATCHABLE_LABEL: Record<Unmatchable, string> = {
   no_show_folder: "An episode outside a show folder",
   not_utf8: "The name is not UTF-8",
   unreadable: "Bowerbird may not read the folder",
+  auto_import_off: "New, and auto_import is off",
+  removed: "Its title was removed from the library",
 };
 
 /** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */
@@ -219,11 +221,14 @@ export function progressWords(progress: WantProgress, kind: Kind): string {
 
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
+  file_gone: "File gone",
 };
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   keep: "Keep looking",
   cancel: "Stop looking",
+  want: "Want it again",
+  remove: "Remove",
 };
 
 export const JOB_STATE_LABEL: Record<JobState, string> = {

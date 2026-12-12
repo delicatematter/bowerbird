@@ -142,7 +142,7 @@ mod tests {
     ) -> EngineSettings {
         EngineSettings {
             workspace_storage: Storage {
-                filesystem,
+                filesystem: Some(filesystem),
                 placement_methods: explicit,
             },
             ..EngineSettings::default()

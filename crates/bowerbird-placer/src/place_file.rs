@@ -69,7 +69,7 @@ impl Operation for PlaceFile {
             );
         }
         let storage = Storage {
-            filesystem: input.filesystem,
+            filesystem: Some(input.filesystem),
             placement_methods: input.placement_methods,
         };
         let errors = storage.validate("input");

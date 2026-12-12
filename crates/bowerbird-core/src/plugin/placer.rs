@@ -18,6 +18,21 @@ pub trait Placer: Send + Sync {
         destination: DestinationPath,
         methods: &[PlacementMethod],
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
+
+    /// Tries each method once with a small file it writes and removes inside `dir`: what
+    /// placing a file there can do. An error when `dir` cannot be written at all.
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
+}
+
+/// What a probe of a directory found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StorageProbe {
+    /// e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux.
+    pub filesystem: String,
+    /// What worked, in the order a placement tries them.
+    pub methods: Vec<PlacementMethod>,
+    /// What did not, and why.
+    pub fell_back: Vec<Fallback>,
 }
 
 text_enum! {

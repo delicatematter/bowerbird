@@ -28,6 +28,16 @@ A native run (below) also uses 7979 to 7982; move the playground's ports with th
 
 A download takes 60 to 600 seconds, one at a time. `DOWNLOAD_MIN_SECONDS=5 DOWNLOAD_MAX_SECONDS=20 docker compose up` makes it quicker. The catalogue is about 30 well-known films and 6 shows; two films are called Dune (1984 and 2021), so a search by title has to tell them apart; Attack on Titan is anime, its Releases numbered across seasons (`- 28`); Severance's third season is half aired, so its later episodes stay `unreleased`. Alien arrives as a stored RAR set to unpack; Arrival is encrypted, so each of its Releases is refused until it needs help. The best Release of Gladiator stalls, of Pulp Fiction loses its seeders a third of the way, of Inception errors, of Interstellar holds only a sample, and of Whiplash qBittorrent will not add: Bowerbird refuses each and places the next, and Activity says so. A placed film stays in the stub client to seed; `downloads.after_placing: remove` in `settings.yaml` removes it once placed. The Library has two Roots: a stand-up special such as Bo Burnham: Inside goes to `library/standup` by the Placement script in `config/library/library.yaml`, everything else to `library/media`. Config is mounted read-only: edit the files in `config/` and restart.
 
+## An existing library
+
+The Library is the `library` volume; `docker compose cp` puts files in it and a throwaway container takes them out (the Bowerbird image has no shell). Bowerbird scans every minute or so here (`scan_interval_hours` in `config/library/library.yaml`). Any file with a video extension will do, e.g. `touch "Heat (1995).mkv"`.
+
+1. **A film dropped in by hand shows up.** `mkdir "Heat (1995)" && touch "Heat (1995)/Heat (1995).mkv" && docker compose cp "Heat (1995)" bowerbird:/tmp/bowerbird-playground/library/media/`. Within a minute Heat is in the Library, with no Want. A file whose name gives no year is looked at inside: a Matroska title and `DATE_RELEASED` tag, or an `.nfo` beside it.
+2. **A film deleted by hand is a Warning, not a download.** `docker run --rm -v bowerbird-playground_library:/library alpine rm -r "/library/media/Heat (1995)"`. A `file_gone` Warning appears; nothing is fetched. Answer `want` to want it again, or `remove`. Have a few films in the Library first: a scan that finds most of a Root gone refuses, as for an unmounted disk.
+3. **A removed film is not taken in again.** Answer `remove`, then copy Heat back as in step 1: it stays out, listed by `library_unmatched` as `removed`.
+
+`root_list` shows the filesystem under each Root and which placement methods worked there.
+
 ## Without Docker
 
 From the repository root, in two shells:

@@ -28,6 +28,9 @@ text_enum! {
     pub enum WarningKind ("warning kind") {
         /// A Want has found nothing long after its Parts came out.
         StillWanted = "still_wanted",
+        /// A media file that was in the Library is gone from disk. Nothing is fetched until
+        /// a person answers; the file coming back closes it.
+        FileGone = "file_gone",
     }
 }
 
@@ -37,6 +40,11 @@ text_enum! {
         Keep = "keep",
         /// Cancel the Want.
         Cancel = "cancel",
+        /// Want it again: its Parts go missing under the Title's Want, or a new Want.
+        Want = "want",
+        /// Remove the Title from the Library, or for a show with other files on disk, leave
+        /// these Parts unwanted.
+        Remove = "remove",
     }
 }
 
@@ -44,6 +52,7 @@ impl WarningKind {
     pub fn answers(self) -> &'static [WarningAnswer] {
         match self {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
+            Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
         }
     }
 }

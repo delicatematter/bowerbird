@@ -9,7 +9,10 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Storage {
-    pub filesystem: FilesystemPreset,
+    /// Unset: what a probe of the path finds, for a Root; `zfs`'s order when nothing was
+    /// probed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filesystem: Option<FilesystemPreset>,
     /// Wins over `filesystem`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_methods: Option<Vec<PlacementMethod>>,
@@ -17,9 +20,27 @@ pub struct Storage {
 
 impl Storage {
     pub fn methods(&self) -> &[PlacementMethod] {
-        self.placement_methods
-            .as_deref()
-            .unwrap_or(self.filesystem.methods())
+        self.methods_with(None)
+    }
+
+    /// Config wins: an explicit list, then a preset. Then what a probe found, then `zfs`.
+    pub fn methods_with<'a>(
+        &'a self,
+        detected: Option<&'a [PlacementMethod]>,
+    ) -> &'a [PlacementMethod] {
+        if let Some(methods) = &self.placement_methods {
+            return methods;
+        }
+        match (self.filesystem, detected) {
+            (Some(preset), _) => preset.methods(),
+            (None, Some(detected)) if !detected.is_empty() => detected,
+            (None, _) => FilesystemPreset::default().methods(),
+        }
+    }
+
+    /// Whether Config names the methods, so a probe's finding is not used.
+    pub fn configured(&self) -> bool {
+        self.filesystem.is_some() || self.placement_methods.is_some()
     }
 
     /// Errors name fields below `prefix`, e.g. `storage`.
@@ -109,6 +130,20 @@ mod tests {
             storage(json!({"filesystem": "btrfs", "placement_methods": ["block_share", "copy"]}));
         assert_eq!(explicit.methods(), [BlockShare, Copy]);
         assert!(explicit.validate("storage").is_empty());
+    }
+
+    #[test]
+    fn a_probe_counts_only_when_config_is_silent() {
+        let probed = [Hardlink, Copy];
+        assert_eq!(storage(json!({})).methods_with(Some(&probed)), probed);
+        assert_eq!(
+            storage(json!({"filesystem": "zfs"})).methods_with(Some(&probed)),
+            [BlockShare, Hardlink, Copy]
+        );
+        assert_eq!(
+            storage(json!({})).methods_with(Some(&[])),
+            [BlockShare, Hardlink, Copy]
+        );
     }
 
     #[test]

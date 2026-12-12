@@ -1,8 +1,10 @@
 //! Registers the library operations; `title_list`, `title_get`, the Tag operations and
 //! `placement_explain` live here.
 
+use std::sync::Arc;
+
 use bowerbird_core::id::TitleId;
-use bowerbird_core::plugin::DownloadProgress;
+use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Operation, OperationError, Registry, RegistryError,
     Tag, TagOrigin, Title, Want,
@@ -16,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
 use crate::media_file::{self, MediaFile};
 use crate::placement_script::{PlacementScript, RootChoice};
+use crate::root_storage::RootList;
 
 const MAX_LIMIT: u32 = 500;
 
@@ -24,11 +27,17 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     placement: &PlacementScript,
+    reader: Arc<dyn ContainerReader>,
 ) -> Result<(), RegistryError> {
     registry
-        .register(LibraryScan {
+        .register(LibraryScan::new(
+            store.clone(),
+            bus.clone(),
+            placement.clone(),
+            reader,
+        ))?
+        .register(RootList {
             store: store.clone(),
-            bus: bus.clone(),
             placement: placement.clone(),
         })?
         .register(LibraryUnmatched {

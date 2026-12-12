@@ -4,6 +4,18 @@
 use std::time::Duration;
 
 pub fn tiny(duration: Duration, width: u32, height: u32) -> Vec<u8> {
+    tagged(duration, width, height, "", &[])
+}
+
+/// `tiny` with a segment title (none when empty) and global `Tags` such as
+/// `("IMDB", "tt0095016")`, as a tagger writes them.
+pub fn tagged(
+    duration: Duration,
+    width: u32,
+    height: u32,
+    title: &str,
+    tags: &[(&str, &str)],
+) -> Vec<u8> {
     let header = [
         uint(0x4286, 1),            // EBMLVersion
         uint(0x42F7, 1),            // EBMLReadVersion
@@ -13,12 +25,15 @@ pub fn tiny(duration: Duration, width: u32, height: u32) -> Vec<u8> {
         uint(0x4287, 4),            // DocTypeVersion
         uint(0x4285, 2),            // DocTypeReadVersion
     ];
-    let info = [
+    let mut info = vec![
         uint(0x2AD7B1, 1_000_000), // TimestampScale: milliseconds
         element(0x4489, &(duration.as_millis() as f64).to_be_bytes()), // Duration
         string(0x4D80, "bowerbird-stubs"), // MuxingApp
         string(0x5741, "bowerbird-stubs"), // WritingApp
     ];
+    if !title.is_empty() {
+        info.push(string(0x7BA9, title)); // Title
+    }
     let video = [
         uint(0xB0, u64::from(width)),  // PixelWidth
         uint(0xBA, u64::from(height)), // PixelHeight
@@ -31,10 +46,24 @@ pub fn tiny(duration: Duration, width: u32, height: u32) -> Vec<u8> {
         element(0xE0, &video.concat()),  // Video
     ];
     let tracks = element(0xAE, &track.concat()); // TrackEntry
-    let segment = [
+    let mut segment = vec![
         element(0x1549A966, &info.concat()), // Info
         element(0x1654AE6B, &tracks),        // Tracks
     ];
+    if !tags.is_empty() {
+        let simple: Vec<Vec<u8>> = tags
+            .iter()
+            .map(|(name, value)| {
+                // SimpleTag: TagName, TagString
+                element(
+                    0x67C8,
+                    &[string(0x45A3, name), string(0x4487, value)].concat(),
+                )
+            })
+            .collect();
+        let tag = element(0x7373, &simple.concat()); // Tag
+        segment.push(element(0x1254C367, &tag)); // Tags
+    }
     [
         element(0x1A45DFA3, &header.concat()),
         element(0x18538067, &segment.concat()),

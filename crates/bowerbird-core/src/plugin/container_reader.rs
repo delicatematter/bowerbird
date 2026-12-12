@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
+use crate::ExternalIds;
 use crate::operation::OperationError;
 use crate::parsed_release::Resolution;
 
@@ -17,12 +18,19 @@ pub trait ContainerReader: Send + Sync {
 }
 
 /// What a video's headers say.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Container {
     /// `None` when the headers do not say.
     pub duration: Option<Duration>,
     /// The first video track's picture size, `None` without a video track.
     pub picture: Option<Picture>,
+    /// The title written into the file (Matroska's segment title or `TITLE` tag, MP4's
+    /// `©nam`), which a person or a tagger chose, not a release name.
+    pub title: Option<String>,
+    /// From a release-date tag (`DATE_RELEASED`, MP4's `©day`).
+    pub year: Option<u16>,
+    /// IMDb and TMDB ids the file carries in its tags.
+    pub ids: ExternalIds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

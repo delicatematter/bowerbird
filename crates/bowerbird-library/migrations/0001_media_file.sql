@@ -27,3 +27,14 @@ CREATE TABLE library_unmatched (
     reason TEXT NOT NULL,
     PRIMARY KEY (root_id, path)
 ) STRICT;
+
+-- What the worker's probe found placing a file in each Root can do; a Root's Config
+-- storage wins over it.
+CREATE TABLE root_storage (
+    root_id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    -- A StorageProbe (JSON), or NULL when the probe could not write there.
+    found TEXT,
+    error TEXT,
+    probed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+) STRICT;

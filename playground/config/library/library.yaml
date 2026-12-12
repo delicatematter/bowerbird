@@ -1,14 +1,15 @@
 roots:
+  # No storage: Bowerbird probes each Root at startup (root_list shows what it found).
   media:
     path: /tmp/bowerbird-playground/library/media
-    storage:
-      filesystem: plain
   standup:
     path: /tmp/bowerbird-playground/library/standup
-    storage:
-      filesystem: plain
 default_root: media
 # Stand-up specials (Bo Burnham: Inside) go to their own Root; everything else, a drama
 # such as The Godfather included, to the default.
 placement_script: |
   if tags.contains("standup") { "standup" }
+# A film dropped in or deleted by hand shows up within about a minute.
+scan_interval_hours: 0.02
+# A playground holds a few films: deleting one is more than the default 10%.
+max_gone_percent: 50

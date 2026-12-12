@@ -1,17 +1,20 @@
 //! Media file rows, and adopting a file found on disk as one.
 
+use std::collections::HashSet;
 use std::fmt;
 
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
-use bowerbird_core::{Kind, PartState, Quality, Revision};
+use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision};
 use bowerbird_store::want;
 use bowerbird_store::{Migrations, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::film_matcher::Identified;
+use crate::film_matcher::{Identified, Unmatchable};
+use crate::library_scan::Unmatched;
+use crate::naming::ExistingFolder;
 
 pub const MIGRATIONS: Migrations = Migrations {
     area: "library",
@@ -47,6 +50,9 @@ pub struct FoundFilm {
     pub path: LibraryPath,
     pub bytes: u64,
     pub film: Identified,
+    /// What the file carries inside it, or beside it; an id finds a Title its name would
+    /// not, such as one under a translated name.
+    pub ids: ExternalIds,
 }
 
 /// A show folder and the episode files found in it.
@@ -89,30 +95,42 @@ pub struct Adoption {
     pub adopted: Vec<Adopted>,
     /// Already a media file of this Root; left as it is.
     pub known: u32,
+    /// New files left alone: `auto_import` is off, or their Title was removed.
+    pub unmatched: Vec<Unmatched>,
 }
 
 /// Records each file as a media file of an existing or new Title, and marks its Parts
-/// `available`; a multi-episode file is recorded once for each Part it holds. Runs in the
-/// caller's transaction: a failed scan must leave nothing half adopted.
+/// `available`; a multi-episode file is recorded once for each Part it holds. Without
+/// `auto_import`, only files known before come back. Runs in the caller's transaction: a
+/// failed scan must leave nothing half adopted.
 pub fn adopt(
     connection: &Connection,
     root_id: &RootId,
     films: Vec<FoundFilm>,
     shows: Vec<FoundShow>,
+    auto_import: bool,
 ) -> Result<Adoption, StoreError> {
     let mut adoption = Adoption::default();
     for file in films {
         if adoption.revive(connection, root_id, &file.path)? {
             continue;
         }
+        if gone_from_removed(connection, root_id, &file.path)? {
+            adoption.leave(file.path, Unmatchable::Removed);
+            continue;
+        }
         if is_known(connection, root_id, &file.path)? {
             adoption.known += 1;
             continue;
         }
+        if !auto_import {
+            adoption.leave(file.path, Unmatchable::AutoImportOff);
+            continue;
+        }
         let Some((title_id, title_created)) =
-            want::film_title(connection, &file.film.name, file.film.year)?
+            want::film_title(connection, &file.film.name, file.film.year, &file.ids)?
         else {
-            // Removed from the Library: its files are left alone.
+            adoption.leave(file.path, Unmatchable::Removed);
             continue;
         };
         let part_id = want::film_part(connection, &title_id)?;
@@ -139,12 +157,25 @@ pub fn adopt(
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
         let mut title: Option<(TitleId, bool)> = None;
+        let mut removed = false;
         for episode in show.episodes {
+            if removed {
+                adoption.leave(episode.path, Unmatchable::Removed);
+                continue;
+            }
             if adoption.revive(connection, root_id, &episode.path)? {
+                continue;
+            }
+            if gone_from_removed(connection, root_id, &episode.path)? {
+                adoption.leave(episode.path, Unmatchable::Removed);
                 continue;
             }
             if is_known(connection, root_id, &episode.path)? {
                 adoption.known += 1;
+                continue;
+            }
+            if !auto_import {
+                adoption.leave(episode.path, Unmatchable::AutoImportOff);
                 continue;
             }
             let (title_id, title_created) = match &title {
@@ -154,9 +185,10 @@ pub fn adopt(
                         Some(id) => Some((id, false)),
                         None => want::show_title(connection, show.kind, &show.name, show.year)?,
                     };
-                    // Removed from the Library: its files are left alone.
                     let Some(found) = found else {
-                        break;
+                        adoption.leave(episode.path, Unmatchable::Removed);
+                        removed = true;
+                        continue;
                     };
                     title = Some(found.clone());
                     found
@@ -210,8 +242,13 @@ fn folder_title(
 }
 
 impl Adoption {
+    fn leave(&mut self, path: LibraryPath, reason: Unmatchable) {
+        self.unmatched.push(Unmatched { path, reason });
+    }
+
     /// A file marked gone that is back: its rows are live again and each Part it holds
-    /// that went `missing` meanwhile is `available`. `false` when no row at `path` is gone.
+    /// that is not `available` meanwhile is. `false` when no row at `path` is gone, or its
+    /// Title was removed: a removed Title's files never come back.
     fn revive(
         &mut self,
         connection: &Connection,
@@ -221,6 +258,8 @@ impl Adoption {
         let mut statement = connection.prepare(
             "UPDATE media_file SET gone_at = NULL
              WHERE root_id = ?1 AND path = ?2 AND gone_at IS NOT NULL AND replaced_by IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM part JOIN title ON title.id = part.title_id
+                     WHERE part.id = media_file.part_id AND title.removed_at IS NOT NULL)
              RETURNING id, part_id, (SELECT title_id FROM part WHERE part.id = part_id)",
         )?;
         let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| {
@@ -232,8 +271,10 @@ impl Adoption {
         })?;
         let revived = rows.collect::<Result<Vec<_>, _>>()?;
         for (media_file_id, part_id, title_id) in &revived {
-            // Any other state is a Job's or the Scope's.
-            if want::part(connection, part_id)?.state == PartState::Missing {
+            // `skipped` since it went, or `missing` if someone asked for it again. Any other
+            // state is a running Job's.
+            let state = want::part(connection, part_id)?.state;
+            if matches!(state, PartState::Missing | PartState::Skipped) {
                 want::set_part_state(connection, part_id, PartState::Available)?;
             }
             self.adopted.push(Adopted {
@@ -263,30 +304,57 @@ pub fn live_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Marks the files at `paths` gone. Each Part they held that is `available` and has no
-/// other live file goes back to `missing`, so the Want's schedule searches it again; a
-/// `skipped` Part stays skipped.
+/// Every path the Root has a row for, gone and replaced ones too.
+pub fn known_paths(
+    connection: &Connection,
+    root_id: &RootId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT DISTINCT path FROM media_file WHERE root_id = ?1")?;
+    let rows = statement.query_map([root_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Marks the files at `paths` gone and returns each Part they held, with its path. Part
+/// states are the caller's: a scan warns, a removal skips.
 pub fn mark_gone(
     connection: &Connection,
     root_id: &RootId,
     paths: &[LibraryPath],
-) -> Result<(), StoreError> {
+) -> Result<Vec<(PartId, LibraryPath)>, StoreError> {
     let mut statement = connection.prepare(
         "UPDATE media_file SET gone_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE root_id = ?1 AND path = ?2 AND replaced_by IS NULL AND gone_at IS NULL
          RETURNING part_id",
     )?;
+    let mut lost = Vec::new();
     for path in paths {
         let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| row.get(0))?;
         for part_id in rows.collect::<Result<Vec<PartId>, _>>()? {
-            if want::part(connection, &part_id)?.state == PartState::Available
-                && live(connection, &part_id)?.is_empty()
-            {
-                want::set_part_state(connection, &part_id, PartState::Missing)?;
-            }
+            lost.push((part_id, path.clone()));
         }
     }
-    Ok(())
+    Ok(lost)
+}
+
+/// A path whose only rows are gone ones of a removed Title: its file is back on disk.
+fn gone_from_removed(
+    connection: &Connection,
+    root_id: &RootId,
+    path: &LibraryPath,
+) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
+                 JOIN title ON title.id = part.title_id
+             WHERE media_file.root_id = ?1 AND media_file.path = ?2
+                 AND media_file.gone_at IS NOT NULL AND title.removed_at IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1 AND path = ?2
+             AND gone_at IS NULL AND replaced_by IS NULL)",
+        (root_id.as_str(), path.as_str()),
+        |row| row.get(0),
+    )?)
 }
 
 fn is_known(
@@ -425,6 +493,47 @@ pub fn root_of_title(
         )
         .optional()?
         .map(RootId::new))
+}
+
+/// Where the Title's live files in `root_id` already are, for the Part's next file: its
+/// own file's folder, else one of the same season's, else the show's folder.
+pub fn existing_folder(
+    connection: &Connection,
+    part: &Part,
+    root_id: &RootId,
+) -> Result<Option<ExistingFolder>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT media_file.path, part.id, part.season FROM media_file
+         JOIN part ON part.id = media_file.part_id
+         WHERE part.title_id = ?1 AND media_file.root_id = ?2 AND replaced_by IS NULL
+             AND gone_at IS NULL
+         ORDER BY media_file.added_at DESC",
+    )?;
+    let rows = statement.query_map((&part.title_id, root_id.as_str()), |row| {
+        Ok((
+            LibraryPath::new(row.get::<_, String>(0)?),
+            row.get::<_, PartId>(1)?,
+            row.get::<_, Option<u32>>(2)?,
+        ))
+    })?;
+    let files = rows.collect::<Result<Vec<_>, _>>()?;
+    let parent = |path: &LibraryPath| {
+        LibraryPath::new(path.as_str().rsplit_once('/').map_or("", |(dir, _)| dir))
+    };
+    if let Some((path, ..)) = files.iter().find(|(_, id, _)| *id == part.id) {
+        return Ok(Some(ExistingFolder::Folder(parent(path))));
+    }
+    if part.season.is_none() {
+        return Ok(None);
+    }
+    if let Some((path, ..)) = files.iter().find(|(_, _, season)| *season == part.season) {
+        return Ok(Some(ExistingFolder::Folder(parent(path))));
+    }
+    // A show's files sit one or two levels down: `Show/S01E01.mkv`, `Show/Season 01/...`.
+    Ok(files.iter().find_map(|(path, ..)| {
+        let (show, _) = path.as_str().split_once('/')?;
+        Some(ExistingFolder::Show(LibraryPath::new(show)))
+    }))
 }
 
 /// The other Parts whose live file is this one: the episodes a multi-episode file also holds.

@@ -18,11 +18,11 @@
 **Because:** a Tag edited later would otherwise split a show across Roots, and Bowerbird never moves what exists (INVARIANTS.md 13).
 **Revisit if:** people want a re-placement operation that moves a Title.
 
-### Assume copy-on-write storage
-**Chose:** build for block sharing on ZFS by default; each Root and the Workspace pick a filesystem preset (`zfs`, `btrfs`, `xfs`, `plain`) or an explicit method list.
-**Over:** a lowest-common-denominator default of hardlink then copy, as Sonarr and Radarr have.
-**Because:** ZFS is the first target. Block sharing gives an independent Library file and Workspace at no space cost, so Processors and tag edits never touch the seeding file. The cost falls on ext4 and other plain filesystems: they must set `plain`, which hardlinks a Library file (it is then the seeding file; a Workspace never hardlinks, engine.md) or copies (double the space, and every Workspace is a full copy). Left on `zfs`, `block_share` there is a kernel copy that succeeds and silently doubles the space.
-**Revisit if:** plain filesystems become a common deployment; then detect the filesystem instead of assuming.
+### Probe each Root; Config wins
+**Chose:** `serve` places a 64 KiB file in each Root once by every method, at startup, after a Root's path changes, and every ten minutes while it fails; what worked is recorded (`root_storage`, shown by `root_list`) and used unless the Root's `storage` names a preset or methods. The Workspace is not probed and keeps `zfs` unless set.
+**Over:** assuming ZFS everywhere, which left ext4 doing silent kernel copies; asking `statfs` alone.
+**Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Root. A method that fails from there falls back at placement (`fell_back`).
+**Revisit if:** a filesystem exposes per-file sharing cheaply, or Workspaces on plain filesystems become common.
 
 ### `block_share` on ZFS, `reflink` on btrfs and XFS
 **Chose:** the `zfs` preset uses `copy_file_range` in record-aligned rounds; `btrfs` and `xfs` use `FICLONE`.

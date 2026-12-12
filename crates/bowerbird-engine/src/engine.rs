@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
@@ -13,7 +13,10 @@ use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, OperationError, Part, PartState, Quality, Release,
     Title, Want, date,
 };
-use bowerbird_library::{MediaFile, NewMediaFile, PlacementScript, RootChoice, media_file, naming};
+use bowerbird_library::{
+    LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
+    media_file, naming, root_storage,
+};
 use bowerbird_rules::{CompiledProfile, Profiles, RuleChain};
 use bowerbird_store::want::{self, WantedPart};
 use bowerbird_store::{Store, StoreError, WantSettings, warning};
@@ -55,6 +58,7 @@ pub(crate) struct Inner {
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
     placement: PlacementScript,
+    scan: LibraryScan,
     wake: Notify,
     search_pacer: Mutex<Pacer>,
     comb: Mutex<Comb>,
@@ -119,8 +123,15 @@ impl Engine {
         plugins: Plugins,
         placement: PlacementScript,
     ) -> Self {
+        let scan = LibraryScan::new(
+            store.clone(),
+            bus.clone(),
+            placement.clone(),
+            plugins.container_reader.clone(),
+        );
         Self {
             inner: Arc::new(Inner {
+                scan,
                 search_pacer: Mutex::new(settings.pacer()),
                 comb: Mutex::default(),
                 indexer_settings,
@@ -151,6 +162,17 @@ impl Engine {
                 tokio::time::sleep(poll).await;
             }
         });
+        // Apart too: a scan of a slow disk never holds up Jobs.
+        let library = self.clone();
+        tokio::spawn(async move {
+            let mut probed = HashMap::new();
+            let mut scanned = None;
+            loop {
+                library.probe_roots(&mut probed).await;
+                library.scan_when_due(&mut scanned).await;
+                tokio::time::sleep(poll).await;
+            }
+        });
         let engine = self.clone();
         tokio::spawn(async move {
             loop {
@@ -164,6 +186,68 @@ impl Engine {
                 }
             }
         });
+    }
+
+    /// Probes each Root whose path is new since the last call: at startup and after a
+    /// Config change. One that could not be probed (not mounted or created yet) is tried
+    /// again every ten minutes.
+    async fn probe_roots(&self, probed: &mut HashMap<RootId, (PathBuf, Option<Instant>)>) {
+        const RETRY: Duration = Duration::from_secs(600);
+        let Some(library) = self.inner.placement.library() else {
+            return;
+        };
+        for (root_id, root) in &library.roots {
+            if let Some((path, failed)) = probed.get(root_id)
+                && *path == root.path
+                && failed.is_none_or(|at| at.elapsed() < RETRY)
+            {
+                continue;
+            }
+            let found = self
+                .inner
+                .plugins
+                .placer
+                .probe(root.path.clone())
+                .await
+                .map_err(|error| error.message);
+            let failed = found.is_err().then(Instant::now);
+            probed.insert(root_id.clone(), (root.path.clone(), failed));
+            match &found {
+                Ok(found) => tracing::info!(root = %root_id, filesystem = %found.filesystem,
+                    methods = ?found.methods, "probed a Root's storage"),
+                Err(error) => tracing::warn!(root = %root_id, %error, "probing a Root's storage"),
+            }
+            let (id, path) = (root_id.clone(), root.path.clone());
+            let recorded = self
+                .inner
+                .store
+                .call(move |c| root_storage::record(c, &id, &path, &found))
+                .await;
+            if let Err(error) = recorded {
+                tracing::error!(root = %root_id, %error, "recording a Root's probe");
+            }
+        }
+    }
+
+    /// Scans every Root once `library.scan_interval_hours` has passed since the last scan
+    /// this worker ran, first at startup. One refusing Root is logged by the scan and does
+    /// not stop the others.
+    async fn scan_when_due(&self, scanned: &mut Option<Instant>) {
+        let Some(library) = self.inner.placement.library() else {
+            return;
+        };
+        let hours = library.scan_interval_hours;
+        if hours <= 0.0 {
+            return;
+        }
+        let every = Duration::try_from_secs_f64(hours * 3600.0).unwrap_or(Duration::MAX);
+        if scanned.is_some_and(|at| at.elapsed() < every) {
+            return;
+        }
+        *scanned = Some(Instant::now());
+        if let Err(error) = self.inner.scan.scan(LibraryScanInput::default()).await {
+            tracing::warn!(%error, "scheduled library scan");
+        }
     }
 
     /// Advances every running Job as far as it goes now. A failing Job is logged and
@@ -735,7 +819,12 @@ impl Engine {
             .filter(|part| job.part_ids.contains(&part.id))
             .cloned()
             .collect();
-        let stop = stop_reason(&held);
+        // Its Parts stay available during an upgrade, so `stop_reason` would never fire.
+        let stop = if title.removed {
+            Some("its Title was removed from the Library")
+        } else {
+            stop_reason(&held)
+        };
         let transition = match (stop, job.stage, &running.release, &job.client_download_id) {
             (Some(reason), ..) => self.cancel(job, reason).await,
             (_, Stage::Search | Stage::Decide, _, _) => Some(
@@ -1577,6 +1666,21 @@ impl Engine {
             return Placing::NeedsHelp(steps);
         };
         let root_id = choice.root_id;
+        let probe = {
+            let id = root_id.clone();
+            self.inner
+                .store
+                .call(move |c| root_storage::get(c, &id))
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, root = %root_id, "reading a Root's probe");
+                    None
+                })
+        };
+        let methods = root
+            .storage
+            .methods_with(probe.as_ref().and_then(|p| p.methods_at(&root.path)))
+            .to_vec();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
             .into_iter()
@@ -1658,12 +1762,28 @@ impl Engine {
         let mut media_files = Vec::new();
         let mut events = Vec::new();
         for (path, parts, parsed) in verified {
+            let existing = {
+                let (part, id) = (parts[0].clone(), root_id.clone());
+                self.inner
+                    .store
+                    .call(move |c| media_file::existing_folder(c, &part, &id))
+                    .await
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "reading where a Title's files are");
+                        None
+                    })
+            };
             let placed_path = match path.extension().and_then(|e| e.to_str()) {
                 // A multi-episode file is named for its first episode.
-                Some(extension) => {
-                    naming::placed_path(&library.naming, title, parts[0], &parsed, extension)
-                        .map_err(|error| error.to_string())
-                }
+                Some(extension) => naming::placed_path(
+                    &library.naming,
+                    title,
+                    parts[0],
+                    &parsed,
+                    extension,
+                    existing.as_ref(),
+                )
+                .map_err(|error| error.to_string()),
                 None => Err(format!("{} has no extension", path.display())),
             };
             let placed_path = match placed_path {
@@ -1681,7 +1801,7 @@ impl Engine {
             let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
             let placed = match plugins
                 .placer
-                .place(SourcePath::new(&path), destination, root.storage.methods())
+                .place(SourcePath::new(&path), destination, &methods)
                 .await
             {
                 Ok(placed) => placed,
