@@ -901,26 +901,33 @@ export type RootProbe = {
   probed_at: string;
 };
 
-/** What a scan found in one Root. */
+/** What a scan found in one Root: counts, and the first few of each list. */
 export type RootScan = {
   /**
-   * One per Part: a multi-episode file is listed once for each episode it holds. A
-   * file marked gone that is back is listed again.
+   * Parts adopted: a multi-episode file counts once for each episode it holds, and a
+   * file marked gone that is back counts again.
    */
-  adopted: Adopted[];
+  adopted: number;
+  /** The first 20 adopted; `title_list` lists every Title. */
+  first_adopted: Adopted[];
+  /** The first 20 marked gone; `warning_list` has their `file_gone` Warnings. */
+  first_gone: LibraryPath[];
+  /** The first 20 not matched, by path; `library_unmatched` lists them all. */
+  first_unmatched: Unmatched[];
   /**
    * Media files missing from disk, now marked gone. Each Title that lost its file
    * raises a `file_gone` Warning; nothing is fetched until a person answers it.
    */
-  gone: LibraryPath[];
+  gone: number;
   /** Files already recorded by an earlier scan or placement. */
   known: number;
   /**
-   * Why this Root was not scanned (unmounted, unreadable, too much gone), changing
-   * nothing in it. The other Roots are scanned regardless.
+   * Why this Root was not scanned, changing nothing in it. The other Roots are
+   * scanned regardless.
    */
-  refused?: string | null;
-  unmatched: Unmatched[];
+  refused?: ScanRefusal | null;
+  /** Files it could not match. */
+  unmatched: number;
 };
 
 export type RootStatus = {
@@ -934,6 +941,11 @@ export type RootStatus = {
   path: string;
   /** Absent until the worker of a running `serve` has probed this path. */
   probe?: RootProbe | null;
+  /**
+   * The latest scan of the path refused it, so `last_scan` is older. Gone once a scan
+   * succeeds; this process only, while its `scan_refused` Warning outlives a restart.
+   */
+  refused?: ScanRefusal | null;
   /** As Config gives it; unset fields mean the probe decides. */
   storage: Storage;
 };
@@ -946,6 +958,25 @@ export type RuleDecision = {
   score: number;
   verdict: Verdict;
 };
+
+/** Why a scan refused a Root, changing nothing in it. */
+export type ScanRefusal = {
+  /** RFC 3339, UTC. */
+  at: string;
+  cause: ScanRefusalCause;
+  /** Media files missing from disk, for `too_many_gone` and `empty`. */
+  gone: number;
+  /** What to do about it. */
+  hint: string;
+  /** The Library's limit when it refused. */
+  max_gone_percent: number;
+  reason: string;
+  /** Media files recorded in the Root, for `too_many_gone` and `empty`. */
+  recorded: number;
+};
+
+/** Why a scan refused a Root. */
+export type ScanRefusalCause = "too_many_gone" | "empty" | "missing" | "unreadable" | "failed";
 
 /**
  * Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
@@ -1359,14 +1390,17 @@ export type Warning = {
   parts: Part[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  title: Title;
+  /** The Root a `scan_refused` is about. */
+  root_id?: string | null;
+  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: string | null;
 };
 
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside";
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused";
 
 /**
  * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
@@ -2020,7 +2054,10 @@ export type WarningAnswerOutput = {
   parts: Part[];
   /** RFC 3339, UTC. */
   raised_at: string;
-  title: Title;
+  /** The Root a `scan_refused` is about. */
+  root_id?: string | null;
+  /** The Title it asks about; absent for a `scan_refused`, which is about a Root. */
+  title?: Title | null;
   /** The Want it asks about, if any; answering may change it. */
   want_id: string | null;
 };

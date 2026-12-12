@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{WantId, WarningId};
+use crate::id::{RootId, WantId, WarningId};
 use crate::part::Part;
 use crate::text_enum;
 use crate::title::Title;
@@ -12,7 +12,12 @@ use crate::title::Title;
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    pub title: Title,
+    /// The Title it asks about; absent for a `scan_refused`, which is about a Root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<Title>,
+    /// The Root a `scan_refused` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_id: Option<RootId>,
     /// The Want it asks about, if any; answering may change it.
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
@@ -34,6 +39,10 @@ text_enum! {
         /// An upgrade left videos beside the new file that may be other films: only a
         /// person deletes them.
         VideosBeside = "videos_beside",
+        /// A scan refused a Root and changed nothing in it: too many files missing, or the
+        /// Root empty, missing or unreadable. It takes no answer: a later scan of the Root
+        /// that succeeds closes it.
+        ScanRefused = "scan_refused",
     }
 }
 
@@ -58,6 +67,7 @@ impl WarningKind {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
             Self::VideosBeside => &[WarningAnswer::Keep],
+            Self::ScanRefused => &[],
         }
     }
 }

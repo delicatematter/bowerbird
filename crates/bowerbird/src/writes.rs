@@ -29,7 +29,7 @@ const WRITES: &[(&str, &str)] = &[
     ("warning_answer", "event warning_answered"),
     (
         "library_scan",
-        "event library_scanned when it changed something; nudge scan",
+        "event library_scanned when it changed something, warning_raised when it refused a Root; nudge scan",
     ),
     ("library_adopt", "event library_adopted"),
     ("library_ignore", "event library_ignored"),

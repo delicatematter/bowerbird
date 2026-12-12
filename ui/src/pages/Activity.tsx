@@ -14,6 +14,7 @@ import type {
   RuleDecision,
   StepResult,
   Title,
+  Warning,
 } from "../types";
 import {
   CONFIG_ACTION_LABEL,
@@ -174,6 +175,12 @@ function TitleName({ title }: { title: Title }) {
   );
 }
 
+/** A Warning names a Title, or for a refused scan the place on disk. */
+function WarningAbout({ warning }: { warning: Warning }) {
+  if (warning.title) return <TitleName title={warning.title} />;
+  return <Link to="/disk">{warning.root_id}</Link>;
+}
+
 function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
   if (loaded.status === "loading") return <Loading />;
@@ -268,11 +275,11 @@ function describe(event: LoggedEvent) {
         </>
       );
     case "warning_raised":
-      return <><TitleName title={event.warning.title} />: {event.warning.message}</>;
+      return <><WarningAbout warning={event.warning} />: {event.warning.message}</>;
     case "warning_answered":
-      return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <TitleName title={event.warning.title} /></>;
+      return <>Answered “{warningAnswerLabel(event.warning.kind, event.answer)}” for <WarningAbout warning={event.warning} /></>;
     case "warning_closed":
-      return <>Settled by itself for <TitleName title={event.warning.title} />: {event.warning.message}</>;
+      return <>Settled by itself for <WarningAbout warning={event.warning} />: {event.warning.message}</>;
     case "release_chosen":
       return (
         <>

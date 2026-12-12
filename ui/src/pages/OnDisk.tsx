@@ -7,11 +7,12 @@ import { navigate, useLocation } from "../router";
 import type {
   Kind,
   LibraryAdoptOutput,
-  LibraryScanOutput,
   LibraryUnmatchedOutput,
   MatchAttempt,
   MatchAttemptListOutput,
   RootListOutput,
+  RootStatus,
+  ScanRefusal,
   TitleMetadata,
   TitleSearchOutput,
   Unmatchable,
@@ -282,7 +283,7 @@ export function AttemptPick({ attempt, head }: { attempt: MatchAttempt; head: Re
 type Running = Record<string, boolean>;
 
 /** Which Roots are being scanned, from the Live stream's `scan` nudges. */
-function useScanning(onStart: (rootId: string) => void): Running {
+function useScanning(): Running {
   const [running, setRunning] = useState<Running>({});
   useEffect(
     () =>
@@ -290,7 +291,6 @@ function useScanning(onStart: (rootId: string) => void): Running {
         if (change.kind === "nudge" && change.nudge.name === "scan") {
           const { root_id, running: now } = change.nudge;
           setRunning((before) => ({ ...before, [root_id]: now }));
-          if (now) onStart(root_id);
         }
       }),
     [],
@@ -306,23 +306,17 @@ function Scans() {
       (change.kind === "event" && change.event.name === "config_applied") ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),
   );
-  // A refusal is never logged or kept, so only whoever started the scan hears of it, until another starts.
-  const [refused, setRefused] = useState<Record<string, string>>({});
-  const running = useScanning((rootId) =>
-    setRefused((before) => Object.fromEntries(Object.entries(before).filter(([id]) => id !== rootId))),
-  );
+  const running = useScanning();
   const scan = useAction();
-  const start = (rootId?: string) =>
-    scan.run(
-      () => call<LibraryScanOutput>("library_scan", rootId ? { root_id: rootId } : {}),
-      (output) => {
-        const next = Object.entries(output.roots).flatMap(([id, root]) => (root.refused ? [[id, root.refused]] : []));
-        setRefused((before) => ({ ...before, ...Object.fromEntries(next) }));
-      },
+  const start = (rootId?: string, confirmGone = false) =>
+    scan.run(() =>
+      call("library_scan", { ...(rootId ? { root_id: rootId } : {}), ...(confirmGone ? { confirm_gone: true } : {}) }),
     );
   if (roots.status === "loading") return <Loading />;
   if (roots.status === "failed") return <ErrorBox error={roots.error} />;
   const ids = Object.keys(roots.value.roots);
+  // A refusal shows beside its place; the call's error would only repeat it.
+  const anyRefused = ids.some((id) => roots.value.roots[id]?.refused);
   return (
     <div className="panel">
       <div className="panel-head">
@@ -339,7 +333,9 @@ function Scans() {
       </p>
       <ul className="disk-roots">
         {ids.map((id) => {
-          const last = roots.value.roots[id]?.last_scan;
+          const root = roots.value.roots[id];
+          const last = root?.last_scan;
+          const refused = running[id] ? undefined : root?.refused;
           return (
             <li key={id}>
               <span>
@@ -349,8 +345,10 @@ function Scans() {
               <span className="disk-root-state" role="status">
                 {running[id] ? (
                   <span className="pill pill-busy">Scanning…</span>
-                ) : refused[id] ? (
-                  <span className="trouble">Refused: {refused[id]}</span>
+                ) : refused ? (
+                  <span className="trouble">
+                    Scan refused <Ago at={refused.at} />
+                  </span>
                 ) : last ? (
                   <>
                     {last.adopted + last.gone === 0 && "Nothing new: "}
@@ -366,11 +364,83 @@ function Scans() {
               <button type="button" disabled={scan.pending || running[id]} onClick={() => start(id)}>
                 Scan
               </button>
+              {refused && root && (
+                <Refused
+                  root={root}
+                  refused={refused}
+                  busy={scan.pending}
+                  onScanAnyway={() => start(id, true)}
+                />
+              )}
             </li>
           );
         })}
       </ul>
-      {scan.error && <ErrorBox error={scan.error} />}
+      {scan.error && !anyRefused && <ErrorBox error={scan.error} />}
+    </div>
+  );
+}
+
+/** Why the latest scan of a place changed nothing there, and what to do about it. */
+function Refused(props: { root: RootStatus; refused: ScanRefusal; busy: boolean; onScanAnyway: () => void }) {
+  const { root, refused, busy, onScanAnyway } = props;
+  const [confirming, setConfirming] = useState(false);
+  const overridable = refused.cause === "too_many_gone" || refused.cause === "empty";
+  const what: Record<ScanRefusal["cause"], ReactNode> = {
+    too_many_gone: (
+      <>
+        {refused.gone} of {refused.recorded} files are missing from disk, more than the {refused.max_gone_percent}%
+        limit, so none was marked gone. Check the disk is mounted. If the files were deleted on purpose, scan anyway.
+      </>
+    ),
+    empty: (
+      <>
+        It is empty, yet {refused.recorded} files are recorded there: is the disk mounted? If it really is empty, scan
+        anyway.
+      </>
+    ),
+    missing: (
+      <>
+        The folder <code>{root.path}</code> is not there: is the disk mounted?
+      </>
+    ),
+    unreadable: (
+      <>
+        Bowerbird may not read <code>{root.path}</code>: {refused.reason}
+      </>
+    ),
+    failed: <>Scanning it went wrong: {refused.reason}</>,
+  };
+  return (
+    <div className="disk-root-refused" role="alert">
+      <p>
+        <b>Nothing in it changed.</b> {what[refused.cause]}
+        {root.last_scan && (
+          <span className="muted">
+            {" "}
+            The last scan that went through was <Ago at={root.last_scan.at} />.
+          </span>
+        )}
+      </p>
+      {overridable &&
+        (confirming ? (
+          <p className="confirm">
+            Mark the {refused.gone} missing files gone? Each film or show that lost its file then asks on Warnings
+            whether to fetch it again; nothing is downloaded by itself.{" "}
+            <button type="button" className="danger" disabled={busy} onClick={onScanAnyway}>
+              {busy ? "Scanning…" : "Mark them gone"}
+            </button>{" "}
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
+              Back
+            </button>
+          </p>
+        ) : (
+          <p>
+            <button type="button" onClick={() => setConfirming(true)}>
+              Scan anyway…
+            </button>
+          </p>
+        ))}
     </div>
   );
 }

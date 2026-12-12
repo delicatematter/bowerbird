@@ -96,6 +96,18 @@
 **Because:** an unmounted Root looks exactly like one whose files were all deleted. Roots sit on separate disks, so one lost mount must not stop the others' adoption, above all on the timer.
 **Revisit if:** union filesystems with many branches lose one branch (under 10%) unnoticed.
 
+### A refused scan is a Warning about the Root, kept until a scan succeeds
+**Chose:** a refusal raises one `scan_refused` Warning naming the Root, not a Title, and no answer: a scan of the Root that succeeds closes it, and a new cause replaces it. `root_list` gives the latest refusal (`ScanRefusal`) from memory, beside the last good `last_scan`. The refusal is decided and kept under the store's lock, so a scan that succeeds meanwhile cannot be overtaken by it.
+**Over:** a Warning per refused scan; an answer that dismisses it; a table of refusals; leaving refusals client-side.
+**Because:** the worker refuses an unmounted Root at every interval, unseen until a person opens the On disk page (#282). A dismissed Warning would come back at the next interval, and only a scan, after a person looked, settles it. After a restart the open Warning stands until the startup scan refuses again.
+**Revisit if:** a Warning about something other than a Title or a Root is needed; then the Warning should name what it is about generically.
+
+### A scan answers with counts and the first 20 of each list
+**Chose:** `library_scan` answers each Root's counts and its first 20 adopted, unmatched and gone; `title_list`, `library_unmatched` and `warning_list` hold the rest.
+**Over:** every adopted file, or a paged `library_scan`.
+**Because:** a first scan of thousands of videos answered over 1 MB, twice over MCP (#290); the lists it would page already exist elsewhere, and a scan cannot be re-run to fetch page two.
+**Revisit if:** an agent needs the adopted paths of one scan rather than the Titles.
+
 ### A Root's missing folder is created only if it never held a file
 **Chose:** at startup and on each probe, the worker creates a Root's missing folder when its parent exists and no media file was ever recorded in the Root; otherwise the probe fails and the scan refuses, each logged once until it changes.
 **Over:** always creating it; never creating it.
@@ -121,7 +133,7 @@
 **Revisit if:** the UI's `title_refresh` call stops being worth its request now the worker matches within minutes (#255).
 
 ### A running scan is a Nudge, not state
-**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result from the latest `library_scanned` Event, or from the output of a scan started on the page.
+**Chose:** a scan nudges `scan {root_id, running}` at the start and end of each Root; pages show "Scanning" from that, and the last result or refusal from `root_list`, read again when the scan ends.
 **Over:** a `scanning` flag in `root_list`.
 **Because:** the worker and the operation each own a `LibraryScan`, so a flag needs state shared between them, for something that lasts a second on most Roots. A page opened mid-scan misses the start; it sees the result when the scan ends.
 **Revisit if:** scans of large Roots take long enough that a page opened mid-scan matters.

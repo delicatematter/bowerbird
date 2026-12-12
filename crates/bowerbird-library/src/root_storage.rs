@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::library_scan::no_library;
 use crate::placement_script::PlacementScript;
+use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Root's last probe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -129,6 +130,10 @@ pub struct RootStatus {
     /// This process's last scan of the path, else the last logged one. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
+    /// The latest scan of the path refused it, so `last_scan` is older. Gone once a scan
+    /// succeeds; this process only, while its `scan_refused` Warning outlives a restart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<ScanRefusal>,
 }
 
 pub struct RootList {
@@ -144,7 +149,8 @@ impl Operation for RootList {
         a Config change, and the methods a placement uses: Config's storage when it names \
         them, else what the probe found. Block sharing on ZFS cannot be told from a copy by \
         trying it; it is assumed on ZFS only. Each Root also says when it was last scanned and \
-        what that scan found, even a scan that changed nothing.";
+        what that scan found, even a scan that changed nothing, and why the latest scan \
+        refused it, if it did.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = RootListOutput;
@@ -166,9 +172,11 @@ impl Operation for RootList {
                 Ok((probes, scans))
             })
             .await?;
+        let mut refusals = scan_refusal::kept(&library);
         let mut roots = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
+            let refused = refusals.remove(&id);
             let Some(root) = library.root(&id) else {
                 continue;
             };
@@ -188,6 +196,7 @@ impl Operation for RootList {
                     },
                     probe,
                     last_scan,
+                    refused,
                 },
             );
         }

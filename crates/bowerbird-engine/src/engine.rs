@@ -2772,16 +2772,18 @@ impl Engine {
         );
         let new = NewWarning {
             kind: WarningKind::VideosBeside,
-            title_id: title.id.clone(),
+            title_id: Some(title.id.clone()),
+            root_id: None,
             want_id: None,
             part_ids: vec![file.part_id.clone()],
             message,
         };
+        let title_id = title.id.clone();
         let logged = self
             .inner
             .store
             .call(move |c| {
-                let open = warning::of_title(c, &new.title_id, WarningKind::VideosBeside)?;
+                let open = warning::of_title(c, &title_id, WarningKind::VideosBeside)?;
                 if open.iter().any(|w| w.message == new.message) {
                     return Ok(None);
                 }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{PartId, ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::{
     Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning, WarningAnswer,
     WarningKind, date,
@@ -17,7 +17,9 @@ use crate::want;
 #[derive(Debug, Clone)]
 pub struct NewWarning {
     pub kind: WarningKind,
-    pub title_id: TitleId,
+    pub title_id: Option<TitleId>,
+    /// For a `scan_refused`, instead of a Title.
+    pub root_id: Option<RootId>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     pub message: String,
@@ -27,12 +29,13 @@ pub struct NewWarning {
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
     let id = WarningId::generate();
     connection.execute(
-        "INSERT INTO warning (id, kind, title_id, want_id, part_ids, message)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         (
             &id,
             new.kind.as_str(),
-            &new.title_id,
+            new.title_id.as_ref().map(TitleId::as_str),
+            new.root_id.as_ref().map(RootId::as_str),
             new.want_id.as_ref().map(WantId::as_str),
             serde_json::to_string(&new.part_ids)?,
             &new.message,
@@ -54,7 +57,7 @@ pub fn list(connection: &Connection) -> Result<Vec<Warning>, StoreError> {
 pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreError> {
     let row = connection
         .query_row(
-            "SELECT kind, title_id, want_id, part_ids, message, raised_at FROM warning
+            "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at FROM warning
              WHERE id = ?1",
             [id],
             WarningRow::read,
@@ -68,7 +71,11 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
     Ok(Warning {
         id: id.clone(),
         kind: row.kind,
-        title: want::title(connection, &row.title_id)?,
+        title: row
+            .title_id
+            .map(|title_id| want::title(connection, &title_id))
+            .transpose()?,
+        root_id: row.root_id,
         want_id: row.want_id,
         parts,
         message: row.message,
@@ -79,7 +86,8 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
 
 struct WarningRow {
     kind: WarningKind,
-    title_id: TitleId,
+    title_id: Option<TitleId>,
+    root_id: Option<RootId>,
     want_id: Option<WantId>,
     part_ids: Vec<PartId>,
     message: String,
@@ -89,14 +97,15 @@ struct WarningRow {
 impl WarningRow {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         let kind: String = row.get(0)?;
-        let part_ids: String = row.get(3)?;
+        let part_ids: String = row.get(4)?;
         Ok(Self {
             kind: kind.parse().map_err(|e| want::invalid(0, e))?,
             title_id: row.get(1)?,
-            want_id: row.get(2)?,
-            part_ids: serde_json::from_str(&part_ids).map_err(|e| want::invalid(3, e))?,
-            message: row.get(4)?,
-            raised_at: row.get(5)?,
+            root_id: row.get::<_, Option<String>>(2)?.map(RootId::new),
+            want_id: row.get(3)?,
+            part_ids: serde_json::from_str(&part_ids).map_err(|e| want::invalid(4, e))?,
+            message: row.get(5)?,
+            raised_at: row.get(6)?,
         })
     }
 }
@@ -158,6 +167,22 @@ pub fn of_title(
     ids.iter().map(|id| get(connection, id)).collect()
 }
 
+/// Open Warnings of `kind` about the Root, oldest first.
+pub fn of_root(
+    connection: &Connection,
+    root_id: &RootId,
+    kind: WarningKind,
+) -> Result<Vec<Warning>, StoreError> {
+    let mut statement = connection
+        .prepare("SELECT id FROM warning WHERE root_id = ?1 AND kind = ?2 ORDER BY id")?;
+    let ids = statement
+        .query_map((root_id.as_str(), kind.as_str()), |row| {
+            row.get::<_, WarningId>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.iter().map(|id| get(connection, id)).collect()
+}
+
 /// Acts on the answer and closes the Warning, logging `warning_answered`. `profile_id`
 /// is for `want` on a Title that has no Profile yet, as one only a scan adopted.
 pub fn answer(
@@ -169,6 +194,12 @@ pub fn answer(
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
     let warning = get(&transaction, id)?;
+    if warning.answers.is_empty() {
+        return Err(StoreError::Conflict(format!(
+            "a {} Warning takes no answer: it closes by itself once what it is about is fixed",
+            warning.kind
+        )));
+    }
     if !warning.answers.contains(&answer) {
         let answers: Vec<&str> = warning.answers.iter().map(|a| a.as_str()).collect();
         return Err(StoreError::Conflict(format!(
@@ -203,10 +234,11 @@ pub fn answer(
             // A show with other files on disk keeps them; its gone Parts stay unwanted.
             // Otherwise this is Engine::remove_title with no live files to delete: keep
             // the two in step.
-            if !has_live_file(&transaction, &warning.title.id)? {
-                let (_, cancelled) = want::remove_title(&transaction, &warning.title.id)?;
+            let title_id = &titled(&warning)?.id;
+            if !has_live_file(&transaction, title_id)? {
+                let (_, cancelled) = want::remove_title(&transaction, title_id)?;
                 logged.extend(cancelled);
-                let title = want::title(&transaction, &warning.title.id)?;
+                let title = want::title(&transaction, title_id)?;
                 logged.push(event_log::append(
                     &transaction,
                     &Event::TitleRemoved {
@@ -234,7 +266,7 @@ fn want_again(
     warning: &Warning,
     profile_id: Option<ProfileId>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
-    let title = &warning.title;
+    let title = titled(warning)?;
     for part in &warning.parts {
         if want::part(connection, &part.id)?.state == PartState::Skipped {
             want::set_part_state(connection, &part.id, PartState::Missing)?;
@@ -282,6 +314,14 @@ fn want_again(
     };
     let (_, logged) = want::add_in(connection, input, Some(title.id.clone()))?;
     Ok(logged)
+}
+
+/// A `file_gone` always names its Title.
+fn titled(warning: &Warning) -> Result<&bowerbird_core::Title, StoreError> {
+    warning
+        .title
+        .as_ref()
+        .ok_or_else(|| StoreError::Conflict(format!("Warning {} names no Title", warning.id)))
 }
 
 /// Reads the library area's `media_file` table, which the binary always migrates.
@@ -352,7 +392,8 @@ pub fn ask_still_wanted(
             &transaction,
             &NewWarning {
                 kind: WarningKind::StillWanted,
-                title_id: want.title.id,
+                title_id: Some(want.title.id),
+                root_id: None,
                 want_id: Some(want_id),
                 part_ids: waiting.into_iter().map(|part| part.id).collect(),
                 message,

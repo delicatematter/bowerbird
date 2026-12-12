@@ -49,7 +49,7 @@ pub fn prune_jobs(connection: &mut Connection, before: i64, limit: u32) -> Resul
            AND job.seeding_since IS NULL
            AND job.updated_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
            AND job.title_id NOT IN (SELECT title_id FROM want)
-           AND job.title_id NOT IN (SELECT title_id FROM warning)
+           AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
            AND job.id NOT IN (SELECT job_id FROM refusal)
            AND NOT EXISTS (
                SELECT 1 FROM job_part AS mine

@@ -876,6 +876,17 @@ h3 {
   padding: 0;
 }
 
+.disk-root-refused {
+  grid-column: 1 / -1;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--trouble);
+  background: color-mix(in srgb, var(--trouble) 10%, var(--surface));
+}
+
+.disk-root-refused p {
+  margin: 0.25rem 0;
+}
+
 .disk-roots li {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) 2fr auto;

@@ -28,6 +28,7 @@ use crate::media_file::{
 };
 use crate::placement_script::PlacementScript;
 use crate::recognise;
+use crate::scan_refusal::{self, ScanRefusal, ScanRefusalCause};
 use crate::unmatched;
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -51,22 +52,48 @@ pub struct LibraryScanOutput {
     pub roots: BTreeMap<RootId, RootScan>,
 }
 
-/// What a scan found in one Root.
+/// How many of each list a scan answers with: a first scan of a large library adopts
+/// thousands of files, megabytes an agent cannot use.
+const FIRST_LISTED: usize = 20;
+
+/// What a scan found in one Root: counts, and the first few of each list.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct RootScan {
-    /// One per Part: a multi-episode file is listed once for each episode it holds. A
-    /// file marked gone that is back is listed again.
-    pub adopted: Vec<Adopted>,
+    /// Parts adopted: a multi-episode file counts once for each episode it holds, and a
+    /// file marked gone that is back counts again.
+    pub adopted: u32,
     /// Files already recorded by an earlier scan or placement.
     pub known: u32,
-    pub unmatched: Vec<Unmatched>,
+    /// Files it could not match.
+    pub unmatched: u32,
     /// Media files missing from disk, now marked gone. Each Title that lost its file
     /// raises a `file_gone` Warning; nothing is fetched until a person answers it.
-    pub gone: Vec<LibraryPath>,
-    /// Why this Root was not scanned (unmounted, unreadable, too much gone), changing
-    /// nothing in it. The other Roots are scanned regardless.
+    pub gone: u32,
+    /// The first 20 adopted; `title_list` lists every Title.
+    pub first_adopted: Vec<Adopted>,
+    /// The first 20 not matched, by path; `library_unmatched` lists them all.
+    pub first_unmatched: Vec<Unmatched>,
+    /// The first 20 marked gone; `warning_list` has their `file_gone` Warnings.
+    pub first_gone: Vec<LibraryPath>,
+    /// Why this Root was not scanned, changing nothing in it. The other Roots are
+    /// scanned regardless.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub refused: Option<String>,
+    pub refused: Option<ScanRefusal>,
+}
+
+impl RootScan {
+    fn new(adoption: Adoption, gone: Vec<LibraryPath>) -> Self {
+        Self {
+            adopted: count(adoption.adopted.len()),
+            known: adoption.known,
+            unmatched: count(adoption.unmatched.len()),
+            gone: count(gone.len()),
+            first_adopted: adoption.adopted.into_iter().take(FIRST_LISTED).collect(),
+            first_unmatched: adoption.unmatched.into_iter().take(FIRST_LISTED).collect(),
+            first_gone: gone.into_iter().take(FIRST_LISTED).collect(),
+            refused: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
@@ -101,7 +128,10 @@ impl Operation for LibraryScan {
         from disk is marked gone and raises a file_gone Warning; nothing is downloaded by \
         itself. A Root that is empty, unreadable or has more than max_gone_percent missing \
         is refused, changing nothing in it, unless confirm_gone is set; the other Roots are \
-        still scanned. The worker also scans every library.scan_interval_hours.";
+        still scanned; root_list shows the refusal, and a scan_refused Warning stays open \
+        until a scan of that Root succeeds. Answers with counts and the first 20 of each \
+        list: title_list, library_unmatched and warning_list hold the rest. The worker \
+        also scans every library.scan_interval_hours.";
     type Input = LibraryScanInput;
     type Output = LibraryScanOutput;
 
@@ -187,6 +217,22 @@ impl LibraryScan {
                 .map(|(id, root)| (id.clone(), root.path.clone()))
                 .collect(),
         };
+        if root_id.is_none() {
+            let configured: BTreeSet<RootId> = library.roots.keys().cloned().collect();
+            let bus = self.bus.clone();
+            let closed = self
+                .store
+                .call(move |connection| {
+                    for event in scan_refusal::close_gone_roots(connection, &configured)? {
+                        bus.publish(event);
+                    }
+                    Ok(())
+                })
+                .await;
+            if let Err(error) = closed {
+                tracing::error!(%error, "closing the Warnings of Roots no longer configured");
+            }
+        }
         let mut scanned = BTreeMap::new();
         let mut first_refusal = None;
         for (root_id, path) in roots {
@@ -205,25 +251,26 @@ impl LibraryScan {
                 bus: &self.bus,
                 root_id: &root_id,
             };
-            let scanned_root = self.scan_root(&root_id, path, options).await;
+            let scanned_root = match self.scan_root(&root_id, path.clone(), options).await {
+                Ok(scan) => Ok(scan),
+                Err(Stopped::Recorded(refusal)) => Err(refusal),
+                Err(Stopped::Refused(refusal)) => {
+                    self.record_refusal(&root_id, path, &refusal).await;
+                    Err(refusal)
+                }
+            };
+            // Only now: its Nudge has the On disk page read root_list again.
             drop(scanning);
             match scanned_root {
                 Ok(scan) => {
                     self.log_refusal(&root_id, None);
                     scanned.insert(root_id, scan);
                 }
-                Err(error) => {
-                    let mut refused = error.message.clone();
-                    if let Some(hint) = &error.hint {
-                        refused = format!("{refused}; {hint}");
-                    }
-                    self.log_refusal(&root_id, Some(&refused));
-                    let error = OperationError {
-                        message: format!("root {root_id}: {}", error.message),
-                        ..error
-                    };
-                    first_refusal.get_or_insert(error);
-                    let refused = Some(refused);
+                Err(refusal) => {
+                    let logged = format!("{}; {}", refusal.reason, refusal.hint);
+                    self.log_refusal(&root_id, Some(&logged));
+                    first_refusal.get_or_insert(refusal.error(&root_id));
+                    let refused = Some(refusal);
                     scanned.insert(
                         root_id,
                         RootScan {
@@ -240,6 +287,61 @@ impl LibraryScan {
             return Err(error);
         }
         Ok(LibraryScanOutput { roots: scanned })
+    }
+}
+
+impl LibraryScan {
+    async fn record_refusal(&self, root_id: &RootId, path: PathBuf, refusal: &ScanRefusal) {
+        let id = root_id.clone();
+        let refusal = refusal.clone();
+        let bus = self.bus.clone();
+        let recorded = self
+            .store
+            .call(move |connection| {
+                for event in scan_refusal::refused(connection, &id, &path, &refusal)? {
+                    bus.publish(event);
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(error) = recorded {
+            tracing::error!(root = %root_id, %error, "keeping a scan's refusal");
+        }
+    }
+}
+
+/// Why `scan_root` stopped short.
+#[derive(Debug)]
+enum Stopped {
+    /// Already kept and warned about, under the store's lock.
+    Recorded(ScanRefusal),
+    /// Still to keep and warn about.
+    Refused(ScanRefusal),
+}
+
+impl From<OperationError> for Stopped {
+    fn from(error: OperationError) -> Self {
+        Self::Refused(ScanRefusal::failed(&error))
+    }
+}
+
+impl From<StoreError> for Stopped {
+    fn from(error: StoreError) -> Self {
+        OperationError::from(error).into()
+    }
+}
+
+impl From<WalkError> for Stopped {
+    fn from(error: WalkError) -> Self {
+        let cause = match error.source.kind() {
+            io::ErrorKind::NotFound => ScanRefusalCause::Missing,
+            _ => ScanRefusalCause::Unreadable,
+        };
+        Self::Refused(ScanRefusal::new(
+            cause,
+            error.to_string(),
+            "check the Root's path exists and Bowerbird may read it",
+        ))
     }
 }
 
@@ -274,7 +376,7 @@ impl LibraryScan {
         root_id: &RootId,
         root: PathBuf,
         options: ScanOptions,
-    ) -> Result<RootScan, OperationError> {
+    ) -> Result<RootScan, Stopped> {
         let started = Instant::now();
         let id = root_id.clone();
         let (recorded, known) = self
@@ -300,14 +402,15 @@ impl LibraryScan {
         let walk_ms = started.elapsed().as_millis();
         let id = root_id.clone();
         let bus = self.bus.clone();
-        let (adoption, gone) = self
+        let committed = self
             .store
             .call(move |connection| {
                 Ok(commit_scan(
                     connection, &bus, &id, &root, walked, missing, options,
                 ))
             })
-            .await??;
+            .await?;
+        let (adoption, gone) = committed?;
         tracing::info!(
             root = %root_id,
             adopted = adoption.adopted.len(),
@@ -318,7 +421,6 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         let last = crate::gauges::Scanned {
             at: bowerbird_core::date::now_seconds(),
             adopted: count(adoption.adopted.len()),
@@ -327,13 +429,7 @@ impl LibraryScan {
             gone: count(gone.len()),
         };
         crate::gauges::scanned(root_id, &scanned_path, last, started.elapsed());
-        Ok(RootScan {
-            adopted: adoption.adopted,
-            known: adoption.known,
-            unmatched: adoption.unmatched,
-            gone,
-            refused: None,
-        })
+        Ok(RootScan::new(adoption, gone))
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
@@ -409,29 +505,37 @@ fn check_gone(
     recorded: usize,
     root_empty: bool,
     max_percent: u8,
-) -> Result<(), OperationError> {
+) -> Result<(), ScanRefusal> {
     if gone == 0 {
         return Ok(());
     }
     let hint = "check the Root is mounted, then rerun with confirm_gone: true";
-    if root_empty {
-        return Err(OperationError::new(
-            ErrorKind::Unavailable,
+    let mut refusal = if root_empty {
+        ScanRefusal::new(
+            ScanRefusalCause::Empty,
             format!("the Root is empty but {recorded} media files are recorded there"),
+            hint,
         )
-        .with_hint(hint));
-    }
-    if gone * 100 > recorded * usize::from(max_percent) {
-        return Err(OperationError::new(
-            ErrorKind::Conflict,
+    } else if gone * 100 > recorded * usize::from(max_percent) {
+        ScanRefusal::new(
+            ScanRefusalCause::TooManyGone,
             format!(
                 "{gone} of {recorded} media files are missing from disk, more than \
                  max_gone_percent ({max_percent}%)"
             ),
+            hint,
         )
-        .with_hint(hint));
-    }
-    Ok(())
+    } else {
+        return Ok(());
+    };
+    refusal.gone = count(gone);
+    refusal.recorded = count(recorded);
+    refusal.max_gone_percent = max_percent;
+    Err(refusal)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -501,7 +605,7 @@ fn commit_scan(
     walked: Walked,
     missing: Vec<LibraryPath>,
     options: ScanOptions,
-) -> Result<(Adoption, Vec<LibraryPath>), OperationError> {
+) -> Result<(Adoption, Vec<LibraryPath>), Stopped> {
     let live: HashSet<LibraryPath> = media_file::live_paths(connection, root_id)?
         .into_iter()
         .collect();
@@ -516,15 +620,21 @@ fn commit_scan(
     } else {
         missing_from_disk(root, candidates)
     };
-    if !options.confirm_gone {
-        check_gone(
+    if !options.confirm_gone
+        && let Err(refusal) = check_gone(
             gone.len(),
             live.len(),
             walked.empty,
             options.max_gone_percent,
-        )?;
+        )
+    {
+        for event in scan_refusal::refused(connection, root_id, root, &refusal)? {
+            bus.publish(event);
+        }
+        return Err(Stopped::Recorded(refusal));
     }
     let adoption = record_scan(connection, bus, root_id, walked, &gone, &options)?;
+    scan_refusal::forget(root_id, root);
     Ok((adoption, gone))
 }
 
@@ -572,6 +682,7 @@ fn record_scan(
     let lost = media_file::mark_gone(&transaction, root_id, gone)?;
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(close_back(&transaction)?);
+    logged.extend(scan_refusal::close(&transaction, root_id)?);
     let profiled_count = u32::try_from(profiled.len()).unwrap_or(u32::MAX);
     logged.extend(profiled);
     let listed_before = listed_unmatched(&transaction, root_id)?;
@@ -707,7 +818,8 @@ fn warn_gone(
             connection,
             &NewWarning {
                 kind: WarningKind::FileGone,
-                title_id,
+                title_id: Some(title_id),
+                root_id: None,
                 want_id: None,
                 part_ids,
                 message,
@@ -1613,7 +1725,13 @@ mod tests {
         let warnings = open_warnings(&store).await;
         let raised: Vec<(&str, WarningKind, usize)> = warnings
             .iter()
-            .map(|w| (w.title.name.as_str(), w.kind, w.parts.len()))
+            .map(|w| {
+                (
+                    w.title.as_ref().unwrap().name.as_str(),
+                    w.kind,
+                    w.parts.len(),
+                )
+            })
             .collect();
         assert_eq!(
             raised,
@@ -1647,7 +1765,7 @@ mod tests {
         let left: Vec<String> = open_warnings(&store)
             .await
             .into_iter()
-            .map(|w| w.title.name)
+            .map(|w| w.title.unwrap().name)
             .collect();
         assert_eq!(left, ["Fargo"], "Dune's Warning closed itself");
         let names: Vec<&str> = std::iter::from_fn(|| events.try_recv().ok())
@@ -1850,7 +1968,7 @@ mod tests {
             .unwrap();
         let media = &scanned.roots[&RootId::new("media")];
         let unmatched: Vec<(&str, Unmatchable)> = media
-            .unmatched
+            .first_unmatched
             .iter()
             .map(|u| (u.path.as_str(), u.reason))
             .collect();
@@ -1859,7 +1977,11 @@ mod tests {
             [("Heimvideos/geburtstag.mkv", Unmatchable::NoYear)],
             "nothing inside or beside it"
         );
-        let titles: Vec<TitleId> = media.adopted.iter().map(|a| a.title_id.clone()).collect();
+        let titles: Vec<TitleId> = media
+            .first_adopted
+            .iter()
+            .map(|a| a.title_id.clone())
+            .collect();
         let adopted = store
             .call(move |connection| {
                 titles
@@ -1893,6 +2015,70 @@ mod tests {
     /// Name, year, IMDb id, TMDB id.
     type Named<'a> = (&'a str, Option<u16>, Option<&'a str>, Option<u64>);
 
+    /// #282: a Root refused at every interval raises one Warning, replaced when the cause
+    /// changes and closed by a scan that succeeds.
+    #[tokio::test]
+    async fn a_refused_root_raises_one_warning_until_a_scan_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        let folders: Vec<String> = (1..=10).map(|n| format!("Film {n} (20{n:02})")).collect();
+        for folder in &folders {
+            touch(&films, &format!("{folder}/{folder}.mkv"), 2000);
+        }
+        let store = store_in(dir.path());
+        let scan = scanner(&store, &[("films", films.clone())], Tagged(BTreeMap::new()));
+        let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(scanned.roots[&RootId::new("films")].adopted, 10);
+        let refused = || async {
+            let open = open_warnings(&store).await;
+            let refused: Vec<_> = open
+                .into_iter()
+                .filter(|w| w.kind == WarningKind::ScanRefused)
+                .collect();
+            assert!(
+                refused
+                    .iter()
+                    .all(|w| w.root_id == Some(RootId::new("films")) && w.title.is_none()),
+                "{refused:?}"
+            );
+            refused
+        };
+
+        for folder in &folders[..8] {
+            fs::remove_dir_all(films.join(folder)).unwrap();
+        }
+        for _ in 0..2 {
+            let error = scan.scan(LibraryScanInput::default()).await.unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Conflict, "{error}");
+        }
+        let first = refused().await;
+        assert_eq!(first.len(), 1, "once, not once a scan");
+        assert!(first[0].message.contains("8 of 10"), "{first:?}");
+
+        for folder in &folders[8..] {
+            fs::remove_dir_all(films.join(folder)).unwrap();
+        }
+        scan.scan(LibraryScanInput::default()).await.unwrap_err();
+        let empty = refused().await;
+        assert_eq!(empty.len(), 1);
+        assert_ne!(empty[0].id, first[0].id, "another cause, another Warning");
+        assert!(empty[0].message.contains("empty"), "{empty:?}");
+
+        let confirmed = LibraryScanInput {
+            confirm_gone: true,
+            ..LibraryScanInput::default()
+        };
+        let scanned = scan.scan(confirmed).await.unwrap();
+        let root = &scanned.roots[&RootId::new("films")];
+        assert_eq!((root.gone, root.first_gone.len()), (10, 10));
+        assert!(refused().await.is_empty());
+        let gone = open_warnings(&store).await;
+        assert!(
+            gone.iter().all(|w| w.kind == WarningKind::FileGone),
+            "{gone:?}"
+        );
+    }
+
     /// One Root that refuses does not stop the next; only when all refuse is it an error.
     #[tokio::test]
     async fn a_refusing_root_does_not_stop_the_others() {
@@ -1907,11 +2093,11 @@ mod tests {
         assert!(
             absent
                 .refused
-                .as_deref()
-                .is_some_and(|r| r.contains("reading")),
+                .as_ref()
+                .is_some_and(|r| r.cause == ScanRefusalCause::Missing),
             "{absent:?}"
         );
-        assert_eq!(scanned.roots[&RootId::new("films")].adopted.len(), 1);
+        assert_eq!(scanned.roots[&RootId::new("films")].adopted, 1);
 
         let error = scan
             .scan(LibraryScanInput {
@@ -1929,10 +2115,11 @@ mod tests {
         assert!(check_gone(0, 100, true, 10).is_ok(), "nothing gone");
         assert!(check_gone(10, 100, false, 10).is_ok(), "at the limit");
         let too_many = check_gone(11, 100, false, 10).unwrap_err();
-        assert_eq!(too_many.kind, ErrorKind::Conflict);
-        assert!(too_many.message.contains("11 of 100"), "{too_many}");
+        assert_eq!(too_many.cause, ScanRefusalCause::TooManyGone);
+        assert!(too_many.reason.contains("11 of 100"), "{too_many:?}");
+        assert_eq!((too_many.gone, too_many.recorded), (11, 100));
         let empty = check_gone(1, 1, true, 100).unwrap_err();
-        assert_eq!(empty.kind, ErrorKind::Unavailable);
+        assert_eq!(empty.cause, ScanRefusalCause::Empty);
         assert!(check_gone(1, 1, false, 100).is_ok());
         assert!(check_gone(1, 1, false, 0).is_err(), "0 asks every time");
     }
@@ -2369,7 +2556,7 @@ mod tests {
         let scanner = scanner(&store, &[("media", root)], Tagged(BTreeMap::new()));
         let media = RootId::new("media");
         let first = scanner.scan(LibraryScanInput::default()).await.unwrap();
-        assert_eq!(first.roots[&media].unmatched.len(), 2);
+        assert_eq!(first.roots[&media].unmatched, 2);
 
         let context = || CallContext {
             caller: Caller::Local,
@@ -2424,7 +2611,7 @@ mod tests {
 
         let again = scanner.scan(LibraryScanInput::default()).await.unwrap();
         let again = &again.roots[&media];
-        assert!(again.unmatched.is_empty(), "{:?}", again.unmatched);
+        assert_eq!(again.unmatched, 0, "{again:?}");
         assert_eq!(again.known, 1, "the adopted file");
     }
 

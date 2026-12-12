@@ -13,6 +13,7 @@ mod operations;
 mod placement_script;
 mod recognise;
 pub mod root_storage;
+mod scan_refusal;
 mod unmatched;
 
 pub use bowerbird_store::want::TitleSummary;
@@ -28,6 +29,7 @@ pub use operations::{
     TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,
 };
 pub use placement_script::{PlacementScript, RootChoice, validate_library};
+pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput,
 };

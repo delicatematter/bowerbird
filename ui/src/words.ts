@@ -303,6 +303,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   still_wanted: "Still wanted?",
   file_gone: "File gone",
   videos_beside: "Other videos beside",
+  scan_refused: "Scan refused",
 };
 
 export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {

@@ -40,7 +40,7 @@ Operations, after all of the above (30,000 Events, 164 Wants):
 | `library_unmatched`, `warning_list`, `profile_list`, `root_list`, `feed_list` | 0.2 ms each | under 2 KB |
 | `title_get`, the 20-season show (440 episodes) | 0.6 ms | 47 KB |
 | `takeover` plan, a page of 100 | 0.58 s | 28 KB; 62 KB over MCP |
-| `library_scan`, first (#290) | 0.38 s | 1.3 MB; about 2.6 MB over MCP |
+| `library_scan`, first | 0.38 s | 1.3 MB before #290; now counts and the first 20 of each list, 5.3 KB in the CI guard whatever the size |
 | `/metrics` | 8.9 ms | 22 KB |
 
 Pages in headless Chrome, after 30,000 Events (`ui/scripts/pages.mjs`):

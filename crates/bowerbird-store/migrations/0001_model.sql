@@ -76,7 +76,9 @@ CREATE TABLE want (
 CREATE TABLE warning (
     id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
-    title_id TEXT NOT NULL REFERENCES title (id),
+    -- Null for a `scan_refused`, which names a Root instead.
+    title_id TEXT REFERENCES title (id),
+    root_id TEXT,
     want_id TEXT REFERENCES want (id) ON DELETE CASCADE,
     -- A JSON array of part ids.
     part_ids TEXT NOT NULL,

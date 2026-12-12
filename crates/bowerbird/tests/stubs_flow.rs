@@ -669,6 +669,105 @@ async fn root_list_says_when_a_quiet_scan_ran() {
     assert_eq!(logged().await["events"].as_array().unwrap().len(), events);
 }
 
+/// #282: the worker's own scan refuses a Root that lost most of its files and marks nothing
+/// gone; root_list and one `scan_refused` Warning say so until a person scans it anyway.
+#[tokio::test]
+async fn a_scheduled_scan_refuses_a_root_that_lost_most_files_until_a_person_confirms() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let films = bowerbird.dir.join("films");
+    let folders: Vec<String> = (1..=10).map(|n| format!("Film {n} (20{n:02})")).collect();
+    for folder in &folders {
+        std::fs::create_dir_all(films.join(folder)).unwrap();
+        std::fs::write(films.join(folder).join(format!("{folder}.mkv")), b"video").unwrap();
+    }
+    bowerbird.call("library_scan", json!({})).await;
+    for folder in &folders[..8] {
+        std::fs::remove_dir_all(films.join(folder)).unwrap();
+    }
+    // Every two seconds or so, as the worker scans.
+    let data = bowerbird.dir.display();
+    let library = json!({
+        "roots": {
+            "films": {"path": format!("{data}/films"), "storage": {"filesystem": "plain"}},
+            "shows": {"path": format!("{data}/shows"), "storage": {"filesystem": "plain"}},
+            "standup": {"path": format!("{data}/standup"), "storage": {"filesystem": "plain"}},
+        },
+        "default_root": "films",
+        "placement_script": "if tags.contains(\"standup\") { \"standup\" } else if tags.contains(\"show\") { \"shows\" }\n",
+        "scan_interval_hours": 0.0005,
+    });
+    bowerbird
+        .config_apply(json!([{"kind": "library", "id": "library", "item": library}]))
+        .await;
+
+    let started = Instant::now();
+    let refused = loop {
+        let listed = bowerbird.call("root_list", json!({})).await;
+        let refused = listed["roots"]["films"]["refused"].clone();
+        if !refused.is_null() {
+            break refused;
+        }
+        assert!(
+            started.elapsed() < PLACED_WITHIN,
+            "never refused: {listed:#}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(refused["cause"], "too_many_gone", "{refused:#}");
+    assert_eq!(
+        (
+            &refused["gone"],
+            &refused["recorded"],
+            &refused["max_gone_percent"]
+        ),
+        (&json!(8), &json!(10), &json!(10)),
+        "{refused:#}"
+    );
+    // Until the worker refuses again.
+    loop {
+        let listed = bowerbird.call("root_list", json!({})).await;
+        if listed["roots"]["films"]["refused"]["at"] != refused["at"] {
+            break;
+        }
+        assert!(
+            started.elapsed() < PLACED_WITHIN,
+            "never refused again: {listed:#}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    let kinds: Vec<&Value> = warnings["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["kind"])
+        .collect();
+    assert_eq!(
+        kinds,
+        [&json!("scan_refused")],
+        "nothing marked gone: {warnings:#}"
+    );
+    assert_eq!(warnings["warnings"][0]["root_id"], "films");
+
+    let scanned = bowerbird
+        .call(
+            "library_scan",
+            json!({"root_id": "films", "confirm_gone": true}),
+        )
+        .await;
+    assert_eq!(scanned["roots"]["films"]["gone"], 8, "{scanned:#}");
+    let listed = bowerbird.call("root_list", json!({})).await;
+    assert!(listed["roots"]["films"]["refused"].is_null(), "{listed:#}");
+    let warnings = bowerbird.call("warning_list", json!({})).await;
+    let warnings = warnings["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 8, "{warnings:#?}");
+    assert!(
+        warnings.iter().all(|w| w["kind"] == "file_gone"),
+        "{warnings:#?}"
+    );
+}
+
 /// INVARIANTS.md 14: a film deleted by hand is a Warning a person answers, never a
 /// download; removed, it is not taken in again when it reappears.
 #[tokio::test]
@@ -689,7 +788,7 @@ async fn a_film_deleted_from_disk_raises_a_warning_and_is_not_downloaded() {
         .call("library_scan", json!({"confirm_gone": true}))
         .await;
     assert_eq!(
-        scanned["roots"]["films"]["gone"],
+        scanned["roots"]["films"]["first_gone"],
         json!(files),
         "{scanned:#}"
     );
@@ -902,9 +1001,8 @@ async fn films_dropped_into_a_root_get_their_metadata_on_their_own() {
     // The worker's own first scan may have taken them in already.
     let scanned = bowerbird.call("library_scan", json!({})).await;
     let films = &scanned["roots"]["films"];
-    let adopted = films["adopted"].as_array().unwrap().len();
     assert_eq!(
-        films["known"].as_u64().unwrap() + adopted as u64,
+        films["known"].as_u64().unwrap() + films["adopted"].as_u64().unwrap(),
         2,
         "{scanned:#}"
     );
@@ -2117,18 +2215,18 @@ async fn a_generated_library_scans_and_lists_within_its_bounds() {
     let took = started.elapsed();
     assert!(took < SCAN_WITHIN, "scan took {took:?}");
     // The startup scan may adopt first, leaving this one only known files.
-    let adopted: usize = ["films", "shows"]
+    let adopted: u64 = ["films", "shows"]
         .iter()
-        .map(|root| scanned["roots"][root]["adopted"].as_array().unwrap().len())
+        .map(|root| scanned["roots"][root]["adopted"].as_u64().unwrap())
         .sum();
     let known: u64 = ["films", "shows"]
         .iter()
         .map(|root| scanned["roots"][root]["known"].as_u64().unwrap())
         .sum();
-    assert!(
-        adopted as u64 + known >= tree.films + tree.shows,
-        "{tree:?}"
-    );
+    assert!(adopted + known >= tree.films + tree.shows, "{tree:?}");
+    // #290: counts and a few of each, whatever the library's size.
+    let answer = scanned.to_string().len();
+    assert!(answer < 32 * 1024, "{answer} bytes");
 
     let started = Instant::now();
     let page = bowerbird.call("title_list", json!({"offset": 50})).await;

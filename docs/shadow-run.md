@@ -82,7 +82,7 @@ What a Takeover does item by item is in [takeover.md](architecture/takeover.md).
 | | `/metrics` `bowerbird_library_scan_files{outcome}` | `gone` 0; `adopted` plus `known` close to the files on disk. |
 | After a day | `feed_list`, `bowerbird_indexer_last_read_age_seconds`, `bowerbird_feed_poll_failing`, `bowerbird_indexer_failing` | Every Feed read within the hour, none failing. |
 | | `bowerbird_feed_releases_matched_total`, `bowerbird_jobs_finished_total{state="shadowed"}` | New Releases for wanted things become shadowed Jobs. |
-| | `warning_list` | Only `file_gone` for files you really deleted. |
+| | `warning_list` | Only `file_gone` for files you really deleted. A `scan_refused` means a Root looked unmounted or lost too many files, and nothing in it changed: the On disk page says what to do. |
 | After a week | Compare each `would_take` with what Sonarr and Radarr grabbed for the same item (their History). | Same or better choices; anything worse is a Profile to change (`profile_check`, `release_explain`). |
 | | `bowerbird_parts{state="needs_help"}`, `bowerbird_sink_behind_seconds`, `backup_list` | 0; under a minute; a Backup a day. |
 

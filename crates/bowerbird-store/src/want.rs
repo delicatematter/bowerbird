@@ -2647,7 +2647,8 @@ mod tests {
                     connection,
                     &warning::NewWarning {
                         kind: WarningKind::FileGone,
-                        title_id: title_id.clone(),
+                        title_id: Some(title_id.clone()),
+                        root_id: None,
                         want_id: None,
                         part_ids: vec![part_id.clone()],
                         message: "gone".into(),

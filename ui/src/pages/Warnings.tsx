@@ -47,7 +47,7 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
   // Wanting again a Title only a scan adopted needs a Profile to look for.
   const [choosing, setChoosing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const needsProfile = warning.title.profile_id == null;
+  const needsProfile = warning.title?.profile_id == null;
   const answer = (choice: WarningAnswer, profile_id?: string) => {
     if (choice === "want" && needsProfile && !profile_id) {
       setChoosing(true);
@@ -75,12 +75,15 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
       <div className="panel-head">
         <h2>
           {WARNING_KIND_LABEL[warning.kind]}{" "}
-          {!compact && (
-            <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>
-              {title.name}
-              {title.year != null && ` (${title.year})`}
-            </Link>
-          )}
+          {!compact &&
+            (title ? (
+              <Link to={warning.want_id ? `/wants/${warning.want_id}` : `/titles/${title.id}`}>
+                {title.name}
+                {title.year != null && ` (${title.year})`}
+              </Link>
+            ) : (
+              <Link to="/disk">{warning.root_id}</Link>
+            ))}
           {episodes && <span className="muted"> {episodes}</span>}
         </h2>
         <span className="muted">
@@ -94,15 +97,19 @@ export function WarningItem({ warning, compact }: { warning: Warning; compact?: 
         <ProfilePick onPick={(id) => answer("want", id)} onCancel={() => setChoosing(false)} />
       ) : removing ? (
         <p className="confirm" role="alert">
-          {title.kind === "film"
+          {title?.kind === "film"
             ? `Remove ${title.name} from the library? Nothing is downloaded for it again.`
-            : `Leave these episodes of ${title.name} out? With nothing else of it on disk, the show leaves the library.`}{" "}
+            : `Leave these episodes of ${title?.name} out? With nothing else of it on disk, the show leaves the library.`}{" "}
           <button type="button" className="danger" disabled={action.pending} onClick={() => answer("remove")}>
             {WARNING_ANSWER_LABEL.remove}
           </button>{" "}
           <button type="button" disabled={action.pending} onClick={() => setRemoving(false)}>
             Back
           </button>
+        </p>
+      ) : warning.kind === "scan_refused" ? (
+        <p className="muted">
+          It closes by itself once a scan of the place succeeds: <Link to="/disk">On disk</Link> says what to do.
         </p>
       ) : (
         <div className="actions">
