@@ -49,7 +49,6 @@ import {
   progressWords,
   qualityLabel,
   seasonLabel,
-  sizeLabel,
   timeLabel,
   wantState,
 } from "../words";
@@ -463,14 +462,14 @@ function WouldTakePanel({ chosen, parts, show }: { chosen: WouldTake[]; parts: P
       <ul className="refusals">
         {chosen.map((one) => {
           const which = episodesLabel(partNumbers(one.part_ids.flatMap((id) => parts.find((p) => p.id === id) ?? [])));
-          const size = one.quality.size == null ? "" : `, ${sizeLabel(one.quality.size)}${show ? " per episode" : ""}`;
+          const perEpisode = show && one.quality.size != null ? " per episode" : "";
           return (
             <li key={one.job_id}>
               <code>{one.release_name}</code>
               <span>
                 {show && which && <b>{which} · </b>}
                 {qualityLabel(one.quality)}
-                {size}
+                {perEpisode}
                 {one.tier && ` · Tier ${one.tier}`}
               </span>
               <span className="muted">Chosen {timeLabel(one.decided_at)}</span>

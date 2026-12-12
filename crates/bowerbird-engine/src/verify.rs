@@ -54,7 +54,7 @@ pub(crate) fn verify(
         && let Some(out) = profile.and_then(|p| {
             p.tier(&quality)
                 .is_none()
-                .then(|| format!("{quality} matches no Tier of {}", p.id()))
+                .then(|| format!("{quality} is in no Tier of {}", p.id()))
         })
     {
         return Err(match claimed.resolution {
@@ -90,7 +90,7 @@ pub(crate) fn size_only(
         && profile.tier(&claimed).is_none()
     {
         return Err(format!(
-            "{}, and {claimed} matches no Tier of {}",
+            "{}, and {claimed} is in no Tier of {}",
             unchecked_reason(why),
             profile.id()
         ));
@@ -192,7 +192,7 @@ mod tests {
                 container(6720, 1280, 720),
                 Some(&minimum_1080),
                 Err(
-                    "1280x720 is 720p, not the 1080p the Release claimed: blu_ray 720p matches no Tier of hd",
+                    "1280x720 is 720p, not the 1080p the Release claimed: Blu-ray 720p is in no Tier of hd",
                 ),
             ),
             (
@@ -243,7 +243,7 @@ mod tests {
                 unclaimed,
                 Some(&minimum_1080)
             ),
-            Err("1280x720 is 720p: blu_ray 720p matches no Tier of hd".to_owned()),
+            Err("1280x720 is 720p: Blu-ray 720p is in no Tier of hd".to_owned()),
             "no claim is still held to the Tiers"
         );
     }

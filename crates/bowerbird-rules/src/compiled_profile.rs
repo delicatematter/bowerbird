@@ -35,8 +35,10 @@ pub struct Evaluated {
     pub name: String,
     pub matches: String,
     pub matched: bool,
-    /// Which part of the expression was false, or the error that stopped it.
+    /// In words, without the expression: `matches`, `does not match`, or why it failed.
     pub why: String,
+    /// The first part of a `&&` expression that was false, when there is more than one.
+    pub false_part: Option<String>,
 }
 
 /// Every Tier's answer, best first, and the Cutoff's.
@@ -187,18 +189,22 @@ impl CompiledProfile {
     pub fn upgrade(&self, on_disk: &Quality, candidate: &Quality) -> Upgrade {
         if partly_unknown(on_disk) {
             return Upgrade::no(format!(
-                "{on_disk} on disk is of unknown quality; it is kept"
+                "the file on disk ({on_disk}) is of partly unknown quality; it is kept"
             ));
         }
         if self.cutoff_met(on_disk) {
-            return Upgrade::no(format!("{on_disk} on disk meets the Cutoff"));
+            return Upgrade::no(format!(
+                "the file on disk ({on_disk}) is good enough to stop upgrading"
+            ));
         }
         let Some(new) = self.tier(candidate) else {
-            return Upgrade::no(format!("{candidate} matches no Tier"));
+            return Upgrade::no(format!("{candidate} is in no Tier"));
         };
         let new_name = self.tier_name(new);
         match self.tier(on_disk) {
-            None => Upgrade::no(format!("{on_disk} on disk matches no Tier; it is kept")),
+            None => Upgrade::no(format!(
+                "the file on disk ({on_disk}) is in no Tier; it is kept"
+            )),
             Some(old) if new < old => Upgrade::yes(format!(
                 "{new_name} is above {} on disk",
                 self.tier_name(old)
@@ -254,15 +260,16 @@ impl CompiledProfile {
     }
 
     fn evaluate(&self, compiled: &Compiled, quality: &Quality) -> Evaluated {
-        let result = |matched: bool, why: String| Evaluated {
+        let result = |matched: bool, why: String, false_part: Option<String>| Evaluated {
             name: compiled.name.clone(),
             matches: compiled.matches.clone(),
             matched,
             why,
+            false_part,
         };
         match self.call(&compiled.script, quality) {
-            Ok(true) => result(true, "true".to_owned()),
-            Err(error) => result(false, format!("error: {error}")),
+            Ok(true) => result(true, "matches".to_owned(), None),
+            Err(error) => result(false, format!("could not be judged: {error}"), None),
             Ok(false) => {
                 let parts = expression::conjuncts(&compiled.matches);
                 let false_part = parts.iter().find(|part| {
@@ -270,10 +277,17 @@ impl CompiledProfile {
                         .and_then(|script| self.call(&script, quality))
                         .is_ok_and(|matched| !matched)
                 });
-                match false_part {
-                    Some(part) if parts.len() > 1 => result(false, format!("`{part}` is false")),
-                    _ => result(false, "false".to_owned()),
-                }
+                let false_part = false_part.filter(|_| parts.len() > 1);
+                let why = if false_part.is_some() {
+                    "does not match: this part is false"
+                } else {
+                    "does not match"
+                };
+                result(
+                    false,
+                    why.to_owned(),
+                    false_part.map(|part| (*part).to_owned()),
+                )
             }
         }
     }
@@ -655,7 +669,8 @@ mod tests {
         let profile = builtin("4k-bluray");
         let Explained { tiers, cutoff } =
             profile.explain(&quality("Dune.2021.2160p.UHD.BluRay.x265-A", 60));
-        assert_eq!(tiers[0].why, "`quality.size < 55GB` is false");
+        assert_eq!(tiers[0].why, "does not match: this part is false");
+        assert_eq!(tiers[0].false_part.as_deref(), Some("quality.size < 55GB"));
         assert!(!tiers[0].matched);
         assert_eq!(cutoff, None);
     }

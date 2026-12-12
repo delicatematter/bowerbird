@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{JobId, PartId, ProfileId, WantId};
+use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
 use crate::title::Title;
@@ -40,6 +41,10 @@ pub struct Want {
     /// Gap, so the worker may search sooner, and a Feed may find a Release sooner.
     #[serde(default)]
     pub comb_due_at: Option<String>,
+    /// For its missing Parts whose last search took nothing, what that search saw, newest
+    /// first. Only `want_list` and `want_get` fill it.
+    #[serde(default)]
+    pub missed: Vec<Missed>,
 }
 
 impl Serialize for Want {
@@ -59,6 +64,7 @@ impl Serialize for Want {
             searched_at: Option<&'a str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             comb_due_at: Option<&'a str>,
+            missed: &'a [Missed],
         }
         #[derive(Serialize)]
         struct ShownScope<'a> {
@@ -84,6 +90,7 @@ impl Serialize for Want {
             added_at: &self.added_at,
             searched_at: self.searched_at.as_deref(),
             comb_due_at: self.comb_due_at.as_deref(),
+            missed: &self.missed,
         }
         .serialize(serializer)
     }

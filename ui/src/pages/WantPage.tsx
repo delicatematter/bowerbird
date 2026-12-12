@@ -22,6 +22,7 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Part,
+  Refusal,
   RefusalClearOutput,
   RefusalListOutput,
   Scope,
@@ -41,8 +42,10 @@ import {
   episodeCode,
   episodesLabel,
   isShow,
+  missedWords,
   partNumbers,
   profileWords,
+  releasesWords,
   progressWords,
   scopeLabel,
   timeLabel,
@@ -107,6 +110,17 @@ export function WantPage({ wantId }: { wantId: string }) {
             <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />{" "}
             {want.matched && progressWords(want.progress, title.kind)}
           </p>
+          {want.missed.map((missed) => {
+            const which = isShow(title.kind)
+              ? episodesLabel(partNumbers(missed.part_ids.flatMap((id) => parts.find((part) => part.id === id) ?? [])))
+              : "";
+            return (
+              <p key={missed.job_id}>
+                {which && <b>{which}: </b>}
+                {missedWords(missed)}.
+              </p>
+            );
+          })}
           {want.matched && (
             <p className="muted">
               <SearchTimes want={want} />
@@ -425,6 +439,13 @@ function searchedWords(jobs: number): string {
     : `Searching now${jobs > 1 ? ` (${jobs} searches)` : ""}. Activity follows it.`;
 }
 
+/** Refusals given for the same reason, said once; newest first, as they come. */
+function byReason(refusals: Refusal[]): { reason: string; refusals: Refusal[] }[] {
+  const groups = new Map<string, Refusal[]>();
+  for (const refusal of refusals) groups.set(refusal.reason, [...(groups.get(refusal.reason) ?? []), refusal]);
+  return [...groups].map(([reason, same]) => ({ reason, refusals: same }));
+}
+
 /**
  * Why each Part that needs help does: the Releases given up on, newest first. Clearing
  * forgets them, so Decide may pick them again, and searches at once.
@@ -485,11 +506,28 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
               <p className="muted">No release was given up on; a later step failed. Activity has the details.</p>
             ) : (
               <ul className="refusals">
-                {mine.map((refusal) => (
-                  <li key={refusal.id}>
-                    <code>{refusal.release_name}</code>
-                    <span>{refusal.reason}</span>
-                    <span className="muted">{timeLabel(refusal.refused_at)}</span>
+                {byReason(mine).map(({ reason, refusals: same }) => (
+                  <li key={reason}>
+                    {same.length === 1 && same[0] ? (
+                      <>
+                        <code>{same[0].release_name}</code>
+                        <span>{reason}</span>
+                      </>
+                    ) : (
+                      <details>
+                        <summary>
+                          {releasesWords(same.length)}: {reason}
+                        </summary>
+                        <ul>
+                          {same.map((refusal) => (
+                            <li key={refusal.id}>
+                              <code className="release">{refusal.release_name}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                    <span className="muted">{same[0] && timeLabel(same[0].refused_at)}</span>
                   </li>
                 ))}
               </ul>

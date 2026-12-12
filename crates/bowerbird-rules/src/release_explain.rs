@@ -246,14 +246,14 @@ fn rank(releases: &mut [ExplainedRelease]) {
         let tier = release.tier.as_deref().unwrap_or_default();
         let refusal = release.upgrade.as_ref().and_then(Upgrade::refusal);
         release.why = if release.tier_index.is_none() {
-            format!("matches no Tier: {}", release.quality)
+            format!("in no Tier: {}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release
                 .decision
                 .rejections()
-                .map(|r| format!("{}: {}", r.rule, r.decision.reason))
+                .map(|r| r.decision.reason.clone())
                 .collect();
-            format!("rejected by {}", reasons.join("; "))
+            format!("turned down: {}", reasons.join("; "))
         } else if let Some(refusal) = refusal {
             refusal
         } else if index == 0 {
@@ -334,12 +334,12 @@ mod tests {
         assert_eq!(ranked[0].why, "best: 4K Blu-ray");
         assert_eq!(ranked[1].why, "1080p Blu-ray");
         assert!(
-            ranked[2].why.starts_with("rejected by title_match"),
+            ranked[2].why.starts_with("turned down: names "),
             "{}",
             ranked[2].why
         );
         assert!(
-            ranked[3].why.starts_with("matches no Tier: web_dl 720p"),
+            ranked[3].why.starts_with("in no Tier: WEB-DL 720p"),
             "{}",
             ranked[3].why
         );

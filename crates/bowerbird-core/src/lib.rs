@@ -12,6 +12,7 @@ pub mod fake;
 pub mod id;
 pub mod language;
 pub mod library;
+pub mod missed;
 pub mod operation;
 pub mod page;
 pub mod parsed_release;
@@ -26,12 +27,14 @@ mod text_enum;
 pub mod title;
 pub mod want;
 pub mod warning;
+pub mod words;
 
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
 pub use event_bus::{EventBus, LoggedEvent, Nudge};
 pub use language::Language;
 pub use library::{Library, NamingScheme, NamingToken, Root};
+pub use missed::{BestMissed, MissCause, Missed, RuledOut};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
     RegistryError,

@@ -705,6 +705,96 @@ async fn of_two_indexers_offering_the_same_release_the_better_seeded_is_taken() 
     };
     assert_eq!(seeders("stubs"), Some(json!(220)), "{got:#}");
     assert_eq!(seeders("a-few"), Some(json!(2)), "{got:#}");
+    // #321: one Release from two Indexers is counted once, as the page counts it.
+    let choose = steps.iter().find(|step| step["step"] == "choose").unwrap();
+    let distinct = choose["detail"]["distinct"].as_u64().unwrap();
+    assert!(
+        distinct < choose["detail"]["found"].as_u64().unwrap(),
+        "{choose:#}"
+    );
+    assert!(
+        choose["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("best of {distinct} Releases: ")),
+        "{choose:#}"
+    );
+}
+
+/// #321: a Want whose search took nothing says why, through `want_get` and `want_list`:
+/// how many distinct Releases, grouped causes, and the best that missed, in typed data.
+#[tokio::test]
+async fn a_want_that_took_nothing_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let add = json!({"kind": "film", "name": "Dune", "year": 2021, "profile_id": "4k-bluray"});
+    let want = bowerbird.call("want_add", add).await;
+    let missed = bowerbird
+        .until("the search took nothing", async || {
+            let got = bowerbird
+                .call("want_get", json!({"want_id": want["id"]}))
+                .await;
+            let missed = &got["want"]["missed"];
+            match missed.as_array().map(Vec::len) {
+                Some(1) => Ok(missed[0].clone()),
+                _ => Err(format!("{got:#}")),
+            }
+        })
+        .await;
+    assert_eq!(missed["profile_id"], "4k-bluray", "{missed:#}");
+    let releases = missed["releases"].as_u64().unwrap();
+    assert!(releases > 1, "{missed:#}");
+    let causes = missed["causes"].as_array().unwrap();
+    let counted: u64 = causes
+        .iter()
+        .map(|cause| cause["releases"].as_u64().unwrap())
+        .sum();
+    assert_eq!(counted, releases, "each Release in one group: {missed:#}");
+    assert!(
+        causes.iter().any(|cause| cause["ruled_out"] == "no_tier"),
+        "{missed:#}"
+    );
+    let best = &missed["best"];
+    assert_eq!(best["quality"]["resolution"], "2160p", "{missed:#}");
+    assert_eq!(best["quality"]["modifier"], "remux", "{missed:#}");
+
+    let listed = bowerbird.call("want_list", json!({})).await;
+    assert_eq!(listed["items"][0]["missed"][0], missed, "{listed:#}");
+    let job = bowerbird
+        .call("job_get", json!({"job_id": missed["job_id"]}))
+        .await;
+    let choose = job["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["step"] == "choose")
+        .unwrap();
+    let reason = choose["reason"].as_str().unwrap();
+    assert!(
+        reason.starts_with(&format!("{releases} Releases, none ")),
+        "{reason}"
+    );
+    assert!(
+        reason.contains("the best was Blu-ray 2160p remux"),
+        "{reason}"
+    );
+    assert!(!reason.contains("blu_ray"), "no enum names: {reason}");
+
+    // Each Tier says in words why it did or did not take that Release.
+    let checked = bowerbird
+        .call(
+            "profile_check",
+            json!({"profile": "4k-bluray", "name": best["release_name"],
+                   "bytes": best["quality"]["size"]}),
+        )
+        .await;
+    for tier in checked["tiers"].as_array().unwrap() {
+        let why = tier["why"].as_str().unwrap();
+        assert!(
+            why == "matches" || why.starts_with("does not match"),
+            "{checked:#}"
+        );
+    }
 }
 
 /// Announce: Jellyfin hears of a placed film's folder in one call, and of a whole season
@@ -1558,6 +1648,40 @@ async fn an_encrypted_release_is_refused_with_its_reason() {
         refused["reason"], "an encrypted archive, and Bowerbird has no password for it",
         "{refused:#}"
     );
+
+    // #321: the give-ups are said once, with a count, the names beside.
+    let needs_help = bowerbird
+        .until("Arrival needs help", async || {
+            let listed = bowerbird
+                .call("event_list", json!({"name": "part_needs_help"}))
+                .await;
+            listed["items"]
+                .as_array()
+                .and_then(|items| items.first().cloned())
+                .ok_or_else(|| format!("{listed:#}"))
+        })
+        .await;
+    let names = needs_help["release_names"].as_array().unwrap();
+    assert!(names.len() > 1, "{needs_help:#}");
+    assert_eq!(
+        needs_help["reason"],
+        format!(
+            "{} Releases given up on in a row: an encrypted archive, and Bowerbird has no \
+             password for it. Clear them to search again.",
+            names.len()
+        ),
+        "{needs_help:#}"
+    );
+    let job = bowerbird
+        .call("job_get", json!({"job_id": needs_help["job_id"]}))
+        .await;
+    let step = job["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["step"] == "needs help")
+        .unwrap();
+    assert_eq!(step["detail"]["release_names"], json!(names), "{step:#}");
 }
 
 #[tokio::test]

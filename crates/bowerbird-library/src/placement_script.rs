@@ -116,16 +116,12 @@ pub fn choose(
     };
     let default = &library.default_root;
     if let Some(current) = current.filter(|id| library.root(id).is_some()) {
-        return choice(
-            current,
-            format!("its files are already in Root {current}"),
-            None,
-        );
+        return choice(current, "its files are already there".to_owned(), None);
     }
     if library.placement_script.trim().is_empty() {
         return choice(
             default,
-            "no Placement script: the default Root".into(),
+            "the default: there is no Placement script".into(),
             None,
         );
     }
@@ -142,7 +138,7 @@ pub fn choose(
         Ok(Value::Null) => {
             return choice(
                 default,
-                "the Placement script named no Root: the default".into(),
+                "the default: the Placement script named no Root".into(),
                 None,
             );
         }
@@ -156,7 +152,7 @@ pub fn choose(
         Ok(other) => format!("the Placement script returned {other}, not a Root's name"),
         Err(error) => format!("the Placement script failed: {error}"),
     };
-    choice(default, format!("{failed}: the default Root"), Some(failed))
+    choice(default, format!("the default: {failed}"), Some(failed))
 }
 
 /// The person writes a switch; the script host wants an entry function, so the facts become

@@ -18,6 +18,7 @@ import {
   WANT_STATE_LABEL,
   downloadsLabel,
   isShow,
+  missedWords,
   profileWords,
   progressWords,
   scopeLabel,
@@ -109,6 +110,7 @@ export function Wants() {
                         progressWords(want.progress, want.title.kind)
                       ) : undefined}
                     </span>
+                    {want.missed[0] && <span className="cell-note">{missedWords(want.missed[0])}</span>}
                     <span className="cell-note">
                       <SearchTimes want={want} />
                     </span>

@@ -3,7 +3,7 @@
 
 use bowerbird_core::plugin::{Candidate, Decision, Rule};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{ExternalIds, Language, OperationError};
+use bowerbird_core::{ExternalIds, HardcodedSubs, Language, OperationError};
 
 /// Ids the Indexer attaches decide when they agree with the Title's or contradict them.
 /// Otherwise the name must be the Title's or one of its aliases, and the year the Title's
@@ -100,14 +100,23 @@ impl Rule for RejectDubOnly {
         if languages.is_empty() {
             return Ok(Decision::accept("no language tagged"));
         }
-        let names: Vec<&str> = languages.iter().map(|l| l.as_str()).collect();
+        let names: Vec<String> = languages.iter().map(|l| language_words(*l)).collect();
         let names = names.join(", ");
         Ok(if languages.iter().any(|l| self.keep.contains(l)) {
             Decision::accept(format!("audio: {names}"))
         } else {
-            Decision::reject(format!("dubbed only: {names}"))
+            Decision::reject(format!("dubbed only, in {names}"))
         })
     }
+}
+
+/// `portuguese_br` reads `Portuguese br`: good enough for a reason, and no table to keep.
+fn language_words(language: Language) -> String {
+    let words = language.as_str().replace('_', " ");
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 pub(crate) struct RejectHardcodedSubs;
@@ -115,8 +124,11 @@ pub(crate) struct RejectHardcodedSubs;
 impl Rule for RejectHardcodedSubs {
     fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
         Ok(match &candidate.parsed.hardcoded_subs {
-            Some(subs) => Decision::reject(format!("hardcoded subs: {subs}")),
-            None => Decision::accept("no hardcoded subs"),
+            Some(HardcodedSubs::Generic) => Decision::reject("hardcoded subtitles"),
+            Some(HardcodedSubs::Tagged(tag)) => {
+                Decision::reject(format!("hardcoded subtitles ({tag})"))
+            }
+            None => Decision::accept("no hardcoded subtitles"),
         })
     }
 }

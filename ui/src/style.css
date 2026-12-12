@@ -1,4 +1,9 @@
 /* Brand colours live here only, taken from assets/brand/logo.svg. */
+/* An opened Job, or anything scrolled to, stays clear of the sticky header. */
+html {
+  scroll-padding-top: 4.5rem;
+}
+
 :root {
   --bg: #0d1226;
   --surface: #141822;
@@ -655,6 +660,8 @@ h3 {
 .choice {
   display: grid;
   grid-template-columns: auto 1fr;
+  /* A card stretched to its row's tallest would share the spare height among its rows. */
+  align-content: start;
   column-gap: 0.5rem;
   padding: 0.6rem 0.8rem;
   border: 1px solid var(--line);
@@ -1249,4 +1256,18 @@ tr.arrived {
   flex-wrap: wrap;
   gap: 0.5rem;
   font-size: 0.85rem;
+}
+
+.tiers .tier-name {
+  white-space: nowrap;
+}
+
+.tiers code,
+.profile-details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.profile-details pre {
+  margin: 0.3rem 0 0.6rem;
 }

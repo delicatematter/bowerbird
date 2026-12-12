@@ -4,9 +4,12 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{IndexerId, PartId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId};
 use bowerbird_core::plugin::{Candidate, Parser, Verdict};
-use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Quality, Release, Title};
+use bowerbird_core::{
+    AbsoluteNumbers, BestMissed, MissCause, Missed, ParsedRelease, Part, PartState, Quality,
+    Release, Title,
+};
 use bowerbird_rules::{ChainDecision, CompiledProfile, DecidedBy, Rank, RuleChain};
 
 use crate::job::{RuledOut, StepOutcome};
@@ -45,6 +48,15 @@ impl Judged {
             size: self.quality.size,
             release_id: self.release.id.clone(),
         }
+    }
+
+    /// The first Rule that rejected it.
+    fn rule(&self) -> Option<String> {
+        if self.ruled_out != Some(RuledOut::Rules) {
+            return None;
+        }
+        let decision = self.decision.as_ref()?;
+        decision.rejections().next().map(|r| r.rule.clone())
     }
 
     fn same_release(&self, other: &Judged) -> bool {
@@ -142,6 +154,134 @@ pub(crate) fn distinct(judged: &[Judged]) -> usize {
     names.len()
 }
 
+/// Why Decide took none of `judged`, each Release counted once by name.
+pub(crate) fn missed(
+    judged: &[Judged],
+    job_id: &JobId,
+    job_parts: &[PartId],
+    profile: &ProfileId,
+    unsearched: Vec<IndexerId>,
+) -> Missed {
+    let mut distinct: Vec<&Judged> = Vec::new();
+    for candidate in judged {
+        if !distinct.iter().any(|seen| seen.same_release(candidate)) {
+            distinct.push(candidate);
+        }
+    }
+    let mut causes: Vec<MissCause> = Vec::new();
+    for candidate in &distinct {
+        let ruled_out = candidate.ruled_out.unwrap_or(RuledOut::Rules);
+        let rule = candidate.rule();
+        match causes
+            .iter_mut()
+            .find(|cause| cause.ruled_out == ruled_out && cause.rule == rule)
+        {
+            Some(cause) => cause.releases += 1,
+            None => causes.push(MissCause {
+                ruled_out,
+                rule,
+                releases: 1,
+            }),
+        }
+    }
+    causes.sort_by_key(|cause| std::cmp::Reverse(cause.releases));
+    let best = distinct
+        .iter()
+        .filter(|candidate| candidate.ruled_out != Some(RuledOut::Parts))
+        .max_by_key(|candidate| {
+            (
+                // Another film is not a near miss, whatever its quality.
+                !candidate.decision.as_ref().is_some_and(|decision| {
+                    decision
+                        .rejections()
+                        .any(|rejection| rejection.rule == "title_match")
+                }),
+                candidate.tier.map(std::cmp::Reverse),
+                candidate.quality.resolution,
+                candidate.quality.size,
+            )
+        })
+        .map(|candidate| BestMissed {
+            release_name: candidate.release.name.clone(),
+            quality: candidate.quality,
+            ruled_out: candidate.ruled_out.unwrap_or(RuledOut::Rules),
+            rule: candidate.rule(),
+            reason: candidate.reason.clone(),
+        });
+    Missed {
+        job_id: job_id.clone(),
+        part_ids: job_parts.to_vec(),
+        profile_id: profile.clone(),
+        releases: distinct.len(),
+        causes,
+        best,
+        unsearched,
+    }
+}
+
+/// `missed` in a sentence, for the step's reason; the UI's `missedWords` says the same.
+pub(crate) fn missed_words(missed: &Missed) -> String {
+    let releases = releases_words(missed.releases);
+    let profile = &missed.profile_id;
+    let mut words = match missed.causes.as_slice() {
+        _ if missed.releases == 0 => "Nothing on offer".to_owned(),
+        [only] if only.ruled_out == RuledOut::NoTier => {
+            format!("{releases}, none in a Tier of {profile}")
+        }
+        [only] => format!(
+            "{releases}, {}{}",
+            if missed.releases == 1 { "" } else { "all " },
+            cause_words(only.ruled_out, only.rule.as_deref(), profile)
+        ),
+        causes => {
+            let groups: Vec<String> = causes
+                .iter()
+                .map(|cause| {
+                    let why = cause_words(cause.ruled_out, cause.rule.as_deref(), profile);
+                    format!("{} {why}", cause.releases)
+                })
+                .collect();
+            format!("{releases}, none taken: {}", groups.join(", "))
+        }
+    };
+    if let Some(best) = &missed.best {
+        words.push_str(&format!("; the best was {}", best.quality));
+    }
+    if !missed.unsearched.is_empty() {
+        let ids: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
+        let listed = match ids.split_last() {
+            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+            _ => ids.concat(),
+        };
+        words.push_str(&format!("; could not search {listed}"));
+    }
+    words
+}
+
+/// "1 Release", "5 Releases".
+pub(crate) fn releases_words(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "Release" } else { "Releases" })
+}
+
+/// A group's reason; the UI's `RULED_OUT_WORDS` and `RULE_WORDS` say the same.
+fn cause_words(ruled_out: RuledOut, rule: Option<&str>, profile: &ProfileId) -> String {
+    match ruled_out {
+        RuledOut::Parts => "for other episodes".to_owned(),
+        RuledOut::Refused => "given up on before".to_owned(),
+        RuledOut::NoTier => format!("in no Tier of {profile}"),
+        RuledOut::NotUpgrade => "no better than the file already there".to_owned(),
+        RuledOut::RuleFailed => "could not be judged".to_owned(),
+        RuledOut::Rules => match rule {
+            Some("title_match") => "another title",
+            Some("min_seeders") => "too few seeders",
+            Some("reject_dub_only") => "dubbed only",
+            Some("reject_hardcoded_subs") => "hardcoded subtitles",
+            _ => "turned down by a Rule",
+        }
+        .to_owned(),
+    }
+}
+
 fn judge(
     parser: &dyn Parser,
     profile: &CompiledProfile,
@@ -176,7 +316,7 @@ fn judge(
     });
     if let Some(refusal) = refusal {
         return Judged {
-            reason: format!("refused before: {}", refusal.reason),
+            reason: format!("given up on before: {}", refusal.reason),
             release,
             outcome: StepOutcome::Rejected,
             ruled_out: Some(RuledOut::Refused),
@@ -197,7 +337,7 @@ fn judge(
     let (outcome, reason, ruled_out, decision) = match chain.decide(&candidate) {
         Ok(decision) if tier.is_none() => (
             StepOutcome::Rejected,
-            format!("matches no Tier of {}: {quality}", profile.id()),
+            format!("in no Tier of {}: {quality}", profile.id()),
             Some(RuledOut::NoTier),
             Some(decision),
         ),
@@ -225,7 +365,7 @@ fn judge(
         Ok(decision) => {
             let reasons: Vec<String> = decision
                 .rejections()
-                .map(|r| format!("{}: {}", r.rule, r.decision.reason))
+                .map(|r| r.decision.reason.clone())
                 .collect();
             (
                 StepOutcome::Rejected,
@@ -772,7 +912,7 @@ mod tests {
         assert!(
             judged[3]
                 .reason
-                .starts_with("matches no Tier of test: web_dl 2160p"),
+                .starts_with("in no Tier of test: WEB-DL 2160p"),
             "{}",
             judged[3].reason
         );
@@ -832,7 +972,7 @@ mod tests {
         assert_eq!(best, Some(2), "{judged:?}");
         assert_eq!(
             judged[1].reason,
-            "refused before: stalled: no data for 20 minutes"
+            "given up on before: stalled: no data for 20 minutes"
         );
         let (_, best) = run_refused(BY_RESOLUTION, &names, &refused(&names[1..]));
         assert_eq!(best, Some(0), "the 720p is all that is left");

@@ -366,6 +366,55 @@ pub fn with_search_times(
     Ok(())
 }
 
+/// Fills `missed` from the engine's step results: for each missing Part whose latest Job
+/// failed at Decide, that Job's last `choose` detail. Read, not stored again: a folded Job
+/// keeps only its latest search's steps, so this is always the last look.
+pub fn with_missed(connection: &Connection, wants: &mut [Want]) -> Result<(), StoreError> {
+    // The engine's tables; a store run without the engine (some tests) has none.
+    let engine: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'step_result')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !engine {
+        return Ok(());
+    }
+    let mut statement = connection.prepare(
+        "SELECT (SELECT detail FROM step_result
+                 WHERE job_id = job.id AND step = 'choose' ORDER BY id DESC LIMIT 1)
+         FROM job
+         WHERE job.state = 'failed' AND job.id IN (
+             SELECT (SELECT max(job_id) FROM job_part WHERE part_id = part.id)
+             FROM part WHERE part.title_id = ?1 AND part.state = ?2)
+         ORDER BY job.id DESC",
+    )?;
+    for want in wants {
+        let rows = statement.query_map((&want.title.id, PartState::Missing.as_str()), |row| {
+            row.get::<_, Option<String>>(0)
+        })?;
+        want.missed.clear();
+        for detail in rows {
+            let Some(detail) = detail? else { continue };
+            // An old detail that no longer parses costs its Want the reason, not the read.
+            let missed =
+                serde_json::from_str::<serde_json::Value>(&detail).and_then(|mut value| {
+                    if value.get("name").and_then(serde_json::Value::as_str) != Some("missed") {
+                        return Ok(None);
+                    }
+                    serde_json::from_value(value["missed"].take()).map(Some)
+                });
+            match missed {
+                Ok(Some(missed)) => want.missed.push(missed),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%error, title_id = %want.title.id, "unreadable missed detail");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A file is in the Library for it now, so no shadowed choice stands in for one.
 pub fn forget_would_take(connection: &Connection, id: &PartId) -> Result<(), StoreError> {
     connection.execute(
@@ -2135,6 +2184,7 @@ impl WantRow {
             added_at: self.added_at,
             searched_at: None,
             comb_due_at: None,
+            missed: Vec::new(),
         })
     }
 }

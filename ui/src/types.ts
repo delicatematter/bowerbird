@@ -35,6 +35,21 @@ export type Backup = {
  */
 export type BackupName = string;
 
+/**
+ * The Release that came closest: the right film, in the best Tier, else of the highest
+ * resolution, then the largest.
+ */
+export type BestMissed = {
+  /** Size per Part. */
+  quality: Quality;
+  /** In words, as its `rule chain` step says it. */
+  reason: string;
+  release_name: string;
+  /** The Rule, when `ruled_out` is `rules`. */
+  rule: string | null;
+  ruled_out: RuledOut;
+};
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -151,10 +166,12 @@ export type ErrorKind = "invalid_input" | "not_found" | "unauthenticated" | "for
 
 /** One Tier's or the Cutoff's answer for one Quality. */
 export type Evaluated = {
+  /** The first part of a `&&` expression that was false, when there is more than one. */
+  false_part: string | null;
   matched: boolean;
   matches: string;
   name: string;
-  /** Which part of the expression was false, or the error that stopped it. */
+  /** In words, without the expression: `matches`, `does not match`, or why it failed. */
   why: string;
 };
 
@@ -511,6 +528,8 @@ export type LoggedEvent = {
   name: "part_needs_help";
   part: Part;
   reason: string;
+  /** The Releases given up on in a row, newest first. */
+  release_names: string[];
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
   want_id: WantId | null;
@@ -657,6 +676,33 @@ export type MediaFile = {
 
 /** A media file's id, `media_file_` and 17 letters or digits. */
 export type MediaFileId = string;
+
+/** Distinct Releases ruled out for one reason. */
+export type MissCause = {
+  releases: number;
+  /** The Rule, when `ruled_out` is `rules`. */
+  rule: string | null;
+  ruled_out: RuledOut;
+};
+
+/**
+ * What a Decide that took nothing saw: the failed `choose` step's detail, and what
+ * `want_get` and `want_list` answer for a Want's missing Parts.
+ */
+export type Missed = {
+  /** The best Release that missed, absent when none held the Parts. */
+  best: BestMissed | null;
+  /** Why none was taken, the cause of most Releases first. */
+  causes: MissCause[];
+  job_id: JobId;
+  /** The Parts the Job looked for. */
+  part_ids: PartId[];
+  profile_id: ProfileId;
+  /** Distinct Releases judged: one two Indexers offered counts once. 0 is nothing on offer. */
+  releases: number;
+  /** Indexers that could not be searched, so `releases` may be short. */
+  unsearched: IndexerId[];
+};
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
@@ -1204,6 +1250,12 @@ export type StepDetail = {
   tier_name: string;
   /** Tiers in the Profile. */
   tiers: number;
+} | {
+  missed: Missed;
+  name: "missed";
+} | {
+  name: "needs_help";
+  release_names: string[];
 };
 
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";
@@ -1477,6 +1529,11 @@ export type Want = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first. Only `want_list` and `want_get` fill it.
+   */
+  missed: Missed[];
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -2137,6 +2194,11 @@ export type WantAddOutput = {
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first. Only `want_list` and `want_get` fill it.
+   */
+  missed: Missed[];
+  /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
@@ -2171,6 +2233,11 @@ export type WantCancelOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first. Only `want_list` and `want_get` fill it.
+   */
+  missed: Missed[];
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
@@ -2228,6 +2295,11 @@ export type WantLiveOutput = {
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first. Only `want_list` and `want_get` fill it.
+   */
+  missed: Missed[];
+  /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.
    */
@@ -2284,6 +2356,11 @@ export type WantSetOutput = {
   live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /**
+   * For its missing Parts whose last search took nothing, what that search saw, newest
+   * first. Only `want_list` and `want_get` fill it.
+   */
+  missed: Missed[];
   /**
    * The Title's: a Want and its Title share one Profile, which stays with the Title
    * once the Want is gone.

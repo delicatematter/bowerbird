@@ -81,34 +81,10 @@ impl Quality {
     }
 }
 
-/// `blu_ray 2160p remux h265 dolby_vision 23.0GB`, the wire words of what is known;
-/// `unknown` when nothing is.
+/// For people: `Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB` (`words::quality`).
 impl fmt::Display for Quality {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut words: Vec<String> = [
-            self.source.map(Source::as_str),
-            self.resolution.map(Resolution::as_str),
-            self.modifier.map(Modifier::as_str),
-            self.codec.map(Codec::as_str),
-            self.hdr.map(Hdr::as_str),
-            self.audio.map(Audio::as_str),
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::to_owned)
-        .collect();
-        if let Some(size) = self.size {
-            #[allow(
-                clippy::cast_precision_loss,
-                reason = "one decimal of a size in GB is all that is shown"
-            )]
-            words.push(format!("{:.1}GB", size as f64 / 1e9));
-        }
-        if words.is_empty() {
-            f.write_str("unknown")
-        } else {
-            f.write_str(&words.join(" "))
-        }
+        f.write_str(&crate::words::quality(self))
     }
 }
 

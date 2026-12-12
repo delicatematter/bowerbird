@@ -301,7 +301,7 @@ function describe(event: LoggedEvent) {
       return (
         <>
           <TitleName title={event.title} />
-          {partsOf([event.part])} needs help: too many releases failed
+          {partsOf([event.part])} needs help: {event.reason}
         </>
       );
     case "refusal_cleared":

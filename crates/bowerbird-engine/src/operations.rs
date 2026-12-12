@@ -367,7 +367,7 @@ pub struct JobList {
 impl Operation for JobList {
     const NAME: &'static str = "job_list";
     const DESCRIPTION: &'static str =
-        "List Jobs, newest first, each with its Title and its Parts' season and number.";
+        "List Jobs, last changed first, each with its Title and its Parts' season and number.";
     const READ_ONLY: bool = true;
     type Input = JobListInput;
     type Output = JobListOutput;

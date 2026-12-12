@@ -145,7 +145,7 @@ pub enum Event {
         cause: Option<RefusalCause>,
     },
     /// Too many Releases in a row were refused for the Part; nothing searches it until
-    /// someone clears its Refusals. `reason` names the last ones.
+    /// someone clears its Refusals. `reason` says how many and why, once.
     PartNeedsHelp {
         job_id: JobId,
         title: Title,
@@ -153,6 +153,9 @@ pub enum Event {
         want_id: Option<WantId>,
         part: Part,
         reason: String,
+        /// The Releases given up on in a row, newest first.
+        #[serde(default)]
+        release_names: Vec<String>,
     },
     /// A person or agent cleared the Part's Refusals, taking it out of `needs_help`.
     RefusalCleared {
@@ -356,6 +359,7 @@ mod tests {
                 added_at: "2026-12-11T00:00:00Z".into(),
                 searched_at: None,
                 comb_due_at: None,
+                missed: Vec::new(),
             },
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());

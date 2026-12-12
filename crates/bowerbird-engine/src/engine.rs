@@ -1203,6 +1203,7 @@ impl Engine {
         let priorities = decide::priorities(plugins.indexers.as_ref());
         let mut steps = Vec::new();
         let mut releases = Vec::new();
+        let mut unsearched = Vec::new();
         let indexers = if offered.is_empty() {
             plugins.indexers.indexers()
         } else {
@@ -1241,6 +1242,7 @@ impl Engine {
                     releases.extend(found);
                 }
                 Err(error) => {
+                    unsearched.push(id.clone());
                     let mut step = NewStepResult::failed(Stage::Search, step, error);
                     step.detail = Some(Box::new(StepDetail::Searched {
                         indexer_ids: vec![id.clone()],
@@ -1357,24 +1359,31 @@ impl Engine {
         };
         steps.extend(judged_steps);
         let (Some(best), Some(chosen_detail)) = (best, chosen_detail) else {
-            steps.push(NewStepResult::new(
+            let missed = decide::missed(&judged, &job.id, &job.part_ids, profile_id, unsearched);
+            let mut choose = NewStepResult::new(
                 Stage::Decide,
                 "choose",
                 StepOutcome::Failed,
-                format!("nothing acceptable among {found} Releases"),
-            ));
+                decide::missed_words(&missed),
+            );
+            choose.detail = Some(Box::new(StepDetail::Missed { missed }));
+            steps.push(choose);
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
         let chosen = &judged[best];
-        let tier = match &chosen_detail {
-            StepDetail::Chosen { tier_name, .. } => tier_name.clone(),
-            _ => String::new(),
+        let (tier, distinct) = match &chosen_detail {
+            StepDetail::Chosen {
+                tier_name,
+                distinct,
+                ..
+            } => (tier_name.clone(), *distinct),
+            _ => (String::new(), 0),
         };
         let mut choose = NewStepResult::new(
             Stage::Decide,
             "choose",
             StepOutcome::Ok,
-            format!("best of {found} Releases: {tier}"),
+            format!("best of {}: {tier}", decide::releases_words(distinct)),
         );
         choose.release_name = Some(chosen.release.name.clone());
         choose.detail = Some(Box::new(chosen_detail));
@@ -1800,16 +1809,23 @@ impl Engine {
                 cause: Some(cause),
             })
             .collect();
-        for (part_id, message) in &help {
+        for (part_id, help) in &help {
             let Some(part) = held.iter().find(|part| part.id == *part_id) else {
                 continue;
             };
-            steps.push(NewStepResult::new(
+            let mut step = NewStepResult::new(
                 stage,
                 "needs help",
                 StepOutcome::Failed,
-                format!("{}: {message}", decide::label(part)),
-            ));
+                match part.season {
+                    Some(_) => format!("{}: {}", decide::label(part), help.reason),
+                    None => help.reason.clone(),
+                },
+            );
+            step.detail = Some(Box::new(StepDetail::NeedsHelp {
+                release_names: help.release_names.clone(),
+            }));
+            steps.push(step);
             events.push(Event::PartNeedsHelp {
                 job_id: job_id.clone(),
                 title: title.clone(),
@@ -1818,7 +1834,8 @@ impl Engine {
                     state: PartState::NeedsHelp,
                     ..part.clone()
                 },
-                reason: message.clone(),
+                reason: help.reason.clone(),
+                release_names: help.release_names.clone(),
             });
         }
         let needs_help: Vec<PartId> = help.into_iter().map(|(part_id, _)| part_id).collect();
@@ -2203,7 +2220,7 @@ impl Engine {
             Stage::Place,
             "placement script",
             StepOutcome::Ok,
-            format!("Root {}: {}", choice.root_id, choice.reason),
+            format!("Goes to {} ({})", choice.root_id, choice.reason),
         ));
         let Some(root) = library.root(&choice.root_id).cloned() else {
             steps.push(NewStepResult::new(
@@ -3391,13 +3408,9 @@ fn common_dir(files: &[DownloadFile]) -> PathBuf {
 fn short_of(release: Option<&Release>, files: &[DownloadFile]) -> Option<String> {
     let said = release?.bytes?;
     let got: u64 = files.iter().map(|file| file.bytes).sum();
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "a size in MB to one decimal is all a person reads"
-    )]
-    let mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / 1e6);
+    let (got_words, said_words) = bowerbird_core::words::sizes(got, said);
     (got.saturating_mul(4) < said)
-        .then(|| format!("{}, far below the {} the Release said", mb(got), mb(said)))
+        .then(|| format!("{got_words}, far below the {said_words} the Release said"))
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.

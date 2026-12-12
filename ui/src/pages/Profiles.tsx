@@ -34,13 +34,21 @@ function ProfileCard({ profile }: { profile: ProfileSummary }) {
         <h2>{profile.id}</h2>
         <span className="muted">{profile.origin === "builtin" ? "Built in" : "Yours, in Config"}</span>
       </div>
-      {profile.description && <p>{profile.description}</p>}
+      {profile.description ? (
+        <p>{profile.description}</p>
+      ) : (
+        <p>
+          {profile.cutoff
+            ? "Stops upgrading once the file on disk meets its Cutoff."
+            : "Upgrades until the file is in the first Tier."}
+        </p>
+      )}
       <table className="list tiers">
         <tbody>
           {profile.tiers.map((tier, index) => (
             <tr key={tier.name}>
               <td className="muted">{index + 1}</td>
-              <td>{tier.name}</td>
+              <td className="tier-name">{tier.name}</td>
               <td>
                 <code>{tier.matches}</code>
               </td>
@@ -48,15 +56,15 @@ function ProfileCard({ profile }: { profile: ProfileSummary }) {
           ))}
         </tbody>
       </table>
-      <p>
-        {profile.cutoff ? (
-          <>
-            Stops upgrading once the file matches <code>{profile.cutoff}</code>
-          </>
-        ) : (
-          "Upgrades until the file is in the first Tier."
-        )}
-      </p>
+      {profile.cutoff && (
+        <details className="profile-details">
+          <summary>Details</summary>
+          <p className="muted">Upgrading stops once the file on disk matches its Cutoff:</p>
+          <pre>
+            <code>{profile.cutoff}</code>
+          </pre>
+        </details>
+      )}
       <Check profile={profile.id} />
     </section>
   );
@@ -108,7 +116,13 @@ function Check({ profile }: { profile: string }) {
             {result.tiers.map((tier) => (
               <li key={tier.name} className={tier.matched ? "on" : undefined}>
                 {tier.matched ? "✓" : "✗"} {tier.name}
-                {!tier.matched && tier.why && <span className="muted"> · {tier.why}</span>}
+                {!tier.matched && <span className="muted"> · {tier.why}</span>}
+                {tier.false_part && (
+                  <>
+                    {" "}
+                    <code className="muted">{tier.false_part}</code>
+                  </>
+                )}
               </li>
             ))}
           </ul>

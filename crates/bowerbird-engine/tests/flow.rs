@@ -421,7 +421,7 @@ async fn a_want_goes_from_pending_to_fulfilled() {
         .unwrap();
     assert_eq!(rejected.release_name.as_deref(), Some("Dune.2021.CAM-X"));
     assert!(
-        rejected.reason.starts_with("matches no Tier of hd: cam"),
+        rejected.reason.starts_with("in no Tier of hd: CAM"),
         "{}",
         rejected.reason
     );

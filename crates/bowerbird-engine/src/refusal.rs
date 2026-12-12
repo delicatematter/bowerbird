@@ -51,13 +51,21 @@ impl Refused {
     }
 }
 
+/// Why a Part needs help: one reason, and the Releases given up on, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NeedsHelp {
+    pub reason: String,
+    pub release_names: Vec<String>,
+}
+
 /// Why the Part needs help, when `refused` (newest first, the one just made included)
 /// has `max_failures` or more since `last_success`, the Part's last Job that succeeded.
+/// The same reason given each time is said once.
 pub(crate) fn needs_help(
     refused: &[Refused],
     last_success: Option<&JobId>,
     max_failures: u32,
-) -> Option<String> {
+) -> Option<NeedsHelp> {
     let in_a_row: Vec<&Refused> = refused
         .iter()
         .take_while(|refused| last_success.is_none_or(|success| refused.job_id > *success))
@@ -66,16 +74,22 @@ pub(crate) fn needs_help(
     if in_a_row.len() < max {
         return None;
     }
-    let last: Vec<String> = in_a_row
-        .iter()
-        .take(max)
-        .map(|refused| format!("{}: {}", refused.release_name, refused.reason))
-        .collect();
-    Some(format!(
-        "{} Releases refused in a row; clear them to search again. Last: {}",
-        in_a_row.len(),
-        last.join("; ")
-    ))
+    let latest = &in_a_row[0].reason;
+    let why = if in_a_row.iter().all(|refused| refused.reason == *latest) {
+        format!(": {latest}")
+    } else {
+        format!("; the last: {latest}")
+    };
+    Some(NeedsHelp {
+        reason: format!(
+            "{} given up on in a row{why}. Clear them to search again.",
+            crate::decide::releases_words(in_a_row.len())
+        ),
+        release_names: in_a_row
+            .iter()
+            .map(|refused| refused.release_name.clone())
+            .collect(),
+    })
 }
 
 pub(crate) fn record(
@@ -209,10 +223,14 @@ mod tests {
     }
 
     fn refused(job: u32) -> Refused {
+        refused_for(job, "stalled")
+    }
+
+    fn refused_for(job: u32, reason: &str) -> Refused {
         Refused {
             job_id: job_id(job),
             release_name: format!("Dune.2021.1080p-{job}"),
-            reason: "stalled".into(),
+            reason: reason.into(),
         }
     }
 
@@ -221,11 +239,23 @@ mod tests {
         let two = [refused(5), refused(4)];
         assert_eq!(needs_help(&two, None, 3), None);
         let three = [refused(6), refused(5), refused(4)];
-        let message = needs_help(&three, None, 3).unwrap();
-        assert!(
-            message.starts_with("3 Releases refused in a row")
-                && message.contains("Dune.2021.1080p-6: stalled"),
-            "{message}"
+        let help = needs_help(&three, None, 3).unwrap();
+        assert_eq!(
+            help.reason,
+            "3 Releases given up on in a row: stalled. Clear them to search again."
+        );
+        assert_eq!(
+            help.release_names,
+            [
+                "Dune.2021.1080p-6",
+                "Dune.2021.1080p-5",
+                "Dune.2021.1080p-4"
+            ]
+        );
+        let mixed = [refused_for(6, "encrypted"), refused(5), refused(4)];
+        assert_eq!(
+            needs_help(&mixed, None, 3).unwrap().reason,
+            "3 Releases given up on in a row; the last: encrypted. Clear them to search again."
         );
         // A success between them starts the count again.
         assert_eq!(needs_help(&three, Some(&job_id(4)), 3), None);

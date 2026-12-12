@@ -177,7 +177,8 @@ impl Operation for WantList {
         missing or on its way. A fulfilled or cancelled Want is gone; its Title stays in \
         the Library. `needs_pick` marks one whose name fits several Titles: pass the \
         chosen tmdb_id to want_match. While `shadow` is on, a Want that is not `live` is \
-        shadowed: its Jobs stop after Decide and `would_take` says what they chose.";
+        shadowed: its Jobs stop after Decide and `would_take` says what they chose. \
+        `missed` says why the last search of a missing film or episode took nothing.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -201,6 +202,7 @@ impl Operation for WantList {
                         view.comb_min_interval_seconds,
                     )?;
                 }
+                want::with_missed(connection, &mut wants)?;
                 Ok((wants, total))
             })
             .await?;
@@ -258,7 +260,9 @@ impl Operation for WantGet {
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
         progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. While `shadow` is \
-        on, a Want that is not `live` is shadowed: `would_take` says what its Jobs chose.";
+        on, a Want that is not `live` is shadowed: `would_take` says what its Jobs chose. \
+        `missed` says why the last search of a missing film or episode took nothing: \
+        how many distinct releases, why each group was ruled out, and the best that missed.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -280,6 +284,7 @@ impl Operation for WantGet {
                     shadow,
                     view.comb_min_interval_seconds,
                 )?;
+                want::with_missed(connection, std::slice::from_mut(&mut want))?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantGetOutput {
                     shadow,

@@ -7,6 +7,7 @@ import type {
   JobState,
   Kind,
   MediaFile,
+  Missed,
   Part,
   PartState,
   PlacementMethod,
@@ -87,11 +88,12 @@ export function tone(state: PartState | WantState): string {
   }
 }
 
-const SOURCE_LABEL: Record<string, string> = {
+// As `bowerbird_core::words` writes them in reasons, so a page and a reason agree.
+const SOURCE_WORDS: Record<string, string> = {
   cam: "CAM",
-  telesync: "TS",
-  telecine: "TC",
-  workprint: "Workprint",
+  telesync: "telesync",
+  telecine: "telecine",
+  workprint: "workprint",
   dvd: "DVD",
   tv: "TV",
   web_dl: "WEB-DL",
@@ -99,30 +101,69 @@ const SOURCE_LABEL: Record<string, string> = {
   blu_ray: "Blu-ray",
 };
 
+const CODEC_WORDS: Record<string, string> = {
+  xvid: "XviD",
+  divx: "DivX",
+  mpeg2: "MPEG-2",
+  vc1: "VC-1",
+  h264: "H.264",
+  h265: "HEVC",
+  h266: "VVC",
+  av1: "AV1",
+};
+
+const HDR_WORDS: Record<string, string> = {
+  hdr10: "HDR10",
+  hdr10_plus: "HDR10+",
+  dolby_vision: "Dolby Vision",
+  hlg: "HLG",
+};
+
+const AUDIO_WORDS: Record<string, string> = {
+  aac: "AAC",
+  ac3: "AC-3",
+  eac3: "E-AC-3",
+  dts: "DTS",
+  dts_hd: "DTS-HD",
+  dts_x: "DTS:X",
+  truehd: "TrueHD",
+  flac: "FLAC",
+  opus: "Opus",
+  mp3: "MP3",
+};
+
+/** "Blu-ray 2160p remux, HEVC, HDR10, TrueHD, 65.8 GB": the one way a quality is written. */
 export function qualityLabel(quality: Quality): string {
-  const words = [
-    quality.source && (SOURCE_LABEL[quality.source] ?? quality.source),
+  const lead = [
+    quality.source && (SOURCE_WORDS[quality.source] ?? quality.source),
     quality.resolution,
     quality.modifier,
   ].filter(Boolean);
   // A scanned file's Quality comes from its name; Bowerbird never probes the video.
-  return words.length ? words.join(" ") : "Quality unknown: not in the file name";
+  const words = [
+    lead.length ? lead.join(" ") : "Quality unknown",
+    quality.codec && (CODEC_WORDS[quality.codec] ?? quality.codec),
+    quality.hdr && (HDR_WORDS[quality.hdr] ?? quality.hdr),
+    quality.audio && (AUDIO_WORDS[quality.audio] ?? quality.audio),
+    quality.size != null ? sizeLabel(quality.size) : undefined,
+  ].filter(Boolean);
+  return words.join(", ");
 }
 
-/** Decimal units, as disks are sold: 65,800,000,000 bytes is "65.8 GB". */
-export function sizeLabel(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return `${value.toFixed(unit >= 3 ? 1 : 0)} ${units[unit]}`;
+const UNITS: [number, string][] = [
+  [1e9, "GB"],
+  [1e6, "MB"],
+  [1e3, "KB"],
+];
+
+/** Decimal, as disks are sold: "65.8 GB" from 1 GB up, "658.2 MB" below. */
+export function sizeLabel(bytes: number, unitOf: number = bytes): string {
+  const unit = UNITS.find(([scale]) => unitOf >= scale);
+  return unit ? `${(bytes / unit[0]).toFixed(1)} ${unit[1]}` : `${bytes} B`;
 }
 
 export function fileLabel(file: MediaFile): string {
-  return `${qualityLabel(file.quality)} · ${sizeLabel(file.bytes)}`;
+  return qualityLabel({ ...file.quality, size: file.bytes });
 }
 
 export const pad = (n: number) => String(n).padStart(2, "0");
@@ -294,19 +335,23 @@ export const UNCHECKED_LABEL: Record<Unchecked, string> = {
   container: "A format Bowerbird cannot read",
 };
 
-/** "4K Blu-ray, then 4K web, then 1080p Blu-ray": the Tiers by name, best first. */
+/**
+ * A Profile in a sentence: the first of its `description`, which says what it takes and when it
+ * stops upgrading; without one, its Tiers by name, best first.
+ */
 export function profileWords(profile: ProfileSummary): string {
-  const tiers = profile.tiers.map((tier) => tier.name).join(", then ");
-  return profile.cutoff ? `${tiers}; stops upgrading once good enough` : tiers;
+  const first = profile.description?.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? profile.description;
+  if (first) return first;
+  return profile.tiers.map((tier) => tier.name).join(", then ");
 }
 
-/** "Its files are in media (/srv/media)", or "Goes to media (/srv/media): the Placement script chose it". */
+/** "Its files are in media (/srv/media)", or "Goes to media (/srv/media), the default: …". */
 export function placementWords(choice: RootChoice): string {
   const place = `${choice.root_id} (${choice.path})`;
   if (choice.already_there) {
     return `Its files are in ${place}, and new ones go there too.`;
   }
-  return `Goes to ${place}: ${choice.reason}.`;
+  return `Goes to ${place}, ${choice.reason}.`;
 }
 
 /**
@@ -432,6 +477,9 @@ export function stepWords(step: string, stage: Stage): string | null {
   return STEP_WORDS[step] ?? STAGE_LABEL[stage];
 }
 
+/** A Step whose reason is a whole sentence: no label before it. */
+export const SAYS_ITSELF = new Set(["placement script"]);
+
 const STEP_WORDS: Record<string, string> = {
   indexers: "Searching",
   profile: "Choosing",
@@ -452,20 +500,20 @@ const STEP_WORDS: Record<string, string> = {
   engine: "Stopped",
 };
 
-/** Why Releases were ruled out, said of a group: "3 releases: in no Tier of the Profile". */
+/** Why Releases were ruled out, said of a group: "3 Releases: in no Tier of the Profile". */
 export const RULED_OUT_WORDS: Record<RuledOut, string> = {
-  parts: "hold other episodes than these",
+  parts: "for other episodes",
   refused: "given up on before",
-  rules: "turned down",
+  rules: "turned down by a Rule",
   no_tier: "in no Tier of the Profile",
   not_upgrade: "no better than the file already there",
   rule_failed: "could not be judged",
 };
 
-/** The fixed Rules every Release passes, by name. */
+/** The fixed Rules every Release passes, by name; `cause_words` in the engine says the same. */
 export const RULE_WORDS: Record<string, string> = {
   title_match: "another title",
-  min_seeders: "no seeders",
+  min_seeders: "too few seeders",
   reject_dub_only: "dubbed only",
   reject_hardcoded_subs: "hardcoded subtitles",
 };
@@ -494,5 +542,35 @@ export function listWords(items: string[]): string {
 export const seedersWords = (n: number | null) =>
   n == null ? "seeders not reported by its indexer" : `${n} ${n === 1 ? "seeder" : "seeders"}`;
 
-/** "1 release", "3 releases". */
-export const releasesWords = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;
+/** "1 Release", "3 Releases"; the engine's `releases_words` says the same. */
+export const releasesWords = (n: number) => `${n} ${n === 1 ? "Release" : "Releases"}`;
+
+/** Why one group of Releases was ruled out: its Rule's words when a Rule turned it down. */
+export function causeWords(cause: { ruled_out: RuledOut; rule: string | null }, profileId: string): string {
+  if (cause.ruled_out === "no_tier") return `in no Tier of ${profileId}`;
+  if (cause.ruled_out === "rules") return (cause.rule && RULE_WORDS[cause.rule]) || RULED_OUT_WORDS.rules;
+  return RULED_OUT_WORDS[cause.ruled_out];
+}
+
+/**
+ * What the last look found, when it took nothing: "5 Releases, none in a Tier of 4k-bluray; the
+ * best was Blu-ray 2160p remux, HEVC, 65.8 GB".
+ */
+export function missedWords(missed: Missed): string {
+  const { releases, causes, best, profile_id } = missed;
+  let words: string;
+  if (releases === 0) words = "Nothing on offer";
+  else if (causes.length === 1 && causes[0]) {
+    const only = causes[0];
+    words =
+      only.ruled_out === "no_tier"
+        ? `${releasesWords(releases)}, none in a Tier of ${profile_id}`
+        : `${releasesWords(releases)}, ${releases === 1 ? "" : "all "}${causeWords(only, profile_id)}`;
+  } else {
+    const groups = causes.map((cause) => `${cause.releases} ${causeWords(cause, profile_id)}`);
+    words = `${releasesWords(releases)}, none taken: ${groups.join(", ")}`;
+  }
+  if (best) words += `; the best was ${qualityLabel(best.quality)}`;
+  if (missed.unsearched.length > 0) words += `; could not search ${listWords(missed.unsearched)}`;
+  return words;
+}

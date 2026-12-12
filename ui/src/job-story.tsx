@@ -5,7 +5,9 @@ import {
   DECIDED_BY_WORDS,
   RULE_WORDS,
   RULED_OUT_WORDS,
+  SAYS_ITSELF,
   listWords,
+  missedWords,
   releasesWords,
   seedersWords,
   stepWords,
@@ -61,7 +63,9 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
   const accepted = offered.filter((o) => o.step.outcome === "accepted" && o !== picked);
   const ruledOut = offered.filter((o) => o.step.outcome !== "accepted");
   // Decide's own failures, then Fetch, Process and Place.
-  const rest = steps.filter((step) => step.detail == null);
+  const rest = steps.filter(
+    (step) => step.detail == null || step.detail.name === "missed" || step.detail.name === "needs_help",
+  );
   return (
     <dl className="story-list">
       <Looked steps={steps} distinct={chosen?.distinct || offered.length} />
@@ -105,6 +109,37 @@ function AttemptStory({ steps }: { steps: StepResult[] }) {
               {rest.map((step, index) => {
                 const words = stepWords(step.step, step.stage);
                 if (words == null || saidAgain(step, rest.slice(index + 1))) return null;
+                if (step.detail?.name === "missed") {
+                  return (
+                    <li key={index} className={`step-${step.outcome}`}>
+                      <b>Took nothing</b> {missedWords(step.detail.missed)}
+                    </li>
+                  );
+                }
+                if (step.detail?.name === "needs_help") {
+                  return (
+                    <li key={index} className={`step-${step.outcome}`}>
+                      <b>{words}</b> {step.reason}
+                      <details>
+                        <summary>Which releases</summary>
+                        <ul>
+                          {step.detail.release_names.map((name, at) => (
+                            <li key={at}>
+                              <code className="release">{name}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </li>
+                  );
+                }
+                if (SAYS_ITSELF.has(step.step)) {
+                  return (
+                    <li key={index} className={`step-${step.outcome}`}>
+                      {step.reason}
+                    </li>
+                  );
+                }
                 if (step.step === "refuse") {
                   return (
                     <li key={index} className={`step-${step.outcome}`}>

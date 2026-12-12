@@ -4,12 +4,13 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
+pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, PartId, ReleaseId, StepResultId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
-    ErrorKind, Event, Library, LoggedEvent, OperationError, PartState, Release, WouldTake,
+    ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Release, WouldTake,
     text_enum,
 };
 use bowerbird_library::NewMediaFile;
@@ -162,24 +163,10 @@ pub enum StepDetail {
         tiers: usize,
         decided_by: DecidedBy,
     },
-}
-
-text_enum! {
-    /// Why Decide rejected a Release.
-    pub enum RuledOut ("ruled out") {
-        /// Holds none of the Job's Parts, names no episode, or holds a Part it must not.
-        Parts = "parts",
-        /// A Refusal for a Part it holds.
-        Refused = "refused",
-        /// A Rule rejected it; `rules` says which.
-        Rules = "rules",
-        /// It matches no Tier of the Profile.
-        NoTier = "no_tier",
-        /// It would not be better than a file already there.
-        NotUpgrade = "not_upgrade",
-        /// A Rule failed rather than decide.
-        RuleFailed = "rule_failed",
-    }
+    /// Decide took nothing: why, by cause, and the best that missed.
+    Missed { missed: Missed },
+    /// A Part gave up after too many Refusals in a row: the Releases, newest first.
+    NeedsHelp { release_names: Vec<String> },
 }
 
 #[derive(Debug, Clone)]
@@ -775,7 +762,8 @@ pub(crate) struct Filter {
     pub limit: u32,
 }
 
-/// Newest first, and how many match across every page.
+/// Last changed first, as a list showing when each changed reads in order; and how many
+/// match across every page.
 pub(crate) fn list(
     connection: &Connection,
     filter: &Filter,
@@ -801,8 +789,9 @@ pub(crate) fn list(
     )?;
     params.push(i64::from(filter.limit).into());
     params.push(i64::from(filter.offset).into());
-    let mut statement =
-        connection.prepare(&format!("{SELECT}{sql} ORDER BY id DESC LIMIT ? OFFSET ?"))?;
+    let mut statement = connection.prepare(&format!(
+        "{SELECT}{sql} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?"
+    ))?;
     let rows = statement.query_map(params_from_iter(params), |row| Ok(read(row)?.job))?;
     let mut jobs = rows.collect::<Result<Vec<Job>, rusqlite::Error>>()?;
     for job in &mut jobs {
