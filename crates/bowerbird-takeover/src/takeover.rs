@@ -392,7 +392,7 @@ mod tests {
             })
             .collect();
         Monitored {
-            kind: Kind::Series,
+            kind: Kind::Show,
             name: name.into(),
             year: Some(2008),
             ids: ExternalIds {

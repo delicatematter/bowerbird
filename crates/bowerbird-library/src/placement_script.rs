@@ -229,7 +229,7 @@ mod tests {
         });
         let film = title(Kind::Film, &["film", "drama"]);
         let standup = title(Kind::Film, &["film", "comedy", "standup"]);
-        let show = title(Kind::Series, &["show"]);
+        let show = title(Kind::Show, &["show"]);
         let cases: &[(&str, &Title, Option<&str>, &str, bool)] = &[
             (SWITCH, &standup, None, "standup", false),
             (SWITCH, &show, None, "shows", false),

@@ -1,9 +1,9 @@
 use bowerbird_core::plugin::{Candidate, Decision, Rule, Verdict};
 use bowerbird_core::{Language, OperationError};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::builtin::{MinSeeders, RejectDubOnly, RejectHardcodedSubs, RevisionBonus, TitleMatch};
+use crate::builtin::{MinSeeders, RejectDubOnly, RejectHardcodedSubs, TitleMatch};
 
 /// The Rules every Release passes, whatever its Profile.
 pub struct RuleChain {
@@ -19,13 +19,11 @@ struct Link {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ChainDecision {
     pub verdict: Verdict,
-    /// The sum of every Rule's score, rejecting ones included.
-    pub score: i32,
     /// One per Rule, in chain order.
     pub rules: Vec<RuleDecision>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RuleDecision {
     pub rule: String,
     #[serde(flatten)]
@@ -61,7 +59,6 @@ impl RuleChain {
                     }),
                 ),
                 link("reject_hardcoded_subs", Box::new(RejectHardcodedSubs)),
-                link("revision", Box::new(RevisionBonus { per_revision: 10 })),
             ],
         }
     }
@@ -80,14 +77,7 @@ impl RuleChain {
         } else {
             Verdict::Accept
         };
-        let score = rules
-            .iter()
-            .fold(0i32, |sum, r| sum.saturating_add(r.decision.score));
-        Ok(ChainDecision {
-            verdict,
-            score,
-            rules,
-        })
+        Ok(ChainDecision { verdict, rules })
     }
 }
 
@@ -140,17 +130,12 @@ mod tests {
     }
 
     #[test]
-    fn scores_add_up_and_one_reject_rejects() {
+    fn one_reject_rejects_and_every_rule_runs() {
         let accepted = decide("Alien.1979.REPACK.1080p.BluRay.x264-GRP");
         assert_eq!(accepted.verdict, Verdict::Accept, "{accepted:#?}");
-        assert_eq!(accepted.score, 10, "{accepted:#?}");
 
         let rejected = decide("Alien.1979.REPACK.1080p.HC.WEBRip.x264-GRP");
         assert_eq!(rejected.verdict, Verdict::Reject, "{rejected:#?}");
-        assert_eq!(
-            rejected.score, 10,
-            "a reject scores 0 and the rest still count"
-        );
-        assert_eq!(rejected.rules.len(), 5, "every Rule runs after a reject");
+        assert_eq!(rejected.rules.len(), 4, "every Rule runs after a reject");
     }
 }

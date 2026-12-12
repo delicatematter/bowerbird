@@ -413,7 +413,7 @@ mod tests {
                     connection,
                     &EventBus::default(),
                     NewWant {
-                        kind: Kind::Series,
+                        kind: Kind::Show,
                         name: "Severance".into(),
                         year: Some(2022),
                         ids: Default::default(),

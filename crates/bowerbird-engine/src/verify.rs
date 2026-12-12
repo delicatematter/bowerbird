@@ -18,7 +18,7 @@ pub(crate) struct Verified {
 fn shortest(kind: Kind) -> Duration {
     match kind {
         Kind::Film => Duration::from_secs(20 * 60),
-        Kind::Series | Kind::DailyShow | Kind::Anime => Duration::from_secs(3 * 60),
+        Kind::Show | Kind::DailyShow | Kind::Anime => Duration::from_secs(3 * 60),
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn verify(
 ) -> Result<Verified, String> {
     let what = match kind {
         Kind::Film => "a film",
-        Kind::Series | Kind::DailyShow | Kind::Anime => "an episode",
+        Kind::Show | Kind::DailyShow | Kind::Anime => "an episode",
     };
     let Some(duration) = container.duration else {
         return Err("the container gives no duration".to_owned());
@@ -174,7 +174,7 @@ mod tests {
             ),
             (
                 "an episode",
-                Kind::Series,
+                Kind::Show,
                 container(2820, 1920, 1080),
                 None,
                 Ok("47m 0s, 1920x1080"),

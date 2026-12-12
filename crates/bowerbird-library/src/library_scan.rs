@@ -1332,10 +1332,10 @@ fn show_kind(shows: &[Kind], files: &[EpisodeFile]) -> Kind {
     if holds(Kind::Anime) && unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
         return Kind::Anime;
     }
-    if holds(Kind::Series) {
-        return Kind::Series;
+    if holds(Kind::Show) {
+        return Kind::Show;
     }
-    shows.first().copied().unwrap_or(Kind::Series)
+    shows.first().copied().unwrap_or(Kind::Show)
 }
 
 struct Entry {
@@ -2319,11 +2319,11 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                ("Fargo", Kind::Series),
+                ("Fargo", Kind::Show),
                 ("Frieren", Kind::Anime),
-                ("Severance", Kind::Series),
+                ("Severance", Kind::Show),
                 ("The Daily Show", Kind::DailyShow),
-                ("The Office (US)", Kind::Series),
+                ("The Office (US)", Kind::Show),
             ]
         );
         let lost = walked
@@ -2396,7 +2396,7 @@ mod tests {
         };
         let store = Store::new(settings, &[MIGRATIONS]);
         let bus = EventBus::default();
-        let shows = [Kind::Series, Kind::DailyShow, Kind::Anime];
+        let shows = [Kind::Show, Kind::DailyShow, Kind::Anime];
         let (adoption, unmatched) = scan_kinds(&store, &bus, &root, &shows).await;
         assert_eq!(unmatched, []);
         assert_eq!(
@@ -2424,7 +2424,7 @@ mod tests {
             facts: Default::default(),
         };
         let severance = metadata(
-            Kind::Series,
+            Kind::Show,
             "Severance",
             2022,
             (1..=4).map(|n| episode(1, n, "2022-02-18")).collect(),
@@ -2461,7 +2461,7 @@ mod tests {
             .call(move |connection| {
                 let mut found = Vec::new();
                 for (want, metadata) in [
-                    (show_want(Kind::Series, "Severance", 2022), severance),
+                    (show_want(Kind::Show, "Severance", 2022), severance),
                     (show_want(Kind::Anime, "Frieren", 2023), frieren),
                     (show_want(Kind::DailyShow, "The Daily Show", 1996), daily),
                 ] {

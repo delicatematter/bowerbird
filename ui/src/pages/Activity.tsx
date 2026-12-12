@@ -11,11 +11,10 @@ import type {
   JobSummary,
   LoggedEvent,
   Part,
-  RuleDecision,
-  StepResult,
   Title,
   Warning,
 } from "../types";
+import { JobStory } from "../job-story";
 import {
   CONFIG_ACTION_LABEL,
   DOWNLOAD_STATE_LABEL,
@@ -160,7 +159,7 @@ function JobRow({ job }: { job: JobSummary }) {
           <code>engine.shadow</code> off to let it fetch.
         </p>
       )}
-      {job.state === "failed" && !open && <GaveUp job={job} />}
+      {!open && <Refusals job={job} />}
       {open && <Steps job={job} />}
     </li>
   );
@@ -185,51 +184,22 @@ function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { steps } = loaded.value;
-  if (steps.length === 0) return <p className="muted">No step has finished yet.</p>;
-  return (
-    <ol className="steps">
-      {steps.map((step, index) => (
-        <li key={index} className={`step step-${step.outcome}`}>
-          <span className="step-what">
-            {STAGE_LABEL[step.stage]} <span className="muted">· {step.step}</span>
-          </span>
-          {step.release_name && <code className="step-release">{step.release_name}</code>}
-          {ruleRejections(step) ?? <span>{step.reason}</span>}
-        </li>
-      ))}
-    </ol>
-  );
+  return <JobStory steps={loaded.value.steps} />;
 }
 
-/** Every Release a failed Job gave up on, from its `refuse` Steps; the head names only the last. */
-function GaveUp({ job }: { job: JobSummary }) {
-  const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
-  if (loaded.status !== "ready") return null;
-  const refused = loaded.value.steps.filter((step) => step.step === "refuse");
-  if (refused.length === 0) return null;
+/** Each Release the Job gave up on, with why: on a finished Job, that it took more than one try. */
+function Refusals({ job }: { job: JobSummary }) {
+  if (job.refusals.length === 0) return null;
+  const lead =
+    job.state === "succeeded"
+      ? `Took ${job.refusals.length === 1 ? "a second try" : `${job.refusals.length + 1} tries`}. `
+      : "";
   return (
     <ul className="gave-up">
-      {refused.map((step, index) => (
+      {job.refusals.map((refusal, index) => (
         <li key={index}>
-          Gave up on <code>{step.release_name}</code>: {step.reason}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Which Rules rejected a Release and why, from the Decide step's per-Rule decisions. */
-function ruleRejections(step: StepResult) {
-  // `detail` is per-Step JSON with no schema; Decide's is the list of RuleDecisions.
-  if (step.outcome !== "rejected" || !Array.isArray(step.detail)) return null;
-  const rejected = (step.detail as RuleDecision[]).filter((rule) => rule.verdict === "reject");
-  if (rejected.length === 0) return null;
-  return (
-    <ul className="rule-rejections">
-      {rejected.map((rule) => (
-        <li key={rule.rule}>
-          Rejected by the <b>{rule.rule}</b> rule: {rule.reason}
+          {index === 0 && lead}Gave up on a release: {refusal.reason}
+          <code className="release muted">{refusal.release_name}</code>
         </li>
       ))}
     </ul>
@@ -299,8 +269,9 @@ function describe(event: LoggedEvent) {
     case "release_refused":
       return (
         <>
-          Gave up on <code>{event.release_name}</code> for <TitleName title={event.title} />
+          Gave up on a release for <TitleName title={event.title} />
           {partsOf(event.parts)}: {event.reason}
+          <code className="release muted">{event.release_name}</code>
         </>
       );
     case "part_needs_help":

@@ -1,6 +1,7 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   ConfigAction,
+  DecidedBy,
   DownloadProgress,
   DownloadState,
   JobState,
@@ -12,6 +13,7 @@ import type {
   ProfileSummary,
   Quality,
   RootChoice,
+  RuledOut,
   Scope,
   PartNumber,
   Stage,
@@ -25,7 +27,7 @@ import type {
 
 export const KIND_LABEL: Record<Kind, string> = {
   film: "Film",
-  series: "Show",
+  show: "Show",
   daily_show: "Daily show",
   anime: "Anime",
 };
@@ -283,17 +285,31 @@ export function placementWords(choice: RootChoice): string {
   return `Goes to ${place}: ${choice.reason}.`;
 }
 
-/** "3 of 4 episodes in the library · 1 on its way · 4 not out yet": "of" counts those out, as Library cards do. */
+/**
+ * "23 episodes, all in the library" or "3 of 4 episodes in the library": "of" counts those out,
+ * so what is not out yet follows apart, as `notOutWords`.
+ */
+export function inLibraryWords(available: number, out: number): string {
+  const episodes = out === 1 ? "episode" : "episodes";
+  if (available >= out) return out === 1 ? "1 episode, in the library" : `${out} ${episodes}, all in the library`;
+  return `${available} of ${out} ${episodes} in the library`;
+}
+
+/** "4 more not out yet" after those out, or "4 not out yet" when none is. */
+export const notOutWords = (unreleased: number, out: number) =>
+  `${unreleased} ${out > 0 ? "more " : ""}not out yet`;
+
+/** "3 of 4 episodes in the library · 1 on its way · 4 more not out yet". */
 export function progressWords(progress: WantProgress, kind: Kind): string {
   const { parts, available, in_progress, missing, needs_help, unreleased } = progress;
   if (parts === 0) return "Nothing known yet";
   const film = !isShow(kind);
   const out = parts - unreleased;
   const words = [
-    film || out === 0 ? (available > 0 ? "In the library" : undefined) : `${available} of ${out} episodes in the library`,
+    film || out === 0 ? (available > 0 ? "In the library" : undefined) : inLibraryWords(available, out),
     in_progress > 0 ? (film ? "On its way" : `${in_progress} on the way`) : undefined,
     missing > 0 ? (film ? "Missing" : `${missing} missing`) : undefined,
-    unreleased > 0 ? (film ? "Not out yet" : `${unreleased} not out yet`) : undefined,
+    unreleased > 0 ? (film ? "Not out yet" : notOutWords(unreleased, out)) : undefined,
     needs_help > 0 ? (film ? "Needs help" : helpLabel(needs_help)) : undefined,
   ];
   return words.filter(Boolean).join(" · ");
@@ -384,3 +400,67 @@ export function downloadsLabel(downloads: DownloadProgress[]): string | undefine
   if (downloads.every((d) => d.state === "queued")) return DOWNLOAD_STATE_LABEL.queued;
   return `${DOWNLOAD_STATE_LABEL.downloading} ${percent(downloadsFraction(downloads))}`;
 }
+
+/** A Job's Step in words, never its name; `null` hides it. An unknown Step reads as its Stage. */
+export function stepWords(step: string, stage: Stage): string | null {
+  if (step === "event log") return null;
+  if (step.startsWith("processor ")) return step === "processor unpack" ? "Unpacked" : "Processed";
+  return STEP_WORDS[step] ?? STAGE_LABEL[stage];
+}
+
+const STEP_WORDS: Record<string, string> = {
+  indexers: "Searching",
+  profile: "Choosing",
+  "media file": "Choosing",
+  choose: "Choosing",
+  "download client": "Download",
+  refuse: "Gave up",
+  workspace: "Unpacking",
+  verify: "Checked",
+  matcher: "Recognised",
+  "placement script": "Where it goes",
+  library: "Library",
+  naming: "Named",
+  guard: "Kept a file safe",
+  placer: "Placed",
+  "needs help": "Needs help",
+  cancel: "Stopped",
+  engine: "Stopped",
+};
+
+/** Why Releases were ruled out, said of a group: "3 releases: in no Tier of the Profile". */
+export const RULED_OUT_WORDS: Record<RuledOut, string> = {
+  parts: "hold other episodes than these",
+  refused: "given up on before",
+  rules: "turned down",
+  no_tier: "in no Tier of the Profile",
+  not_upgrade: "no better than the file already there",
+  rule_failed: "could not be judged",
+};
+
+/** The fixed Rules every Release passes, by name. */
+export const RULE_WORDS: Record<string, string> = {
+  title_match: "another title",
+  min_seeders: "no seeders",
+  reject_dub_only: "dubbed only",
+  reject_hardcoded_subs: "hardcoded subtitles",
+};
+
+/** What set the chosen Release above the next best acceptable one: Decide's order, truthfully. */
+export const DECIDED_BY_WORDS: Record<DecidedBy, string> = {
+  only: "It was the only acceptable release.",
+  parts: "It holds more of the wanted episodes than the others, and that comes first.",
+  tier: "No other acceptable release reached as good a Tier.",
+  revision: "Others reached the same Tier; this one is a PROPER or REPACK, which comes first.",
+  first_found:
+    "Others reached the same Tier and none was a newer PROPER or REPACK. Among equals Bowerbird takes the first found: by Indexer id, then in the order the Indexer listed them.",
+};
+
+/** "alpha", "alpha and beta", "alpha, beta and gamma". */
+export function listWords(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** "1 release", "3 releases". */
+export const releasesWords = (n: number) => `${n} ${n === 1 ? "release" : "releases"}`;

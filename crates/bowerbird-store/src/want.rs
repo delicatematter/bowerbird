@@ -2169,7 +2169,7 @@ mod tests {
 
     fn show(scope: Scope) -> NewWant {
         NewWant {
-            kind: Kind::Series,
+            kind: Kind::Show,
             name: "Severance".into(),
             year: Some(2022),
             scope,
@@ -2191,7 +2191,7 @@ mod tests {
 
     fn show_metadata() -> TitleMetadata {
         TitleMetadata {
-            kind: Kind::Series,
+            kind: Kind::Show,
             status: None,
             original_name: None,
             overview: None,
@@ -2387,8 +2387,7 @@ mod tests {
     #[tokio::test]
     async fn a_pick_corrects_the_show_kind_a_scan_guessed() {
         with_store("pick-kind", |connection| {
-            let Some((scanned, true)) = show_title(connection, Kind::Series, "Frieren", None)?
-            else {
+            let Some((scanned, true)) = show_title(connection, Kind::Show, "Frieren", None)? else {
                 panic!("the scan creates the Title");
             };
             let ids = ExternalIds {
@@ -2852,9 +2851,9 @@ mod tests {
             for (n, kind, name) in [
                 (1, Kind::Film, "Alien"),
                 (2, Kind::Film, "Aliens"),
-                (3, Kind::Series, "Alien: Earth"),
+                (3, Kind::Show, "Alien: Earth"),
                 (4, Kind::Film, "100%_Wolf"),
-                (5, Kind::Series, "The Alienist"),
+                (5, Kind::Show, "The Alienist"),
                 (6, Kind::Film, "Alien 3"),
             ] {
                 connection.execute(
@@ -2888,7 +2887,7 @@ mod tests {
             };
             let page = titles(connection, &filter(vec![], "ALIEN", 1))?;
             let article = titles(connection, &filter(vec![], "alien", 2))?;
-            let shows = titles(connection, &filter(vec![Kind::Series], "alien", 0))?;
+            let shows = titles(connection, &filter(vec![Kind::Show], "alien", 0))?;
             let literal = titles(connection, &filter(vec![], "%_", 0))?;
             Ok((page, article, shows, literal))
         })
@@ -2980,7 +2979,7 @@ mod tests {
         let other = ids(None, Some("tt0087182"));
         assert!(!is_same(&imdb, &named("Dune", Some(2021), &other)));
         let mut show = existing("Dune", Some(2021), none.clone());
-        show.kind = Kind::Series;
+        show.kind = Kind::Show;
         assert!(!is_same(&show, &named("Dune", Some(2021), &none)));
         let anime = |name, year| Named {
             kind: Kind::Anime,

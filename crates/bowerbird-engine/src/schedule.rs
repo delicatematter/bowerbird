@@ -171,7 +171,7 @@ pub(crate) fn due<T>(now: i64, items: impl IntoIterator<Item = (T, Option<i64>)>
 /// and a pack can win; any other Part is a Job of its own. Never specials or a one-episode
 /// season, and never a daily show, whose releases name air dates.
 pub(crate) fn search_groups(kind: Kind, parts: &[Part], due: &[PartId]) -> Vec<Vec<PartId>> {
-    let packs = matches!(kind, Kind::Series | Kind::Anime);
+    let packs = matches!(kind, Kind::Show | Kind::Anime);
     let mut groups: Vec<Vec<PartId>> = Vec::new();
     for id in due {
         if groups.iter().any(|group| group.contains(id)) {
@@ -413,7 +413,7 @@ mod tests {
             .into_iter()
             .map(ids)
             .collect();
-        assert_eq!(search_groups(Kind::Series, &parts, &due), groups);
+        assert_eq!(search_groups(Kind::Show, &parts, &due), groups);
         let alone: Vec<Vec<PartId>> = due.iter().map(|id| vec![id.clone()]).collect();
         assert_eq!(search_groups(Kind::DailyShow, &parts, &due), alone);
     }

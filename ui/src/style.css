@@ -808,36 +808,75 @@ h3 {
   font-size: 0.9rem;
 }
 
-.steps {
-  margin: 0;
-  padding: 0 1rem 0.8rem 2.5rem;
-  display: grid;
-  gap: 0.5rem;
+.story {
+  padding: 0 1rem 0.8rem;
   font-size: 0.9rem;
 }
 
-.step > span,
-.step > code {
-  display: block;
+.attempt h3 {
+  margin: 0.6rem 0 0.3rem;
+  font-size: 0.95rem;
 }
 
-.step-what {
-  font-weight: 600;
+.story-list {
+  display: grid;
+  grid-template-columns: 7rem 1fr;
+  gap: 0.4rem 1rem;
+  margin: 0;
 }
 
-.step-rejected .step-what,
-.step-failed .step-what {
-  color: var(--trouble);
-}
-
-.step-release {
+.story-list dt {
   color: var(--muted);
+}
+
+.story-list dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.story-list p {
+  margin: 0.2rem 0 0;
+}
+
+.release {
+  display: block;
   overflow-wrap: anywhere;
 }
 
-.rule-rejections {
-  margin: 0.2rem 0 0;
+code.muted {
+  color: var(--muted);
+}
+
+.story-releases,
+.story-steps {
+  margin: 0;
   padding-left: 1.2rem;
+}
+
+.ruled-out {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.story-releases li + li,
+.story-steps li + li {
+  margin-top: 0.3rem;
+}
+
+.story summary {
+  cursor: pointer;
+}
+
+.story-steps .step-rejected b,
+.story-steps .step-failed b {
+  color: var(--trouble);
+}
+
+@media (max-width: 40rem) {
+  .story-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 .events .when {
@@ -971,9 +1010,36 @@ h3 {
   color: var(--trouble);
 }
 
-.config-origins {
+.settings-list {
   margin: 0.5rem 0 0;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
+}
+
+.settings-list > div {
+  display: grid;
+  grid-template-columns: minmax(10rem, 18rem) 1fr;
+  gap: 1rem;
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-list dt,
+.settings-list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.setting-origin {
+  display: block;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 40rem) {
+  .settings-list > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
 }
 
 .panel-head .pill {

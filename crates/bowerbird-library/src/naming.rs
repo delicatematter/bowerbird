@@ -203,7 +203,7 @@ mod tests {
     fn an_episode_goes_in_its_season_folder() {
         let parsed = SeriesParser.parse("Severance.S02E05.1080p.WEB-DL.DDP5.1.H.264-GROUP");
         let severance = Title {
-            kind: Kind::Series,
+            kind: Kind::Show,
             ..title("Severance", Some(2022))
         };
         let path = placed_path(
@@ -319,11 +319,11 @@ mod tests {
         let folder = |path: &str| Some(ExistingFolder::Folder(LibraryPath::new(path)));
         let show = |path: &str| Some(ExistingFolder::Show(LibraryPath::new(path)));
         let severance = Title {
-            kind: Kind::Series,
+            kind: Kind::Show,
             ..title("Severance", Some(2022))
         };
         let undated = Title {
-            kind: Kind::Series,
+            kind: Kind::Show,
             ..title("Severance", None)
         };
         let cases: [Case; 8] = [

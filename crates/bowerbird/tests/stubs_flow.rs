@@ -562,7 +562,7 @@ async fn jellyfin_is_told_once_per_film_and_once_per_season_pack() {
         "{calls:#?}"
     );
 
-    let pack = json!({"kind": "series", "name": "Breaking Bad",
+    let pack = json!({"kind": "show", "name": "Breaking Bad",
                       "scope": {"selection": {"seasons": [1]}, "future": false},
                       "profile_id": "1080p"});
     let want = bowerbird.call("want_add", pack).await;
@@ -892,7 +892,7 @@ async fn a_film_held_in_1080p_is_replaced_by_4k_once_its_profile_prefers_it() {
 async fn a_show_episode_want_is_placed_from_the_stubs() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
-    let add = json!({"kind": "series", "name": "Breaking Bad",
+    let add = json!({"kind": "show", "name": "Breaking Bad",
                      "scope": {"selection": {"parts": [{"season": 1, "number": 1}]}, "future": false},
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add.clone()).await;
@@ -1280,7 +1280,7 @@ async fn a_running_download_reports_progress_and_each_step_an_event() {
 async fn episodes_carry_their_names() {
     let dir = tempfile::tempdir().unwrap();
     let bowerbird = Bowerbird::start(dir.path()).await;
-    let add = json!({"kind": "series", "name": "Breaking Bad",
+    let add = json!({"kind": "show", "name": "Breaking Bad",
                      "scope": {"selection": {"seasons": [1]}, "future": false},
                      "profile_id": "1080p"});
     let want = bowerbird.call("want_add", add).await;
@@ -1449,6 +1449,25 @@ async fn a_failed_download_is_refused_and_the_next_release_placed() {
             refusals[0]["reason"].as_str().unwrap().contains(reason),
             "{refused:#}"
         );
+        let jobs = bowerbird
+            .call("job_list", json!({"want_id": want["id"]}))
+            .await;
+        let job = &jobs["jobs"][0];
+        assert_eq!(
+            (&job["state"], &job["refusals"][0]["release_name"]),
+            (&json!("succeeded"), &refusals[0]["release_name"]),
+            "a finished Job says what it gave up on: {jobs:#}"
+        );
+        let job = bowerbird
+            .call("job_get", json!({"job_id": job["id"]}))
+            .await;
+        let chosen: Vec<&Value> = job["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|step| step["detail"].as_object()?.get("decided_by"))
+            .collect();
+        assert_eq!(chosen.len(), 2, "one choice per try: {job:#}");
         let events = bowerbird.events_of(&want["id"]).await;
         let steps: Vec<&str> = events
             .iter()

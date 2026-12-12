@@ -39,8 +39,19 @@ export function Config() {
           <div className="panel-head">
             <h2>{section}</h2>
           </div>
-          <pre className="config-text">{JSON.stringify(value, null, 2)}</pre>
-          <Origins section={section} origins={effective.origins} />
+          <dl className="settings-list">
+            {leaves(section, value).map(([key, leaf]) => (
+              <div key={key}>
+                <dt>
+                  <code>{key.slice(section.length + 1)}</code>
+                </dt>
+                <dd>
+                  <span className="setting-value">{valueWords(leaf)}</span>
+                  <span className="muted setting-origin">{originOf(key, effective.origins)}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       ))}
     </section>
@@ -93,19 +104,46 @@ function ItemPanel({ item, folder }: { item: Item; folder: string }) {
   );
 }
 
-/** Where each of the section's values that is not a default came from. */
-function Origins({ section, origins }: { section: string; origins: Record<string, string> }) {
-  const own = Object.entries(origins).filter(([key]) => key.startsWith(`${section}.`));
-  if (own.length === 0) return null;
-  return (
-    <p className="muted config-origins">
-      {own.map(([key, origin]) => (
-        <span key={key}>
-          <code>{key}</code> from {origin}{" "}
-        </span>
-      ))}
-    </p>
-  );
+/** Every value under `key` with its dotted key; lists stay one value. */
+function leaves(key: string, value: unknown): [string, unknown][] {
+  if (value !== null && typeof value === "object" && !Array.isArray(value) && secretWords(value) == null) {
+    const entries = Object.entries(value);
+    if (entries.length > 0) return entries.flatMap(([name, inner]) => leaves(`${key}.${name}`, inner));
+  }
+  return [[key, value]];
+}
+
+/** "secret in environment variable X": a secret arrives as its reference, never its value. */
+function secretWords(value: unknown): string | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length !== 1 || typeof entries[0][1] !== "string") return null;
+  const [kind, name] = entries[0];
+  if (kind === "env") return `secret in environment variable ${name}`;
+  if (kind === "file") return `secret in file ${name}`;
+  return null;
+}
+
+function valueWords(value: unknown): string {
+  if (value == null) return "not set";
+  const secret = secretWords(value);
+  if (secret) return secret;
+  if (typeof value === "string") return value === "" ? "empty" : value;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "none";
+    if (value.every((item) => typeof item !== "object" || item === null)) return value.join(", ");
+  }
+  if (typeof value === "object" && Object.keys(value).length === 0) return "none";
+  return JSON.stringify(value);
+}
+
+/** The origin of `key` or of the nearest section above it that has one: a file, the environment or a flag. */
+function originOf(key: string, origins: Record<string, string>): string {
+  for (let at = key; at.length > 0; at = at.slice(0, Math.max(0, at.lastIndexOf(".")))) {
+    if (origins[at]) return `from ${origins[at]}`;
+    if (!at.includes(".")) break;
+  }
+  return "default";
 }
 
 /** Each place on disk, and how a file gets there: sharing blocks costs no space, a copy costs all of it. */

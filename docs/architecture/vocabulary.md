@@ -16,7 +16,7 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Poster | `Title::poster`, `TitleMetadata::poster` | `poster`, `tmdb.image_url` | An image URL for a Title from the metadata source, set at match and refresh, on the image host `tmdb.image_url` names. The TMDB Stub draws one per catalogue entry. |
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer` | `warning`, `warning_list`, `warning_answer`, `warning_raised`, `warning_answered`, `warning_closed` | Something a person should decide on, open until answered; work carries on meanwhile. `still_wanted`: a Want found nothing for `wants.ask_after_days` (default 180) after its Parts came out; answer `keep` (ask again after the same time) or `cancel`. `file_gone`: a Library file is gone from disk; answer `want` (its Parts wanted again, by the Title's Want or a new one with the Title's Profile or `profile_id`) or `remove` (Removed, unless other files of it are on disk). `videos_beside`: a placed film's folder holds other videos that may be films, which only a person deletes; answer `keep`, which only closes it. `scan_refused`: see Scan refusal. `warning_closed`: closed unanswered because it settled itself, as a gone file coming back, a `still_wanted` whose Parts are no longer waiting, or any Warning of a Want that went. |
 | Tag | `Tag`, `TagOrigin`, `TitleTag`, `Title::tags` | `tag`, `tags`, `title_tag`, `origin`, `tag_list`, `tag_add`, `tag_remove`, `tag_added`, `tag_removed` | A plain lowercase word about a Title (`standup`, `drama`, `japanese`, `1990s`), words joined by `-`. Its origin is `classifier`, or `added`/`removed` by a person or agent; those two outlast every refresh. Tag origin is not a setting's Origin. `Title::tags` holds the Classifier's and the added ones, not the removed. |
-| Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What fills a Title's Tags when it is first known and at match and refresh: Kind (`film`, `show`, `anime`, `daily`; the script's `kind` spells them `series` and `daily_show`), decade, and from the metadata's `TitleFacts` its genres, studios or networks, original language, countries, plus `standup`, `documentary`, `animation` and `kids` where genres or keywords say so. |
+| Classifier | `bowerbird_core::tag::classify`, `TitleFacts` | `facts` | What fills a Title's Tags when it is first known and at match and refresh: Kind (`film`, `show`, `anime`, `daily`; the script's `kind` spells them `show` and `daily_show`), decade, and from the metadata's `TitleFacts` its genres, studios or networks, original language, countries, plus `standup`, `documentary`, `animation` and `kids` where genres or keywords say so. |
 | Alias | `Title::aliases`, `TitleMetadata::aliases` | `aliases` | Another name a Title is known by: the metadata source's original and alternative titles in Latin script, set at match and refresh. `TitleMetadata::original_name` holds the original-language one when it differs from the name. A Release under any of them is the Title's. |
 | Part | `Part`, `PartId` | `part`, `part_id` | One thing to acquire: the film itself, or one episode, named (`name`) when the metadata names it. |
 | Kind | `Kind` | `kind` | What sort of media a Title is; supplies metadata source, parsing, numbering and naming. |
@@ -46,16 +46,16 @@ Columns: the term as prose uses it, the Rust type, and the `snake_case` form for
 | Job | `Job`, `JobId`, `JobSummary` | `job`, `job_id` | One attempt to get Parts through the stages: those it searches for, then every Part its Release holds (`job_part`). `JobSummary` is a Job in `job_list`, with its Title and its Parts' `part_numbers`. |
 | Step | | `step` | One plugin invocation within a Stage. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one Step in a Job. |
+| Step detail | `StepDetail`, `RuledOut`, `DecidedBy`, `JobRefusal` | `detail`, `searched`, `judged`, `chosen`, `ruled_out`, `decided_by`, `refusals` | The typed facts of a Search or Decide step result: what an Indexer or Feed returned; each Release's Indexer, Tier, Parts held, Revision and why it was ruled out; the chosen Release's Tier and the first of Decide's rankings that set it above the next best (`only`, `parts`, `tier`, `revision`, `first_found`). `job_list` gives each Job its `refusals` (see Refusal). |
 
 ## Kinds
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A Title that is one Part. |
-| Series | `Kind::Series` | `series` | A show with episodes numbered by season and number. |
 | Daily show | `Kind::DailyShow` | `daily_show` | A show with episodes numbered by air date. |
 | Anime | `Kind::Anime` | `anime` | A show with episodes numbered absolutely. |
-| Show | `Kind::is_show` | `show` | A Title of a series kind; in code it is a `Title`, and `Kind::is_show` tells which. |
+| Show | `Kind::Show`, `Kind::is_show` | `show` | Any Title but a film; in code it is a `Title`, and `Kind::is_show` tells which. As a Kind, `show` is the one with episodes numbered by season and number, so `Kind::Show` is one kind of show among daily shows and anime; `series`, Sonarr's word, is refused with an error naming `show`. |
 | Episode | | `episode` | Prose for a Part of a show; in code it is a `Part`. |
 
 ## Want lifecycle
@@ -119,7 +119,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Stage | snake_case | Meaning |
 |---|---|---|
 | Search | `search` | Ask Indexers for Releases. |
-| Decide | `decide` | Parse Releases and run the Rule chain. |
+| Decide | `decide` | Parse Releases, run the Rule chain, and choose: most Parts held (a season pack first), then the best Tier, then the highest Revision, then the first found. |
 | Fetch | `fetch` | Hand the chosen Release to a download client. |
 | Process | `process` | Run the Processor chain over the finished Download. |
 | Place | `place` | Match files to Parts, verify them, and put them in the Library. |
@@ -177,7 +177,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Metadata source | `MetadataSource` | `metadata_source` | Title to Parts and release dates. TMDB (`Tmdb`, crate `bowerbird-tmdb`, settings section `tmdb`) is the one for films and shows. Its operations (Search, Lookup, Match, Refresh) are in crate `bowerbird-metadata`. |
 | Indexer protocol | `IndexerProtocol` | `indexer_protocol` | How an Indexer turns a query into Releases: Torznab, Newznab, a Rhai Script. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `SeriesParser` for every show Kind. |
-| Rule | `Rule` | `rule` | Accept, reject or score a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs, revision. |
+| Rule | `Rule` | `rule` | Accept or reject a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs. |
 | Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. The ordered list is the processor chain. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska, MP4, AVI and MPEG-TS (M2TS too); a transport stream's picture size comes from its sequence header (MPEG-2, VC-1, H.264, HEVC). |
@@ -210,10 +210,10 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Search query | `SearchQuery` | | What the Search stage asks every Indexer: Kind, name, year, External ids, and a show's Part as season and number, air date for a daily show, or an anime's absolute number. |
 | Download link | `DownloadLink` | `link` | Where a Download client fetches a Release: a magnet or a torrent URL. Can hold an Indexer's API key. |
 | Candidate | `Candidate` | | What a Rule reads: the Release, its Parsed release and the Title. |
-| Decision | `Decision` | `decision` | One Rule's Verdict, score and reason for one Release. |
+| Decision | `Decision` | `decision` | One Rule's Verdict and reason for one Release. |
 | Verdict | `Verdict` | `verdict` | `accept` or `reject`. |
-| Rule chain | `RuleChain` | | The fixed Rules every Release passes, run in order; within a Tier their summed score ranks. Crate `bowerbird-rules`. |
-| Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, summed score, and each Rule's Decision by name. |
+| Rule chain | `RuleChain` | | The fixed Rules every Release passes, run in order. Crate `bowerbird-rules`. |
+| Chain decision | `ChainDecision`, `RuleDecision` | `rules[]` | What the whole Rule chain says about one Release: Verdict, and each Rule's Decision by name. |
 | Built-in Profile | `builtin_profiles` | | `4k-preferred`, `4k-bluray`, `1080p`, `any`: YAML in the binary, written as a person would; a Config Profile with the same id replaces one. |
 | Profile origin | `ProfileOrigin`, `ProfileSummary` | `origin`, `profile_list` | Where a Profile is defined: `builtin` or `config`; not a setting's Origin. `profile_list` returns each Profile with its origin, Tiers and Cutoff as written. |
 | Profiles | `Profiles`, `CompiledProfile` | | Every Profile by id, Config's over the built-in ones, and each compiled: what Decide, `release_explain` and `profile_check` judge a Quality with. A Tier whose expression fails does not match, logged once. |
@@ -255,7 +255,7 @@ What the Parser reads from a Release name.
 | Source | `Source` | `source` | Where the video came from: `cam` … `blu_ray`. |
 | Resolution | `Resolution` | `resolution` | `480p` (all SD below 576), `576p`, `720p`, `1080p`, `2160p`. |
 | Modifier | `Modifier` | `modifier` | What was done to the source: `remux`, `disc` (full disc image), `raw`, `screener`, `regional`. |
-| Revision | `Revision` | `revision` | How often a release was redone: version 1, raised by PROPER, REPACK or `v2`. |
+| Revision | `Revision` | `revision` | How often a release was redone: version 1, raised by PROPER, REPACK or `v2`. Within a Tier the higher ranks first; it never makes an upgrade. |
 | Codec | `Codec` | `codec` | The video codec: `xvid` … `av1`. |
 | HDR | `Hdr` | `hdr` | `hdr10`, `hdr10_plus`, `dolby_vision`, `hlg`. |
 | Audio | `Audio` | `audio` | The main audio format: `aac` … `truehd`. |

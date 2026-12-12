@@ -126,7 +126,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
     bowerbird_metadata::register(&mut registry, &source, &store, &bus, &no_placement()).unwrap();
 
-    let add = json!({"kind": "series", "name": "severance",
+    let add = json!({"kind": "show", "name": "severance",
                      "profile_id": "1080p"});
     let want = call(&registry, "want_add", add).await;
     let matched = call(&registry, "want_match", json!({"want_id": want["id"]})).await;
@@ -143,7 +143,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(pilot["state"], "missing", "aired in 2022");
 
     // The same show again: one Want per Title, so it changes.
-    let again = json!({"kind": "series", "name": "severance",
+    let again = json!({"kind": "show", "name": "severance",
                        "profile_id": "1080p"});
     let changed = call(&registry, "want_add", again).await;
     assert_eq!(changed["id"], want["id"]);
@@ -189,7 +189,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
 
     // Wanted again after a cancel: the same Title, its finale still in the Library.
     call(&registry, "want_cancel", json!({"want_id": want["id"]})).await;
-    let again = json!({"kind": "series", "name": "severance", "scope": {"future": false},
+    let again = json!({"kind": "show", "name": "severance", "scope": {"future": false},
                        "profile_id": "1080p"});
     let readded = call(&registry, "want_add", again).await;
     let matched = call(&registry, "want_match", json!({"want_id": readded["id"]})).await;

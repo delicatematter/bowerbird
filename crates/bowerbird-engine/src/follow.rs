@@ -57,7 +57,7 @@ impl Targets {
             if !self.targets.iter().any(|t| t.title.kind.is_show() == show) {
                 continue;
             }
-            let kind = if show { Kind::Series } else { Kind::Film };
+            let kind = if show { Kind::Show } else { Kind::Film };
             let parsed = bowerbird_parser::for_kind(kind).parse(&release.name);
             for name in &parsed.titles {
                 let indices = self.by_name.get(&comparable(name)).into_iter().flatten();

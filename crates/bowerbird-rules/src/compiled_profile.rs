@@ -155,6 +155,10 @@ impl CompiledProfile {
         &self.id
     }
 
+    pub fn tier_count(&self) -> usize {
+        self.tiers.len()
+    }
+
     pub fn tier_name(&self, index: usize) -> &str {
         self.tiers.get(index).map_or("", |tier| tier.name.as_str())
     }

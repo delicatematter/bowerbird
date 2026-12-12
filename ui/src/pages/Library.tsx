@@ -17,14 +17,14 @@ import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, TitleListOutput, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
-import { PART_STATE_LABEL, downloadsLabel, helpLabel } from "../words";
+import { PART_STATE_LABEL, downloadsLabel, helpLabel, inLibraryWords, notOutWords } from "../words";
 
 const PAGE = 60;
 
 const FILTERS: { label: string; kinds: Kind[] }[] = [
   { label: "Everything", kinds: [] },
   { label: "Films", kinds: ["film"] },
-  { label: "Shows", kinds: ["series", "daily_show", "anime"] },
+  { label: "Shows", kinds: ["show", "daily_show", "anime"] },
 ];
 
 type Window = { titles: TitleSummary[]; total: number; available: number };
@@ -264,12 +264,12 @@ function Completeness({ summary }: { summary: TitleSummary }) {
     <>
       {out > 0 && (
         <span className="card-state">
-          {available} of {out} {out === 1 ? "episode" : "episodes"}
+          {inLibraryWords(available, out)}
           {downloading && ` · ${downloading}`}
         </span>
       )}
       {help > 0 && <span className="card-state trouble">{helpLabel(help)}</span>}
-      {unreleased > 0 && <span className="card-state">{unreleased} not out yet</span>}
+      {unreleased > 0 && <span className="card-state">{notOutWords(unreleased, out)}</span>}
     </>
   );
 }

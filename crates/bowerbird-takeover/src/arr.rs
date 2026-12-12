@@ -263,7 +263,7 @@ fn show(series: Series, episodes: Vec<Episode>, quality_profile: String) -> Moni
     let kind = match series.series_type.as_deref() {
         Some("anime") => Kind::Anime,
         Some("daily") => Kind::DailyShow,
-        _ => Kind::Series,
+        _ => Kind::Show,
     };
     // Sonarr v3 has no monitorNewItems; it monitors new seasons of a monitored show.
     let follow = series

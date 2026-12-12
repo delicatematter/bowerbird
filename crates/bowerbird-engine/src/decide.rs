@@ -9,7 +9,7 @@ use bowerbird_core::plugin::{Candidate, Parser, Verdict};
 use bowerbird_core::{AbsoluteNumbers, ParsedRelease, Part, PartState, Quality, Release, Title};
 use bowerbird_rules::{ChainDecision, CompiledProfile, RuleChain};
 
-use crate::job::StepOutcome;
+use crate::job::{DecidedBy, RuledOut, StepOutcome};
 use crate::refusal::Refused;
 
 /// One Release after the rule chain.
@@ -19,19 +19,30 @@ pub(crate) struct Judged {
     /// `accepted`, `rejected`, or `failed` when a Rule errored.
     pub outcome: StepOutcome,
     pub reason: String,
+    /// `None` when accepted.
+    pub ruled_out: Option<RuledOut>,
     /// `None` when a Rule failed or the Release holds none of the Job's Parts.
     pub decision: Option<ChainDecision>,
     /// The Parts it holds; empty when refused before the rule chain.
     pub held: Vec<PartId>,
     /// The Profile's Tier it falls in, best being 0.
     pub tier: Option<usize>,
+    /// From the name: 2 and up for a PROPER or REPACK.
+    pub revision: u8,
     /// Size per Part it holds.
     pub quality: Quality,
 }
 
 impl Judged {
-    pub fn score(&self) -> i32 {
-        self.decision.as_ref().map_or(0, |d| d.score)
+    /// Decide's order, highest best: Parts held, so a pack beats the singles it covers,
+    /// then Tier, then revision.
+    fn rank(&self) -> (usize, std::cmp::Reverse<usize>, u8) {
+        let tier = std::cmp::Reverse(self.tier.unwrap_or(usize::MAX));
+        (self.held.len(), tier, self.revision)
+    }
+
+    fn same_release(&self, other: &Judged) -> bool {
+        self.release.name.eq_ignore_ascii_case(&other.release.name)
     }
 }
 
@@ -52,9 +63,8 @@ pub(crate) struct Wanted<'a> {
     pub would_take: &'a HashMap<PartId, Quality>,
 }
 
-/// Judges every Release and returns the index of the winner among the accepted: the one
-/// holding the most Parts, so a pack beats the singles it covers, then the highest Tier,
-/// then the highest score, then the first found.
+/// Judges every Release and returns the index of the winner among the accepted: the best
+/// by `Judged::rank`, then the first found.
 pub(crate) fn decide(
     parser: &dyn Parser,
     profile: &CompiledProfile,
@@ -66,20 +76,46 @@ pub(crate) fn decide(
     for release in releases {
         judged.push(judge(parser, profile, chain, wanted, release));
     }
-    let rank = |judged: &Judged| {
-        let tier = std::cmp::Reverse(judged.tier.unwrap_or(usize::MAX));
-        (judged.held.len(), tier, judged.score())
-    };
     let mut best: Option<usize> = None;
     for (index, candidate) in judged.iter().enumerate() {
         if candidate.outcome != StepOutcome::Accepted {
             continue;
         }
-        if best.is_none_or(|best| rank(candidate) > rank(&judged[best])) {
+        if best.is_none_or(|best| candidate.rank() > judged[best].rank()) {
             best = Some(index);
         }
     }
     (judged, best)
+}
+
+/// The first ranking on which `judged[best]` beat the next best accepted Release, and how
+/// many distinct Releases were accepted. The same name from another Indexer is the same
+/// Release, not a rival.
+pub(crate) fn decided_by(judged: &[Judged], best: usize) -> (DecidedBy, usize) {
+    let chosen = &judged[best];
+    let mut rivals: Vec<&Judged> = Vec::new();
+    for candidate in judged {
+        if candidate.outcome == StepOutcome::Accepted
+            && !candidate.same_release(chosen)
+            && !rivals.iter().any(|rival| rival.same_release(candidate))
+        {
+            rivals.push(candidate);
+        }
+    }
+    let Some(next) = rivals.iter().map(|rival| rival.rank()).max() else {
+        return (DecidedBy::Only, 1);
+    };
+    let ours = chosen.rank();
+    let by = if ours.0 != next.0 {
+        DecidedBy::Parts
+    } else if ours.1 != next.1 {
+        DecidedBy::Tier
+    } else if ours.2 != next.2 {
+        DecidedBy::Revision
+    } else {
+        DecidedBy::FirstFound
+    };
+    (by, rivals.len() + 1)
 }
 
 fn judge(
@@ -97,9 +133,11 @@ fn judge(
                 release,
                 outcome: StepOutcome::Rejected,
                 reason,
+                ruled_out: Some(RuledOut::Parts),
                 decision: None,
                 held: Vec::new(),
                 tier: None,
+                revision: parsed.revision.version,
                 quality: parsed.quality,
             };
         }
@@ -117,9 +155,11 @@ fn judge(
             reason: format!("refused before: {}", refusal.reason),
             release,
             outcome: StepOutcome::Rejected,
+            ruled_out: Some(RuledOut::Refused),
             decision: None,
             held,
             tier: None,
+            revision: parsed.revision.version,
             quality,
         };
     }
@@ -129,24 +169,31 @@ fn judge(
         parsed: &parsed,
         title: wanted.title,
     };
-    let (outcome, reason, decision) = match chain.decide(&candidate) {
+    let revision = parsed.revision.version;
+    let (outcome, reason, ruled_out, decision) = match chain.decide(&candidate) {
         Ok(decision) if tier.is_none() => (
             StepOutcome::Rejected,
             format!("matches no Tier of {}: {quality}", profile.id()),
+            Some(RuledOut::NoTier),
             Some(decision),
         ),
         Ok(decision) if decision.verdict == Verdict::Accept => {
-            let tier = tier.map_or("", |tier| profile.tier_name(tier));
+            let mut reason = tier.map_or("", |tier| profile.tier_name(tier)).to_owned();
+            if revision > 1 {
+                reason.push_str(&format!(", revision {revision}"));
+            }
             match upgrades(profile, wanted, &held, &quality) {
-                Err(refusal) => (StepOutcome::Rejected, refusal, Some(decision)),
-                Ok(None) => (
-                    StepOutcome::Accepted,
-                    format!("{tier}, score {}", decision.score),
+                Err(refusal) => (
+                    StepOutcome::Rejected,
+                    refusal,
+                    Some(RuledOut::NotUpgrade),
                     Some(decision),
                 ),
+                Ok(None) => (StepOutcome::Accepted, reason, None, Some(decision)),
                 Ok(Some(upgrade)) => (
                     StepOutcome::Accepted,
-                    format!("{tier}, score {}, upgrade: {upgrade}", decision.score),
+                    format!("{reason}, upgrade: {upgrade}"),
+                    None,
                     Some(decision),
                 ),
             }
@@ -156,17 +203,29 @@ fn judge(
                 .rejections()
                 .map(|r| format!("{}: {}", r.rule, r.decision.reason))
                 .collect();
-            (StepOutcome::Rejected, reasons.join("; "), Some(decision))
+            (
+                StepOutcome::Rejected,
+                reasons.join("; "),
+                Some(RuledOut::Rules),
+                Some(decision),
+            )
         }
-        Err(error) => (StepOutcome::Failed, format!("a Rule failed: {error}"), None),
+        Err(error) => (
+            StepOutcome::Failed,
+            format!("a Rule failed: {error}"),
+            Some(RuledOut::RuleFailed),
+            None,
+        ),
     };
     Judged {
         release,
         outcome,
         reason,
+        ruled_out,
         decision,
         held,
         tier,
+        revision,
         quality,
     }
 }
@@ -292,7 +351,7 @@ pub(crate) fn absolute_number(part: &Part, parts: &[Part]) -> Option<u32> {
 pub(crate) fn label(part: &Part) -> String {
     match (part.season, part.number) {
         (Some(season), Some(number)) => format!("S{season:02}E{number:02}"),
-        _ => format!("part {}", part.id),
+        _ => "the film".to_owned(),
     }
 }
 
@@ -425,7 +484,7 @@ mod tests {
             part(10, Some(4), Some(2), state(10)),
         ];
         let show = Title {
-            kind: Kind::Series,
+            kind: Kind::Show,
             name: "Show".into(),
             year: None,
             ..title()
@@ -626,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn the_highest_tier_wins_then_the_score_then_the_first_found() {
+    fn the_highest_tier_wins_then_the_revision_then_the_first_found() {
         let (judged, best) = run(
             BY_RESOLUTION,
             &[
@@ -639,7 +698,8 @@ mod tests {
             ],
         );
         assert_eq!(best, Some(1), "{judged:?}");
-        assert_eq!(judged[1].reason, "1080p, score 0");
+        assert_eq!(judged[1].reason, "1080p");
+        assert_eq!(decided_by(&judged, 1), (DecidedBy::FirstFound, 4));
         assert_eq!(judged[3].outcome, StepOutcome::Rejected);
         assert!(
             judged[3]
@@ -651,13 +711,27 @@ mod tests {
         assert_eq!(judged[4].outcome, StepOutcome::Rejected);
         assert_eq!(
             judged[4].decision.as_ref().map(|d| d.rules.len()),
-            Some(5),
+            Some(4),
             "every Rule runs after a reject"
         );
-        assert_eq!(
-            judged[5].reason, "720p, score 10",
-            "a REPACK scores within its Tier"
+        assert_eq!(judged[5].reason, "720p, revision 2");
+    }
+
+    #[test]
+    fn what_decided_names_the_first_ranking_that_differs() {
+        let (judged, best) = run(
+            BY_RESOLUTION,
+            &["Dune.2021.720p.WEB-DL-A", "Dune.2021.REPACK.720p.WEB-DL-B"],
         );
+        assert_eq!(best, Some(1), "{judged:?}");
+        assert_eq!(decided_by(&judged, 1), (DecidedBy::Revision, 2));
+        let (judged, best) = run(
+            BY_RESOLUTION,
+            &["Dune.2021.720p.WEB-DL-A", "Dune.2021.1080p.WEB-DL-B"],
+        );
+        assert_eq!(decided_by(&judged, best.unwrap()), (DecidedBy::Tier, 2));
+        let (judged, best) = run(BY_RESOLUTION, &["Dune.2021.720p.WEB-DL-A"]);
+        assert_eq!(decided_by(&judged, best.unwrap()), (DecidedBy::Only, 1));
     }
 
     #[test]

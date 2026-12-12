@@ -20,7 +20,7 @@ import type {
 } from "../types";
 import { KIND_LABEL, UNMATCHABLE_LABEL, hoursLabel, isShow, scanWords } from "../words";
 
-const KINDS: Kind[] = ["film", "series", "daily_show", "anime"];
+const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
 /** Only a video file can be said to be a film or an episode; the rest can only be ignored. */
 const IDENTIFIABLE: Unmatchable[] = [
@@ -508,7 +508,7 @@ export function guess(path: string): { name: string; year: string; kind: Kind } 
   const year = /\b(19\d\d|20\d\d)\b/.exec(words)?.[1] ?? "";
   const cut = words.search(/[([]|\b(19|20)\d\d\b|\b(480|576|720|1080|2160)p\b|\bS\d{1,2}E\d{1,3}\b|\bseason\b/i);
   const name = (cut > 0 ? words.slice(0, cut) : words).trim();
-  return { name, year, kind: episode ? "series" : "film" };
+  return { name, year, kind: episode ? "show" : "film" };
 }
 
 /** Search the catalogue as on the add page, searching at once for the first guess, and pick. */

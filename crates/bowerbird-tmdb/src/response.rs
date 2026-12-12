@@ -577,7 +577,7 @@ mod tests {
         let appended: serde_json::Map<String, serde_json::Value> = fixture("tv_95396_seasons.json");
         let seasons = ["season/2", "season/1"]
             .map(|key| serde_json::from_value(appended[key].clone()).unwrap());
-        show.into_metadata(Kind::Series, seasons.into())
+        show.into_metadata(Kind::Show, seasons.into())
     }
 
     #[test]
@@ -597,7 +597,7 @@ mod tests {
     #[test]
     fn a_show_has_a_part_per_episode_dated_by_air_date() {
         let show = severance();
-        assert_eq!((show.kind, show.name.as_str()), (Kind::Series, "Severance"));
+        assert_eq!((show.kind, show.name.as_str()), (Kind::Show, "Severance"));
         assert_eq!(show.year, Some(2022));
         assert_eq!(
             show.ids,
@@ -639,7 +639,7 @@ mod tests {
             {"season_number": 1, "episode_number": 1, "name": "Pilot", "air_date": "2099-01-01"}
         ]}))
         .unwrap();
-        let new = show.into_metadata(Kind::Series, vec![season]);
+        let new = show.into_metadata(Kind::Show, vec![season]);
         assert_eq!(new.year, None);
         assert_eq!(new.ids.tvdb_id, None, "no external_ids appended");
         let pilot = &new.parts[0];
@@ -656,7 +656,7 @@ mod tests {
         let found: Vec<TitleMetadata> = search
             .results
             .into_iter()
-            .map(|show| show.into_metadata(Kind::Series))
+            .map(|show| show.into_metadata(Kind::Show))
             .collect();
         assert_eq!(found[0].name, "Severance");
         assert_eq!(found[0].year, Some(2022));

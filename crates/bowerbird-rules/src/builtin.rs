@@ -17,7 +17,7 @@ impl Rule for TitleMatch {
         let title = candidate.title;
         match compare_ids(&candidate.release.ids, &title.ids) {
             Some(Err(contradiction)) => return Ok(Decision::reject(contradiction)),
-            Some(Ok(agreed)) => return Ok(Decision::accept(0, agreed)),
+            Some(Ok(agreed)) => return Ok(Decision::accept(agreed)),
             None => {}
         }
         let wanted = &title.name;
@@ -38,9 +38,9 @@ impl Rule for TitleMatch {
             (Some(named), Some(year)) if named.abs_diff(year) > self.year_tolerance => {
                 Decision::reject(format!("year {named}, not {year}"))
             }
-            (None, _) => Decision::accept(0, format!("title {found:?}, no year in name")),
-            (Some(_), None) => Decision::accept(0, format!("title {found:?}, no year wanted")),
-            _ => Decision::accept(0, format!("title {found:?} and year match")),
+            (None, _) => Decision::accept(format!("title {found:?}, no year in name")),
+            (Some(_), None) => Decision::accept(format!("title {found:?}, no year wanted")),
+            _ => Decision::accept(format!("title {found:?} and year match")),
         })
     }
 }
@@ -79,11 +79,11 @@ impl Rule for MinSeeders {
     fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
         let min = self.min;
         Ok(match candidate.release.seeders {
-            None => Decision::accept(0, "seeders unknown"),
+            None => Decision::accept("seeders unknown"),
             Some(seeders) if seeders < min => {
                 Decision::reject(format!("{seeders} seeders, fewer than {min}"))
             }
-            Some(seeders) => Decision::accept(0, format!("{seeders} seeders")),
+            Some(seeders) => Decision::accept(format!("{seeders} seeders")),
         })
     }
 }
@@ -98,12 +98,12 @@ impl Rule for RejectDubOnly {
     fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
         let languages = &candidate.parsed.languages;
         if languages.is_empty() {
-            return Ok(Decision::accept(0, "no language tagged"));
+            return Ok(Decision::accept("no language tagged"));
         }
         let names: Vec<&str> = languages.iter().map(|l| l.as_str()).collect();
         let names = names.join(", ");
         Ok(if languages.iter().any(|l| self.keep.contains(l)) {
-            Decision::accept(0, format!("audio: {names}"))
+            Decision::accept(format!("audio: {names}"))
         } else {
             Decision::reject(format!("dubbed only: {names}"))
         })
@@ -116,27 +116,8 @@ impl Rule for RejectHardcodedSubs {
     fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
         Ok(match &candidate.parsed.hardcoded_subs {
             Some(subs) => Decision::reject(format!("hardcoded subs: {subs}")),
-            None => Decision::accept(0, "no hardcoded subs"),
+            None => Decision::accept("no hardcoded subs"),
         })
-    }
-}
-
-/// Prefers a PROPER or REPACK: `per_revision` for each revision past the first.
-pub(crate) struct RevisionBonus {
-    pub per_revision: i32,
-}
-
-impl Rule for RevisionBonus {
-    fn decide(&self, candidate: &Candidate<'_>) -> Result<Decision, OperationError> {
-        let version = candidate.parsed.revision.version;
-        if version <= 1 {
-            return Ok(Decision::accept(0, "first release"));
-        }
-        let score = self.per_revision.saturating_mul(i32::from(version - 1));
-        Ok(Decision::accept(
-            score,
-            format!("revision {version} scores {score}"),
-        ))
     }
 }
 

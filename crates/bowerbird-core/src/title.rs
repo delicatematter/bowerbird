@@ -6,9 +6,11 @@ use crate::tag::Tag;
 use crate::text_enum;
 
 text_enum! {
+    /// A show numbered by season and episode is `show` (Sonarr's `series` is refused);
+    /// `daily_show` is numbered by air date, `anime` absolutely.
     pub enum Kind ("kind") {
         Film = "film",
-        Series = "series",
+        Show = "show" (not "series"),
         DailyShow = "daily_show",
         Anime = "anime",
     }
@@ -126,7 +128,21 @@ fn ascii_spelling(c: char) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::comparable;
+    use super::{Kind, comparable};
+
+    #[test]
+    fn series_is_refused_naming_show() {
+        let error = serde_json::from_str::<Kind>(r#""series""#).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"unknown kind "series"; the word here is "show""#
+        );
+        let error = serde_json::from_str::<Kind>(r#""tv""#).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            r#"unknown kind "tv"; one of film, show, daily_show, anime"#
+        );
+    }
 
     #[test]
     fn folds_what_release_names_drop() {

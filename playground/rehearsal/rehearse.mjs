@@ -140,7 +140,7 @@ const STEPS = {
     await time("library_unmatched", "library_unmatched", {});
     await time("warning_list", "warning_list", {});
     await time("takeover plan", "takeover", { plan: true, default_profile: "any" });
-    const shows = (await call("title_list", { kinds: ["series"], limit: 500 })).out.titles;
+    const shows = (await call("title_list", { kinds: ["show"], limit: 500 })).out.titles;
     const longest = shows.reduce((a, b) => (b.parts_out > a.parts_out ? b : a));
     await time("title_get longest show", "title_get", { title_id: longest.title.id });
     const started = performance.now();

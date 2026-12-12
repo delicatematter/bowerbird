@@ -15,7 +15,7 @@ import type {
 } from "../types";
 import { KIND_LABEL, isShow, placementWords, profileWords } from "../words";
 
-const KINDS: Kind[] = ["film", "series", "daily_show", "anime"];
+const KINDS: Kind[] = ["film", "show", "daily_show", "anime"];
 
 /** What will be wanted: a search result, or a name typed by hand that stays pending until matched. */
 type Pick = { kind: Kind; name: string; year?: number; tmdb_id?: number; poster?: string | null };

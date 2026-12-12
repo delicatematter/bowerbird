@@ -38,6 +38,8 @@ import {
   episodesLabel,
   fileLabel,
   helpLabel,
+  inLibraryWords,
+  notOutWords,
   isShow,
   partNumbers,
   percent,
@@ -185,8 +187,9 @@ export function TitlePage({ titleId }: { titleId: string }) {
         <h2>Quality</h2>
         {title.profile_id == null && !title.never_upgrade && (
           <p className="muted">
-            No Profile: it came from disk, so Bowerbird does not upgrade it until one is chosen here or the Library's
-            adopted Profile reaches it.
+            No Profile: it was found on disk, so it is not upgraded until it has one. Choose one here, or give the
+            Library a Profile for what it finds on disk (<code>adopted_profile</code> in Config) and the next scan
+            gives it that one.
           </p>
         )}
         <ProfileChooser
@@ -503,7 +506,6 @@ function Season(props: {
 }) {
   const { group, filesByPart, downloadByPart } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
-  // "4 of 4 in library, 4 not out yet": "of" counts those out, as the Library card does.
   const [unreleased, help] = [count("unreleased"), count("needs_help")];
   const wanted = group.parts.filter((part) => part.state !== "skipped").length - unreleased;
   return (
@@ -512,11 +514,11 @@ function Season(props: {
         <h2>{seasonLabel(group.season)}</h2>
         <span className="count">
           {wanted > 0
-            ? `${count("available")} of ${wanted} in library`
+            ? inLibraryWords(count("available"), wanted)
             : unreleased > 0
-              ? "None out yet"
+              ? notOutWords(unreleased, 0)
               : "None wanted"}
-          {unreleased > 0 && `, ${unreleased} not out yet`}
+          {unreleased > 0 && wanted > 0 && `, ${notOutWords(unreleased, wanted)}`}
           {help > 0 && `, ${helpLabel(help)}`}
         </span>
       </div>

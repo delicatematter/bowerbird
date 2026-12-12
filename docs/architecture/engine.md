@@ -12,6 +12,18 @@
 **Because:** a search returns dozens of Releases and the Rule chain runs several Rules, so per-Rule rows bury `job_get` output. The reason line already names the Rules that lost it.
 **Revisit if:** someone needs to query step results by Rule.
 
+### Search and Decide steps carry typed detail
+**Chose:** a typed `StepDetail` on Search and Decide step results; in `decided_by`, the same Release from another Indexer is not a rival.
+**Over:** free JSON in `detail` and a reason string per step.
+**Because:** the Activity page groups Releases and says why one won; parsing reasons would tie it to their wording, and the UI types are generated from the schema.
+**Revisit if:** Fetch, Process or Place need grouping too.
+
+### Among equals, the first found
+**Chose:** after Parts held, Tier and Revision, Decide takes the first found: Indexers in id order, each in its own listing order.
+**Over:** a meaningful last tie-break.
+**Because:** nothing else was chosen yet; the Activity page says so rather than inventing a reason. #294 picks one.
+**Revisit if:** that issue lands.
+
 ### Shadow mode is fixed when a Job starts
 **Chose:** `job.shadow` copies `engine.shadow` when the Job starts; off for a live Want.
 **Over:** reading the setting at Decide.
@@ -103,7 +115,7 @@
 **Revisit if:** private trackers need cancelled Downloads to keep seeding.
 
 ### A Job takes every Part its Release holds
-**Chose:** a Job holds a set of Parts (`job_part`). A whole season missing and due is one Job that searches for the season. Decide ranks accepted Releases by Parts held, then score; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
+**Chose:** a Job holds a set of Parts (`job_part`). A whole season missing and due is one Job that searches for the season. Decide ranks accepted Releases by Parts held, then Tier, then Revision; the Job keeps what the winner holds and the rest go back to `missing`. A Release holding a `skipped` Part, or another Job's, is refused; one holding an `available` Part must be an upgrade for each, and must hold every Part that Part's multi-episode file holds. A multi-episode file is one media file row per Part, removed only when no Part still lives in it.
 **Over:** taking a pack over a partly skipped season and leaving the skipped episodes unplaced.
 **Because:** the operator picks seasons and episodes, so a pack that brings back what they left out should lose to singles, and one rule then covers packs and multi-episode files. A season Job that finds no pack takes one single; the episodes it lets go carry no history from it, so each is searched alone at once.
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Root, path, Part) gets in a rescan's way.

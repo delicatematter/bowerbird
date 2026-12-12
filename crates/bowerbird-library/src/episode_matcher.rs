@@ -82,7 +82,7 @@ impl Matcher for KindMatcher {
     fn match_files(&self, title: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
         match title.kind {
             Kind::Film => FilmMatcher.match_files(title, parts, files),
-            Kind::Series | Kind::DailyShow | Kind::Anime => {
+            Kind::Show | Kind::DailyShow | Kind::Anime => {
                 EpisodeMatcher.match_files(title, parts, files)
             }
         }
@@ -125,7 +125,7 @@ mod tests {
     fn title() -> Title {
         Title {
             id: TitleId::generate(),
-            kind: Kind::Series,
+            kind: Kind::Show,
             name: "Severance".into(),
             year: Some(2022),
             ids: ExternalIds::default(),

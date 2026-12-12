@@ -346,6 +346,8 @@ pub struct JobSummary {
     pub title: Title,
     /// Where its Parts sit in a show, in order; empty for a film.
     pub part_numbers: Vec<PartNumber>,
+    /// Its Refusals, oldest first.
+    pub refusals: Vec<job::JobRefusal>,
 }
 
 fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>, StoreError> {
@@ -360,10 +362,12 @@ fn summarize(connection: &Connection, jobs: Vec<Job>) -> Result<Vec<JobSummary>,
                 title
             }
         };
+        let refusals = job::refusals(connection, &job.id)?;
         summaries.push(JobSummary {
             part_numbers: part_numbers(connection, &job.part_ids)?,
             job,
             title,
+            refusals,
         });
     }
     Ok(summaries)

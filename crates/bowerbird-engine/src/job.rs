@@ -12,12 +12,12 @@ use bowerbird_core::{Event, Library, LoggedEvent, PartState, Release, WouldTake,
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
+use bowerbird_rules::RuleDecision;
 use bowerbird_store::{Migrations, StoreError, event_log, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::refusal::{self, NewRefusal};
 use crate::schedule::PastJob;
@@ -100,11 +100,84 @@ pub struct StepResult {
     /// The Release the Step was about, when it was about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
-    /// Step-specific facts, e.g. every Rule's Decision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<Value>,
+    pub detail: Option<StepDetail>,
     /// RFC 3339, UTC.
     pub happened_at: String,
+}
+
+/// The facts of a Search or Decide Step, so a reader can group Releases and say why one
+/// was chosen without parsing `reason`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "name", rename_all = "snake_case")]
+pub enum StepDetail {
+    /// What one Indexer's search returned, or what Feeds offered.
+    Searched {
+        indexer_ids: Vec<IndexerId>,
+        releases: usize,
+        feed: bool,
+    },
+    /// One Release Decide judged.
+    Judged {
+        indexer_id: IndexerId,
+        /// The Profile's Tier it falls in, 1 being best; absent in none.
+        tier: Option<usize>,
+        tier_name: Option<String>,
+        /// How many Parts it holds: more than one is a season pack or multi-episode file.
+        parts: usize,
+        /// 2 and up for a PROPER or REPACK.
+        revision: u8,
+        /// Absent when accepted.
+        ruled_out: Option<RuledOut>,
+        /// Every Rule's Decision, rejects included.
+        rules: Vec<RuleDecision>,
+    },
+    /// The Release Decide chose, and what set it above the next best.
+    Chosen {
+        /// Every Release judged, each Indexer's sighting counted.
+        found: usize,
+        /// Distinct names among the accepted, the chosen included.
+        acceptable: usize,
+        tier: usize,
+        tier_name: String,
+        /// Tiers in the Profile.
+        tiers: usize,
+        decided_by: DecidedBy,
+    },
+}
+
+text_enum! {
+    /// Why Decide rejected a Release.
+    pub enum RuledOut ("ruled out") {
+        /// Holds none of the Job's Parts, names no episode, or holds a Part it must not.
+        Parts = "parts",
+        /// A Refusal for a Part it holds.
+        Refused = "refused",
+        /// A Rule rejected it; `rules` says which.
+        Rules = "rules",
+        /// It matches no Tier of the Profile.
+        NoTier = "no_tier",
+        /// It would not be better than a file already there.
+        NotUpgrade = "not_upgrade",
+        /// A Rule failed rather than decide.
+        RuleFailed = "rule_failed",
+    }
+}
+
+text_enum! {
+    /// The first of Decide's rankings on which the chosen Release beat the next best.
+    pub enum DecidedBy ("decided by") {
+        /// No other Release was acceptable.
+        Only = "only",
+        /// It holds more Parts: a season pack over single episodes.
+        Parts = "parts",
+        /// A better Tier of the Profile.
+        Tier = "tier",
+        /// A PROPER or REPACK over the first release.
+        Revision = "revision",
+        /// Equal on all of those: the first found, by Indexer id and then the Indexer's order.
+        FirstFound = "first_found",
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -114,7 +187,8 @@ pub(crate) struct NewStepResult {
     pub outcome: StepOutcome,
     pub reason: String,
     pub release_name: Option<String>,
-    pub detail: Option<Value>,
+    /// Boxed: a `Judged` is large, and a `NewStepResult` travels in every `Transition`.
+    pub detail: Option<Box<StepDetail>>,
 }
 
 impl NewStepResult {
@@ -174,6 +248,9 @@ pub(crate) struct Transition {
 
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
 pub(crate) const GUARD_STEP: &str = "guard";
+
+/// The Step that gives up on the Job's Release (a Refusal).
+pub(crate) const REFUSE_STEP: &str = "refuse";
 
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
@@ -455,7 +532,10 @@ fn record_step(
             step.outcome.as_str(),
             &step.reason,
             &step.release_name,
-            step.detail.as_ref().map(Value::to_string),
+            step.detail
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
         ),
     )?;
     Ok(())
@@ -716,6 +796,28 @@ pub(crate) fn shadowed(
     Ok((page, totals))
 }
 
+/// A Refusal recorded by a Job.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct JobRefusal {
+    pub release_name: String,
+    pub reason: String,
+}
+
+/// Oldest first.
+pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRefusal>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT release_name, reason FROM step_result
+         WHERE job_id = ?1 AND step = ?2 ORDER BY id",
+    )?;
+    let rows = statement.query_map((id, REFUSE_STEP), |row| {
+        Ok(JobRefusal {
+            release_name: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            reason: row.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<Vec<JobRefusal>, rusqlite::Error>>()?)
+}
+
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
     let mut statement = connection.prepare(
@@ -731,7 +833,7 @@ pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResul
             reason: row.get(3)?,
             release_name: row.get(4)?,
             detail: detail
-                .map(|text| serde_json::from_str::<Value>(&text))
+                .map(|text| serde_json::from_str::<StepDetail>(&text))
                 .transpose()
                 .map_err(|e| invalid(5, e))?,
             happened_at: row.get(6)?,

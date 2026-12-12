@@ -886,7 +886,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
     };
     Arc::new(FakeMetadataSource {
         titles: vec![TitleMetadata {
-            kind: Kind::Series,
+            kind: Kind::Show,
             status: None,
             name: "Severance".into(),
             year: Some(2022),
@@ -956,7 +956,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
         .store
         .call(move |connection| {
             let input = NewWant {
-                kind: Kind::Series,
+                kind: Kind::Show,
                 name: "Severance".into(),
                 year: Some(2022),
                 ids: ExternalIds::default(),
@@ -1061,7 +1061,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         .store
         .call(move |connection| {
             let input = NewWant {
-                kind: Kind::Series,
+                kind: Kind::Show,
                 name: "Severance".into(),
                 year: Some(2022),
                 ids: ExternalIds::default(),

@@ -71,7 +71,7 @@ pub fn classify(kind: Kind, year: Option<u16>, facts: &TitleFacts) -> BTreeSet<T
     let mut add = |raw: &str| tags.extend(Tag::new(raw));
     add(match kind {
         Kind::Film => "film",
-        Kind::Series => "show",
+        Kind::Show => "show",
         Kind::DailyShow => "daily",
         Kind::Anime => "anime",
     });
@@ -227,7 +227,7 @@ mod tests {
                 &["1990s", "animation", "family", "film", "kids"],
             ),
             (
-                Kind::Series,
+                Kind::Show,
                 Some(2008),
                 facts(&["Kids"], &[]),
                 &["2000s", "kids", "show"],

@@ -51,7 +51,7 @@ pub struct ReleaseInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ReleaseExplainOutput {
     pub profile: ProfileId,
-    /// Best first: the takeable by Tier then score, then the rest.
+    /// Best first: the takeable by Tier then revision (a PROPER or REPACK first), then the rest.
     pub releases: Vec<ExplainedRelease>,
 }
 
@@ -200,18 +200,22 @@ impl ExplainedRelease {
     }
 }
 
-/// Takeable first, then by Tier, then by score; ties keep the order given.
+/// Takeable first, then by Tier, then by revision, as Decide ranks; ties keep the order
+/// given.
 fn rank(releases: &mut [ExplainedRelease]) {
     releases.sort_by_key(|r| {
         (
             !r.takeable(),
             r.tier_index.unwrap_or(usize::MAX),
-            std::cmp::Reverse(r.decision.score),
+            std::cmp::Reverse(r.parsed.revision.version),
         )
     });
     for (index, release) in releases.iter_mut().enumerate() {
         release.rank = index + 1;
-        let score = release.decision.score;
+        let revision = match release.parsed.revision.version {
+            0 | 1 => String::new(),
+            version => format!(", revision {version}"),
+        };
         let tier = release.tier.as_deref().unwrap_or_default();
         let refusal = release.upgrade.as_ref().and_then(Upgrade::refusal);
         release.why = if release.tier_index.is_none() {
@@ -226,9 +230,9 @@ fn rank(releases: &mut [ExplainedRelease]) {
         } else if let Some(refusal) = refusal {
             refusal
         } else if index == 0 {
-            format!("best: {tier}, scores {score}")
+            format!("best: {tier}{revision}")
         } else {
-            format!("{tier}, scores {score}")
+            format!("{tier}{revision}")
         };
     }
 }
@@ -300,8 +304,8 @@ mod tests {
             ],
             "{ranked:#?}"
         );
-        assert_eq!(ranked[0].why, "best: 4K Blu-ray, scores 0");
-        assert_eq!(ranked[1].why, "1080p Blu-ray, scores 0");
+        assert_eq!(ranked[0].why, "best: 4K Blu-ray");
+        assert_eq!(ranked[1].why, "1080p Blu-ray");
         assert!(
             ranked[2].why.starts_with("rejected by title_match"),
             "{}",
@@ -327,7 +331,7 @@ mod tests {
             ranked[0].name, "Alien.1979.PROPER.1080p.BluRay.x264-GRP",
             "{ranked:#?}"
         );
-        assert_eq!(ranked[1].why, "1080p Blu-ray, scores 0");
+        assert_eq!(ranked[1].why, "1080p Blu-ray");
     }
 
     #[test]

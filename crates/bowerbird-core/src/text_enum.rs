@@ -4,26 +4,37 @@
 /// A stored word that names no variant: the database or the caller holds something this
 /// binary does not know.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("unknown {what} {value:?}")]
+#[error("unknown {what} {value:?}; {}", hint(*.instead, .words))]
 pub struct UnknownVariant {
     pub what: &'static str,
     pub value: String,
+    /// The word meant, when `value` is one callers are known to say instead.
+    pub instead: Option<&'static str>,
+    /// Every word there is.
+    pub words: &'static [&'static str],
+}
+
+fn hint(instead: Option<&str>, words: &[&str]) -> String {
+    match instead {
+        Some(word) => format!("the word here is {word:?}"),
+        None => format!("one of {}", words.join(", ")),
+    }
 }
 
 /// The one way to write such an enum, in any crate. The calling crate depends on `serde`
-/// and `schemars`; extra derives (`PartialOrd`) go in the attributes.
+/// and `schemars`; extra derives (`PartialOrd`) go in the attributes. `(not "word")` after
+/// a variant names a word callers say for it: refused, with an error naming the right one.
 #[macro_export]
 macro_rules! text_enum {
     (
         $(#[$meta:meta])*
         pub enum $name:ident ($what:literal) {
-            $($(#[$variant_meta:meta])* $variant:ident = $text:literal),+ $(,)?
+            $($(#[$variant_meta:meta])* $variant:ident = $text:literal $((not $wrong:literal))?),+ $(,)?
         }
     ) => {
         $(#[$meta])*
         #[derive(
-            Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
-            schemars::JsonSchema,
+            Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, schemars::JsonSchema,
         )]
         pub enum $name {
             $($(#[$variant_meta])* #[serde(rename = $text)] $variant,)+
@@ -49,13 +60,25 @@ macro_rules! text_enum {
             type Err = $crate::UnknownVariant;
 
             fn from_str(text: &str) -> Result<Self, Self::Err> {
+                let unknown = |instead| $crate::UnknownVariant {
+                    what: $what,
+                    value: text.to_owned(),
+                    instead,
+                    words: &[$($text),+],
+                };
                 match text {
                     $($text => Ok(Self::$variant),)+
-                    _ => Err($crate::UnknownVariant {
-                        what: $what,
-                        value: text.to_owned(),
-                    }),
+                    $($($wrong => Err(unknown(Some($text))),)?)+
+                    _ => Err(unknown(None)),
                 }
+            }
+        }
+
+        // Through `FromStr`, so a refused word's error names the right one.
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+                text.parse().map_err(serde::de::Error::custom)
             }
         }
     };

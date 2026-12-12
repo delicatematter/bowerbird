@@ -46,3 +46,9 @@
 **Over:** looking the Title up inside `want_add` when the caller gives an id.
 **Because:** the store crate does not reach the metadata source, and a call that waits on TMDB fails when TMDB does. The UI already follows `want_add` with `want_match` when it has a `tmdb_id`.
 **Revisit if:** agents keep reading the answer as final.
+
+### `show`, not `series`, names the Kind
+**Chose:** the Kind is `show`; `series` is refused with an error naming `show`, never an alias.
+**Over:** `series`, Sonarr's word; accepting both.
+**Because:** people, the UI, the docs and the Classifier's tag all say show, and TMDB says `tv`, so no outside word is shared anyway. Two accepted words would split scripts and stored rows between spellings.
+**Revisit if:** agents trip over the refusal often; the error already names the right word.

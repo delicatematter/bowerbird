@@ -229,7 +229,7 @@ mod tests {
         with_id.ids.tmdb_id = Some(438_631);
         assert_eq!(calls(&with_id, &Ok(film.clone())), 1);
         let mut show = found("Doctor Who", 1963, 121);
-        show.kind = Kind::Series;
+        show.kind = Kind::Show;
         show.parts = (0..=26)
             .map(|season| bowerbird_core::plugin::PartMetadata {
                 season: Some(season),

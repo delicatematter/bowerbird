@@ -1,10 +1,16 @@
 # Rules
 
 ### A Profile is Tiers and a Cutoff, nothing else
-**Chose:** a Profile lists Tiers best first, each a Rhai expression over `quality`, and an optional Cutoff. Better means a higher Tier; two Releases in one Tier never replace each other. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Tier its score (a PROPER) and then Indexer order pick.
+**Chose:** a Profile lists Tiers best first, each a Rhai expression over `quality`, and an optional Cutoff. Better means a higher Tier; two Releases in one Tier never replace each other. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Tier a higher Revision (PROPER, REPACK) and then the first found pick.
 **Over:** the rule chain with score tables, quality bounds, a quality ladder and size rules (#168) in every Profile.
 **Because:** invariants 4 and 5: a person reads a Profile and predicts what it fetches and what replaces what. Scores summed across a chain could not be predicted, and a ladder made every small step an upgrade, so a 23 GB 4K replaced a 22 GB one.
 **Revisit if:** people need a per-Profile choice that is not about quality, such as more seeders or a kept language.
+
+### Revision ranks directly; Rules only accept or reject
+**Chose:** Decide and `release_explain` rank by the parsed Revision within a Tier; a Rule's Decision is a Verdict and a reason, no score.
+**Over:** a `revision` Rule adding 10 per revision to a score summed across the chain.
+**Because:** once Profiles became Tiers the revision was the only Rule that scored, so every other Release read "score 0" and the number explained nothing. Naming the ranking says why a Release won.
+**Revisit if:** a second ranking within a Tier appears; give it its own key in the rank, not a sum.
 
 ### A PROPER does not replace a file of its Tier
 **Chose:** a PROPER or REPACK only ranks Releases within a Tier; it never replaces a file already placed.

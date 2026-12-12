@@ -35,7 +35,9 @@ use crate::download_settings::DownloadSettings;
 use crate::engine_settings::EngineSettings;
 use crate::feed;
 use crate::indexer_settings::IndexerSettings;
-use crate::job::{self, Job, JobRow, JobState, NewStepResult, Stage, StepOutcome, Transition};
+use crate::job::{
+    self, Job, JobRow, JobState, NewStepResult, Stage, StepDetail, StepOutcome, Transition,
+};
 use crate::match_attempt;
 use crate::placing;
 use crate::plugins::Plugins;
@@ -1202,12 +1204,18 @@ impl Engine {
                 .map(|release| release.indexer_id.to_string())
                 .collect();
             from.dedup();
-            steps.push(NewStepResult::new(
+            let mut step = NewStepResult::new(
                 Stage::Search,
                 format!("feed {}", from.join(", ")),
                 StepOutcome::Ok,
                 format!("{} Releases from the Feed", offered.len()),
-            ));
+            );
+            step.detail = Some(Box::new(StepDetail::Searched {
+                indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
+                releases: offered.len(),
+                feed: true,
+            }));
+            steps.push(step);
             releases.extend(offered.iter().cloned());
             BTreeMap::new()
         };
@@ -1216,20 +1224,29 @@ impl Engine {
             match indexer.search(&query).await {
                 Ok(found) => {
                     let reason = format!("{} Releases", found.len());
-                    steps.push(NewStepResult::new(
-                        Stage::Search,
-                        step,
-                        StepOutcome::Ok,
-                        reason,
-                    ));
+                    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
+                    step.detail = Some(Box::new(StepDetail::Searched {
+                        indexer_ids: vec![id.clone()],
+                        releases: found.len(),
+                        feed: false,
+                    }));
+                    steps.push(step);
                     releases.extend(found);
                 }
-                Err(error) => steps.push(NewStepResult::new(
-                    Stage::Search,
-                    step,
-                    StepOutcome::Failed,
-                    error.to_string(),
-                )),
+                Err(error) => {
+                    let mut step = NewStepResult::new(
+                        Stage::Search,
+                        step,
+                        StepOutcome::Failed,
+                        error.to_string(),
+                    );
+                    step.detail = Some(Box::new(StepDetail::Searched {
+                        indexer_ids: vec![id.clone()],
+                        releases: 0,
+                        feed: false,
+                    }));
+                    steps.push(step);
+                }
             }
         }
         if indexers.is_empty() && offered.is_empty() {
@@ -1299,13 +1316,26 @@ impl Engine {
             };
             let (judged, best) =
                 decide::decide(parser, &profile, &RuleChain::new(), &wanted, releases);
-            let tier = best
-                .and_then(|best| judged[best].tier)
-                .map(|tier| profile.tier_name(tier).to_owned());
-            (judged, best, tier)
+            let steps: Vec<NewStepResult> = judged
+                .iter()
+                .map(|judged| judged_step(judged, &profile))
+                .collect();
+            let chosen = best.map(|best| {
+                let tier = judged[best].tier.unwrap_or_default();
+                let (decided_by, acceptable) = decide::decided_by(&judged, best);
+                StepDetail::Chosen {
+                    found,
+                    acceptable,
+                    tier: tier + 1,
+                    tier_name: profile.tier_name(tier).to_owned(),
+                    tiers: profile.tier_count(),
+                    decided_by,
+                }
+            });
+            (judged, best, steps, chosen)
         })
         .await;
-        let (judged, best, tier) = match decided {
+        let (judged, best, judged_steps, chosen_detail) = match decided {
             Ok(decided) => decided,
             Err(error) => {
                 steps.push(NewStepResult::new(
@@ -1317,8 +1347,8 @@ impl Engine {
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
-        steps.extend(judged.iter().map(judged_step));
-        let Some(best) = best else {
+        steps.extend(judged_steps);
+        let (Some(best), Some(chosen_detail)) = (best, chosen_detail) else {
             steps.push(NewStepResult::new(
                 Stage::Decide,
                 "choose",
@@ -1328,13 +1358,18 @@ impl Engine {
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };
         let chosen = &judged[best];
+        let tier = match &chosen_detail {
+            StepDetail::Chosen { tier_name, .. } => tier_name.clone(),
+            _ => String::new(),
+        };
         let mut choose = NewStepResult::new(
             Stage::Decide,
             "choose",
             StepOutcome::Ok,
-            format!("best of {found} Releases, score {}", chosen.score()),
+            format!("best of {found} Releases: {tier}"),
         );
         choose.release_name = Some(chosen.release.name.clone());
+        choose.detail = Some(Box::new(chosen_detail));
         if job.shadow {
             choose.reason.push_str("; shadow mode, not grabbed");
             steps.push(choose);
@@ -1346,7 +1381,7 @@ impl Engine {
                     job_id: job.id.clone(),
                     part_ids: chosen.held.clone(),
                     release_name: chosen.release.name.clone(),
-                    tier: tier.unwrap_or_default(),
+                    tier,
                     quality: chosen.quality,
                     // The store stamps it.
                     decided_at: String::new(),
@@ -1477,7 +1512,7 @@ impl Engine {
                     Stage::Fetch,
                     "download client",
                     StepOutcome::Ok,
-                    format!("added as {id}"),
+                    "sent to the download client",
                 );
                 step.release_name = Some(release.name.clone());
                 let event = Event::ReleaseGrabbed {
@@ -1592,7 +1627,10 @@ impl Engine {
                             Stage::Fetch,
                             "download client",
                             StepOutcome::Ok,
-                            format!("completed, {} files", status.files.len()),
+                            match status.files.len() {
+                                1 => "completed, 1 file".to_owned(),
+                                n => format!("completed, {n} files"),
+                            },
                         )],
                         ..ended(
                             Stage::Process,
@@ -1694,7 +1732,8 @@ impl Engine {
                 ));
             }
         }
-        let mut step = NewStepResult::new(stage, "refuse", StepOutcome::Failed, reason.clone());
+        let mut step =
+            NewStepResult::new(stage, job::REFUSE_STEP, StepOutcome::Failed, reason.clone());
         step.release_name = Some(release_name.clone());
         steps.push(step);
         let (job_id, max_failures) = (job.id.clone(), self.inner.settings.max_failures);
@@ -1876,9 +1915,9 @@ impl Engine {
                     Ok(()) => Some(match kept {
                         Some(reason) => (
                             StepOutcome::Ok,
-                            format!("removed {id}, its files kept: {reason}"),
+                            format!("removed from the download client, its files kept: {reason}"),
                         ),
-                        None => (StepOutcome::Ok, format!("removed {id}")),
+                        None => (StepOutcome::Ok, "removed from the download client".into()),
                     }),
                     Err(error) if error.kind == ErrorKind::NotFound => None,
                     Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
@@ -2381,7 +2420,7 @@ impl Engine {
                 Stage::Place,
                 "placer",
                 StepOutcome::Ok,
-                format!("{placed_path} by {}, {} bytes", placed.method, placed.bytes),
+                format!("{placed_path} in {root_id}, by {}", placed.method),
             ));
             for part in parts {
                 media_files.push(NewMediaFile {
@@ -3119,7 +3158,7 @@ fn stop_reason(held: &[Part]) -> Option<&'static str> {
         .then_some("no Part it holds is wanted any more")
 }
 
-fn judged_step(judged: &Judged) -> NewStepResult {
+fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
     let mut step = NewStepResult::new(
         Stage::Decide,
         "rule chain",
@@ -3127,10 +3166,19 @@ fn judged_step(judged: &Judged) -> NewStepResult {
         judged.reason.clone(),
     );
     step.release_name = Some(judged.release.name.clone());
-    step.detail = judged
-        .decision
-        .as_ref()
-        .and_then(|d| serde_json::to_value(&d.rules).ok());
+    step.detail = Some(Box::new(StepDetail::Judged {
+        indexer_id: judged.release.indexer_id.clone(),
+        tier: judged.tier.map(|tier| tier + 1),
+        tier_name: judged.tier.map(|tier| profile.tier_name(tier).to_owned()),
+        parts: judged.held.len(),
+        revision: judged.revision,
+        ruled_out: judged.ruled_out,
+        rules: judged
+            .decision
+            .as_ref()
+            .map(|decision| decision.rules.clone())
+            .unwrap_or_default(),
+    }));
     step
 }
 
@@ -3212,8 +3260,13 @@ fn common_dir(files: &[DownloadFile]) -> PathBuf {
 fn short_of(release: Option<&Release>, files: &[DownloadFile]) -> Option<String> {
     let said = release?.bytes?;
     let got: u64 = files.iter().map(|file| file.bytes).sum();
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a size in MB to one decimal is all a person reads"
+    )]
+    let mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / 1e6);
     (got.saturating_mul(4) < said)
-        .then(|| format!("{got} bytes, far below the {said} the Release said"))
+        .then(|| format!("{}, far below the {} the Release said", mb(got), mb(said)))
 }
 
 /// The row already says replaced or gone; a file left behind is logged, not retried.

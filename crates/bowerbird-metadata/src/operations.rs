@@ -49,7 +49,7 @@ pub fn register(
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TitleSearchInput {
-    /// `film`, or a show: `series`, `daily_show`, `anime`.
+    /// `film`, or a show: `show`, `daily_show`, `anime`.
     pub kind: Kind,
     /// The Title's name, or part of it.
     pub name: String,

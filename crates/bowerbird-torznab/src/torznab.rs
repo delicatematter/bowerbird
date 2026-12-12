@@ -102,7 +102,7 @@ impl Torznab {
             .unwrap_or(DEFAULT_PAGE_SIZE)
             .clamp(1, DEFAULT_PAGE_SIZE);
         let mut params = vec![("t", "search".to_owned())];
-        let categories = offered_categories(capabilities, &[Kind::Film, Kind::Series, Kind::Anime]);
+        let categories = offered_categories(capabilities, &[Kind::Film, Kind::Show, Kind::Anime]);
         if !categories.is_empty() {
             params.push(("cat", categories));
         }
@@ -185,7 +185,7 @@ fn offered_categories(capabilities: &Capabilities, kinds: &[Kind]) -> String {
 fn standard_categories(kind: Kind) -> &'static [u32] {
     match kind {
         Kind::Film => &[2000],
-        Kind::Series | Kind::DailyShow => &[5000],
+        Kind::Show | Kind::DailyShow => &[5000],
         Kind::Anime => &[5070],
     }
 }
@@ -195,7 +195,7 @@ fn standard_categories(kind: Kind) -> &'static [u32] {
 fn search_params(capabilities: &Capabilities, query: &SearchQuery) -> Vec<(&'static str, String)> {
     let (mode, mode_params) = match query.kind {
         Kind::Film => ("movie", &capabilities.movie_search),
-        Kind::Series | Kind::DailyShow | Kind::Anime => ("tvsearch", &capabilities.tv_search),
+        Kind::Show | Kind::DailyShow | Kind::Anime => ("tvsearch", &capabilities.tv_search),
     };
     let (mode, supported) = match mode_params {
         Some(supported) => (mode, supported.as_slice()),
@@ -402,7 +402,7 @@ mod tests {
             (
                 "episode by ids, season and ep",
                 &prowlarr,
-                episode(Kind::Series, severance_ids(), 2, 5),
+                episode(Kind::Show, severance_ids(), 2, 5),
                 params(&[
                     ("t", "tvsearch"),
                     ("imdbid", "11280740"),
@@ -416,7 +416,7 @@ mod tests {
             (
                 "episode without ids: name, no year",
                 &prowlarr,
-                episode(Kind::Series, ExternalIds::default(), 2, 5),
+                episode(Kind::Show, ExternalIds::default(), 2, 5),
                 params(&[
                     ("t", "tvsearch"),
                     ("q", "Severance"),
@@ -428,7 +428,7 @@ mod tests {
             (
                 "no tv search: the episode in the name, ids dropped",
                 &name_only,
-                episode(Kind::Series, severance_ids(), 2, 5),
+                episode(Kind::Show, severance_ids(), 2, 5),
                 params(&[("t", "search"), ("q", "Severance S02E05"), ("cat", "5000")]),
             ),
             (
@@ -488,7 +488,7 @@ mod tests {
             }],
             ..Capabilities::default()
         };
-        let query = query(Kind::Series, "Severance", None, ExternalIds::default());
+        let query = query(Kind::Show, "Severance", None, ExternalIds::default());
         let params = search_params(&capabilities, &query);
         assert!(params.iter().all(|(key, _)| *key != "cat"), "{params:?}");
     }

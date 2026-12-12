@@ -108,6 +108,9 @@ export type ConfigChange = {
  */
 export type ConfigItemId = string;
 
+/** The first of Decide's rankings on which the chosen Release beat the next best. */
+export type DecidedBy = "only" | "parts" | "tier" | "revision" | "first_found";
+
 /** Where a Placement puts the file, replacing what is there. */
 export type DestinationPath = string;
 
@@ -163,8 +166,6 @@ export type ExplainedRelease = {
   rank: number;
   /** One per Rule, in chain order. */
   rules: RuleDecision[];
-  /** The sum of every Rule's score, rejecting ones included. */
-  score: number;
   /** The first Tier it matches; absent when the Profile refuses it. */
   tier: string | null;
   /**
@@ -304,6 +305,12 @@ export type Job = {
   want_id: string | null;
 };
 
+/** A Refusal recorded by a Job. */
+export type JobRefusal = {
+  reason: string;
+  release_name: string;
+};
+
 export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancelled";
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
@@ -316,6 +323,8 @@ export type JobSummary = {
   part_ids: string[];
   /** Where its Parts sit in a show, in order; empty for a film. */
   part_numbers: PartNumber[];
+  /** Its Refusals, oldest first. */
+  refusals: JobRefusal[];
   /** The chosen Release's id and name. Not the Release: its link can hold an API key. */
   release_id: string | null;
   release_name: string | null;
@@ -332,7 +341,11 @@ export type JobSummary = {
   want_id: string | null;
 };
 
-export type Kind = "film" | "series" | "daily_show" | "anime";
+/**
+ * A show numbered by season and episode is `show` (Sonarr's `series` is refused);
+ * `daily_show` is numbered by air date, `anime` absolutely.
+ */
+export type Kind = "film" | "show" | "daily_show" | "anime";
 
 /** A Config kind and every item in its folder. */
 export type KindItems = {
@@ -956,10 +969,11 @@ export type RootStatus = {
 export type RuleDecision = {
   reason: string;
   rule: string;
-  /** Added up across the chain; among accepted Releases in one Tier, the highest wins. */
-  score: number;
   verdict: Verdict;
 };
+
+/** Why Decide rejected a Release. */
+export type RuledOut = "parts" | "refused" | "rules" | "no_tier" | "not_upgrade" | "rule_failed";
 
 /** Why a scan refused a Root, changing nothing in it. */
 export type ScanRefusal = {
@@ -1100,12 +1114,47 @@ export type SourcePath = string;
 
 export type Stage = "search" | "decide" | "fetch" | "process" | "place" | "announce";
 
+/**
+ * The facts of a Search or Decide Step, so a reader can group Releases and say why one
+ * was chosen without parsing `reason`.
+ */
+export type StepDetail = {
+  feed: boolean;
+  indexer_ids: string[];
+  name: "searched";
+  releases: number;
+} | {
+  indexer_id: string;
+  name: "judged";
+  /** How many Parts it holds: more than one is a season pack or multi-episode file. */
+  parts: number;
+  /** 2 and up for a PROPER or REPACK. */
+  revision: number;
+  /** Absent when accepted. */
+  ruled_out: RuledOut | null;
+  /** Every Rule's Decision, rejects included. */
+  rules: RuleDecision[];
+  /** The Profile's Tier it falls in, 1 being best; absent in none. */
+  tier: number | null;
+  tier_name: string | null;
+} | {
+  /** Distinct names among the accepted, the chosen included. */
+  acceptable: number;
+  decided_by: DecidedBy;
+  /** Every Release judged, each Indexer's sighting counted. */
+  found: number;
+  name: "chosen";
+  tier: number;
+  tier_name: string;
+  /** Tiers in the Profile. */
+  tiers: number;
+};
+
 export type StepOutcome = "ok" | "accepted" | "rejected" | "failed";
 
 /** The recorded outcome and reason of one Step. */
 export type StepResult = {
-  /** Step-specific facts, e.g. every Rule's Decision. */
-  detail?: unknown;
+  detail?: StepDetail | null;
   /** RFC 3339, UTC. */
   happened_at: string;
   outcome: StepOutcome;
@@ -1339,7 +1388,7 @@ export type ValidationError = {
   message: string;
 };
 
-/** One `reject` drops the Release; a Rule that only ranks accepts with a score. */
+/** One `reject` drops the Release. */
 export type Verdict = "accept" | "reject";
 
 export type Want = {
@@ -1625,7 +1674,7 @@ export type RefusalListOutput = {
 
 export type ReleaseExplainOutput = {
   profile: string;
-  /** Best first: the takeable by Tier then score, then the rest. */
+  /** Best first: the takeable by Tier then revision (a PROPER or REPACK first), then the rest. */
   releases: ExplainedRelease[];
 };
 
@@ -2421,7 +2470,7 @@ export type TitleRemoveInput = {
 };
 
 export type TitleSearchInput = {
-  /** `film`, or a show: `series`, `daily_show`, `anime`. */
+  /** `film`, or a show: `show`, `daily_show`, `anime`. */
   kind: Kind;
   /** The Title's name, or part of it. */
   name: string;
