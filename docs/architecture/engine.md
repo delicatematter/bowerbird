@@ -109,7 +109,7 @@
 **Revisit if:** people need to see upgrades in progress from the Part.
 
 ### Retire the old file after the commit
-**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never renames onto a file that is not the Part's own (one of the same size is a cut-short run's), and placing a film raises `videos_beside` naming other videos in its folder that may be films.
+**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
 **Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file in no Tier, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (INVARIANTS.md 13).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.

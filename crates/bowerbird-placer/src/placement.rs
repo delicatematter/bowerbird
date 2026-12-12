@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    DestinationPath, Fallback, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
+    DestinationPath, Fallback, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{ErrorKind, OperationError, confined};
 use futures::FutureExt as _;
@@ -23,6 +23,7 @@ impl Placer for FilePlacer {
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
+        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let placement = Placement {
             source,
@@ -30,7 +31,7 @@ impl Placer for FilePlacer {
             job: job.clone(),
             methods: methods.to_vec(),
         };
-        async move { Ok(placement.place().await?) }.boxed()
+        async move { Ok(placement.place_retiring(retire).await?) }.boxed()
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -200,8 +201,8 @@ fn is_unsupported_errno(_: &io::Error) -> bool {
     false
 }
 
-/// One file to put at a destination, by the first of `methods` that works. An existing
-/// destination is replaced atomically: readers see the old file or the whole new one.
+/// One file to put at a destination, by the first of `methods` that works, never replacing
+/// a file there: readers see no file or the whole new one.
 #[derive(Debug, Clone)]
 pub struct Placement {
     pub source: SourcePath,
@@ -228,6 +229,10 @@ pub enum PlacementError {
     },
     #[error("no method works here: {}", describe(.0))]
     Unsupported(Vec<Fallback>),
+    #[error("{} is taken: a file came there after it was checked, and was kept", .0.display())]
+    Taken(PathBuf),
+    #[error("retiring the file at {}: {source}", path.display())]
+    Retire { path: PathBuf, source: io::Error },
     #[error("placement task panicked")]
     Panicked,
 }
@@ -243,23 +248,27 @@ fn describe(fell_back: &[Fallback]) -> String {
 impl Placement {
     /// Runs on the blocking pool: a copy can take minutes.
     pub async fn place(self) -> Result<Placed, PlacementError> {
-        tokio::task::spawn_blocking(move || self.place_blocking())
+        self.place_retiring(None).await
+    }
+
+    /// [`Self::place`], running `retire` between writing the placing file and naming it.
+    pub async fn place_retiring(self, retire: Option<Retire>) -> Result<Placed, PlacementError> {
+        tokio::task::spawn_blocking(move || self.place_with(write_temp, rename_noreplace, retire))
             .await
             .map_err(|_| PlacementError::Panicked)?
     }
 
     pub fn place_blocking(&self) -> Result<Placed, PlacementError> {
-        self.place_with(write_temp)
+        self.place_with(write_temp, rename_noreplace, None)
     }
 
-    /// `attempt` writes the source to a fresh temporary path by one method.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "the rename into the Library; the engine asks the Guard before it places"
-    )]
+    /// `attempt` writes the source to a fresh temporary path by one method; `rename`
+    /// names it without replacing, or says the filesystem cannot.
     fn place_with(
         &self,
         attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
+        rename: impl Fn(&Path, &Path) -> io::Result<()>,
+        mut retire: Option<Retire>,
     ) -> Result<Placed, PlacementError> {
         if self.methods.is_empty() {
             return Err(PlacementError::NoMethods);
@@ -294,13 +303,24 @@ impl Placement {
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
             match attempt(method, &source, &temp) {
                 Ok(()) => {
-                    if let Err(error) = fs::rename(&temp, destination) {
+                    if let Some(retire) = retire.take()
+                        && let Err(source) = retire()
+                    {
                         let _ = confined::remove_file(directory, &temp);
-                        return Err(io_error(destination)(error));
+                        let path = destination.to_path_buf();
+                        return Err(PlacementError::Retire { path, source });
                     }
-                    // Renaming onto a hardlink of the same inode is a no-op that leaves
-                    // the temporary name behind.
+                    let published = publish(&temp, destination, &rename, link);
+                    // Gone after a rename; after a hard link, or the same file already
+                    // there, the placing name is left.
                     let _ = confined::remove_file(directory, &temp);
+                    match published {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                            return Err(PlacementError::Taken(destination.to_path_buf()));
+                        }
+                        Err(error) => return Err(io_error(destination)(error)),
+                    }
                     // Makes the new name durable. The file is already in place, so a
                     // failure here is not worth failing the placement over.
                     let _ = File::open(directory).and_then(|d| d.sync_all());
@@ -327,6 +347,89 @@ impl Placement {
         }
         Err(PlacementError::Unsupported(fell_back))
     }
+}
+
+/// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
+/// to replace, else, where the filesystem has none, a hard link, which never replaces
+/// either. `AlreadyExists` when the name is taken, unless by `temp`'s own file.
+fn publish(
+    temp: &Path,
+    destination: &Path,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let refused = match rename(temp, destination) {
+        Ok(()) => return Ok(()),
+        Err(error) if rename_unsupported(&error) => error,
+        Err(error) => return already_there(temp, destination, error),
+    };
+    match link(temp, destination) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            already_there(temp, destination, error)
+        }
+        Err(error) => Err(io::Error::new(
+            error.kind(),
+            format!(
+                "this filesystem can neither rename without replacing ({refused}) nor hard \
+                 link ({error}); nothing is placed rather than risk replacing a file"
+            ),
+        )),
+    }
+}
+
+/// A destination that is already `temp`'s own file, as a hard link placed twice is, is
+/// placed; anything else there is `error`.
+fn already_there(temp: &Path, destination: &Path, error: io::Error) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if error.kind() != io::ErrorKind::AlreadyExists {
+        return Err(error);
+    }
+    let identity = |path| fs::symlink_metadata(path).map(|m| (m.dev(), m.ino()));
+    match (identity(temp), identity(destination)) {
+        (Ok(ours), Ok(there)) if ours == there => Ok(()),
+        _ => Err(error),
+    }
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a rename that fails rather than replace a file at to"
+)]
+fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+}
+
+/// The filesystem, or kernel, has no rename that refuses to replace: EINVAL on Linux for a
+/// filesystem without `RENAME_NOREPLACE`, ENOSYS before 3.15, ENOTSUP on macOS.
+fn rename_unsupported(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    matches!(
+        error.kind(),
+        io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+    ) || matches!(
+        Errno::from_io_error(error),
+        Some(Errno::OPNOTSUPP | Errno::NOSYS)
+    ) || is_notsup(error)
+}
+
+#[cfg(target_vendor = "apple")]
+fn is_notsup(error: &io::Error) -> bool {
+    rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::NOTSUP)
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn is_notsup(_: &io::Error) -> bool {
+    false
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a new name only; fails if `to` exists"
+)]
+fn link(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)
 }
 
 #[allow(
@@ -460,6 +563,15 @@ mod tests {
         }
     }
 
+    impl Placement {
+        fn place_by(
+            &self,
+            attempt: impl Fn(PlacementMethod, &Path, &Path) -> io::Result<()>,
+        ) -> Result<Placed, PlacementError> {
+            self.place_with(attempt, rename_noreplace, None)
+        }
+    }
+
     fn os_error(kind: io::ErrorKind) -> io::Error {
         io::Error::from(kind)
     }
@@ -469,7 +581,7 @@ mod tests {
         let dir = Dir::new();
         let placed = dir
             .placement(FilesystemPreset::Zfs.methods())
-            .place_with(|method, source, temp| match method {
+            .place_by(|method, source, temp| match method {
                 PlacementMethod::BlockShare | PlacementMethod::Reflink => {
                     Err(os_error(io::ErrorKind::CrossesDevices))
                 }
@@ -492,7 +604,7 @@ mod tests {
         let dir = Dir::new();
         let placed = dir
             .placement(FilesystemPreset::Btrfs.methods())
-            .place_with(|method, source, temp| match method {
+            .place_by(|method, source, temp| match method {
                 PlacementMethod::Reflink => Err(os_error(io::ErrorKind::CrossesDevices)),
                 _ => fs::hard_link(source, temp),
             })
@@ -506,7 +618,7 @@ mod tests {
         let dir = Dir::new();
         let result = dir
             .placement(FilesystemPreset::Zfs.methods())
-            .place_with(|_, _, temp| {
+            .place_by(|_, _, temp| {
                 fs::write(temp, b"partial")?;
                 Err(os_error(io::ErrorKind::StorageFull))
             });
@@ -538,7 +650,7 @@ mod tests {
         let dir = Dir::new();
         let result = dir
             .placement(&[PlacementMethod::BlockShare, PlacementMethod::Hardlink])
-            .place_with(|_, _, _| Err(os_error(io::ErrorKind::CrossesDevices)));
+            .place_by(|_, _, _| Err(os_error(io::ErrorKind::CrossesDevices)));
         let Err(PlacementError::Unsupported(fell_back)) = result else {
             panic!("{result:?}");
         };
@@ -565,10 +677,8 @@ mod tests {
     }
 
     #[test]
-    fn hardlink_shares_the_inode_and_replaces() {
+    fn hardlink_shares_the_inode_and_placing_it_again_is_done() {
         let dir = Dir::new();
-        fs::create_dir(dir.path("library")).unwrap();
-        fs::write(dir.path("library/film.mkv"), b"old").unwrap();
         let placed = dir
             .placement(&[PlacementMethod::Hardlink])
             .place_blocking()
@@ -576,10 +686,110 @@ mod tests {
         assert_eq!(placed.method, PlacementMethod::Hardlink);
         let inode = |name| fs::metadata(dir.path(name)).unwrap().ino();
         assert_eq!(inode("source"), inode("library/film.mkv"));
-        // Placing again onto the same inode must not strand the temporary link.
+        // The same inode already there is placed, and the placing link is not stranded.
         dir.placement(&[PlacementMethod::Hardlink])
             .place_blocking()
             .unwrap();
+        assert_eq!(dir.library(), ["film.mkv"]);
+    }
+
+    /// A file put at the destination after the Guard checked it, by any method: kept, and
+    /// the placement fails with nothing of its own left.
+    #[test]
+    fn a_file_already_at_the_destination_is_never_replaced() {
+        for method in [PlacementMethod::Hardlink, PlacementMethod::Copy] {
+            let dir = Dir::new();
+            fs::create_dir(dir.path("library")).unwrap();
+            fs::write(dir.path("library/film.mkv"), b"a person's").unwrap();
+            let result = dir.placement(&[method]).place_blocking();
+            assert!(
+                matches!(result, Err(PlacementError::Taken(_))),
+                "{result:?}"
+            );
+            assert_eq!(
+                fs::read(dir.path("library/film.mkv")).unwrap(),
+                b"a person's"
+            );
+            assert_eq!(dir.library(), ["film.mkv"]);
+        }
+    }
+
+    /// A filesystem without a rename that refuses to replace: a hard link and an unlink,
+    /// which never replaces either.
+    #[test]
+    fn without_a_noreplace_rename_it_links_and_still_never_replaces() {
+        let unsupported = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
+        let dir = Dir::new();
+        let placement = dir.placement(&[PlacementMethod::Copy]);
+        let placed = placement.place_with(write_temp, unsupported, None).unwrap();
+        assert_eq!(placed.method, PlacementMethod::Copy);
+        assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
+        assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
+
+        fs::write(dir.path("library/film.mkv"), b"a person's").unwrap();
+        let result = placement.place_with(write_temp, unsupported, None);
+        assert!(
+            matches!(result, Err(PlacementError::Taken(_))),
+            "{result:?}"
+        );
+        assert_eq!(
+            fs::read(dir.path("library/film.mkv")).unwrap(),
+            b"a person's"
+        );
+        assert_eq!(dir.library(), ["film.mkv"]);
+    }
+
+    /// Neither a noreplace rename nor a hard link: fails with both reasons, and never falls
+    /// back to a rename that replaces.
+    #[test]
+    fn with_neither_nothing_is_placed() {
+        let dir = Dir::new();
+        fs::create_dir(dir.path("library")).unwrap();
+        fs::write(dir.path("library/.film.mkv.x"), b"new").unwrap();
+        let unsupported = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
+        let no_links = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::PermissionDenied));
+        let error = publish(
+            &dir.path("library/.film.mkv.x"),
+            &dir.path("library/film.mkv"),
+            unsupported,
+            no_links,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("neither"), "{error}");
+        assert_eq!(dir.library(), [".film.mkv.x"]);
+    }
+
+    /// The file at the destination goes only once the placing file is whole, and the
+    /// placement fails, keeping it, if retiring it does.
+    #[test]
+    fn a_retired_file_goes_after_the_placing_file_is_written() {
+        let dir = Dir::new();
+        fs::create_dir(dir.path("library")).unwrap();
+        fs::write(dir.path("library/film.mkv"), b"old").unwrap();
+        let placement = dir.placement(&[PlacementMethod::Copy]);
+        let temp = placement.destination.placing_path(&placement.job).unwrap();
+        let refused: Retire = Box::new(|| Err(io::Error::other("changed since it was checked")));
+        let result = placement.place_with(write_temp, rename_noreplace, Some(refused));
+        assert!(
+            matches!(result, Err(PlacementError::Retire { .. })),
+            "{result:?}"
+        );
+        assert_eq!(dir.library(), ["film.mkv"]);
+        assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"old");
+
+        let old = dir.path("library/film.mkv");
+        let retire: Retire = Box::new(move || {
+            assert_eq!(
+                fs::read(&temp).unwrap(),
+                b"film",
+                "the placing file is whole"
+            );
+            fs::remove_file(&old)
+        });
+        placement
+            .place_with(write_temp, rename_noreplace, Some(retire))
+            .unwrap();
+        assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
         assert_eq!(dir.library(), ["film.mkv"]);
     }
 

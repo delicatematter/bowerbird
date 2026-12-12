@@ -7,14 +7,17 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, FilesystemPreset, Operation, OperationError, Registry,
     RegistryError, Storage,
 };
+use bowerbird_store::{Store, placing};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::filesystem::filesystem;
 use crate::placement::{Placement, PlacementError};
 
-pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
-    registry.register(PlaceFile)?;
+pub fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {
+    registry.register(PlaceFile {
+        store: store.clone(),
+    })?;
     Ok(())
 }
 
@@ -22,7 +25,7 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistryError> {
 #[serde(deny_unknown_fields)]
 pub struct PlaceFileInput {
     pub source: SourcePath,
-    /// Replaced atomically if it exists.
+    /// Must not exist: placing never replaces a file.
     pub destination: DestinationPath,
     /// The preset to try, as a Library would. Default: zfs.
     #[serde(default)]
@@ -46,7 +49,11 @@ pub struct PlaceFileOutput {
     pub destination_filesystem: String,
 }
 
-pub struct PlaceFile;
+/// Records its placing file in `placing` like a Job's placement, under a fresh id, so the
+/// next start removes what a crash left.
+pub struct PlaceFile {
+    store: Store,
+}
 
 impl Operation for PlaceFile {
     const NAME: &'static str = "place_file";
@@ -87,6 +94,23 @@ impl Operation for PlaceFile {
             job: JobId::generate(),
             methods: methods.clone(),
         };
+        let temp = placement
+            .destination
+            .placing_path(&placement.job)
+            .ok_or_else(|| {
+                OperationError::new(ErrorKind::InvalidInput, "destination has no file name")
+            })?;
+        let job = placement.job.clone();
+        let recording = temp.clone();
+        self.store
+            .call(move |c| placing::record(c, &job, &recording))
+            .await
+            .map_err(|error| {
+                OperationError::new(
+                    ErrorKind::Unavailable,
+                    format!("recording the placing file: {error}"),
+                )
+            })?;
         let paths = (
             placement.source.as_path().to_path_buf(),
             placement.destination.as_path().to_path_buf(),
@@ -94,6 +118,10 @@ impl Operation for PlaceFile {
         let started = Instant::now();
         let placed = placement.place().await;
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        // Kept recorded while the file is there, for the next start.
+        if matches!(tokio::fs::try_exists(&temp).await, Ok(false)) {
+            let _ = self.store.call(move |c| placing::forget(c, &temp)).await;
+        }
         // After placing, so the destination's directory exists.
         let (source_filesystem, destination_filesystem) =
             tokio::task::spawn_blocking(move || (filesystem(&paths.0), filesystem(&paths.1)))
@@ -126,8 +154,10 @@ impl From<PlacementError> for OperationError {
                 ErrorKind::NotFound
             }
             PlacementError::Unsupported(_) => ErrorKind::Unavailable,
+            PlacementError::Taken(_) => ErrorKind::Conflict,
             PlacementError::Io { .. }
             | PlacementError::Method { .. }
+            | PlacementError::Retire { .. }
             | PlacementError::Panicked => ErrorKind::Internal,
         };
         OperationError::new(kind, error.to_string())

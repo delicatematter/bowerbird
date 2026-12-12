@@ -36,7 +36,6 @@ struct App {
 fn app(mut settings: Settings) -> anyhow::Result<App> {
     let mut registry = Registry::default();
     bowerbird_parser::register(&mut registry)?;
-    bowerbird_placer::register(&mut registry)?;
     let scripts = Arc::new(ScriptHost::new(settings.section()?));
     bowerbird_script::register(&mut registry, &scripts)?;
     let cache_settings: bowerbird_cache::CacheSettings = settings.section()?;
@@ -67,6 +66,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         ],
     );
     bowerbird_events::register(&mut registry, &store)?;
+    bowerbird_placer::register(&mut registry, &store)?;
     let metadata_source: Arc<dyn MetadataSource> = Arc::new(bowerbird_tmdb::Tmdb::new(
         settings.section()?,
         http.clone(),

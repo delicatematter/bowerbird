@@ -286,7 +286,8 @@ impl Matcher for FakeMatcher {
     }
 }
 
-/// Places nothing on disk; remembers the destinations and reports a `copy` of 0 bytes.
+/// Places nothing on disk (a `retire` still runs); remembers the destinations and reports a
+/// `copy` of 0 bytes.
 #[derive(Debug, Default)]
 pub struct FakePlacer {
     destinations: Mutex<Vec<DestinationPath>>,
@@ -305,7 +306,12 @@ impl Placer for FakePlacer {
         destination: DestinationPath,
         _: &crate::id::JobId,
         _: &[PlacementMethod],
+        retire: Option<crate::plugin::Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        if let Some(Err(error)) = retire.map(|retire| retire()) {
+            let error = OperationError::new(crate::ErrorKind::Internal, error.to_string());
+            return future::ready(Err(error)).boxed();
+        }
         lock(&self.destinations).push(destination);
         future::ready(Ok(Placed {
             method: PlacementMethod::Copy,
@@ -422,6 +428,7 @@ mod tests {
                 DestinationPath::new("/films/Dune (2021)/Dune (2021).mkv"),
                 &JobId::generate(),
                 &[PlacementMethod::Copy],
+                None,
             )
             .await
             .unwrap();

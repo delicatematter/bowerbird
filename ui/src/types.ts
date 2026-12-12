@@ -111,7 +111,7 @@ export type ConfigItemId = string;
 /** The first rung of the ranking on which the chosen Release beat the next best. */
 export type DecidedBy = "only" | "parts" | "tier" | "revision" | "seeders" | "indexer" | "size" | "tie";
 
-/** Where a Placement puts the file, replacing what is there. */
+/** Where a Placement puts the file. Never replaced: a file there makes the Placement fail. */
 export type DestinationPath = string;
 
 /**
@@ -2325,7 +2325,7 @@ export type MatchAttemptListInput = {
 };
 
 export type PlaceFileInput = {
-  /** Replaced atomically if it exists. */
+  /** Must not exist: placing never replaces a file. */
   destination: DestinationPath;
   /** The preset to try, as a Library would. Default: zfs. */
   filesystem?: FilesystemPreset;

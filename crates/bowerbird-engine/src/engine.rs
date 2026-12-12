@@ -11,8 +11,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, DestinationPath, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleMetadata, Unchecked,
-    Workspace, unchecked,
+    DownloadStatus, Placed, PlacementMethod, Processed, RemoveFiles, Retire, SearchQuery,
+    SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
@@ -2378,48 +2378,64 @@ impl Engine {
                     continue;
                 }
             };
-            if let Some(reason) = self
-                .occupied(&library, &root_id, &placed_path, title, &parts, &path)
+            let retiring = match self
+                .overwrite(&library, &root_id, &placed_path, title, &parts, &path)
                 .await
             {
-                steps.push(NewStepResult::new(
-                    Stage::Place,
-                    job::GUARD_STEP,
-                    StepOutcome::Failed,
-                    reason,
-                ));
-                continue;
-            }
-            let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
-            let temp = destination.placing_path(job_id);
-            if let Some(temp) = temp.clone() {
-                let job_id = job_id.clone();
-                let recorded = self
-                    .inner
-                    .store
-                    .call(move |c| placing::record(c, &job_id, &temp))
-                    .await;
-                if let Err(error) = recorded {
+                Overwrite::Free => None,
+                Overwrite::Retire(cleared) => Some(cleared),
+                Overwrite::AlreadyPlaced { bytes } => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
                         "placer",
+                        StepOutcome::Ok,
+                        format!("{placed_path} in {root_id}, placed before a restart"),
+                    ));
+                    media_files.extend(parts.iter().map(|part| NewMediaFile {
+                        part_id: part.id.clone(),
+                        root_id: root_id.clone(),
+                        path: placed_path.clone(),
+                        bytes,
+                        quality: parsed.quality,
+                        revision: parsed.revision,
+                        unchecked: unchecked_why,
+                    }));
+                    events.extend(parts.iter().map(|part| Event::PartAvailable {
+                        title: title.clone(),
+                        part: Part {
+                            state: PartState::Available,
+                            ..(*part).clone()
+                        },
+                    }));
+                    continue;
+                }
+                Overwrite::Refused(reason) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Place,
+                        job::GUARD_STEP,
                         StepOutcome::Failed,
-                        format!("recording {placed_path} before placing it: {error}"),
+                        reason,
                     ));
                     continue;
                 }
-            }
-            let placed = plugins
-                .placer
-                .place(SourcePath::new(&path), destination, job_id, &methods)
-                .await;
-            if let Some(temp) = temp {
-                self.forget_placing(temp).await;
-            }
-            let placed = match placed {
+            };
+            let destination = DestinationPath::new(root.path.join(placed_path.as_str()));
+            let placed = match self
+                .place_at(
+                    job_id,
+                    &path,
+                    destination,
+                    &root_id,
+                    &placed_path,
+                    &parts,
+                    retiring,
+                    &methods,
+                )
+                .await
+            {
                 Ok(placed) => placed,
-                Err(error) => {
-                    steps.push(failed(Stage::Place, "placer", error));
+                Err(step) => {
+                    steps.push(step);
                     continue;
                 }
             };
@@ -2539,6 +2555,8 @@ impl Engine {
         dir: &Path,
         files: Vec<DownloadFile>,
     ) -> Result<Vec<DownloadFile>, OperationError> {
+        // A run a restart cut short left copies there, and placing never replaces a file.
+        remove_workspace(self.inner.settings.workspace_dir.clone(), dir.to_path_buf()).await;
         tokio::fs::create_dir_all(dir).await.map_err(|error| {
             OperationError::new(
                 ErrorKind::Unavailable,
@@ -2577,6 +2595,7 @@ impl Engine {
                     DestinationPath::new(&target),
                     job_id,
                     &self.inner.settings.workspace_methods(),
+                    None,
                 )
                 .await?;
             copies.push(DownloadFile {
@@ -2774,7 +2793,7 @@ impl Engine {
             && let Err(error) = self
                 .inner
                 .store
-                .call(move |c| placing::forget(c, &temp))
+                .call(move |c| bowerbird_store::placing::forget(c, &temp))
                 .await
         {
             tracing::warn!(%error, "forgetting a placement's placing file");
@@ -2784,7 +2803,12 @@ impl Engine {
     /// Removes the placing files placements recorded and a crash left in the Library.
     /// Only at startup, before the worker places anything: none is in use.
     pub async fn remove_placing_leftovers(&self) {
-        let recorded = match self.inner.store.call(|c| placing::all(c)).await {
+        let recorded = match self
+            .inner
+            .store
+            .call(|c| bowerbird_store::placing::all(c))
+            .await
+        {
             Ok(recorded) => recorded,
             Err(error) => {
                 tracing::error!(%error, "reading placements' placing files");
@@ -2802,7 +2826,7 @@ impl Engine {
                     if let Err(error) = self
                         .inner
                         .store
-                        .call(move |c| placing::forget(c, &forgetting))
+                        .call(move |c| bowerbird_store::placing::forget(c, &forgetting))
                         .await
                     {
                         tracing::warn!(%error, "forgetting a placement's placing file");
@@ -2815,9 +2839,8 @@ impl Engine {
         }
     }
 
-    /// Why placing at `placed_path` would overwrite a file the Guard does not let it
-    /// replace, if it would: renaming onto a file deletes it.
-    async fn occupied(
+    /// The Guard's word on what is at `placed_path`.
+    async fn overwrite(
         &self,
         library: &Library,
         root_id: &RootId,
@@ -2825,7 +2848,7 @@ impl Engine {
         title: &Title,
         parts: &[&Part],
         source: &Path,
-    ) -> Option<String> {
+    ) -> Overwrite {
         let (library, id, at) = (library.clone(), root_id.clone(), placed_path.clone());
         let title_id = title.id.clone();
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
@@ -2835,11 +2858,109 @@ impl Engine {
             .store
             .call(move |c| guard::overwrite(c, &library, &id, &at, &title_id, &parts, &source))
             .await;
-        match checked {
-            Ok(Overwrite::Free | Overwrite::Own) => None,
-            Ok(Overwrite::Refused(reason)) => Some(reason),
-            Err(error) => Some(format!("checking {placed_path}: {error}")),
+        checked
+            .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
+    }
+
+    /// Records the placing file, then places `source`. Retiring the Parts' own file under
+    /// the same name marks the Parts `processing` first, so none shows `available` while
+    /// its file is gone; the Placer deletes it once the new file is written. If the new
+    /// one is then not placed, the old rows are marked gone.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one placement's facts, each used once"
+    )]
+    async fn place_at(
+        &self,
+        job_id: &JobId,
+        source: &Path,
+        destination: DestinationPath,
+        root_id: &RootId,
+        placed_path: &LibraryPath,
+        parts: &[&Part],
+        retiring: Option<Cleared>,
+        methods: &[PlacementMethod],
+    ) -> Result<Placed, NewStepResult> {
+        let failed_step = |reason: String| {
+            NewStepResult::new(Stage::Place, "placer", StepOutcome::Failed, reason)
+        };
+        let temp = destination.placing_path(job_id);
+        if let Some(temp) = temp.clone() {
+            let job_id = job_id.clone();
+            self.inner
+                .store
+                .call(move |c| bowerbird_store::placing::record(c, &job_id, &temp))
+                .await
+                .map_err(|error| {
+                    failed_step(format!(
+                        "recording {placed_path} before placing it: {error}"
+                    ))
+                })?;
         }
+        let retired = Arc::new(AtomicBool::new(false));
+        let retire = match retiring {
+            Some(cleared) => {
+                let ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+                self.inner
+                    .store
+                    .call(move |c| {
+                        for id in &ids {
+                            want::set_part_state(c, id, PartState::Processing)?;
+                        }
+                        Ok(())
+                    })
+                    .await
+                    .map_err(|error| {
+                        failed_step(format!("before retiring {placed_path}: {error}"))
+                    })?;
+                let retired = Arc::clone(&retired);
+                let retire: Retire = Box::new(move || {
+                    guard::delete(&cleared)?;
+                    retired.store(true, Ordering::SeqCst);
+                    Ok(())
+                });
+                Some(retire)
+            }
+            None => None,
+        };
+        let placed = self
+            .inner
+            .plugins
+            .placer
+            .place(
+                SourcePath::new(source),
+                destination,
+                job_id,
+                methods,
+                retire,
+            )
+            .await;
+        if let Some(temp) = temp {
+            self.forget_placing(temp).await;
+        }
+        let error = match placed {
+            Ok(placed) => return Ok(placed),
+            Err(error) => error,
+        };
+        if retired.load(Ordering::SeqCst) {
+            let (id, at) = (root_id.clone(), placed_path.clone());
+            let marked = self
+                .inner
+                .store
+                .call(move |c| media_file::mark_gone(c, &id, std::slice::from_ref(&at)))
+                .await;
+            if let Err(error) = marked {
+                tracing::error!(%error, path = %placed_path, "marking a retired file gone");
+            }
+        }
+        // A file came to the destination after the Guard's check: the Guard's to explain,
+        // and a person's to settle.
+        let step = if error.kind == ErrorKind::Conflict {
+            job::GUARD_STEP
+        } else {
+            "placer"
+        };
+        Err(failed(Stage::Place, step, error))
     }
 
     /// After a film is placed, a `videos_beside` Warning names the other videos in the new

@@ -45,13 +45,20 @@ impl Cleared {
     }
 }
 
-/// What a placement at a Library path would overwrite.
-#[derive(Debug, PartialEq, Eq)]
+/// What is at a Library path a placement means to put a file at. A placement never
+/// replaces a file: it retires the Parts' own first.
+#[derive(Debug)]
 pub enum Overwrite {
     /// Nothing there.
     Free,
-    /// The Parts' own file, or this placement's own left by a run a restart cut short.
-    Own,
+    /// A copy of the source: this placement's own, left by a run a restart cut short.
+    /// Nothing is left to place.
+    AlreadyPlaced {
+        bytes: u64,
+    },
+    /// The Parts' own file under the same name: delete it with [`delete`] once the new file
+    /// is written, then place.
+    Retire(Cleared),
     Refused(String),
 }
 
@@ -178,9 +185,8 @@ pub fn delete(cleared: &Cleared) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Whether placing `source` at `path` in the Root may replace what is there: renaming onto
-/// a file deletes it. Only the Parts' own file, or a copy of `source` itself (a placement
-/// a restart cut short), may be replaced.
+/// What placing `source` at `path` in the Root finds there. Only the Parts' own file may
+/// be retired; a copy of `source` itself is a placement a restart cut short.
 pub fn overwrite(
     connection: &Connection,
     library: &Library,
@@ -204,7 +210,6 @@ pub fn overwrite(
     }
     let identity = Identity::from(&metadata);
     let holders = same_file(connection, library, path, identity, &[])?;
-    let mut own = false;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
             return Ok(Overwrite::Refused(format!(
@@ -212,10 +217,18 @@ pub fn overwrite(
                  not replace; move it, then retry"
             )));
         }
-        own = true;
     }
-    if own || is_copy_of(source, &located.path, &metadata) {
-        return Ok(Overwrite::Own);
+    if is_copy_of(source, &located.path, &metadata) {
+        return Ok(Overwrite::AlreadyPlaced {
+            bytes: metadata.len(),
+        });
+    }
+    if !holders.is_empty() {
+        return Ok(Overwrite::Retire(Cleared {
+            path: located.path,
+            root: located.root,
+            identity,
+        }));
     }
     Ok(Overwrite::Refused(format!(
         "{path} is already in the Library and is not this Title's file; move it, then retry"

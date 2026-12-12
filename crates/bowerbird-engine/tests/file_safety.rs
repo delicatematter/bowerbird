@@ -18,13 +18,17 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeIndexerProtocol, FakeMatcher, FakeMetadataSource,
 };
+use bowerbird_core::id::JobId;
 use bowerbird_core::id::{
     IndexerId, LibraryId, MediaFileId, PartId, ProfileId, ReleaseId, RootId, TitleId,
 };
-use bowerbird_core::plugin::{ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
+    Placer, Retire, SourcePath, StorageProbe,
+};
 use bowerbird_core::{
-    DownloadLink, EventBus, ExternalIds, Kind, Library, PartState, Profile, Release, Root, Scope,
-    Storage,
+    DownloadLink, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile,
+    Release, Root, Scope, Storage,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, JobState, Plugins,
@@ -36,6 +40,7 @@ use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, Commit, NewWant};
 use bowerbird_store::{Store, StoreSettings, WantSettings};
+use futures::future::BoxFuture;
 use tempfile::TempDir;
 use tokio::sync::watch;
 
@@ -54,6 +59,15 @@ struct Lib {
 /// `films` at `<dir>/films` unless `roots` says otherwise; every Root folder is created
 /// unless it is already there (a symlink the test made).
 fn lib(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>, delete_removed: bool) -> Lib {
+    lib_with(roots, delete_removed, |_| Arc::new(FilePlacer))
+}
+
+/// [`lib`] with the Placer `placer` makes from the temp folder.
+fn lib_with(
+    roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
+    delete_removed: bool,
+    placer: impl FnOnce(&Path) -> Arc<dyn Placer>,
+) -> Lib {
     let dir = TempDir::new().unwrap();
     let roots = roots(dir.path());
     let roots = if roots.is_empty() {
@@ -139,7 +153,7 @@ fn lib(roots: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>, delete_removed
             processors: Vec::new(),
             matcher: Arc::new(FakeMatcher),
             container_reader: Arc::new(FakeContainerReader),
-            placer: Arc::new(FilePlacer),
+            placer: placer(dir.path()),
         },
         placement,
     );
@@ -853,4 +867,243 @@ async fn nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces() {
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
     assert!(!lib.path(&format!("workspaces/{NEW_PATH}")).exists());
     assert_eq!(read(&lib.path(&format!("workspaces/{OLD_PATH}"))), OLD);
+}
+
+/// The real Placer, with a person's file put at the destination after the Guard checked
+/// it: before placing, or, when a file is retired, just after. Notes the Parts' states
+/// whenever it is asked to retire.
+struct Intruding {
+    db: PathBuf,
+    stranger: bool,
+    states_when_retiring: Mutex<Vec<String>>,
+}
+
+const STRANGER: &[u8] = b"a person's file, put there a moment ago";
+
+impl Intruding {
+    fn new(dir: &Path, stranger: bool) -> Arc<Self> {
+        Arc::new(Self {
+            db: dir.join("bowerbird.db"),
+            stranger,
+            states_when_retiring: Mutex::new(Vec::new()),
+        })
+    }
+}
+
+impl Placer for Intruding {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        if retire.is_some() {
+            let connection = rusqlite::Connection::open(&self.db).unwrap();
+            let mut statement = connection.prepare("SELECT state FROM part").unwrap();
+            let states = statement.query_map([], |r| r.get::<_, String>(0)).unwrap();
+            self.states_when_retiring
+                .lock()
+                .unwrap()
+                .extend(states.map(Result::unwrap));
+        }
+        let at = destination.as_path().to_path_buf();
+        let retire = match retire {
+            Some(retire) if self.stranger => {
+                let retire: Retire = Box::new(move || {
+                    retire()?;
+                    std::fs::write(&at, STRANGER)
+                });
+                Some(retire)
+            }
+            None if self.stranger => {
+                std::fs::write(&at, STRANGER).unwrap();
+                None
+            }
+            retire => retire,
+        };
+        FilePlacer.place(source, destination, job, methods, retire)
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// An upgrade whose new file takes the old one's name: the Part is not `available` while
+/// the old file goes, and the new one replaces nothing.
+#[tokio::test]
+async fn an_upgrade_under_the_same_name_retires_the_old_file_first() {
+    let placer = Mutex::new(None);
+    let lib = lib_with(
+        |_| Vec::new(),
+        false,
+        |dir| {
+            let intruding = Intruding::new(dir, false);
+            *placer.lock().unwrap() = Some(Arc::clone(&intruding));
+            intruding
+        },
+    );
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{NEW_PATH}"), OLD);
+    lib.row("films", NEW_PATH, &part).await;
+    lib.write("downloads/dune.mkv", NEW);
+
+    let (job, steps) = lib
+        .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+        .await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), NEW);
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+    let placer = placer.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        *placer.states_when_retiring.lock().unwrap(),
+        ["processing"],
+        "available while its file goes"
+    );
+    assert!(recorded(&lib).await.is_empty());
+}
+
+/// A crash at each point of an upgrade under the same name, then a restart. The Part went
+/// `processing` first; then the old file went; then the new one took its name. Each
+/// restart finishes the upgrade.
+#[tokio::test]
+async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Crash {
+        OldFileThere,
+        OldFileGone,
+        Renamed,
+    }
+    for crash in [Crash::OldFileThere, Crash::OldFileGone, Crash::Renamed] {
+        let lib = lib(|_| Vec::new(), false);
+        let (title, part) = lib.film("Dune", 2021).await;
+        lib.write(&format!("films/{NEW_PATH}"), OLD);
+        lib.row("films", NEW_PATH, &part).await;
+        lib.write("downloads/dune.mkv", NEW);
+        let job = lib.start_upgrade(&title, "Dune.2021").await;
+
+        let held = part.clone();
+        lib.store
+            .call(move |c| want::set_part_state(c, &held, PartState::Processing))
+            .await
+            .unwrap();
+        let temp = placing(&lib, &job, NEW_PATH);
+        record(&lib, &job, &temp).await;
+        let destination = lib.path(&format!("films/{NEW_PATH}"));
+        match crash {
+            Crash::OldFileThere => std::fs::write(&temp, &NEW[..4]).unwrap(),
+            Crash::OldFileGone => {
+                std::fs::write(&temp, NEW).unwrap();
+                std::fs::remove_file(&destination).unwrap();
+            }
+            Crash::Renamed => std::fs::write(&destination, NEW).unwrap(),
+        }
+
+        lib.engine.remove_placing_leftovers().await;
+        assert!(!temp.exists(), "{crash:?}");
+        let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{crash:?}: {steps:#?}");
+        assert_eq!(read(&destination), NEW, "{crash:?}");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{crash:?}");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{crash:?}");
+        assert!(recorded(&lib).await.is_empty(), "{crash:?}");
+        // Already renamed: finished without copying again.
+        let again = steps
+            .iter()
+            .any(|s| s.step == "placer" && s.reason.ends_with("placed before a restart"));
+        assert_eq!(again, crash == Crash::Renamed, "{crash:?}: {steps:#?}");
+    }
+}
+
+/// A person's file put at the destination after the Guard checked it, under a new name
+/// and under the old file's name: kept, and the Part needs help.
+#[tokio::test]
+async fn a_file_put_at_the_destination_after_the_check_is_kept() {
+    for same_name in [false, true] {
+        let lib = lib_with(|_| Vec::new(), false, |dir| Intruding::new(dir, true));
+        let (title, part) = lib.film("Dune", 2021).await;
+        let old = if same_name { NEW_PATH } else { OLD_PATH };
+        lib.write(&format!("films/{old}"), OLD);
+        lib.row("films", old, &part).await;
+        lib.write("downloads/dune.mkv", NEW);
+
+        let (job, steps) = lib
+            .upgrade(&title, "Dune.2021", &["downloads/dune.mkv"])
+            .await;
+        assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+        assert!(
+            steps
+                .iter()
+                .any(|s| s.step == "guard" && s.reason.contains("was kept")),
+            "{steps:#?}"
+        );
+        assert_eq!(read(&lib.path(&format!("films/{NEW_PATH}"))), STRANGER);
+        assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
+        if same_name {
+            // The old file went before the person's came: no row may claim theirs.
+            assert!(lib.live().await.is_empty(), "{:?}", lib.live().await);
+        } else {
+            assert_eq!(read(&lib.path(&format!("films/{OLD_PATH}"))), OLD);
+            assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")]);
+        }
+        assert!(recorded(&lib).await.is_empty());
+        let left: Vec<_> = std::fs::read_dir(lib.path("films/Dune (2021)"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(
+            left.iter()
+                .all(|n| !n.to_string_lossy().contains(".bowerbird-")),
+            "{left:?}"
+        );
+    }
+}
+
+/// `place_file` records its placing file like a Job's placement, so one a crash left is
+/// removed at the next start.
+#[tokio::test]
+async fn a_place_file_leftover_is_removed_at_restart() {
+    let lib = lib(|_| Vec::new(), false);
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_placer::register(&mut registry, &lib.store).unwrap();
+    lib.write("downloads/dune.mkv", NEW);
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::Local,
+    };
+    let input = serde_json::json!({
+        "source": lib.path("downloads/dune.mkv"),
+        "destination": lib.path("films/check/dune.mkv"),
+        "placement_methods": ["copy"],
+    });
+    registry
+        .call(context.clone(), "place_file", input.clone())
+        .await
+        .unwrap();
+    assert_eq!(read(&lib.path("films/check/dune.mkv")), NEW);
+    assert!(recorded(&lib).await.is_empty());
+    let taken = registry
+        .call(context, "place_file", input)
+        .await
+        .unwrap_err();
+    assert!(taken.message.contains("was kept"), "{taken:?}");
+    assert!(recorded(&lib).await.is_empty());
+
+    // A crash mid-copy: a file named for a fresh id, as place_file names it, and its row.
+    let id = JobId::generate();
+    let leftover = DestinationPath::new(lib.path("films/check/other.mkv"))
+        .placing_path(&id)
+        .unwrap();
+    std::fs::write(&leftover, &NEW[..4]).unwrap();
+    let path = leftover.clone();
+    lib.store
+        .call(move |c| bowerbird_store::placing::record(c, &id, &path))
+        .await
+        .unwrap();
+    lib.engine.remove_placing_leftovers().await;
+    assert!(!leftover.exists());
+    assert!(recorded(&lib).await.is_empty());
+    assert_eq!(read(&lib.path("films/check/dune.mkv")), NEW);
 }

@@ -565,7 +565,7 @@ async fn of_two_indexers_offering_the_same_release_the_better_seeded_is_taken() 
     let jobs = bowerbird
         .call("job_list", json!({"want_id": want["id"]}))
         .await;
-    let job = &jobs["jobs"][0];
+    let job = &jobs["items"][0];
     let name = job["release_name"].as_str().unwrap();
     let from = |indexer: &str| ReleaseId::of(&IndexerId::new(indexer), name);
     assert_eq!(job["release_id"], json!(from("stubs")), "{job:#}");

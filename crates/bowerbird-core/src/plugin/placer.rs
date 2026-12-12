@@ -12,21 +12,28 @@ use crate::text_enum;
 /// Puts files in the Library. The destination is chosen before: naming belongs to the
 /// Library, not the Placer.
 pub trait Placer: Send + Sync {
-    /// Tries `methods` in order, from the `Storage` of the path written. An existing
-    /// destination is replaced atomically, by way of `job`'s
-    /// [`DestinationPath::placing_path`]; a file `job` left there is replaced first.
+    /// Tries `methods` in order, from the `Storage` of the path written, into `job`'s
+    /// [`DestinationPath::placing_path`] (a file `job` left there is replaced first), then
+    /// gives it the destination's name without ever replacing a file there. `retire`
+    /// removes the file at the destination once the placing file is written. A file at
+    /// the destination fails it with `Conflict`.
     fn place(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
+        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 
     /// Tries each method once with a small file it writes and removes inside `dir`: what
     /// placing a file there can do. An error when `dir` cannot be written at all.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 }
+
+/// Removes the file at a destination that the Guard cleared, so that a placement under the
+/// same name never replaces it.
+pub type Retire = Box<dyn FnOnce() -> std::io::Result<()> + Send>;
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,7 +80,7 @@ impl SourcePath {
     }
 }
 
-/// Where a Placement puts the file, replacing what is there.
+/// Where a Placement puts the file. Never replaced: a file there makes the Placement fail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct DestinationPath(PathBuf);

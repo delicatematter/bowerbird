@@ -40,6 +40,12 @@
 **Because:** what may go depends on Wants, Warnings, Refusals and Sinks together; one place keeps the rules side by side. Each Part's latest Job stays, since the worker's search schedule reads it. Tests migrate the other areas' SQL by path.
 **Revisit if:** an area's tables change shape often; then each area exports its own prune, as the engine already does for `release_seen` (feed.rs).
 
+### `placing` is the engine's table, its SQL is the store's
+**Chose:** `bowerbird_store::placing` holds the SQL; the table stays in the engine's migrations.
+**Over:** keeping the SQL in the engine, or moving the table to a store migration.
+**Because:** `place_file` in bowerbird-placer records placing files too, and the placer cannot depend on the engine. Moving the table would mean a cross-area migration for no gain.
+**Revisit if:** another area writes `placing`; then the table moves to the store.
+
 ### Housekeeping runs apart from the Engine
 **Chose:** its own task, started by `serve`, waking every ten minutes.
 **Over:** a step in the Engine's worker.
