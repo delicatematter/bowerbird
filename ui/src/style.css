@@ -291,7 +291,8 @@ main {
   );
   background-size: 17px 100%;
   animation: drift 1s linear infinite;
-  transition: width 0.6s ease;
+  /* The bar takes a step each second; linear over that second reads as steady motion. */
+  transition: width 1s linear;
 }
 
 .bar-fill.queued {
@@ -306,6 +307,9 @@ main {
 
 @media (prefers-reduced-motion: reduce) {
   .bar-fill.moving {
+    animation: none;
+  }
+  tr.arrived {
     animation: none;
   }
 }
@@ -1098,4 +1102,38 @@ a.button:hover {
 .token-created code {
   user-select: all;
   word-break: break-all;
+}
+
+/* Only after the Live stream has been down a while; a blip reconnects unseen. */
+.live-down {
+  margin: 0;
+  padding: 0.4rem 1.5rem;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* A line the Live stream just brought: a brief tint, then like the rest. */
+tr.arrived {
+  animation: arrived 3s ease-out;
+}
+
+@keyframes arrived {
+  from {
+    background: color-mix(in srgb, var(--blue) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+/* Sent, and waiting for the server to agree. */
+.tag.pending,
+.warning.answered {
+  opacity: 0.55;
+}
+
+.profile-pick {
+  margin-top: 0.5rem;
 }

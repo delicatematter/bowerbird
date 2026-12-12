@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { call, type OperationError } from "../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { call } from "../api";
 import {
   DownloadBar,
   Empty,
@@ -10,11 +10,10 @@ import {
   Poster,
   StatePill,
   Tags,
-  announceChange,
-  toOperationError,
-  useChanged,
+  useAction,
   useLoad,
 } from "../common";
+import { type LiveMessage, liveDownload, named, useNow } from "../live";
 import { Link, navigate } from "../router";
 import type {
   DownloadProgress,
@@ -47,14 +46,23 @@ import {
 import { ProfileChooser } from "./WantPage";
 
 /** A film or show in the library: its files, Tags, Profile and where it lives. */
+/** Whether a change from the Live stream touches this Title: an Event naming it, a Job
+ * moving, or a Download for its Parts that the page does not show yet. */
+export function touchesTitle(change: LiveMessage, got: TitleGetOutput): boolean {
+  if (change.kind === "event") return named(change.event).titles.includes(got.title.id);
+  if (change.kind !== "nudge") return false;
+  if (change.nudge.name === "job") return true;
+  if (change.nudge.name !== "download") return false;
+  const { download } = change.nudge;
+  const mine = got.seasons.some((group) => group.parts.some((part) => download.part_ids.includes(part.id)));
+  return mine && !got.downloads.some((d) => d.client_download_id === download.client_download_id);
+}
+
 export function TitlePage({ titleId }: { titleId: string }) {
-  const changed = useChanged();
   const loaded = useLoad(
+    `title_get:${titleId}`,
     () => call<TitleGetOutput>("title_get", { title_id: titleId }),
-    [titleId, changed],
-    (value) =>
-      value.downloads.length > 0 ||
-      value.seasons.some((group) => group.parts.some((part) => RUNNING.includes(part.state))),
+    touchesTitle,
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
@@ -69,8 +77,6 @@ export function TitlePage({ titleId }: { titleId: string }) {
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
   const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
-  // A Download for several episodes gets one bar above the seasons; its episodes point to it.
-  const shared = downloads.filter((download) => download.part_ids.length > 1);
   const parts = seasons.flatMap((group) => group.parts);
 
   if (title.removed) {
@@ -132,11 +138,11 @@ export function TitlePage({ titleId }: { titleId: string }) {
           </Empty>
         ) : (
           <>
-            {shared.length > 0 && (
+            {downloads.length > 0 && (
               <section className="panel">
                 <h2>In the download client</h2>
                 <ul className="shared">
-                  {shared.map((download) => (
+                  {downloads.map((download) => (
                     <li key={download.client_download_id}>
                       <b>{episodesLabel(partNumbers(download.part_ids.flatMap((id) => partById.get(id) ?? [])))}</b>
                       <DownloadBar download={download} />
@@ -171,7 +177,7 @@ export function TitlePage({ titleId }: { titleId: string }) {
         <ProfileChooser
           current={title.profile_id}
           note="Changing it may start upgrades: a release in a better Tier replaces the file once it is in place."
-          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id }).then(announceChange)}
+          onChoose={(profile_id) => call<Title>("title_set", { title_id: title.id, profile_id })}
         />
         {show && <Follow title={title} />}
       </section>
@@ -183,30 +189,42 @@ export function TitlePage({ titleId }: { titleId: string }) {
 
 function TagEditor({ title }: { title: Title }) {
   const [typed, setTyped] = useState("");
-  const [error, setError] = useState<OperationError>();
+  const action = useAction();
+  // Shown at once, until the server's answer agrees.
+  const [adding, setAdding] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<string[]>([]);
+  useEffect(() => {
+    setAdding((before) => before.filter((tag) => !title.tags.includes(tag)));
+    setRemoving((before) => before.filter((tag) => title.tags.includes(tag)));
+  }, [title.tags.join(",")]);
+  useEffect(() => {
+    if (!action.error) return;
+    setAdding([]);
+    setRemoving([]);
+  }, [action.error]);
   const set = (operation: "tag_add" | "tag_remove", tag: string) => {
-    setError(undefined);
-    call<Title>(operation, { title_id: title.id, tag })
-      .then(() => {
-        setTyped("");
-        announceChange();
-      })
-      .catch((e: unknown) => setError(toOperationError(e)));
+    if (operation === "tag_add") setAdding((before) => [...before, tag]);
+    else setRemoving((before) => [...before, tag]);
+    action.run(() => call<Title>(operation, { title_id: title.id, tag }));
   };
   const add = (event: FormEvent) => {
     event.preventDefault();
-    if (typed.trim()) set("tag_add", typed.trim());
+    const tag = typed.trim();
+    if (!tag) return;
+    setTyped("");
+    set("tag_add", tag);
   };
+  const tags = [...title.tags, ...adding.filter((tag) => !title.tags.includes(tag))];
   return (
     <div className="tag-editor">
-      <Tags tags={title.tags} onRemove={(tag) => set("tag_remove", tag)} />
+      <Tags tags={tags} onRemove={(tag) => set("tag_remove", tag)} pending={[...adding, ...removing]} />
       <form className="toolbar" onSubmit={add}>
         <input placeholder="Add a tag" value={typed} onChange={(event) => setTyped(event.target.value)} />
         <button type="submit" disabled={!typed.trim()}>
           Add
         </button>
       </form>
-      {error && <ErrorBox error={error} />}
+      {action.error && <ErrorBox error={action.error} />}
     </div>
   );
 }
@@ -214,8 +232,9 @@ function TagEditor({ title }: { title: Title }) {
 /** Which Root its files are in or would go to, and why. */
 function Placement({ title }: { title: Title }) {
   const loaded = useLoad(
+    `placement_explain:${title.id}:${title.tags.join(",")}`,
     () => call<PlacementExplainOutput>("placement_explain", { title_id: title.id }),
-    [title.id, title.tags.join(",")],
+    (change) => change.kind === "event" && change.event.name === "config_applied",
   );
   return (
     <section className="panel">
@@ -228,20 +247,26 @@ function Placement({ title }: { title: Title }) {
 }
 
 function Follow({ title }: { title: Title }) {
-  const [error, setError] = useState<OperationError>();
+  const action = useAction();
+  const [wanted, setWanted] = useState<boolean>();
+  // The box shows the click at once, and the server's value once it answers or refuses.
+  useEffect(() => setWanted(undefined), [title.follow, action.error]);
   const toggle = (follow: boolean) => {
-    setError(undefined);
-    call<Title>("title_set", { title_id: title.id, follow })
-      .then(announceChange)
-      .catch((e: unknown) => setError(toOperationError(e)));
+    setWanted(follow);
+    action.run(() => call<Title>("title_set", { title_id: title.id, follow }));
   };
   return (
     <>
       <label className="check">
-        <input type="checkbox" checked={title.follow} onChange={(event) => toggle(event.target.checked)} />
+        <input
+          type="checkbox"
+          checked={wanted ?? title.follow}
+          disabled={action.pending}
+          onChange={(event) => toggle(event.target.checked)}
+        />
         <span>Get new episodes when they are announced</span>
       </label>
-      {error && <ErrorBox error={error} />}
+      {action.error && <ErrorBox error={action.error} />}
     </>
   );
 }
@@ -249,20 +274,14 @@ function Follow({ title }: { title: Title }) {
 /** Says what removing does to the files, from `title_remove`'s plan, before it happens. */
 function Remove({ title }: { title: Title }) {
   const [plan, setPlan] = useState<TitleRemoveOutput>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
-  const run = (planOnly: boolean) => {
-    setBusy(true);
-    setError(undefined);
-    call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly })
-      .then((done) => {
-        if (planOnly) return setPlan(done);
-        announceChange();
-        navigate("/");
-      })
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
-  };
+  const action = useAction();
+  const busy = action.pending;
+  const error = action.error;
+  const run = (planOnly: boolean) =>
+    action.run(
+      () => call<TitleRemoveOutput>("title_remove", { title_id: title.id, plan: planOnly }),
+      (done) => (planOnly ? setPlan(done) : navigate("/")),
+    );
   const files = (n: number) => (n === 1 ? "Its file" : `Its ${n} files`);
   return (
     <section className="panel remove">
@@ -278,7 +297,7 @@ function Remove({ title }: { title: Title }) {
               ? `${files(plan.files)} will be deleted from disk.`
               : `${files(plan.files)} ${plan.files === 1 ? "stays" : "stay"} on disk; Bowerbird deletes nothing.`}{" "}
           <button type="button" className="danger" disabled={busy} onClick={() => run(false)}>
-            {plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
+            {busy ? "Removing…" : plan.deletes_files && plan.files > 0 ? "Remove and delete files" : "Remove"}
           </button>{" "}
           <button type="button" disabled={busy} onClick={() => setPlan(undefined)}>
             Keep it
@@ -316,7 +335,11 @@ function Film(props: { parts: Part[]; files: MediaFile[]; downloads: DownloadPro
 
 /** Other videos the last scan found beside the film's file and left alone. */
 function ExtraVideos({ files }: { files: MediaFile[] }) {
-  const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
+  const loaded = useLoad(
+    "library_unmatched",
+    () => call<LibraryUnmatchedOutput>("library_unmatched"),
+    (change) => change.kind === "event" && change.event.name === "library_scanned",
+  );
   if (loaded.status !== "ready") return null;
   const skipped = files.flatMap((file) => {
     const slash = file.path.lastIndexOf("/");
@@ -376,15 +399,7 @@ function Season(props: {
                   <PartPill part={part} download={download} />
                 </td>
                 <td className="when muted">
-                  {download && download.part_ids.length === 1 ? (
-                    <DownloadBar download={download} compact />
-                  ) : download ? (
-                    <span>
-                      {download.state === "queued" ? "Queued with other episodes" : `With other episodes, ${percent(download.progress)}`}
-                    </span>
-                  ) : (
-                    <ReleaseDate part={part} />
-                  )}
+                  {download ? <InClient download={download} /> : <ReleaseDate part={part} />}
                 </td>
                 <td className="files-cell">
                   {files.map((file) => (
@@ -402,7 +417,14 @@ function Season(props: {
   );
 }
 
-const RUNNING: PartState[] = ["searching", "downloading", "processing"];
+/** An episode row's share of a Download, whose bar is in the panel above the seasons. */
+function InClient({ download }: { download: DownloadProgress }) {
+  useNow();
+  const live = liveDownload(download);
+  if (live.state === "queued") return <span>Queued in the download client</span>;
+  const others = download.part_ids.length > 1 ? ", with other episodes" : "";
+  return <span>{`${percent(live.progress)} downloaded${others}`}</span>;
+}
 
 function ReleaseDate({ part }: { part: Part }) {
   const { air, digital, physical, cinema } = part.release_dates;

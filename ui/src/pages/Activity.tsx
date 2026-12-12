@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { call } from "../api";
-import { DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { Ago, DownloadBar, Empty, ErrorBox, Loading, useLoad } from "../common";
+import { liveDownload, named, onChange, useNow } from "../live";
 import { Link } from "../router";
 import type {
   EventListOutput,
@@ -22,24 +23,40 @@ import {
   episodesLabel,
   jobTone,
   partNumbers,
-  timeLabel,
 } from "../words";
 
 const RECENT = 40;
 
 export function Activity() {
-  const loaded = useLoad(
-    () =>
-      Promise.all([
-        call<JobListOutput>("job_list", { limit: RECENT }),
-        call<EventListOutput>("event_list", { limit: RECENT }),
-      ]),
-    [],
-    ([{ jobs }]) => jobs.some((job) => job.state === "running"),
+  const jobs = useLoad(
+    "activity:jobs",
+    () => call<JobListOutput>("job_list", { limit: RECENT }),
+    (change, { jobs: shown }) => {
+      if (change.kind === "event") return named(change.event).jobs.length > 0;
+      if (change.kind !== "nudge") return false;
+      if (change.nudge.name === "job") return true;
+      // A Download shown moves by itself; a new one belongs to a Job to re-read.
+      const id = change.nudge.name === "download" ? change.nudge.download.client_download_id : undefined;
+      return id !== undefined && !shown.some((job) => job.download?.client_download_id === id);
+    },
   );
-  if (loaded.status === "loading") return <Loading />;
-  if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const [{ jobs }, { events }] = loaded.value;
+  // Not re-read on each Event: the stream's own are prepended as they come.
+  const logged = useLoad("activity:events", () => call<EventListOutput>("event_list", { limit: RECENT }), () => false);
+  const [arrived, setArrived] = useState<LoggedEvent[]>([]);
+  useEffect(
+    () =>
+      onChange((change) => {
+        if (change.kind === "event") setArrived((before) => [change.event, ...before].slice(0, RECENT));
+      }),
+    [],
+  );
+  if (jobs.status === "loading" || logged.status === "loading") return <Loading />;
+  if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
+  if (logged.status === "failed") return <ErrorBox error={logged.error} />;
+  const fetched = logged.value.events;
+  const known = new Set(fetched.map((event) => event.id));
+  const fresh = new Set(arrived.map((event) => event.id));
+  const events = [...arrived.filter((event) => !known.has(event.id)), ...fetched];
 
   return (
     <section>
@@ -48,11 +65,11 @@ export function Activity() {
       </div>
       <Feeds />
       <h2 className="section-title">Jobs</h2>
-      {jobs.length === 0 ? (
+      {jobs.value.jobs.length === 0 ? (
         <Empty title="No Jobs yet">A Job starts when a wanted film or episode is out and missing.</Empty>
       ) : (
         <ul className="jobs">
-          {jobs.map((job) => (
+          {jobs.value.jobs.map((job) => (
             <JobRow key={job.id} job={job} />
           ))}
         </ul>
@@ -63,10 +80,15 @@ export function Activity() {
       ) : (
         <table className="list events">
           <tbody>
-            {events.map((event) => (
-              <tr key={event.id}>
-                <td className="muted when">{timeLabel(event.happened_at)}</td>
-                <td>{describe(event)}</td>
+            {collapse(events).map(({ event, fulfilled }) => (
+              <tr key={event.id} className={fresh.has(event.id) ? "arrived" : undefined}>
+                <td className="muted when">
+                  <Ago at={event.happened_at} />
+                </td>
+                <td>
+                  {describe(event)}
+                  {fulfilled && "; everything wanted is in"}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -76,26 +98,52 @@ export function Activity() {
   );
 }
 
+/**
+ * One line per completion: Place also writes `part_available` for each Part and, for the last
+ * one, `want_fulfilled`. Those fold into their `release_placed` when it is in the list.
+ */
+function collapse(events: LoggedEvent[]): { event: LoggedEvent; fulfilled: boolean }[] {
+  const placedParts = new Set<string>();
+  const placedWants = new Set<string>();
+  for (const event of events) {
+    if (event.name !== "release_placed") continue;
+    for (const part of event.parts) placedParts.add(part.id);
+    if (event.want_id) placedWants.add(event.want_id);
+  }
+  const fulfilled = new Set<string>();
+  for (const event of events) {
+    if (event.name === "want_fulfilled" && placedWants.has(event.want.id)) fulfilled.add(event.want.id);
+  }
+  return events.flatMap((event) => {
+    if (event.name === "part_available" && placedParts.has(event.part.id)) return [];
+    if (event.name === "want_fulfilled" && fulfilled.has(event.want.id)) return [];
+    const done = event.name === "release_placed" && !!event.want_id && fulfilled.has(event.want_id);
+    return [{ event, fulfilled: done }];
+  });
+}
+
 function JobRow({ job }: { job: JobSummary }) {
   const [open, setOpen] = useState(false);
+  useNow();
+  const download = job.download && liveDownload(job.download);
+  // Running, but only waiting in the client's queue: not Working yet.
+  const queued = job.state === "running" && download?.state === "queued";
   return (
     <li className="panel job">
       <button type="button" className="job-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className={`pill pill-${jobTone(job.state)}`}>{JOB_STATE_LABEL[job.state]}</span>
+        <span className={`pill pill-${queued ? "wait" : jobTone(job.state)}`}>
+          {queued ? DOWNLOAD_STATE_LABEL.queued : JOB_STATE_LABEL[job.state]}
+        </span>
         <span className="job-name">
           <TitleName title={job.title} />
           {job.part_numbers.length > 0 && <b> {episodesLabel(job.part_numbers)}</b>}
           <span className="muted"> · {job.release_name ?? "no release chosen"}</span>
         </span>
         <span className="muted job-when">
-          {job.state !== "running"
-            ? timeLabel(job.updated_at)
-            : job.download?.state === "queued"
-              ? DOWNLOAD_STATE_LABEL.queued
-              : STAGE_LABEL[job.stage]}
+          {job.state !== "running" ? <Ago at={job.updated_at} /> : queued ? "" : STAGE_LABEL[job.stage]}
         </span>
       </button>
-      {job.state === "running" && job.download && job.download.state !== "queued" && (
+      {job.state === "running" && job.download && !queued && (
         <div className="job-download">
           <DownloadBar download={job.download} />
         </div>
@@ -122,7 +170,7 @@ function TitleName({ title }: { title: Title }) {
 }
 
 function Steps({ job }: { job: JobSummary }) {
-  const loaded = useLoad(() => call<JobGetOutput>("job_get", { job_id: job.id }), [job.id, job.updated_at]);
+  const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
   const { steps } = loaded.value;
@@ -144,7 +192,7 @@ function Steps({ job }: { job: JobSummary }) {
 
 /** Every Release a failed Job gave up on, from its `refuse` Steps; the head names only the last. */
 function GaveUp({ job }: { job: JobSummary }) {
-  const loaded = useLoad(() => call<JobGetOutput>("job_get", { job_id: job.id }), [job.id, job.updated_at]);
+  const loaded = useLoad(`job_get:${job.id}:${job.updated_at}`, () => call<JobGetOutput>("job_get", { job_id: job.id }), false);
   if (loaded.status !== "ready") return null;
   const refused = loaded.value.steps.filter((step) => step.step === "refuse");
   if (refused.length === 0) return null;
@@ -295,7 +343,13 @@ function describe(event: LoggedEvent) {
 
 /** Each Indexer's Feed: whether it is followed, its last poll, and a gap being caught up. */
 function Feeds() {
-  const loaded = useLoad(() => call<FeedListOutput>("feed_list"), []);
+  const loaded = useLoad(
+    "feed_list",
+    () => call<FeedListOutput>("feed_list"),
+    (change) =>
+      (change.kind === "nudge" && change.nudge.name === "feed") ||
+      (change.kind === "event" && ["feed_gap", "indexer_failing", "config_applied"].includes(change.event.name)),
+  );
   if (loaded.status !== "ready" || loaded.value.feeds.length === 0) return null;
   return (
     <>
@@ -320,9 +374,13 @@ function Feeds() {
                 {feed.link_error && <span className="cell-note">Turning down release links: {feed.link_error}</span>}
               </td>
               <td className="muted">
-                {feed.polled_at
-                  ? `Last read ${timeLabel(feed.polled_at)}: ${feed.seen} new, ${feed.matched} wanted`
-                  : "Not read yet"}
+                {feed.polled_at ? (
+                  <>
+                    Last read <Ago at={feed.polled_at} />: {feed.seen} new, {feed.matched} wanted
+                  </>
+                ) : (
+                  "Not read yet"
+                )}
               </td>
             </tr>
           ))}

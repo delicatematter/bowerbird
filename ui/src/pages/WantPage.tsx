@@ -11,16 +11,16 @@ import {
   StatePill,
   announceChange,
   toOperationError,
-  useChanged,
+  useAction,
   useChoices,
   useLoad,
 } from "../common";
+import { named } from "../live";
 import { Candidates } from "../pick";
 import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Part,
-  PartState,
   RefusalClearOutput,
   RefusalListOutput,
   Scope,
@@ -46,16 +46,15 @@ import {
   timeLabel,
   wantState,
 } from "../words";
+import { touchesTitle } from "./TitlePage";
 import { WarningItem } from "./Warnings";
-
-const RUNNING: PartState[] = ["searching", "downloading", "processing"];
 
 /** A Want: what it is after, how far it got, and what can change. Gone once fulfilled or cancelled. */
 export function WantPage({ wantId }: { wantId: string }) {
-  const changed = useChanged();
   // What the last search or clear did; the Part's new state alone is easy to miss.
   const [notice, setNotice] = useState<string>();
   const loaded = useLoad(
+    `want:${wantId}`,
     async () => {
       const { want } = await call<WantGetOutput>("want_get", { want_id: wantId });
       const [title, { warnings }] = await Promise.all([
@@ -64,10 +63,10 @@ export function WantPage({ wantId }: { wantId: string }) {
       ]);
       return { want, title, warnings: warnings.filter((warning) => warning.want_id === wantId) };
     },
-    [wantId, changed],
-    ({ title }) =>
-      title.downloads.length > 0 ||
-      title.seasons.some((group) => group.parts.some((part) => RUNNING.includes(part.state))),
+    (change, { title }) =>
+      touchesTitle(change, title) ||
+      (change.kind === "event" &&
+        (named(change.event).wants.includes(wantId) || change.event.name.startsWith("warning_"))),
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") {
@@ -163,7 +162,7 @@ export function WantPage({ wantId }: { wantId: string }) {
         <ProfileChooser
           current={want.profile_id}
           note="It stays with the show or film once everything is in, and decides its upgrades."
-          onChoose={(profile_id) => call<Want>("want_set", { want_id: want.id, profile_id }).then(() => refresh())}
+          onChoose={(profile_id) => call<Want>("want_set", { want_id: want.id, profile_id })}
         />
       </section>
     </article>
@@ -178,23 +177,29 @@ export function ProfileChooser(props: {
 }) {
   const { current, note, onChoose } = props;
   const choices = useChoices();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<OperationError>();
+  const action = useAction();
+  const [picked, setPicked] = useState<string>();
+  // The pick shows at once; the server's value replaces it once it answers or refuses.
+  useEffect(() => setPicked(undefined), [current, action.error]);
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
+  const shown = picked ?? current;
   const choose = (id: string) => {
-    setBusy(true);
-    setError(undefined);
-    onChoose(id)
-      .catch((e: unknown) => setError(toOperationError(e)))
-      .finally(() => setBusy(false));
+    setPicked(id);
+    action.run(() => onChoose(id));
   };
   return (
     <>
       <div className="choices" role="radiogroup" aria-label="Profile">
         {choices.value.profiles.map((p) => (
-          <label key={p.id} className={p.id === current ? "choice on" : "choice"}>
-            <input type="radio" name="profile" disabled={busy} checked={p.id === current} onChange={() => choose(p.id)} />
+          <label key={p.id} className={p.id === shown ? "choice on" : "choice"}>
+            <input
+              type="radio"
+              name="profile"
+              disabled={action.pending}
+              checked={p.id === shown}
+              onChange={() => choose(p.id)}
+            />
             <span className="choice-name">{p.id}</span>
             <span className="choice-words">{profileWords(p)}</span>
           </label>
@@ -203,7 +208,7 @@ export function ProfileChooser(props: {
       <p className="muted">
         {note} <Link to="/profiles">What each Profile looks for</Link>
       </p>
-      {error && <ErrorBox error={error} />}
+      {action.error && <ErrorBox error={action.error} />}
     </>
   );
 }
@@ -212,8 +217,9 @@ export function ProfileChooser(props: {
 function MatchPicker({ want, onMatched }: { want: Want; onMatched: () => void }) {
   const { title } = want;
   const found = useLoad(
+    `title_search:${want.id}`,
     () => call<TitleSearchOutput>("title_search", { kind: title.kind, name: title.name, year: title.year }),
-    [want.id],
+    false,
   );
   const [error, setError] = useState<OperationError>();
   const pick = (tmdb_id: number) => {
@@ -320,7 +326,7 @@ function SearchNow({ want, onChanged }: { want: Want; onChanged: (notice: string
   return (
     <>
       <button type="button" disabled={busy} onClick={search}>
-        Search now
+        {busy ? "Searching…" : "Search now"}
       </button>
       {error && <ErrorBox error={error} />}
     </>
@@ -344,8 +350,9 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
   const [error, setError] = useState<OperationError>();
   const ids = parts.map((part) => part.id).join(",");
   const loaded = useLoad(
+    `refusal_list:${titleId}:${ids}`,
     () => (ids ? call<RefusalListOutput>("refusal_list", { title_id: titleId }) : Promise.resolve({ refusals: [] })),
-    [titleId, ids],
+    (change) => change.kind === "event" && change.event.name === "release_refused",
   );
   if (parts.length === 0) return null;
   const refusals = loaded.status === "ready" ? loaded.value.refusals : [];

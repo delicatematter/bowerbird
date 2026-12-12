@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
-import { Empty, ErrorBox, Loading, toOperationError, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, announceChange, toOperationError, useLoad } from "../common";
 import type { Token, TokenAddOutput, TokenListOutput, User } from "../types";
 
 /** Your display name, and your Tokens: create, revoke, the value shown once. */
@@ -44,8 +44,8 @@ function DisplayName({ user, onChanged }: { user: User; onChanged: () => void })
 }
 
 function Tokens() {
-  const [version, setVersion] = useState(0);
-  const loaded = useLoad(() => call<TokenListOutput>("token_list", {}), [version]);
+  // A function, not `false`: no Event touches Tokens, but `reload` (sent by every action) still re-reads.
+  const loaded = useLoad("token_list", () => call<TokenListOutput>("token_list", {}), () => false);
   const [name, setName] = useState("");
   const [created, setCreated] = useState<TokenAddOutput>();
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ function Tokens() {
     setBusy(true);
     setError(undefined);
     return action
-      .then(() => setVersion((n) => n + 1))
+      .then(announceChange)
       .catch((e: unknown) => setError(toOperationError(e)))
       .finally(() => setBusy(false));
   };

@@ -10,8 +10,8 @@ use bowerbird_core::plugin::{
     DownloadStatus, Processed, RemoveFiles, SearchQuery, SourcePath, TitleQuery, Workspace,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, OperationError, Part, PartState, Quality, Release,
-    Title, Want, date,
+    ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState, Quality,
+    Release, Title, Want, date,
 };
 use bowerbird_library::{
     LibraryScan, LibraryScanInput, MediaFile, NewMediaFile, PlacementScript, RootChoice,
@@ -739,13 +739,19 @@ impl Engine {
             .inner
             .store
             .call(move |c| {
-                let mut started = 0;
+                let mut started = Vec::new();
                 for (title_id, parts) in starts {
-                    started += job::start(c, &title_id, &[parts], shadow, &offered)?.len();
+                    started.extend(job::start(c, &title_id, &[parts], shadow, &offered)?);
                 }
                 Ok(started)
             })
             .await?;
+        for job in &started {
+            self.inner.bus.nudge(Nudge::Job {
+                job_id: job.id.clone(),
+            });
+        }
+        let started = started.len();
         if started > 0 {
             self.inner.wake.notify_one();
         }
@@ -815,6 +821,11 @@ impl Engine {
             .store
             .call(move |connection| job::start(connection, &title_id, &groups, shadow, &[]))
             .await?;
+        for job in &jobs {
+            self.inner.bus.nudge(Nudge::Job {
+                job_id: job.id.clone(),
+            });
+        }
         if !jobs.is_empty() {
             self.inner.wake.notify_one();
         }
@@ -869,6 +880,7 @@ impl Engine {
             return Ok(Advanced::Waiting);
         };
         let job = job.clone();
+        let job_id = job.id.clone();
         let applied = self
             .inner
             .store
@@ -877,6 +889,7 @@ impl Engine {
         for event in applied.events {
             self.inner.bus.publish(event);
         }
+        self.inner.bus.nudge(Nudge::Job { job_id });
         // Only after the commit: see library.md, "A scan decides what is gone under the
         // store's lock".
         for file in applied.retired {
@@ -1238,13 +1251,17 @@ impl Engine {
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
         ) {
             let progress = DownloadProgress::new(id.clone(), job.part_ids.clone(), &status);
+            let download = progress.clone();
             let written = self
                 .inner
                 .store
                 .call(move |c| want::set_download(c, &progress))
                 .await;
-            if let Err(error) = written {
-                tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
+            match written {
+                Ok(()) => self.inner.bus.nudge(Nudge::Download { download }),
+                Err(error) => {
+                    tracing::warn!(job_id = %job.id, %error, "keeping Download progress");
+                }
             }
         }
         let reason = match status.state {

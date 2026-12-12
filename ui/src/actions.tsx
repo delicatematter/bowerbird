@@ -28,7 +28,7 @@ export function WantActions({ want, onChanged }: { want: Want; onChanged: (want:
         <span className="confirm" role="alert">
           Stop getting this for good? Files already in the library stay.{" "}
           <button type="button" className="danger" disabled={busy} onClick={() => run("want_cancel")}>
-            Cancel the Want
+            {busy ? "Cancelling…" : "Cancel the Want"}
           </button>{" "}
           <button type="button" disabled={busy} onClick={() => setConfirming(false)}>
             Keep it

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import logo from "../../assets/brand/logo.svg";
 import { SIGNED_OUT, call } from "./api";
 import { session, signOut, type SessionState } from "./auth";
-import { Empty, ErrorBox, Loading, toOperationError, useChanged, useLoad } from "./common";
+import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
+import { startLive, useLiveDown } from "./live";
 import { Account } from "./pages/Account";
 import { Activity } from "./pages/Activity";
 import { AddWant } from "./pages/AddWant";
@@ -21,7 +22,7 @@ import type { User, WarningListOutput } from "./types";
 export function App() {
   const [version, setVersion] = useState(0);
   const recheck = () => setVersion((n) => n + 1);
-  const loaded = useLoad(session, [version]);
+  const loaded = useLoad(`session:${version}`, session, false);
   useEffect(() => {
     window.addEventListener(SIGNED_OUT, recheck);
     return () => window.removeEventListener(SIGNED_OUT, recheck);
@@ -41,6 +42,8 @@ export function App() {
 
 function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
   const { path } = useLocation();
+  useEffect(startLive, []);
+  const down = useLiveDown();
   const on = (prefix: string) => (path === prefix || path.startsWith(`${prefix}/`) ? "on" : undefined);
   return (
     <>
@@ -77,6 +80,11 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <SignOut onDone={onChanged} />
         </span>
       </header>
+      {down && (
+        <p className="live-down" role="status">
+          Lost touch with Bowerbird; reconnecting. Pages still refresh every so often.
+        </p>
+      )}
       <main>
         {path === "/account" ? <Account user={user} onChanged={onChanged} /> : <Page path={path} />}
       </main>
@@ -89,6 +97,7 @@ function SignOut({ onDone }: { onDone: () => void }) {
   const run = () =>
     signOut().then(
       () => {
+        forgetLoaded();
         navigate("/");
         onDone();
       },
@@ -103,19 +112,12 @@ function SignOut({ onDone }: { onDone: () => void }) {
 
 /** How many Warnings wait for an answer, linking to them; nothing when none does. */
 function WarningBadge({ path }: { path: string }) {
-  const changed = useChanged();
-  const [count, setCount] = useState(0);
-  // Not useLoad: it would blank the badge while each page change rereads it.
-  useEffect(() => {
-    let current = true;
-    call<WarningListOutput>("warning_list", {}).then(
-      ({ warnings }) => current && setCount(warnings.length),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [path, changed]);
+  const loaded = useLoad(
+    "warning_list",
+    () => call<WarningListOutput>("warning_list", {}),
+    (change) => change.kind === "event" && change.event.name.startsWith("warning_"),
+  );
+  const count = loaded.status === "ready" ? loaded.value.warnings.length : 0;
   if (count === 0) return null;
   return (
     <Link to="/warnings" className={path === "/warnings" ? "help-badge on" : "help-badge"}>

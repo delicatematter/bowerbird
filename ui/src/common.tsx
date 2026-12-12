@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
+import { type LiveMessage, emit, liveDownload, onChange, useNow } from "./live";
 import type {
   DownloadProgress,
   Kind,
@@ -13,9 +14,11 @@ import {
   DOWNLOAD_STATE_LABEL,
   KIND_LABEL,
   PART_STATE_LABEL,
+  agoLabel,
   durationLabel,
   percent,
   sizeLabel,
+  timeLabel,
   tone,
 } from "./words";
 
@@ -29,85 +32,145 @@ export function toOperationError(error: unknown): OperationError {
   return { kind: "unavailable", message: error instanceof Error ? error.message : String(error) };
 }
 
+const CACHE_SIZE = 100;
+// The last value of each load, so a page come back to shows what it had at once.
+const cache = new Map<string, unknown>();
+
+export function remember(key: string, value: unknown) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+}
+
+/** At sign-out: the next person must not see this one's pages. */
+export function forgetLoaded() {
+  cache.clear();
+}
+
+export function remembered<T>(key: string): T | undefined {
+  return cache.get(key) as T | undefined;
+}
+
 /**
- * Reruns `load` when `deps` change; a stale answer never overwrites a newer one. While
- * `running` says the value is still changing, it reruns quietly every few seconds: the
- * page keeps what it shows, and a failed refresh waits for the next.
+ * Loads once per `key`, then again quietly on every `reload` and whenever `refreshOn` says a
+ * change from the Live stream touches the value; `false` never re-reads, for answers from
+ * outside such as the metadata source. A quiet re-read that fails keeps what is shown.
  */
 export function useLoad<T>(
+  key: string,
   load: () => Promise<T>,
-  deps: unknown[],
-  running?: (value: T) => boolean,
+  refreshOn?: ((change: LiveMessage, value: T) => boolean) | false,
 ): Loaded<T> {
-  const [state, setState] = useState<Loaded<T>>({ status: "loading" });
-  const refresh = useRefresh(!!running && state.status === "ready" && running(state.value));
-  const loadedDeps = useRef<unknown[] | undefined>(undefined);
+  const cached = (): Loaded<T> =>
+    cache.has(key) ? { status: "ready", value: cache.get(key) as T } : { status: "loading" };
+  const [state, setState] = useState<{ key: string; loaded: Loaded<T> }>(() => ({ key, loaded: cached() }));
+  const loaded = state.key === key ? state.loaded : cached();
+  // The effect outlives renders; these let it see the newest closures and value.
+  const latest = useRef({ load, refreshOn, value: undefined as T | undefined });
+  latest.current = { load, refreshOn, value: loaded.status === "ready" ? loaded.value : undefined };
+
   useEffect(() => {
     let current = true;
-    // Quiet only when the tick alone changed; new deps show Loading and their errors.
-    const quiet = !!loadedDeps.current && deps.every((dep, i) => Object.is(dep, loadedDeps.current?.[i]));
-    loadedDeps.current = deps;
-    if (!quiet) setState({ status: "loading" });
-    load().then(
-      (value) => current && setState({ status: "ready", value }),
-      (error: unknown) => current && !quiet && setState({ status: "failed", error: toOperationError(error) }),
-    );
+    let inFlight = false;
+    let again = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = (quiet: boolean) => {
+      if (inFlight) {
+        again = true;
+        return;
+      }
+      inFlight = true;
+      latest.current
+        .load()
+        .then(
+          (value) => {
+            if (!current) return;
+            remember(key, value);
+            setState({ key, loaded: { status: "ready", value } });
+          },
+          (error: unknown) => {
+            if (current && !quiet) setState({ key, loaded: { status: "failed", error: toOperationError(error) } });
+          },
+        )
+        .finally(() => {
+          inFlight = false;
+          if (current && again) {
+            again = false;
+            run(true);
+          }
+        });
+    };
+    // A burst of Events (a pack placed, a scan) becomes one re-read.
+    const soon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => run(true), 150);
+    };
+    run(cache.has(key));
+    const off = onChange((change) => {
+      const { refreshOn: touches, value } = latest.current;
+      if (touches === false) return;
+      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) soon();
+    });
     return () => {
       current = false;
+      clearTimeout(timer);
+      off();
     };
-  }, [...deps, refresh]);
-  return state;
+  }, [key]);
+  return loaded;
 }
 
-const CHANGED = "bowerbird:changed";
-
-/** Tells other parts of the page, such as the header's count, that state changed. */
+/** After an action here: every page re-reads, since not every change writes an Event. */
 export function announceChange() {
-  window.dispatchEvent(new Event(CHANGED));
+  emit({ kind: "reload" });
 }
 
-/** Counts up on each `announceChange`; a dependency for what should then reread. */
-export function useChanged(): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    const bump = () => setCount((n) => n + 1);
-    window.addEventListener(CHANGED, bump);
-    return () => window.removeEventListener(CHANGED, bump);
-  }, []);
-  return count;
+/** An action: pending until the server answers, and its error to show beside the button. */
+export function useAction() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<OperationError>();
+  const run = <T,>(work: () => Promise<T>, done?: (value: T) => void) => {
+    setPending(true);
+    setError(undefined);
+    work()
+      .then((value) => {
+        done?.(value);
+        announceChange();
+      })
+      .catch((e: unknown) => setError(toOperationError(e)))
+      .finally(() => setPending(false));
+  };
+  return { pending, error, run };
 }
 
-const REFRESH_MS = 4000;
+/** "12 s ago", ticking; the full time on hover. */
+export function Ago({ at }: { at: string }) {
+  const now = useNow();
+  return (
+    <time dateTime={at} title={timeLabel(at)}>
+      {agoLabel(at, now)}
+    </time>
+  );
+}
 
-/** Counts up every few seconds while `running` and the tab is visible. */
-export function useRefresh(running: boolean): number {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!running) return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const sync = () => {
-      clearInterval(timer);
-      timer = undefined;
-      if (document.visibilityState !== "visible") return;
-      timer = setInterval(() => setCount((n) => n + 1), REFRESH_MS);
-    };
-    // Back on the tab, catch up at once rather than a full interval later.
-    const onVisible = () => {
-      if (document.visibilityState === "visible") setCount((n) => n + 1);
-      sync();
-    };
-    sync();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [running]);
-  return count;
+/** Carries the bar on at the Download's speed between the stream's updates, short of done. */
+function estimate(download: DownloadProgress & { at?: number }, now: number): DownloadProgress {
+  const { at, bytes, bytes_per_second: speed } = download;
+  if (download.state !== "downloading" || !at || !bytes || !speed) return download;
+  const seconds = Math.max(0, (now - at) / 1000);
+  return {
+    ...download,
+    progress: Math.min(0.999, download.progress + (seconds * speed) / bytes),
+    seconds_left: download.seconds_left == null ? null : Math.max(1, download.seconds_left - seconds),
+  };
 }
 
 /** A running Download: a bar, then percentage, speed and time left; or that it is queued. */
-export function DownloadBar({ download, compact }: { download: DownloadProgress; compact?: boolean }) {
+export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
+  const { compact } = props;
+  // Ticks each second, which also picks up the stream's newest copy.
+  const now = useNow();
+  const download = estimate(liveDownload(props.download), now);
   const queued = download.state === "queued";
   const words = queued
     ? [DOWNLOAD_STATE_LABEL.queued]
@@ -143,7 +206,7 @@ export function DownloadBar({ download, compact }: { download: DownloadProgress;
 
 /** A Part's pill, saying Queued while its Download waits in the client's queue. */
 export function PartPill({ part, download }: { part: Part; download?: DownloadProgress }) {
-  if (part.state === "downloading" && download?.state === "queued") {
+  if (part.state === "downloading" && download && liveDownload(download).state === "queued") {
     return <span className="pill pill-wait">{DOWNLOAD_STATE_LABEL.queued}</span>;
   }
   return <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />;
@@ -151,10 +214,14 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
 
 /** The Profiles a Want can name. */
 export function useChoices(): Loaded<{ profiles: ProfileSummary[] }> {
-  return useLoad(async () => {
-    const profiles = await call<ProfileListOutput>("profile_list");
-    return { profiles: profiles.profiles };
-  }, []);
+  return useLoad(
+    "profile_list",
+    async () => {
+      const profiles = await call<ProfileListOutput>("profile_list");
+      return { profiles: profiles.profiles };
+    },
+    (change) => change.kind === "event" && change.event.name === "config_applied",
+  );
 }
 
 export function ErrorBox({ error }: { error: OperationError }) {
@@ -187,13 +254,14 @@ export function KindTag({ kind }: { kind: Kind }) {
   return <span className="kind">{KIND_LABEL[kind]}</span>;
 }
 
-/** A Title's Tags; `onRemove` adds a button to each. */
-export function Tags({ tags, onRemove }: { tags: string[]; onRemove?: (tag: string) => void }) {
+/** A Title's Tags; `onRemove` adds a button to each, `pending` greys the ones being saved. */
+export function Tags(props: { tags: string[]; onRemove?: (tag: string) => void; pending?: string[] }) {
+  const { tags, onRemove, pending = [] } = props;
   if (tags.length === 0) return <p className="muted">No tags.</p>;
   return (
     <ul className="tags">
       {tags.map((tag) => (
-        <li key={tag} className="tag">
+        <li key={tag} className={pending.includes(tag) ? "tag pending" : "tag"}>
           {tag}
           {onRemove && (
             <button type="button" className="link" aria-label={`Remove the tag ${tag}`} onClick={() => onRemove(tag)}>

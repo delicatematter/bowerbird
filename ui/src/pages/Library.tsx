@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import mascot from "../../../assets/brand/mascot.svg";
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, KindTag, Loading, Poster, toOperationError, useLoad, useRefresh } from "../common";
+import {
+  Empty,
+  ErrorBox,
+  KindTag,
+  Loading,
+  Poster,
+  remember,
+  remembered,
+  toOperationError,
+  useLoad,
+} from "../common";
+import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link } from "../router";
 import type { Kind, LibraryUnmatchedOutput, TitleListOutput, TitleSummary } from "../types";
@@ -15,17 +26,32 @@ const FILTERS: { label: string; kinds: Kind[] }[] = [
   { label: "Shows", kinds: ["series", "daily_show", "anime"] },
 ];
 
+type Window = { titles: TitleSummary[]; total: number; available: number };
+
+// Kept across visits, so the Library comes back as it was left: filter, name and list.
+// Not useLoad: 'Show more' grows the list past one read, which useLoad's cache cannot hold.
+let view = { filter: 0, typed: "" };
+
 export function Library() {
-  const [filter, setFilter] = useState(0);
-  const [typed, setTyped] = useState("");
-  const [name, setName] = useState("");
-  const [titles, setTitles] = useState<TitleSummary[]>([]);
-  const [total, setTotal] = useState<number>();
-  const [available, setAvailable] = useState<number>();
-  const [loading, setLoading] = useState(true);
+  const [filter, setFilterState] = useState(view.filter);
+  const [typed, setTypedState] = useState(view.typed);
+  const [name, setName] = useState(view.typed.trim());
+  const setFilter = (next: number) => {
+    view = { ...view, filter: next };
+    setFilterState(next);
+  };
+  const setTyped = (next: string) => {
+    view = { ...view, typed: next };
+    setTypedState(next);
+  };
+  const key = `title_list:${filter}:${name}`;
+  const [list, setList] = useState<Window | undefined>(() => remembered<Window>(key));
+  const [loading, setLoading] = useState(list === undefined);
   const [error, setError] = useState<OperationError>();
-  // Bumped when the filter or name changes, so a "Show more" for the old list is dropped.
+  // Bumped when the filter or name changes, so an answer for the old list is dropped.
   const generation = useRef(0);
+  const shown = useRef(list?.titles.length ?? 0);
+  shown.current = list?.titles.length ?? 0;
 
   // Wait for a pause in typing so every keystroke is not a request.
   useEffect(() => {
@@ -33,30 +59,70 @@ export function Library() {
     return () => clearTimeout(timer);
   }, [typed]);
 
-  const page = (offset: number) =>
+  const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
       kinds: FILTERS[filter]?.kinds ?? [],
       name: name || undefined,
       offset,
-      limit: PAGE,
+      limit,
     });
 
+  const keep = (next: Window) => {
+    remember(key, next);
+    setList(next);
+  };
+
+  // Re-reads every Title shown, from the top: a new film lands in its place by name, and
+  // a card that changed updates where it is.
+  const reread = (started: number) => {
+    const limit = Math.min(Math.max(shown.current, PAGE), MAX_PAGE);
+    return page(0, limit).then(
+      (fresh) => {
+        if (generation.current !== started) return;
+        setList((before) => {
+          // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
+          const tail = fresh.titles.length === limit ? (before?.titles ?? []).slice(limit) : [];
+          const next = {
+            titles: [...fresh.titles, ...tail],
+            total: fresh.total,
+            available: fresh.available,
+          };
+          remember(key, next);
+          return next;
+        });
+        setError(undefined);
+      },
+      (e: unknown) => {
+        if (generation.current === started) setError(toOperationError(e));
+      },
+    );
+  };
+
   useEffect(() => {
-    let current = true;
-    generation.current += 1;
-    setLoading(true);
+    const started = ++generation.current;
+    const cached = remembered<Window>(key);
+    setList(cached);
+    setLoading(cached === undefined);
     setError(undefined);
-    page(0)
-      .then((first) => {
-        if (!current) return;
-        setTitles(first.titles);
-        setTotal(first.total);
-        setAvailable(first.available);
-      })
-      .catch((e: unknown) => current && setError(toOperationError(e)))
-      .finally(() => current && setLoading(false));
+    void reread(started).finally(() => generation.current === started && setLoading(false));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = onChange((change) => {
+      if (change.kind === "nudge" && change.nudge.name === "feed") return;
+      // The cards draw a known Download's progress from the stream themselves.
+      if (change.kind === "nudge" && change.nudge.name === "download") {
+        const id = change.nudge.download.client_download_id;
+        const known = remembered<Window>(key)?.titles.some((t) => t.downloads.some((d) => d.client_download_id === id));
+        if (known) return;
+      }
+      if (change.kind === "event" && ["config_applied", "feed_gap", "warning_raised"].includes(change.event.name)) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => void reread(generation.current), change.kind === "nudge" ? 1000 : 150);
+    });
     return () => {
-      current = false;
+      clearTimeout(timer);
+      off();
     };
     // `page` reads exactly these.
   }, [filter, name]);
@@ -65,41 +131,18 @@ export function Library() {
     const started = ++generation.current;
     const current = () => generation.current === started;
     setLoading(true);
-    page(titles.length)
+    page(list?.titles.length ?? 0, PAGE)
       .then((next) => {
-        if (!current()) return;
-        setTitles((before) => [...before, ...next.titles]);
-        setTotal(next.total);
-        setAvailable(next.available);
+        if (!current() || !list) return;
+        keep({ titles: [...list.titles, ...next.titles], total: next.total, available: next.available });
       })
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));
   };
 
-  // Reread the Titles shown while any is downloading. Not useLoad's `running`: "Show more"
-  // appends to this list, which useLoad would replace.
-  const refresh = useRefresh(titles.some((summary) => summary.downloads.length > 0));
-  useEffect(() => {
-    if (refresh === 0) return;
-    const started = generation.current;
-    call<TitleListOutput>("title_list", {
-      kinds: FILTERS[filter]?.kinds ?? [],
-      name: name || undefined,
-      offset: 0,
-      limit: Math.min(Math.max(titles.length, PAGE), MAX_PAGE),
-    }).then(
-      (fresh) => {
-        if (generation.current !== started) return;
-        // Keep what lies past the reread: a page "Show more" landed meanwhile, or past MAX_PAGE.
-        setTitles((before) => [...fresh.titles, ...before.slice(fresh.titles.length)]);
-        setTotal(fresh.total);
-        setAvailable(fresh.available);
-      },
-      // The next refresh tries again.
-      () => undefined,
-    );
-  }, [refresh]);
-
+  const titles = list?.titles ?? [];
+  const total = list?.total;
+  const available = list?.available;
   const filtered = filter !== 0 || name !== "";
 
   return (
@@ -152,7 +195,7 @@ export function Library() {
           <TitleCard key={summary.title.id} summary={summary} />
         ))}
       </ul>
-      {loading && <Loading />}
+      {loading && titles.length === 0 && <Loading />}
       {!loading && total !== undefined && titles.length < total && (
         <div className="more">
           <button onClick={more}>
@@ -165,6 +208,16 @@ export function Library() {
 }
 
 function TitleCard({ summary }: { summary: TitleSummary }) {
+  return summary.downloads.length > 0 ? <DownloadingCard summary={summary} /> : <Card summary={summary} />;
+}
+
+/** Re-draws as the Live stream brings each Download's progress. */
+function DownloadingCard({ summary }: { summary: TitleSummary }) {
+  useNow();
+  return <Card summary={{ ...summary, downloads: summary.downloads.map(liveDownload) }} />;
+}
+
+function Card({ summary }: { summary: TitleSummary }) {
   const { title, parts_wanted: wanted, parts_available: available, downloads } = summary;
   const ratio = wanted === 0 ? 0 : available / wanted;
   // The share of wanted Parts the running Downloads have fetched so far.
@@ -223,7 +276,11 @@ function Completeness({ summary }: { summary: TitleSummary }) {
 
 /** What each Root's last scan left alone, so a film missing from the grid has a reason. */
 function UnmatchedPanel() {
-  const loaded = useLoad(() => call<LibraryUnmatchedOutput>("library_unmatched"), []);
+  const loaded = useLoad(
+    "library_unmatched",
+    () => call<LibraryUnmatchedOutput>("library_unmatched"),
+    (change) => change.kind === "event" && change.event.name === "library_scanned",
+  );
   if (loaded.status !== "ready") return null;
   const { roots } = loaded.value;
   const shown = Object.keys(roots)

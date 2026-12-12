@@ -1,0 +1,460 @@
+//! The Live stream: server-sent events the UI reads to stay current. Logged events in log
+//! order, each with its id so a reconnect resumes after the last one seen; Nudges as they
+//! happen; and `reload` when the browser should re-read its pages instead of catching up.
+
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use bowerbird_core::id::EventId;
+use bowerbird_core::{ErrorKind, EventBus, LoggedEvent, OperationError};
+use bowerbird_rest::ApiError;
+use bowerbird_store::{Store, StoreError, event_log};
+use serde::Deserialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::time::{Instant, sleep_until};
+
+pub const LIVE_PATH: &str = "/api/v1/live";
+
+/// Each stream is a task and a socket; a browser tab holds one.
+const MAX_STREAMS: usize = 64;
+/// Further behind than this, the browser re-reads its pages: cheaper than replaying a scan.
+const MAX_BEHIND: u32 = 200;
+/// Messages queued per stream while the socket is slow; Events wait, Nudges are dropped.
+const QUEUE: usize = 32;
+/// Catches Events another process wrote; this one's bus never hears of them.
+const POLL: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+pub(crate) struct Live {
+    store: Store,
+    bus: EventBus,
+    slots: Arc<Semaphore>,
+    closed: Arc<watch::Sender<bool>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LiveQuery {
+    /// The last Event the browser saw. `Last-Event-ID` works too.
+    after: Option<String>,
+}
+
+impl Live {
+    pub(crate) fn new(store: Store, bus: EventBus) -> Self {
+        Self {
+            store,
+            bus,
+            slots: Arc::new(Semaphore::new(MAX_STREAMS)),
+            closed: Arc::new(watch::Sender::new(false)),
+        }
+    }
+
+    /// Expects the server's auth layer around it, like the REST surface.
+    pub(crate) fn router(&self) -> Router {
+        Router::new()
+            .route(LIVE_PATH, get(open))
+            .with_state(self.clone())
+    }
+
+    /// Ends every stream, so graceful shutdown does not wait on them forever.
+    pub(crate) fn close(&self) {
+        self.closed.send_replace(true);
+    }
+}
+
+async fn open(
+    State(live): State<Live>,
+    Query(query): Query<LiveQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let Ok(permit) = Arc::clone(&live.slots).try_acquire_owned() else {
+        let error = OperationError::new(ErrorKind::Unavailable, "too many live streams open")
+            .with_hint("close other Bowerbird tabs; pages fall back to reading every so often");
+        return ApiError(error).into_response();
+    };
+    let after = query.after.or_else(|| {
+        headers
+            .get("last-event-id")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+    });
+    let (sender, receiver) = mpsc::channel(QUEUE);
+    tokio::spawn(run(live, after, sender, permit));
+    // Ends when the task drops its sender.
+    let stream = futures::stream::unfold(receiver, |mut receiver| async move {
+        let message = receiver.recv().await?;
+        Some((Ok::<_, Infallible>(message), receiver))
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+/// The stream ends: the browser went away, the server is closing, or the log is unreadable.
+struct Gone;
+
+async fn run(
+    live: Live,
+    after: Option<String>,
+    sender: mpsc::Sender<SseEvent>,
+    _permit: OwnedSemaphorePermit,
+) {
+    let mut events = live.bus.subscribe();
+    let mut nudges = live.bus.subscribe_nudges();
+    let mut closed = live.closed.subscribe();
+    let Ok(mut cursor) = start(&live.store, after, &sender).await else {
+        return;
+    };
+    loop {
+        if *closed.borrow() {
+            return;
+        }
+        // Drops wake-ups for Events the read below covers.
+        events = events.resubscribe();
+        match catch_up(&live.store, &mut cursor, &sender).await {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(CatchUp::Gone) => return,
+            Err(CatchUp::Store(error)) => {
+                tracing::warn!(%error, "reading the event log for a live stream");
+            }
+        }
+        let poll = Instant::now() + POLL;
+        loop {
+            tokio::select! {
+                _ = events.recv() => break,
+                nudge = nudges.recv() => {
+                    // Lagged: the hints lost are superseded by the next ones.
+                    if let Ok(nudge) = nudge
+                        && let Some(message) = message(&nudge, "nudge")
+                        && let Err(mpsc::error::TrySendError::Closed(_)) = sender.try_send(message)
+                    {
+                        return;
+                    }
+                }
+                () = sleep_until(poll) => break,
+                _ = closed.changed() => return,
+                () = sender.closed() => return,
+            }
+        }
+    }
+}
+
+/// Where the stream starts: after `after` when the log holds it, else at the newest Event
+/// with a `reload`, as for a browser that fell behind.
+async fn start(
+    store: &Store,
+    after: Option<String>,
+    sender: &mpsc::Sender<SseEvent>,
+) -> Result<Option<EventId>, Gone> {
+    let after: Option<EventId> = after.and_then(|raw| raw.parse().ok());
+    let found = store
+        .call(move |connection| {
+            if let Some(after) = after
+                && event_log::contains(connection, &after)?
+            {
+                return Ok(Ok(Some(after)));
+            }
+            Ok(Err(event_log::last_id(connection)?))
+        })
+        .await;
+    match found {
+        Ok(Ok(resume)) => Ok(resume),
+        Ok(Err(newest)) => {
+            reload(sender, newest.as_ref()).await?;
+            Ok(newest)
+        }
+        Err(error) => {
+            // Ending the stream makes the browser reconnect, after a pause.
+            tracing::warn!(%error, "starting a live stream");
+            Err(Gone)
+        }
+    }
+}
+
+enum CatchUp {
+    Gone,
+    Store(StoreError),
+}
+
+/// Sends the Events after `cursor`; true when it sent any, so there may be more.
+async fn catch_up(
+    store: &Store,
+    cursor: &mut Option<EventId>,
+    sender: &mpsc::Sender<SseEvent>,
+) -> Result<bool, CatchUp> {
+    let after = cursor.clone();
+    let read = store
+        .call(move |connection| {
+            let batch = event_log::after(connection, after.as_ref(), MAX_BEHIND + 1)?;
+            if batch.len() > MAX_BEHIND as usize {
+                return Ok(Err(event_log::last_id(connection)?));
+            }
+            Ok(Ok(batch))
+        })
+        .await
+        .map_err(CatchUp::Store)?;
+    match read {
+        Ok(batch) => {
+            let sent = !batch.is_empty();
+            for logged in batch {
+                send_event(sender, &logged).await?;
+                *cursor = Some(logged.id);
+            }
+            Ok(sent)
+        }
+        Err(newest) => {
+            reload(sender, newest.as_ref())
+                .await
+                .map_err(|Gone| CatchUp::Gone)?;
+            *cursor = newest;
+            Ok(false)
+        }
+    }
+}
+
+async fn send_event(sender: &mpsc::Sender<SseEvent>, logged: &LoggedEvent) -> Result<(), CatchUp> {
+    let Some(message) = message(logged, "event") else {
+        return Ok(());
+    };
+    sender
+        .send(message.id(logged.id.as_str()))
+        .await
+        .map_err(|_| CatchUp::Gone)
+}
+
+/// The id moves the browser's cursor, so a reconnect does not replay what it re-reads.
+async fn reload(sender: &mpsc::Sender<SseEvent>, newest: Option<&EventId>) -> Result<(), Gone> {
+    let message = SseEvent::default()
+        .event("reload")
+        .id(newest.map_or("", EventId::as_str))
+        // A message without data never reaches the browser's listener.
+        .data("{}");
+    sender.send(message).await.map_err(|_| Gone)
+}
+
+fn message<T: serde::Serialize>(value: &T, name: &str) -> Option<SseEvent> {
+    match SseEvent::default().event(name).json_data(value) {
+        Ok(message) => Some(message),
+        Err(error) => {
+            tracing::error!(%error, name, "serialising a live message");
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::{Body, BodyDataStream};
+    use axum::http::{Request, StatusCode};
+    use bowerbird_core::id::IndexerId;
+    use bowerbird_core::{Event, Nudge};
+    use bowerbird_store::StoreSettings;
+    use futures::StreamExt as _;
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        store: Store,
+        bus: EventBus,
+        live: Live,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(
+            StoreSettings {
+                path: dir.path().join("bowerbird.db"),
+            },
+            &[crate::MIGRATIONS],
+        );
+        let bus = EventBus::default();
+        let live = Live::new(store.clone(), bus.clone());
+        Fixture {
+            _dir: dir,
+            store,
+            bus,
+            live,
+        }
+    }
+
+    fn gap(pages: u32) -> Event {
+        Event::FeedGap {
+            indexer_id: IndexerId::new("tracker"),
+            since: None,
+            pages,
+        }
+    }
+
+    impl Fixture {
+        /// Logs `count` Events and publishes them, as the engine does after commit.
+        async fn append(&self, first: u32, count: u32) -> Vec<LoggedEvent> {
+            let logged = self
+                .store
+                .call(move |connection| {
+                    (first..first + count)
+                        .map(|pages| event_log::append(connection, &gap(pages)))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .await
+                .unwrap();
+            for event in &logged {
+                self.bus.publish(event.clone());
+            }
+            logged
+        }
+
+        async fn open(&self, after: Option<&EventId>) -> Stream {
+            let uri = match after {
+                Some(id) => format!("{LIVE_PATH}?after={id}"),
+                None => LIVE_PATH.to_owned(),
+            };
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let response = self.live.router().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            Stream {
+                body: response.into_body().into_data_stream(),
+                buffer: String::new(),
+            }
+        }
+    }
+
+    struct Stream {
+        body: BodyDataStream,
+        buffer: String,
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Message {
+        name: String,
+        id: Option<String>,
+        data: serde_json::Value,
+    }
+
+    impl Stream {
+        async fn next(&mut self) -> Option<Message> {
+            loop {
+                if let Some(end) = self.buffer.find("\n\n") {
+                    let block: String = self.buffer.drain(..end + 2).collect();
+                    let mut message = Message {
+                        name: String::new(),
+                        id: None,
+                        data: serde_json::Value::Null,
+                    };
+                    for line in block.lines() {
+                        match line.split_once(':') {
+                            Some(("event", value)) => message.name = value.trim().to_owned(),
+                            Some(("id", value)) => message.id = Some(value.trim().to_owned()),
+                            Some(("data", value)) => {
+                                message.data = serde_json::from_str(value.trim()).unwrap();
+                            }
+                            _ => {}
+                        }
+                    }
+                    if message.name.is_empty() {
+                        continue; // a keep-alive comment
+                    }
+                    return Some(message);
+                }
+                let chunk = tokio::time::timeout(Duration::from_secs(5), self.body.next())
+                    .await
+                    .expect("a message within 5 s")?
+                    .unwrap();
+                self.buffer.push_str(std::str::from_utf8(&chunk).unwrap());
+            }
+        }
+
+        async fn event(&mut self) -> Message {
+            let message = self.next().await.unwrap();
+            assert_eq!(message.name, "event", "{message:?}");
+            message
+        }
+    }
+
+    fn pages(message: &Message) -> u64 {
+        message.data["pages"].as_u64().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_fresh_stream_says_reload_at_the_newest_event_then_follows_the_log() {
+        let fixture = fixture();
+        let old = fixture.append(0, 2).await;
+        let mut stream = fixture.open(None).await;
+        let first = stream.next().await.unwrap();
+        assert_eq!(first.name, "reload");
+        assert_eq!(first.id.as_deref(), Some(old[1].id.as_str()));
+
+        let new = fixture.append(10, 3).await;
+        for expected in &new {
+            let message = stream.event().await;
+            assert_eq!(message.id.as_deref(), Some(expected.id.as_str()));
+            assert_eq!(message.data["name"], "feed_gap");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_resumes_after_the_last_event_seen_in_order() {
+        let fixture = fixture();
+        let logged = fixture.append(0, 5).await;
+        let mut stream = fixture.open(Some(&logged[1].id)).await;
+        let seen: Vec<u64> = [
+            stream.event().await,
+            stream.event().await,
+            stream.event().await,
+        ]
+        .iter()
+        .map(pages)
+        .collect();
+        assert_eq!(
+            seen,
+            [2, 3, 4],
+            "no reload, nothing replayed, nothing missed"
+        );
+        fixture.append(5, 1).await;
+        assert_eq!(pages(&stream.event().await), 5);
+    }
+
+    #[tokio::test]
+    async fn a_browser_far_behind_is_told_to_reload_instead_of_replaying() {
+        let fixture = fixture();
+        let logged = fixture.append(0, MAX_BEHIND + 5).await;
+        let mut stream = fixture.open(Some(&logged[0].id)).await;
+        let first = stream.next().await.unwrap();
+        assert_eq!(first.name, "reload");
+        assert_eq!(first.id.as_deref(), logged.last().map(|e| e.id.as_str()));
+        fixture.append(1000, 1).await;
+        assert_eq!(pages(&stream.event().await), 1000);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_cursor_reloads() {
+        let fixture = fixture();
+        fixture.append(0, 1).await;
+        let mut stream = fixture.open(Some(&EventId::generate())).await;
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+    }
+
+    #[tokio::test]
+    async fn nudges_pass_through_and_close_ends_the_stream() {
+        let fixture = fixture();
+        let mut stream = fixture.open(None).await;
+        assert_eq!(stream.next().await.unwrap().name, "reload");
+        // The task subscribes before its first read, so once reload arrived it hears this.
+        fixture.bus.nudge(Nudge::Feed {
+            indexer_id: IndexerId::new("tracker"),
+        });
+        let nudge = stream.next().await.unwrap();
+        assert_eq!(nudge.name, "nudge");
+        assert_eq!(nudge.data["name"], "feed");
+        fixture.live.close();
+        assert_eq!(stream.next().await, None);
+    }
+}

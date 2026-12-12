@@ -104,12 +104,13 @@ export function qualityLabel(quality: Quality): string {
   return words.length ? words.join(" ") : "Quality unknown: not in the file name";
 }
 
+/** Decimal units, as disks are sold: 65,800,000,000 bytes is "65.8 GB". */
 export function sizeLabel(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
     unit += 1;
   }
   return `${value.toFixed(unit >= 3 ? 1 : 0)} ${units[unit]}`;
@@ -160,6 +161,18 @@ export function timeLabel(rfc3339: string): string {
   const date = new Date(rfc3339);
   if (Number.isNaN(date.getTime())) return rfc3339;
   return `${dateLabel(rfc3339)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** "just now", "40 s ago", "5 min ago", "3 h ago"; older reads as `timeLabel`. */
+export function agoLabel(rfc3339: string, now: number): string {
+  const then = new Date(rfc3339).getTime();
+  if (Number.isNaN(then)) return rfc3339;
+  const seconds = Math.max(0, Math.floor((now - then) / 1000));
+  if (seconds < 10) return "just now";
+  if (seconds < 60) return `${seconds} s ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
+  return timeLabel(rfc3339);
 }
 
 /** Where the Parts sit in a show; none for a film. */

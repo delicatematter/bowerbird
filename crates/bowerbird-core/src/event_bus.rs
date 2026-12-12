@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::event::Event;
-use crate::id::EventId;
+use crate::id::{EventId, IndexerId, JobId};
+use crate::plugin::DownloadProgress;
 
 /// An Event as the event log holds it. What the bus carries and Sinks send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -15,21 +16,38 @@ pub struct LoggedEvent {
     pub event: Event,
 }
 
+/// Something changed that is not worth an Event: a hint for what a live page re-reads.
+/// Never logged, so lost when nobody listens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "name", rename_all = "snake_case")]
+pub enum Nudge {
+    /// A running Download's progress, as Fetch just stored it.
+    Download { download: DownloadProgress },
+    /// A Job started or moved; only some moves write an Event.
+    Job { job_id: JobId },
+    /// An Indexer's Feed was read.
+    Feed { indexer_id: IndexerId },
+}
+
 /// Room for a burst; a subscriber that falls further behind gets `Lagged` and should
 /// catch up from the event log.
 const CAPACITY: usize = 1024;
+/// A lagging Nudge subscriber loses only hints; the next one supersedes them.
+const NUDGE_CAPACITY: usize = 64;
 
 /// The in-process bus. Publish only Events already committed to the event log, so a
 /// subscriber can always fall back to reading the log. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct EventBus {
     sender: broadcast::Sender<LoggedEvent>,
+    nudges: broadcast::Sender<Nudge>,
 }
 
 impl Default for EventBus {
     fn default() -> Self {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
+            nudges: broadcast::Sender::new(NUDGE_CAPACITY),
         }
     }
 }
@@ -42,5 +60,13 @@ impl EventBus {
 
     pub fn subscribe(&self) -> broadcast::Receiver<LoggedEvent> {
         self.sender.subscribe()
+    }
+
+    pub fn nudge(&self, nudge: Nudge) {
+        let _ = self.nudges.send(nudge);
+    }
+
+    pub fn subscribe_nudges(&self) -> broadcast::Receiver<Nudge> {
+        self.nudges.subscribe()
     }
 }

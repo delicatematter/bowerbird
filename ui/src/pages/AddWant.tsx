@@ -120,11 +120,12 @@ function WantForm({ pick, onBack }: { pick: Pick; onBack: () => void }) {
   const show = isShow(pick.kind);
   const choices = useChoices();
   const lookup = useLoad<TitleLookupOutput | undefined>(
+    `title_lookup:${pick.kind}:${pick.tmdb_id}`,
     async () =>
       pick.tmdb_id == null
         ? undefined
         : call<TitleLookupOutput>("title_lookup", { kind: pick.kind, tmdb_id: pick.tmdb_id }),
-    [pick.kind, pick.tmdb_id],
+    false,
   );
 
   const [profile, setProfile] = useState<string>();

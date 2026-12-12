@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::title::comparable;
-use bowerbird_core::{Event, Kind, Part, Release, Title};
+use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
 use bowerbird_rules::RuleChain;
 use bowerbird_store::{StoreError, event_log, want};
 
@@ -133,12 +133,15 @@ impl Engine {
         if let Some(error) = failed {
             tracing::warn!(indexer_id = %id, %error, "polling a Feed");
             row.error = Some(error);
-            let id = id.clone();
-            return self
-                .inner
+            let put_id = id.clone();
+            self.inner
                 .store
-                .call(move |c| feed::put(c, &id, &row))
-                .await;
+                .call(move |c| feed::put(c, &put_id, &row))
+                .await?;
+            self.inner.bus.nudge(Nudge::Feed {
+                indexer_id: id.clone(),
+            });
+            return Ok(());
         }
         let gap = row.cursor.is_some() && !read.reached;
         if let Some(newest) = read.releases.first() {
@@ -170,14 +173,14 @@ impl Engine {
             });
         }
         let forget_before = now.saturating_sub(settings.seen_for());
-        let id = id.clone();
+        let put_id = id.clone();
         let logged = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::see(&transaction, &seen, now, forget_before)?;
-                feed::put(&transaction, &id, &row)?;
+                feed::put(&transaction, &put_id, &row)?;
                 let logged = gap_event
                     .map(|event| event_log::append(&transaction, &event))
                     .transpose()?;
@@ -188,6 +191,9 @@ impl Engine {
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);
         }
+        self.inner.bus.nudge(Nudge::Feed {
+            indexer_id: id.clone(),
+        });
         Ok(())
     }
 

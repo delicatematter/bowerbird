@@ -5,12 +5,13 @@ import type { ConfigListOutput, Item, KindItems, SettingsEffectiveOutput } from 
 /** Read-only: Config changes go through config_plan and config_apply (INVARIANTS.md 19). */
 export function Config() {
   const loaded = useLoad(
+    "config",
     () =>
       Promise.all([
         call<ConfigListOutput>("config_list", {}),
         call<SettingsEffectiveOutput>("settings_effective", {}),
       ]),
-    [],
+    (change) => change.kind === "event" && change.event.name === "config_applied",
   );
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;

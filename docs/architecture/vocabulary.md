@@ -288,8 +288,10 @@ What the Parser reads from a Release name.
 | Logged event | `LoggedEvent` | | An Event with its event log `id` and `happened_at`: what the bus carries, Sinks send and `event_list` returns. |
 | Event bus | `EventBus` | `event_bus` | The in-process broadcast of Logged events, published after commit. |
 | Sink cursor | | `sink_cursor` | The last Event a Sink is done with, delivered or skipped. |
+| Nudge | `Nudge` | `nudge` | A hint on the Event bus that something changed without an Event: a Download's progress, a Job started or moved, a Feed read. Never logged; lost when nobody listens. |
+| Live stream | `LIVE_PATH`, `LiveMessage` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events in log order with their ids, Nudges, and `reload` when the browser should re-read its pages instead of catching up. |
 | Webhook | `Webhook`, `WebhookId` | `webhook` | An inbound HTTP trigger that calls an Operation. Defined in config. |
-| Events | `Events` | | What `serve` runs beside the registry: the Sinks and inbound Webhooks. Not a list of Events. |
+| Events | `Events` | | What `serve` runs beside the registry: the Sinks, inbound Webhooks and the Live stream. Not a list of Events. |
 | Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink` | A Sink that POSTs Events to a URL. Defined in config. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol, a Tier or Cutoff, a Processor or the Placement script. |
 | Script host | `ScriptHost` | `script_host` | Compiles Scripts and runs them under limits. Its `ScriptError` adds line and column for `script_check` and converts to an Operation error everywhere else. |

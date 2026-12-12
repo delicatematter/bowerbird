@@ -68,6 +68,13 @@ pub fn after(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+pub fn contains(connection: &Connection, id: &EventId) -> Result<bool, StoreError> {
+    let found = connection
+        .query_row("SELECT 1 FROM event WHERE id = ?1", [id], |_| Ok(()))
+        .optional()?;
+    Ok(found.is_some())
+}
+
 /// `None` while the log is empty.
 pub fn last_id(connection: &Connection) -> Result<Option<EventId>, StoreError> {
     let id = connection

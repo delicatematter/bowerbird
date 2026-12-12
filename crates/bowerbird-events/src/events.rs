@@ -9,16 +9,18 @@ use bowerbird_http::HttpClient;
 use bowerbird_store::{Store, StoreError};
 use tokio::task::AbortHandle;
 
+use crate::live::Live;
 use crate::sink::Sink;
 use crate::sink_runner;
 use crate::webhook::{self, Webhook};
 use crate::webhook_sink::{Poster, WebhookSink};
 
-/// What `serve` runs beside the registry: Sinks and inbound Webhooks.
+/// What `serve` runs beside the registry: Sinks, inbound Webhooks and the Live stream.
 pub struct Events {
     webhooks: KindReceiver<Webhook>,
     webhook_sinks: KindReceiver<WebhookSink>,
     runner: Runner,
+    live: Live,
 }
 
 impl Events {
@@ -32,6 +34,7 @@ impl Events {
         Self {
             webhooks,
             webhook_sinks,
+            live: Live::new(store.clone(), bus.clone()),
             runner: Runner { store, bus, http },
         }
     }
@@ -59,6 +62,17 @@ impl Events {
 
     pub fn router(&self, registry: Arc<Registry>) -> Router {
         webhook::router(registry, self.webhooks.clone())
+    }
+
+    /// The Live stream; mount it behind sign-in.
+    pub fn live_router(&self) -> Router {
+        self.live.router()
+    }
+
+    /// Ends every Live stream when called, so graceful shutdown does not wait on open tabs.
+    pub fn live_closer(&self) -> impl FnOnce() + Send + 'static {
+        let live = self.live.clone();
+        move || live.close()
     }
 }
 

@@ -32,3 +32,9 @@
 **Over:** signature only.
 **Because:** qBittorrent's "run on completion" is a `curl` line, where a bearer token is easy and an HMAC is not. Unknown name and wrong secret answer the same 401. Neither carries a timestamp or nonce, so a captured request can be replayed; fine on a home network.
 **Revisit if:** Webhooks face the internet.
+
+### The Live stream reads the log, like a Sink
+**Chose:** `GET /api/v1/live` behind sign-in; each stream reads the event log after its cursor (`after` or `Last-Event-ID`), the bus only wakes it. More than 200 behind, or a cursor the log does not hold, gets `reload` and starts at the newest Event. At most 64 streams, 32 queued messages each. Nudges (progress, a Job moving, a Feed read) ride a second, lossy channel on the bus.
+**Over:** sending bus messages straight to the browser; logging progress as Events.
+**Because:** the log has an order and the bus does not quite (publishers race after commit), so resuming from the log misses nothing. Replaying a scan's worth of Events costs the browser more than re-reading its pages. Progress every poll per Download would swamp the log and every Sink; nothing needs it after the fact.
+**Revisit if:** something must react to progress after a restart, or Nudges need an order.

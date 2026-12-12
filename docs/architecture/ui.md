@@ -18,11 +18,16 @@
 **Because:** the episodes exist only after match, so a plan on `want_add` would have to match too; a paused Want left behind by a closed tab is litter, and the worker could match it first. Counting a Selection over known episodes is a few lines; `future` cannot change the count before saving.
 **Revisit if:** the Scope rules grow beyond Selection membership (e.g. a Part's state decides), when the browser's count would drift from the store's.
 
-### Download progress refreshes by polling the same operation
-**Chose:** a page that shows something running reads its operation again every 4 seconds, only while the answer still has a running Job or Download and the tab is visible.
-**Over:** server-sent events or a websocket fed by the Events, or a dedicated progress operation.
-**Because:** Fetch stores progress only once per `engine.poll_interval_seconds`, so a push would not arrive sooner; a page re-reading what it already reads needs no new route, auth path or reconnect logic. Stopping when idle or hidden keeps an open tab from costing anything.
-**Revisit if:** many browsers stay open on busy pages, or the UI needs to react to Events it does not already read.
+### Pages follow the Live stream, and re-read what an Event names
+**Chose:** one server-sent events stream per tab; `useLoad` loads a page once, then re-reads it when an Event names something it shows, a Nudge says a Job moved or a new Download appeared, or the stream says `reload`. Download progress comes in the Nudge and goes straight into every bar; the bar carries on at the Download's speed between Nudges. Values are kept per load key, so a page come back to draws at once.
+**Over:** a websocket; patching page data in the browser from Event payloads; polling.
+**Because:** the stream only flows one way, and SSE is a plain authenticated GET the browser reconnects and the auth layer already covers. Re-reading the operation keeps the server's logic (counts, states, sort order) in one place; mirroring it in the browser would drift. Activity is the exception: an Event is its own line, so it is prepended as it arrives.
+**Revisit if:** re-reads per Event show up in load, e.g. a busy Library grid re-reading 60 Titles per Event.
+
+### A Live stream down is quiet, then polls
+**Chose:** reconnect with backoff from the last Event seen; while down, every page re-reads every 20 s; the header says so only after 15 s down. A hidden tab closes its stream after a minute and resumes when shown.
+**Over:** a connection indicator always on; keeping hidden tabs connected.
+**Because:** a restart or a blip should go unseen. Browsers allow six HTTP/1.1 connections per host, so a few idle tabs holding streams would starve the open one.
 
 ### Posters load from TMDB's image host
 **Chose:** store the poster's full URL on the Title; the browser fetches it from `image.tmdb.org`.

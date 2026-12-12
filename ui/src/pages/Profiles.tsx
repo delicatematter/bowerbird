@@ -6,7 +6,11 @@ import { qualityLabel } from "../words";
 
 /** Each Profile as it is written: its Tiers best first and its Cutoff, with a box to try a release name. */
 export function Profiles() {
-  const loaded = useLoad(() => call<ProfileListOutput>("profile_list"), []);
+  const loaded = useLoad(
+    "profile_list:full",
+    () => call<ProfileListOutput>("profile_list"),
+    (change) => change.kind === "event" && change.event.name === "config_applied",
+  );
   return (
     <section>
       <div className="page-head">

@@ -3,7 +3,12 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 const CHANGE = "bowerbird:navigate";
 
+// Ours: the browser restores before a page has drawn what it had.
+history.scrollRestoration = "manual";
+
 export function navigate(to: string) {
+  // Back to this entry returns to where the person was.
+  history.replaceState({ scroll: window.scrollY }, "");
   history.pushState(null, "", to);
   window.dispatchEvent(new Event(CHANGE));
   window.scrollTo(0, 0);
@@ -14,10 +19,16 @@ export function useLocation(): { path: string; query: URLSearchParams } {
   const [href, setHref] = useState(location.pathname + location.search);
   useEffect(() => {
     const update = () => setHref(location.pathname + location.search);
-    window.addEventListener("popstate", update);
+    const back = (event: PopStateEvent) => {
+      update();
+      const scroll = (event.state as { scroll?: number } | null)?.scroll ?? 0;
+      // After React draws the page from what it remembers.
+      requestAnimationFrame(() => window.scrollTo(0, scroll));
+    };
+    window.addEventListener("popstate", back);
     window.addEventListener(CHANGE, update);
     return () => {
-      window.removeEventListener("popstate", update);
+      window.removeEventListener("popstate", back);
       window.removeEventListener(CHANGE, update);
     };
   }, []);

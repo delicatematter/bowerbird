@@ -62,13 +62,18 @@ pub async fn serve(
     }
     let mut mcp_hosts = settings.mcp_allowed_hosts;
     mcp_hosts.extend(auth.public_host().map(str::to_owned));
-    let router = surfaces(Arc::clone(&registry), auth, &mcp_hosts)
-        // Each Webhook checks its own secret.
-        .merge(events.router(registry))
-        // Outside auth: a scraper and the kubelet have no credentials.
-        .merge(observability.router())
-        .merge(probes(store))
-        .layer(middleware::from_fn(track_requests));
+    let router = surfaces(
+        Arc::clone(&registry),
+        auth,
+        &mcp_hosts,
+        events.live_router(),
+    )
+    // Each Webhook checks its own secret.
+    .merge(events.router(registry))
+    // Outside auth: a scraper and the kubelet have no credentials.
+    .merge(observability.router())
+    .merge(probes(store))
+    .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding {listen}"))?;
@@ -76,16 +81,24 @@ pub async fn serve(
     engine.start();
     tracing::info!(%listen, "serving");
     axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown({
+            let close_live = events.live_closer();
+            async move {
+                shutdown_signal().await;
+                close_live();
+            }
+        })
         .await?;
     Ok(())
 }
 
-/// REST and MCP behind sign-in, the sign-in routes, and the UI. The UI's files are served
-/// to anyone: they hold no data, and the app shows setup or sign-in until it may call.
-fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String]) -> Router {
+/// REST, MCP and the Live stream behind sign-in, the sign-in routes, and the UI. The UI's
+/// files are served to anyone: they hold no data, and the app shows setup or sign-in until
+/// it may call.
+fn surfaces(registry: Arc<Registry>, auth: Auth, mcp_hosts: &[String], live: Router) -> Router {
     Router::new()
         .merge(bowerbird_rest::router(Arc::clone(&registry)))
+        .merge(live)
         .nest_service("/mcp", McpServer::new(registry).http_service(mcp_hosts))
         .layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -199,9 +212,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = format!("paths.data_dir={}", dir.path().display());
         let settings = Settings::from_sources(None, [], &[data_dir]).unwrap();
-        let crate::App { registry, auth, .. } = crate::app(settings).unwrap();
+        let crate::App {
+            registry,
+            auth,
+            events,
+            ..
+        } = crate::app(settings).unwrap();
         let registry = Arc::new(registry);
-        let router = surfaces(Arc::clone(&registry), auth, &[]);
+        let router = surfaces(Arc::clone(&registry), auth, &[], events.live_router());
         let names: Vec<&str> = registry.iter().map(|spec| spec.name).collect();
         assert!(names.len() > 20, "the registry is empty: {names:?}");
 
@@ -214,6 +232,10 @@ mod tests {
                 .body(Body::empty())
                 .unwrap();
             refused("the list", send(&router, list).await);
+            let live = Request::get(bowerbird_events::LIVE_PATH)
+                .body(Body::empty())
+                .unwrap();
+            refused("the live stream", send(&router, live).await);
             for name in &names {
                 refused(name, send(&router, operation(name, None)).await);
                 refused(name, send(&router, mcp_call(name)).await);

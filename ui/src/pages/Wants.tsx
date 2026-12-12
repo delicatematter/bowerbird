@@ -1,10 +1,10 @@
 import { MAX_PAGE, call } from "../api";
-import { Empty, ErrorBox, KindTag, Loading, StatePill, useChanged, useChoices, useLoad } from "../common";
+import { Ago, Empty, ErrorBox, KindTag, Loading, StatePill, useChoices, useLoad } from "../common";
+import { liveDownload, useNow } from "../live";
 import { Link } from "../router";
 import type { DownloadProgress, JobListOutput, WantListOutput } from "../types";
 import {
   WANT_STATE_LABEL,
-  dateLabel,
   downloadsLabel,
   profileWords,
   progressWords,
@@ -14,8 +14,8 @@ import {
 
 /** The queue: what is pending or on its way. A fulfilled Want is gone, so this is never the library. */
 export function Wants() {
-  const changed = useChanged();
   const loaded = useLoad(
+    "wants",
     async () => {
       const [{ wants }, { jobs }] = await Promise.all([
         call<WantListOutput>("want_list", {}),
@@ -27,10 +27,16 @@ export function Wants() {
           downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
         }
       }
-      return { wants, downloads, running: jobs.length > 0 };
+      return { wants, downloads };
     },
-    [changed],
-    (value) => value.running,
+    (change, { downloads }) => {
+      if (change.kind === "event") return change.event.name !== "config_applied" && change.event.name !== "feed_gap";
+      if (change.kind !== "nudge") return false;
+      if (change.nudge.name === "job") return true;
+      // A Download not shown yet; a shown one moves by itself.
+      const id = change.nudge.name === "download" ? change.nudge.download.client_download_id : undefined;
+      return id !== undefined && ![...downloads.values()].flat().some((d) => d.client_download_id === id);
+    },
   );
   // An id alone ("1080p") says little; its Tiers say what it is.
   const choices = useChoices();
@@ -79,8 +85,11 @@ export function Wants() {
                   <td>
                     <StatePill state={wantState(want)} label={WANT_STATE_LABEL[wantState(want)]} />
                     <span className="cell-note">
-                      {downloadsLabel(loaded.value.downloads.get(want.id) ?? []) ??
-                        (want.matched ? progressWords(want.progress, want.title.kind) : undefined)}
+                      {loaded.value.downloads.has(want.id) ? (
+                        <Downloading downloads={loaded.value.downloads.get(want.id) ?? []} />
+                      ) : want.matched ? (
+                        progressWords(want.progress, want.title.kind)
+                      ) : undefined}
                     </span>
                   </td>
                   <td>{scopeLabel(want.scope, want.title.kind)}</td>
@@ -90,7 +99,9 @@ export function Wants() {
                       <span className="cell-note">{profileWordsById.get(want.profile_id)}</span>
                     )}
                   </td>
-                  <td className="muted">{dateLabel(want.added_at)}</td>
+                  <td className="muted">
+                    <Ago at={want.added_at} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -98,4 +109,9 @@ export function Wants() {
         ))}
     </section>
   );
+}
+
+function Downloading({ downloads }: { downloads: DownloadProgress[] }) {
+  useNow();
+  return <>{downloadsLabel(downloads.map(liveDownload))}</>;
 }
