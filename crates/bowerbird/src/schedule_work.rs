@@ -1,7 +1,7 @@
 //! What each built-in Schedule runs, and how its outcome reads.
 
 use bowerbird_core::schedule::ScheduleName;
-use bowerbird_engine::{Engine, Polls};
+use bowerbird_engine::{Engine, MissingSearch, Polls};
 use bowerbird_schedules::{Outcome, Run, Work, work};
 use bowerbird_store::Retention;
 
@@ -27,13 +27,14 @@ fn missing_search(e: Engine) -> Work {
         let engine = e.clone();
         async move {
             match engine.search_missing(run.started_at, run.asked).await {
-                Ok(Some(missing)) => Ok(Outcome::nothing_if(
-                    missing == 0,
-                    count(missing, "missing Part"),
-                )),
-                Ok(None) => Ok(Outcome::nothing_if(
+                Ok(MissingSearch::NoIndexer) => Ok(Outcome::nothing_if(true, "no Indexer")),
+                Ok(MissingSearch::Fed) => Ok(Outcome::nothing_if(
                     true,
                     "skipped: every Indexer has a Feed",
+                )),
+                Ok(MissingSearch::Due { missing }) => Ok(Outcome::nothing_if(
+                    missing == 0,
+                    count(missing, "missing Part"),
                 )),
                 Err(error) => Err(error.to_string()),
             }
@@ -109,7 +110,14 @@ fn prune(r: Retention) -> Work {
 }
 
 fn polled(polls: Polls) -> Result<Outcome, String> {
-    let Polls { read, failed } = polls;
+    let Polls {
+        feeds,
+        read,
+        failed,
+    } = polls;
+    if feeds == 0 {
+        return Ok(Outcome::nothing_if(true, "no Feed"));
+    }
     match (read, failed) {
         (0, 0) => Ok(Outcome::nothing_if(true, "no Feed due")),
         (0, _) => Err(format!("{} failed", count(failed as usize, "Feed"))),
@@ -196,8 +204,8 @@ mod tests {
                 .map(|(_, o)| o.clone())
                 .unwrap()
         };
-        assert_eq!(outcome("feed_poll"), "no Feed due");
-        assert_eq!(outcome("missing_search"), "0 missing Parts");
+        assert_eq!(outcome("feed_poll"), "no Feed");
+        assert_eq!(outcome("missing_search"), "no Indexer");
         assert_eq!(
             outcome("library_scan"),
             "1 adopted, 0 gone, 0 not recognised in 1 Root"

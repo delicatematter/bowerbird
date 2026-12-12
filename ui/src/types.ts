@@ -911,6 +911,11 @@ export type MissCause = {
  * `want_get` and `want_list` answer for a Want's missing Parts.
  */
 export type Missed = {
+  /**
+   * Indexers whose Releases were judged, searched or by their Feed, `unsearched` among
+   * them. 0 is no Indexer asked; `releases` 0 with some answering is nothing on offer.
+   */
+  asked: number;
   /** The best Release that missed, absent when none held the Parts. */
   best: BestMissed | null;
   /** Why none was taken, the cause of most Releases first. */
@@ -919,7 +924,7 @@ export type Missed = {
   /** The Parts the Job looked for. */
   part_ids: PartId[];
   profile_id: ProfileId;
-  /** Distinct Releases judged: one two Indexers offered counts once. 0 is nothing on offer. */
+  /** Distinct Releases judged: one two Indexers offered counts once. */
   releases: number;
   /** Indexers that could not be searched, so `releases` may be short. */
   unsearched: IndexerId[];

@@ -569,11 +569,13 @@ function leadWords(quality: Quality): string | undefined {
  * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h".
  */
 export function missedWords(missed: Missed): string {
-  const { releases, causes, best, profile_id } = missed;
+  const { releases, asked, unsearched, causes, best, profile_id } = missed;
   const holding = causes.filter((cause) => cause.ruled_out !== "parts");
+  const noneAnswered = releases === 0 && asked === unsearched.length;
   let words: string;
-  // #476: also reads so when no Indexer was asked; the step result does not say how many were.
-  if (releases === 0) words = "Nothing on offer";
+  if (asked === 0) words = "No Indexer";
+  else if (noneAnswered) words = `Not searched: ${unsearched.join(", ")}`;
+  else if (releases === 0) words = "Nothing on offer";
   else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") words = "Only season packs, 1 episode missing";
   else if (causes.length === 1 && causes[0]?.ruled_out === "no_level") words = `No release fits ${profile_id}`;
   else
@@ -584,6 +586,6 @@ export function missedWords(missed: Missed): string {
       })
       .join(", ");
   if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;
-  if (missed.unsearched.length > 0) words += ` · not searched: ${missed.unsearched.join(", ")}`;
+  if (unsearched.length > 0 && !noneAnswered) words += ` · not searched: ${unsearched.join(", ")}`;
   return words;
 }

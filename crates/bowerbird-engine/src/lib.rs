@@ -21,7 +21,7 @@ mod stall;
 mod verify;
 
 pub use download_settings::{AfterPlacing, DownloadSettings};
-pub use engine::Engine;
+pub use engine::{Engine, MissingSearch};
 pub use engine_settings::EngineSettings;
 pub use feed::Feed;
 pub use follow::Polls;

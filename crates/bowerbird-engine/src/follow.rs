@@ -87,6 +87,8 @@ impl Targets {
 /// What one [`Engine::follow`] did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Polls {
+    /// Indexers with a Feed.
+    pub feeds: u32,
     pub read: u32,
     pub failed: u32,
 }
@@ -101,6 +103,7 @@ impl Engine {
             if !indexer.has_feed() {
                 continue;
             }
+            polls.feeds += 1;
             match self.follow_one(&id, indexer, now).await {
                 Ok(Some(true)) => polls.read += 1,
                 Ok(Some(false)) => polls.failed += 1,

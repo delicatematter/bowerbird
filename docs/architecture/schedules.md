@@ -12,7 +12,7 @@
 **Because:** Schedules are fixed and Indexers are Config. A slow tracker still says so in its own item.
 
 ### `missing_search` skips when every Indexer has a Feed
-**Chose:** an on-time run that finds a usable Feed on every Indexer does nothing (`skipped: every Indexer has a Feed`); `schedule_run` always searches. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
+**Chose:** an on-time run that finds a usable Feed on every Indexer does nothing (`skipped: every Indexer has a Feed`); `schedule_run` always searches. With no Indexer neither runs (`no Indexer`): a search would ask nobody. A run sets a threshold in memory: a missing Part last searched before the run started is due, and the worker starts them at its own pace.
 **Over:** queueing every missing Part at each run.
 **Because:** engine.md's "Follow Feeds" decision: with Feeds, timed searches only cost requests. The threshold is lost on restart; the next run sets it again.
 

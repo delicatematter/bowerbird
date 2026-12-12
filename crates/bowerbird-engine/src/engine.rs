@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -149,6 +149,17 @@ struct Refusing {
     steps: Vec<NewStepResult>,
     /// What Place put in the Library from it; the Job then ends with it.
     placed: Option<Transition>,
+}
+
+/// What a `missing_search` run did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingSearch {
+    /// Nothing: no Indexer to search.
+    NoIndexer,
+    /// Nothing: on time, and every Indexer has a usable Feed.
+    Fed,
+    /// The `missing` Parts are due.
+    Due { missing: usize },
 }
 
 /// What [`Engine::search_and_decide`] judges and whether it may go on collecting.
@@ -414,20 +425,24 @@ impl Engine {
 
     /// The `missing_search` run started at `since`: every missing Part last searched before
     /// it is due, started as the pacer allows. Run on time, it does nothing while every
-    /// Indexer has a usable Feed: the Feed and the comb find those. Answers how many
-    /// Parts are missing, or none when it did nothing.
+    /// Indexer has a usable Feed: the Feed and the comb find those.
     pub async fn search_missing(
         &self,
         since: i64,
         asked: bool,
-    ) -> Result<Option<usize>, StoreError> {
+    ) -> Result<MissingSearch, StoreError> {
+        if (self.inner.plugins.indexers)().is_empty() {
+            return Ok(MissingSearch::NoIndexer);
+        }
         if !asked && !self.without_feed().await? {
-            return Ok(None);
+            return Ok(MissingSearch::Fed);
         }
         *self.inner.missing_search_since.lock().await = Some(since);
         let missing = self.inner.store.call(|c| want::missing(c)).await?;
         self.inner.wake.notify_one();
-        Ok(Some(missing.len()))
+        Ok(MissingSearch::Due {
+            missing: missing.len(),
+        })
     }
 
     /// The `title_refresh` run started at `since`: every followed show not refreshed since
@@ -1452,6 +1467,7 @@ impl Engine {
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
+        let mut asked = BTreeSet::new();
         let job_parts = job.part_ids.clone();
         let collected = match self
             .inner
@@ -1483,19 +1499,22 @@ impl Engine {
             ));
             releases.extend(collected.into_iter().map(|kept| kept.release));
         } else {
-            self.gather(title, held, &parts, offered, take.as_deref(), &mut steps)
-                .await
-                .into_iter()
-                .for_each(|found| match found {
-                    Ok(release) => releases.push(release),
-                    Err(indexer_id) => unsearched.push(indexer_id),
-                });
+            let (found, searched) = self
+                .gather(title, held, &parts, offered, take.as_deref(), &mut steps)
+                .await;
+            asked = searched;
+            found.into_iter().for_each(|found| match found {
+                Ok(release) => releases.push(release),
+                Err(indexer_id) => unsearched.push(indexer_id),
+            });
             for kept in collected {
                 if !releases.iter().any(|release| release.id == kept.release.id) {
                     releases.push(kept.release);
                 }
             }
         }
+        asked.extend(releases.iter().map(|release| release.indexer_id.clone()));
+        let asked = asked.len();
         let Some(profile_id) = &title.profile_id else {
             steps.push(NewStepResult::new(
                 Stage::Decide,
@@ -1585,6 +1604,7 @@ impl Engine {
                     &missed_job,
                     &job_parts,
                     &profile,
+                    asked,
                     unsearched,
                 )),
                 Some((best, fit)) => {
@@ -1739,7 +1759,7 @@ impl Engine {
     }
 
     /// The Releases a Feed offered, or each Indexer's search: `Err` names an Indexer that
-    /// could not be searched. Records a Search step for each.
+    /// could not be searched. Records a Search step for each; answers the Indexers searched.
     async fn gather(
         &self,
         title: &Title,
@@ -1748,7 +1768,7 @@ impl Engine {
         offered: &[Release],
         take: Option<&str>,
         steps: &mut Vec<NewStepResult>,
-    ) -> Vec<Result<Release, IndexerId>> {
+    ) -> (Vec<Result<Release, IndexerId>>, BTreeSet<IndexerId>) {
         let plugins = &self.inner.plugins;
         let mut query = search_query(title, held, parts);
         if take.is_some() {
@@ -1815,10 +1835,10 @@ impl Engine {
                 Stage::Search,
                 "indexers",
                 StepOutcome::Failed,
-                "no Indexers configured",
+                "No Indexer",
             ));
         }
-        found
+        (found, indexers.into_keys().collect())
     }
 
     /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait

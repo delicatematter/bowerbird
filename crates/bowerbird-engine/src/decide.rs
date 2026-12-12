@@ -224,6 +224,7 @@ pub(crate) fn missed(
     job_id: &JobId,
     job_parts: &[PartId],
     profile: &CompiledProfile,
+    asked: usize,
     unsearched: Vec<IndexerId>,
 ) -> Missed {
     let mut distinct: Vec<&Judged> = Vec::new();
@@ -278,6 +279,7 @@ pub(crate) fn missed(
         part_ids: job_parts.to_vec(),
         profile_id: profile.id().clone(),
         releases: distinct.len(),
+        asked,
         causes,
         best,
         unsearched,
@@ -292,7 +294,12 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
     let holding: Vec<&MissCause> = (missed.causes.iter())
         .filter(|cause| cause.ruled_out != RuledOut::Parts)
         .collect();
+    let unsearched: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
+    let unsearched = unsearched.join(", ");
+    let none_answered = missed.releases == 0 && missed.asked == missed.unsearched.len();
     let mut words = match missed.causes.as_slice() {
+        _ if missed.asked == 0 => "No Indexer".to_owned(),
+        _ if none_answered => format!("Not searched: {unsearched}"),
         _ if missed.releases == 0 => "Nothing on offer".to_owned(),
         _ if matches!(holding.as_slice(), [only] if only.ruled_out == RuledOut::OneMissing) => {
             "Only season packs, 1 episode missing".to_owned()
@@ -318,9 +325,8 @@ pub(crate) fn missed_words(missed: &Missed) -> String {
             words.push_str(&format!(" {lacked}"));
         }
     }
-    if !missed.unsearched.is_empty() {
-        let ids: Vec<&str> = missed.unsearched.iter().map(IndexerId::as_str).collect();
-        words.push_str(&format!(" · not searched: {}", ids.join(", ")));
+    if !missed.unsearched.is_empty() && !none_answered {
+        words.push_str(&format!(" · not searched: {unsearched}"));
     }
     words
 }
@@ -1301,7 +1307,7 @@ mod tests {
         ];
         let (judged, best) = run_film(&profile, &HashMap::new(), &HashMap::new(), releases);
         assert_eq!(best, None, "{judged:?}");
-        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
+        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
         let words = missed_words(&miss);
         assert!(
             words.ends_with("closest Blu-ray 2160p remux 33.0 GB/h, max 28.0 GB/h"),
@@ -1313,11 +1319,20 @@ mod tests {
             &HashMap::new(),
             vec![sized("Dune.2021.1080p.WEB-DL-B", 30)],
         );
-        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, Vec::new());
+        let miss = missed(&judged, &job_id(1), &[part_id(1)], &profile, 1, Vec::new());
         assert_eq!(
             miss.best.and_then(|best| best.lacked).as_deref(),
             Some("no level for 1080p")
         );
+    }
+
+    /// #476: when every Indexer asked failed, the miss names them, not "Nothing on offer".
+    #[test]
+    fn a_miss_with_no_indexer_answering_names_them() {
+        let profile = builtin("4k-bluray");
+        let unsearched = vec![IndexerId::new("x")];
+        let miss = missed(&[], &job_id(1), &[part_id(1)], &profile, 1, unsearched);
+        assert_eq!(missed_words(&miss), "Not searched: x");
     }
 
     /// choosing.md's held rows: only a higher Level, or on target where the file is not.

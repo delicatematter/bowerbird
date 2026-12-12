@@ -1509,3 +1509,52 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         assert_eq!(warnings[0].answers, [bowerbird_core::WarningAnswer::Keep]);
     }
 }
+
+/// #476: a search that asked no Indexer says so, not that nothing was on offer.
+#[tokio::test]
+async fn a_miss_says_how_many_indexers_were_asked() {
+    for (indexers, asked, words) in [
+        (no_indexers(), 0, "No Indexer"),
+        (indexers(Vec::new()), 1, "Nothing on offer"),
+    ] {
+        let h = harness_with(false, false, Vec::new());
+        let engine = h.engine_with(
+            h.settings.clone(),
+            Plugins {
+                indexers,
+                ..h.plugins.clone()
+            },
+        );
+        let want_id = h.matched_want().await;
+        let jobs = engine.search(want_id.clone()).await.unwrap();
+        engine.tick().await.unwrap();
+
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_store::register(
+            &mut registry,
+            &h.store,
+            &h.bus,
+            &h.plugins.profiles,
+            bowerbird_store::WantView { shadow: false },
+            &ProfileId::new("hd"),
+        )
+        .unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        let answer = registry
+            .call(
+                context,
+                "want_get",
+                serde_json::json!({ "want_id": want_id }),
+            )
+            .await
+            .unwrap();
+        let missed = &answer["want"]["missed"][0];
+        assert_eq!(missed["releases"], 0, "{answer}");
+        assert_eq!(missed["asked"], asked, "{answer}");
+        let (_, steps) = h.job(&jobs[0]).await;
+        let choose = steps.iter().rfind(|step| step.step == "choose").unwrap();
+        assert_eq!(choose.reason, words);
+    }
+}

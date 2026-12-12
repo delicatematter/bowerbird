@@ -33,8 +33,11 @@ pub struct Missed {
     /// The Parts the Job looked for.
     pub part_ids: Vec<PartId>,
     pub profile_id: ProfileId,
-    /// Distinct Releases judged: one two Indexers offered counts once. 0 is nothing on offer.
+    /// Distinct Releases judged: one two Indexers offered counts once.
     pub releases: usize,
+    /// Indexers whose Releases were judged, searched or by their Feed, `unsearched` among
+    /// them. 0 is no Indexer asked; `releases` 0 with some answering is nothing on offer.
+    pub asked: usize,
     /// Why none was taken, the cause of most Releases first.
     pub causes: Vec<MissCause>,
     /// The best Release that missed, absent when none held the Parts.
