@@ -19,10 +19,16 @@
 **Revisit if:** subtitles inside archives are wanted.
 
 ### Verify in the engine, through a Container reader
-**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A sample (shorter than 20 minutes for a film, 3 for an episode), a missing duration or video track, or an unreadable Matroska/MP4 refuses the Release. The container's resolution replaces the claimed one on the media file, refusing only when the Profile then has no Tier for it. AVI, TS and disc images pass unread.
+**Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A sample (shorter than 20 minutes for a film, 3 for an episode), a missing duration or video track, or an unreadable Matroska, MP4, AVI or MPEG-TS refuses the Release. The container's resolution replaces the claimed one on the media file, refusing only when the Profile then has no Tier for it.
 **Over:** a Verify Processor; TMDB's runtime as the yardstick; decoding frames.
 **Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would force a Workspace for every Download. A floor by Kind catches samples without new metadata. Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
 **Revisit if:** a placed file plays wrong despite passing, or films shorter than the floor are wanted.
+
+### A container Bowerbird does not read is refused by default
+**Chose:** a video in any other container (a disc image or folder, WMV, FLV) is refused as `unchecked`; `engine.place_unchecked` places it with only its size held to the Profile's Tiers, and marks the media file `unchecked`.
+**Over:** placing it unread; a reader for every container.
+**Because:** INVARIANTS.md 12: nothing enters the Library unchecked. Such Releases are rare and another is the usual fix; the setting is for people whose sources carry little else.
+**Revisit if:** refusals by `unchecked` show up for Releases people want.
 
 ### A header parser's panic is an unreadable file
 **Chose:** `HeaderReader` parses in `spawn_blocking` and turns a panic (its `JoinError`) into an `unreadable` refusal; the one exception to rust.md's "never `catch_unwind`".
