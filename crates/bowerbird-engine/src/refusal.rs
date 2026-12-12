@@ -1,4 +1,4 @@
-//! Refusal rows: a Release given up on for a Part, and when a Part has had enough.
+//! Refusal rows: a Release refused for a Part, and when a Part has had enough.
 
 use std::collections::HashMap;
 
@@ -16,7 +16,7 @@ use crate::job::{self, JobState};
 pub struct Refusal {
     pub id: RefusalId,
     pub part_id: PartId,
-    /// The Job that gave up on it; its step results say more.
+    /// The Job that refused it; its step results say more.
     pub job_id: JobId,
     pub release_id: ReleaseId,
     pub release_name: String,
@@ -51,7 +51,7 @@ impl Refused {
     }
 }
 
-/// Why a Part needs help: one reason, and the Releases given up on, newest first.
+/// Why a Part needs help: one reason, and the Releases refused, newest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NeedsHelp {
     pub reason: String,

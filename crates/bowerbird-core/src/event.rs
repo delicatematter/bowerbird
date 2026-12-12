@@ -172,7 +172,7 @@ pub enum Event {
         want_id: Option<WantId>,
         part: Part,
         reason: String,
-        /// The Releases given up on in a row, newest first.
+        /// The Releases refused in a row, newest first.
         #[serde(default)]
         release_names: Vec<String>,
     },

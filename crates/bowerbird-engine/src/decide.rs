@@ -89,7 +89,7 @@ pub(crate) struct Wanted<'a> {
     pub on_disk: &'a HashMap<PartId, Held>,
     /// For a Part in `on_disk` whose file is multi-episode, the other Parts it holds.
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
-    /// Releases given up on for a Part: one refused for any Part it holds is rejected.
+    /// Releases refused for a Part: one refused for any Part it holds is rejected.
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
     /// While shadow mode applies, what a shadowed Job chose for a Part. It stands in for
     /// the Part's file, so the same choice is never decided twice.

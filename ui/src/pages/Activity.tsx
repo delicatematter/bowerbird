@@ -206,7 +206,7 @@ function Steps({ job }: { job: JobSummary }) {
   return <JobStory steps={loaded.value.steps} choosing={loaded.value.choosing} />;
 }
 
-/** Each Release the Job gave up on, and why. */
+/** Each Release the Job refused, and why. */
 function Refusals({ job }: { job: JobSummary }) {
   if (job.refusals.length === 0) return null;
   return (

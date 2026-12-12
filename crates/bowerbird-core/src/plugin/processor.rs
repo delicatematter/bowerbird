@@ -8,7 +8,7 @@ use crate::operation::OperationError;
 use crate::plugin::download_client::DownloadFile;
 
 /// Changes files inside the Workspace, never the Download itself. An error sends the Part
-/// to `needs_help`; `Processed::Refused` gives up on the Release instead.
+/// to `needs_help`; `Processed::Refused` refuses the Release instead.
 pub trait Processor: Send + Sync {
     /// Whether it has work in this Download. The engine makes a Workspace only when one
     /// does, so a Download nobody processes is placed straight from where it seeds.

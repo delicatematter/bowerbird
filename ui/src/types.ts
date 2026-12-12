@@ -738,7 +738,7 @@ export type LoggedEvent = {
   name: "part_needs_help";
   part: Part;
   reason: string;
-  /** The Releases given up on in a row, newest first. */
+  /** The Releases refused in a row, newest first. */
   release_names: string[];
   title: Title;
   /** The Want the Job is for; none for an upgrade. */
@@ -1178,7 +1178,7 @@ export type Refusal = {
   /** The Download's id in the client, a torrent's info hash; absent when it never got one. */
   client_download_id: ClientDownloadId | null;
   id: RefusalId;
-  /** The Job that gave up on it; its step results say more. */
+  /** The Job that refused it; its step results say more. */
   job_id: JobId;
   part_id: PartId;
   reason: string;
@@ -2316,7 +2316,7 @@ export type RefusalListOutput = {
   /** Newest first. */
   refusals: Refusal[];
   /**
-   * For each Part with Refusals: the acceptable Releases the Job that last gave up on
+   * For each Part with Refusals: the acceptable Releases the Job that last refused
    * one found and never tried. `refusal_clear` with `keep` tries them.
    */
   untried: Untried[];
@@ -3269,7 +3269,7 @@ export type QbittorrentListInput = Record<string, never>;
 
 export type RefusalClearInput = {
   /**
-   * Forget nothing: Decide still skips the Releases given up on, so the next search
+   * Forget nothing: Decide still skips the Releases refused, so the next search
    * tries those `refusal_list` says were never tried. Only takes the Part out of
    * needs_help.
    */

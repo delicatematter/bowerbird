@@ -71,7 +71,7 @@ pub struct RefusalListInput {
 pub struct RefusalListOutput {
     /// Newest first.
     pub refusals: Vec<Refusal>,
-    /// For each Part with Refusals: the acceptable Releases the Job that last gave up on
+    /// For each Part with Refusals: the acceptable Releases the Job that last refused
     /// one found and never tried. `refusal_clear` with `keep` tries them.
     pub untried: Vec<Untried>,
 }
@@ -88,7 +88,7 @@ pub struct RefusalList {
 
 impl Operation for RefusalList {
     const NAME: &'static str = "refusal_list";
-    const DESCRIPTION: &'static str = "List the Releases given up on for a Title's Parts, \
+    const DESCRIPTION: &'static str = "List the Releases refused for a Title's Parts, \
         with why: a Download that failed, stalled or vanished, or held no video for the Part. \
         Decide skips them. Clear them with refusal_clear.";
     const READ_ONLY: bool = true;
@@ -155,7 +155,7 @@ pub struct RefusalClearInput {
     /// Only this one; every Refusal of the Part when absent.
     #[serde(default)]
     pub refusal_id: Option<RefusalId>,
-    /// Forget nothing: Decide still skips the Releases given up on, so the next search
+    /// Forget nothing: Decide still skips the Releases refused, so the next search
     /// tries those `refusal_list` says were never tried. Only takes the Part out of
     /// needs_help.
     #[serde(default)]

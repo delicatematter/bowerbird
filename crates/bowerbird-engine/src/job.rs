@@ -328,7 +328,7 @@ pub(crate) struct Transition {
 /// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
 pub(crate) const GUARD_STEP: &str = "guard";
 
-/// The Step that gives up on the Job's Release (a Refusal).
+/// The Step that refuses the Job's Release (a Refusal).
 pub(crate) const REFUSE_STEP: &str = "refuse";
 
 /// The Step that records a Part gone `needs_help`.

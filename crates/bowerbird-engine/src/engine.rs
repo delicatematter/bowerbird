@@ -142,7 +142,7 @@ enum Lost {
     Gone(String),
 }
 
-/// The Job's Release given up on for `parts`.
+/// The Job's Release refused for `parts`.
 struct Refusing {
     stage: Stage,
     parts: Vec<PartId>,
