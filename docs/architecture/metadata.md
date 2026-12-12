@@ -33,7 +33,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at `tmdb.rate_limit.per_minute`; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
+**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
 **Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone.
 **Because:** a show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
 **Revisit if:** a second Metadata source has a different request shape: `calls` then belongs to the source.
@@ -121,6 +121,12 @@ Neither Skyhook nor Radarr's metadata service publishes terms for other apps. Us
 **Over:** a TMDB key for every install; one source for both Kinds; filling missing fields from the other source.
 **Because:** shows numbered as TheTVDB numbers them match most release names (Friends: 236 episodes to TMDB's 228), and neither source needs a key. Absent beats guessed: a Tag or a date from the wrong source misleads Decide.
 **Revisit if:** either service asks apps other than Sonarr and Radarr to stop, or the metadata approach is decided. Making Skyhook and Radarr the defaults would take: a default change in `MetadataSettings`, the credit line made the only one, and a test pass over TheTVDB genre Tags.
+
+### Interim sources' dates and genres taken as given
+**Chose:** Radarr's metadata service dates are used as the service gives them, with no special case for a digital date equal to a TV date; Skyhook's TheTVDB genre names become genre Tags unmapped.
+**Over:** correcting dates, or mapping genres onto TMDB's names.
+**Because:** the interim rule is to do what Radarr and Sonarr do; a mapping would be guesswork kept up for sources that may be replaced.
+**Revisit if:** the metadata approach is decided, or a Placement script must work across sources.
 
 ### One rate-limit key per Metadata source; a 5xx pauses each
 **Chose:** every Metadata source, TMDB included, calls under `RateLimitKey::Metadata(name)` and counts waits in one metric labelled by `source`. A 5xx pauses any of them as a 429 would (Retry-After if sent, else a minute).
