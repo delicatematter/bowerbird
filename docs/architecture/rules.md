@@ -1,5 +1,7 @@
 # Rules
 
+The Profile model here (Tiers, Cutoff) is replaced by [choosing.md](choosing.md) when #335 lands.
+
 ### A Profile is Tiers and a Cutoff, nothing else
 **Chose:** a Profile lists Tiers best first, each a Rhai expression over `quality`, and an optional Cutoff. Better means a higher Tier; two Releases in one Tier never replace each other. Title match, seeders, dubs, hardcoded subs and Refusals are a fixed rule chain outside the Profile; within a Tier a higher Revision (PROPER, REPACK) and then the tie-breaks in engine.md pick.
 **Over:** the rule chain with score tables, quality bounds, a quality ladder and size rules (#168) in every Profile.

@@ -1,0 +1,105 @@
+# Choosing among releases
+
+A Profile is a short list of levels, best first, each a resolution with a size range and a target size in GB per hour of running time, plus how long to collect releases before choosing. Bowerbird takes only a release that meets a level, and once something better than what is held appears, it waits `choose_after_hours` from that release's publish time and takes the highest level on offer, on target first, then closest to target.
+
+**Status:** decided ([#329](https://github.com/delicatematter/bowerbird/issues/329)); built by [#335](https://github.com/delicatematter/bowerbird/issues/335). Until that lands the code still has Tiers and a Cutoff, described in [rules.md](rules.md).
+
+```yaml
+4k:
+  choose_after_hours: 1
+  tolerance_percent: 10
+  levels:                             # first is best
+    - {resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}
+    - {resolution: 1080p, min_gb_per_hour: 2.5, max_gb_per_hour: 10, target_gb_per_hour: 5}
+```
+
+## The rule
+
+1. A release **meets** a level when it has that resolution and its size is between that level's min and max. A release that meets none is not taken, however long nothing else appears.
+2. A release or file is **on target** when its size is within `tolerance_percent` of `target_gb_per_hour`. Everything on target counts as equally good.
+3. A release is **better** than what is held when it meets a higher level, or meets the same level and is on target while the held file is not. A file on target is never replaced within its level.
+4. When a better release first appears, Bowerbird does not take it at once. It collects what else appears and chooses `choose_after_hours` later, counted from when that release was published.
+5. It takes the highest level on offer; within it, on target first, then closest to `target_gb_per_hour`.
+
+At equal distance the larger wins.
+
+```mermaid
+flowchart TD
+  seen["A release for something wanted"] --> fits{"Meets a level?"}
+  fits -- "no" --> skip["Not taken; the Want says why"]
+  fits -- "yes" --> higher{"Better than what is held?"}
+  higher -- "no" --> keep["Not taken; what is held stays"]
+  higher -- "yes" --> wait["Collect until choose_after_hours has passed since it was published"]
+  wait --> pick["Take the highest level on offer: on target first, then closest"]
+```
+
+## Examples
+
+These become the tests in #335. Level `{resolution: 2160p, min_gb_per_hour: 10, max_gb_per_hour: 30, target_gb_per_hour: 20}`, tolerance 10 %, a two-hour film: 20 to 60 GB meets it, the target is 40 GB, and 36 to 44 GB is on target. For a three-hour film the same level means 30 to 90 GB, target 60.
+
+| On offer when it chooses, or held | Taken | Why |
+|---|---|---|
+| 35 GB and 45 GB | 45 GB | neither on target, same distance; the larger wins |
+| 36 GB and 45 GB | 36 GB | on target |
+| 120 GB only | nothing | over the max; keep waiting |
+| 120 GB, then 26 GB a week later | 26 GB | the first that meets it |
+| 42 GB held; 41 GB appears | nothing | already on target |
+| 26 GB held; 39 GB appears | 39 GB | held is off target, this is on target |
+| 26 GB held; 30 GB appears | nothing | closer, but still off target |
+| 1080p 10 GB held; 2160p 30 GB appears | 2160p 30 GB, once `choose_after_hours` has passed | higher level |
+
+Two levels may share a resolution. Wanting the disc copy but taking the web copy meanwhile:
+
+```yaml
+    - {resolution: 2160p, min_gb_per_hour: 20, max_gb_per_hour: 45, target_gb_per_hour: 30}   # remux-sized
+    - {resolution: 2160p, min_gb_per_hour: 6, max_gb_per_hour: 15, target_gb_per_hour: 9}     # web-sized, until the disc is out
+```
+
+## Fields
+
+| Field | On | Meaning | When left out |
+|---|---|---|---|
+| `resolution` | level | `2160p`, `1080p`, `720p`, `sd`, or `any` | required |
+| `min_gb_per_hour`, `max_gb_per_hour` | level | the sizes that meet it | half and double of `target_gb_per_hour`; no limit when that is also left out |
+| `target_gb_per_hour` | level | the sweet spot | no preference on size; more seeders wins |
+| `levels` | Profile | the levels, first is best | |
+| `choose_after_hours` | Profile | how long to collect before choosing; `0` takes the first release that meets a level | 1 |
+| `tolerance_percent` | Profile | how far from `target_gb_per_hour` still counts as on target | 10 |
+
+Plain YAML, units in the key as elsewhere in config. A season pack is measured against the running time of the episodes it holds. The UI shows the per-hour numbers and what they come to for the title in hand.
+
+## Why
+
+Numbers are from the [measured timings](https://github.com/delicatematter/bowerbird/issues/329#issuecomment-7652374615): 16 films and 10 seasons (54 aired episodes, 509 releases), from two private Trackers only.
+
+| Choice | Reason | Evidence |
+|---|---|---|
+| Sizes in GB per hour of running time, never absolute | one Profile serves a 40-minute episode and a three-hour film | the spread of sizes is tighter per hour in 4 of 5 classes (coefficient of variation, 4K web 0.53 → 0.41, 4K remux 0.21 → 0.13; 1080p web 0.35 → 0.38 is the exception), and per hour separates ATV (about 11) from AMZN (about 7) 4K episodes |
+| A size range stands in for source | size alone tells remux from web, so a level needs no source | 2160p web about 9 GB/h, 4K remux a median 32 GB/h (6 of 8 films). Cams and telesyncs are always refused |
+| `choose_after_hours`, counted from publish time | taking the first release at once downloads twice when a better one follows minutes later | double downloads fall from 24 to 12 of 53 episodes after 1 h; the 12 left are broadcast shows whose 4K comes 1 to 12 days later, which no wait fixes. Air time is no clock: the first release ranged from 14 days before it to 24 h after |
+| Default 1 hour, films and episodes alike | catches most of both | streaming 1080p and 2160p web episodes land a median 4 min apart, 23 of 25 within 1 h. Films: the copy worth keeping came at the same moment in 9 of 14, within 6 h in 13; 1 h catches 4 of the 6 web doubles, 6 h all of them (28 downloads fall to 22 for 15 films) |
+| Tolerance, and at most one replacement within a level, to get on target | a product decision | re-downloading freely within a level (a 48 h upgrade window) cost 21 more downloads (2 films, 19 episodes) for 18 GB more kept |
+| Nothing outside every level's range is taken, however long the wait | a person reads a Profile and predicts what it fetches (#159, as for Tiers in rules.md) | the 120 GB rows above |
+| Closest by distance in GB, the larger at equal distance | a product decision | |
+
+## Considered and dropped
+
+Earlier versions: [the long first brainstorm](https://github.com/delicatematter/bowerbird/issues/329#issuecomment-7652221802) and [the concise second](https://github.com/delicatematter/bowerbird/issues/329#issuecomment-7652403741). The project found them too complicated.
+
+| Dropped | Why |
+|---|---|
+| Tiers as scripted conditions over seven quality fields, and a Cutoff | a level is a resolution and a size range; upgrading stops at the top level |
+| One scoring function | unpredictable on sight: "score 71.3 vs 70.9" explains nothing; removed once already in #168 |
+| A free-form choosing script | predictable only by running it, and needs list fixtures to test |
+| Named presets (soon, balanced, quality, space) | different numbers in the same three settings do the same |
+| Waiting until the Feed is quiet | a slow trickle hits the cap every time, and a 15-minute Feed makes "quiet" coarse |
+| An upgrade window inside a level | most downloads for least gain: 21 more downloads for 18 GB more kept |
+| Absolute sizes | one target starves a long film and bloats a short one |
+| Natural-language strings in YAML (`sweet_spot: 10GB/h`, `patience: { film: 6h, episode: 1h }`) | a number with the unit in the key, as elsewhere in config, needs no rewrite before use (unlike `22GB`, rules.md) |
+
+## Left open
+
+- **The sample.** Two of four trackers answered (two were down), films came from one alone, whose re-uploads trail the scene by up to a day, and the Feed itself was not sampled. Only releases still listed were counted, and publish time is the tracker's upload time, not the scene's. Revisit the default `choose_after_hours` with more data; whether disc day needs its own wait was not shown.
+- **`except`.** An optional condition on the Profile for odd cases (no Dolby Vision, a codec), for agents; nobody needs it to read a Profile.
+- **Settled:** the default `choose_after_hours` of 1 for films and episodes alike; a Want added after release is chosen at once, since the publish time is long past; a proper or repack is preferred among equals when choosing but is never a reason to download again; season packs are unchanged (a full season wins, but not for one missing episode).
+- **Not in #329:** the order of the tie-breaks after distance (a proper or repack, seeders), and what a release of unknown running time is measured against. #335 decides and records them here.
