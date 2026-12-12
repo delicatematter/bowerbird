@@ -1,5 +1,5 @@
-# Full HD, the best source first, and 720p until a 1080p release is out. Upgrading stops at
-# the top Tier; a remux is a Blu-ray, as near-identical to watch.
+# A remux is a Blu-ray, as near-identical to watch.
+description: Takes a 1080p Blu-ray first, then 1080p web or TV, and 720p until a 1080p release is out. Upgrades until it has a 1080p Blu-ray.
 tiers:
   - name: 1080p Blu-ray
     matches: quality.resolution == "1080p" && quality.source == "blu_ray"
@@ -7,5 +7,9 @@ tiers:
     matches: quality.resolution == "1080p" && quality.source in ["web_dl", "web_rip"]
   - name: 1080p TV
     matches: quality.resolution == "1080p" && quality.source == "tv"
-  - name: 720p
-    matches: quality.resolution == "720p" && quality.source in ["blu_ray", "web_dl", "web_rip", "tv"]
+  - name: 720p Blu-ray
+    matches: quality.resolution == "720p" && quality.source == "blu_ray"
+  - name: 720p web
+    matches: quality.resolution == "720p" && quality.source in ["web_dl", "web_rip"]
+  - name: 720p TV
+    matches: quality.resolution == "720p" && quality.source == "tv"

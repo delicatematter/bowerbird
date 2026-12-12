@@ -213,6 +213,35 @@ impl CompiledProfile {
         }
     }
 
+    /// One warning per Tier that takes Releases of clearly different resolutions, since the
+    /// tie-break then prefers the smaller file among them. Judged on a fixed grid of usual
+    /// qualities, each landing in the first Tier it matches, as a Release would.
+    pub fn mixed_resolutions(&self) -> Vec<String> {
+        let mut landed: Vec<Vec<Resolution>> = vec![Vec::new(); self.tiers.len()];
+        for quality in grid() {
+            if let (Some(tier), Some(resolution)) = (self.tier(&quality), quality.resolution)
+                && let Some(seen) = landed.get_mut(tier)
+                && !seen.iter().any(|r| same_class(*r, resolution))
+            {
+                seen.push(resolution);
+            }
+        }
+        landed
+            .into_iter()
+            .enumerate()
+            .filter(|(_, seen)| seen.len() > 1)
+            .map(|(tier, mut seen)| {
+                seen.sort();
+                let names: Vec<&str> = seen.iter().map(|r| r.as_str()).collect();
+                format!(
+                    "Tier {} takes {}: among them the smaller file wins, whatever its resolution",
+                    self.tier_name(tier),
+                    names.join(", ")
+                )
+            })
+            .collect()
+    }
+
     /// Every Tier's answer, and the Cutoff's, saying for each false one which part was false.
     pub fn explain(&self, quality: &Quality) -> Explained {
         let tiers = self
@@ -274,6 +303,40 @@ impl CompiledProfile {
     }
 }
 
+/// 480p and 576p are both DVD-sized; mixing them surprises nobody.
+fn same_class(a: Resolution, b: Resolution) -> bool {
+    let sd = |r| matches!(r, Resolution::P480 | Resolution::P576);
+    a == b || (sd(a) && sd(b))
+}
+
+/// Usual Release qualities at a usual size each. Pre-release sources (cam and the like) are
+/// left out: nobody minds which cam wins.
+fn grid() -> Vec<Quality> {
+    const GB: u64 = 1_000_000_000;
+    let release = |source, resolution, gb| Quality {
+        source: Some(source),
+        resolution: Some(resolution),
+        size: Some(gb * GB),
+        ..Quality::default()
+    };
+    let mut grid = vec![
+        release(Source::Dvd, Resolution::P480, 1),
+        release(Source::Dvd, Resolution::P576, 2),
+    ];
+    for (resolution, gb) in [
+        (Resolution::P480, 1),
+        (Resolution::P576, 2),
+        (Resolution::P720, 4),
+        (Resolution::P1080, 10),
+        (Resolution::P2160, 25),
+    ] {
+        for source in [Source::BluRay, Source::WebDl, Source::WebRip, Source::Tv] {
+            grid.push(release(source, resolution, gb));
+        }
+    }
+    grid
+}
+
 /// A name without a source or resolution says too little to judge a file worse.
 fn partly_unknown(quality: &Quality) -> bool {
     quality.source.is_none() || quality.resolution.is_none()
@@ -328,6 +391,10 @@ mod tests {
         assert_eq!(profiles.len(), 4, "4k-preferred, 4k-bluray, 1080p, any");
         for (id, profile) in &profiles {
             assert_eq!(profile.validate(), [], "{id}");
+            assert!(
+                profile.description.is_some(),
+                "{id} says in words what it takes"
+            );
             assert!(compiled(id.as_str(), profile).is_ok(), "{id}");
         }
     }
@@ -381,10 +448,20 @@ mod tests {
                 6,
                 Some("1080p web"),
             ),
-            ("1080p", "Dune.2021.720p.HDTV.x264-A", 2, Some("720p")),
+            ("1080p", "Dune.2021.720p.HDTV.x264-A", 2, Some("720p TV")),
             ("1080p", "Dune.2021.2160p.UHD.BluRay.x265-A", 30, None),
-            ("any", "Dune.2021.CAM.x264-A", 1, Some("Anything")),
-            ("any", "Dune.2021.DVDRip.XviD-A", 1, Some("TV or DVD")),
+            ("any", "Dune.2021.CAM.x264-A", 1, Some("Anything else")),
+            ("any", "Dune.2021.DVDRip.XviD-A", 1, Some("SD or DVD")),
+            ("any", "Dune.2021.480p.WEB-DL.x264-A", 1, Some("SD or DVD")),
+            ("any", "Dune.2021.576p.BluRay.x264-A", 1, Some("SD or DVD")),
+            ("any", "Dune.2021.480p.HDTV.x264-A", 1, Some("SD or DVD")),
+            ("any", "Dune.2021.720p.WEB-DL.x264-A", 3, Some("720p web")),
+            (
+                "any",
+                "Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-A",
+                70,
+                Some("2160p Blu-ray"),
+            ),
         ];
         for (profile, name, gb, expected) in cases {
             let profile = builtin(profile);
@@ -497,6 +574,48 @@ mod tests {
         assert!(
             !cut.upgrade(&sourceless, &big).is_upgrade,
             "unknown quality"
+        );
+    }
+
+    #[test]
+    fn nothing_placed_under_any_is_replaced_but_a_cam() {
+        let any = builtin("any");
+        let uhd = quality("Dune.2021.2160p.UHD.BluRay.REMUX.HEVC-B", 70);
+        for disk in [
+            "Dune.2021.720p.WEB-DL.x264-A",
+            "Dune.2021.DVDRip.XviD-A",
+            "Dune.2021.1080p.HDTV.x264-A",
+        ] {
+            let disk = quality(disk, 3);
+            assert!(!any.wants_upgrade(&disk), "{disk}");
+            assert!(!any.upgrade(&disk, &uhd).is_upgrade, "{disk}");
+        }
+        let cam = quality("Dune.2021.720p.HDCAM.x264-A", 1);
+        assert!(any.upgrade(&cam, &uhd).is_upgrade);
+    }
+
+    #[test]
+    fn a_tier_of_mixed_resolutions_is_warned_about() {
+        for id in ["4k-preferred", "4k-bluray", "1080p", "any"] {
+            assert_eq!(
+                builtin(id).mixed_resolutions(),
+                Vec::<String>::new(),
+                "{id}"
+            );
+        }
+        let profile: Profile = serde_json::from_value(json!({
+            "tiers": [
+                { "name": "good", "matches": "quality.source in [\"blu_ray\", \"web_dl\"]" },
+                { "name": "SD", "matches": "quality.resolution in [\"480p\", \"576p\"]" },
+            ],
+        }))
+        .unwrap();
+        assert_eq!(
+            compiled("mixed", &profile).unwrap().mixed_resolutions(),
+            [
+                "Tier good takes 480p, 720p, 1080p, 2160p: among them the smaller \
+                 file wins, whatever its resolution"
+            ]
         );
     }
 

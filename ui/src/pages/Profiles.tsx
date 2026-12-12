@@ -34,6 +34,7 @@ function ProfileCard({ profile }: { profile: ProfileSummary }) {
         <h2>{profile.id}</h2>
         <span className="muted">{profile.origin === "builtin" ? "Built in" : "Yours, in Config"}</span>
       </div>
+      {profile.description && <p>{profile.description}</p>}
       <table className="list tiers">
         <tbody>
           {profile.tiers.map((tier, index) => (
@@ -111,6 +112,11 @@ function Check({ profile }: { profile: string }) {
               </li>
             ))}
           </ul>
+          {result.warnings.map((warning) => (
+            <p key={warning} className="muted">
+              {warning}
+            </p>
+          ))}
         </div>
       )}
     </>

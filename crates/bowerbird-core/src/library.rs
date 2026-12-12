@@ -11,7 +11,7 @@ use crate::text_enum;
 
 /// The one Library: the Roots it spans, the Placement script that picks one for a Title,
 /// and how placed files are named. Its file is `config/library/library.yaml`; an item
-/// under any other id is ignored.
+/// under any other id is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
@@ -88,6 +88,14 @@ impl ConfigKind for Library {
     const KEY: &'static str = "library";
     const FOLDER: &'static str = "library";
     type Id = LibraryId;
+
+    /// Invariant 1: one Library. Another id would load and then be ignored.
+    fn refuse_id(id: &ConfigItemId) -> Option<String> {
+        let want = Self::ID;
+        (id.as_str() != want).then(|| {
+            format!("there is one Library and its id is `{want}`; write this item as `{want}`")
+        })
+    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();

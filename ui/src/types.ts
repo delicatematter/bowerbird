@@ -748,6 +748,8 @@ export type Profile = {
    * upgrading stops at the top Tier.
    */
   cutoff?: string | null;
+  /** In words, for people: what it takes first and when it stops upgrading. */
+  description?: string | null;
   /**
    * Best first. A Release is acceptable when it matches one; its Tier is the first it
    * matches, and only a higher Tier replaces a file on disk.
@@ -762,6 +764,8 @@ export type ProfileOrigin = "builtin" | "config";
 
 export type ProfileSummary = {
   cutoff: string | null;
+  /** In words: what it takes first and when it stops upgrading. */
+  description: string | null;
   id: ProfileId;
   origin: ProfileOrigin;
   /** Best first, each with its expression as written. */
@@ -1721,6 +1725,11 @@ export type ProfileCheckOutput = {
   tier: string | null;
   /** Every Tier, best first. */
   tiers: Evaluated[];
+  /**
+   * About the Profile, not this quality: each Tier that takes clearly different
+   * resolutions, among which the smaller file wins.
+   */
+  warnings: string[];
 };
 
 export type ProfileListOutput = {

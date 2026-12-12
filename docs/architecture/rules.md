@@ -72,3 +72,15 @@
 **Over:** writing them into `config/profiles/` on first start.
 **Because:** nothing on disk to migrate when they improve, and an operator's file of the same id replaces one without a merge.
 **Revisit if:** agents need to list built-in Profiles through `config_list`.
+
+### `any` takes the best and keeps it
+**Chose:** `any` ranks each resolution's Blu-ray, web and TV before the next resolution down, ending in a Tier that takes anything, with a Cutoff every source but a cam or the like meets: nothing placed under it is replaced except such a cam.
+**Over:** one Tier for every good source, which the tie-break's "smaller file" turned into "the 720p web release every time" (#311); a Cutoff of `true`, which keeps a cam forever.
+**Because:** a film added by name alone should get the best on offer, and a person who asked for "any" did not ask for upgrades. A cam is the exception nobody wants to keep. One named without a resolution is still kept, as is any file of unknown quality.
+**Revisit if:** people expect `any` to upgrade, or want cams refused outright.
+
+### Mixed resolutions in a Tier are found on a grid
+**Chose:** `profile_check` places a fixed grid of usual qualities, 480p and 576p as one, in their first matching Tier, and warns of a Tier that ends up with more than one resolution.
+**Over:** reading the expression; refusing such a Profile.
+**Because:** an expression is a script, so only running it says what it takes, and some two dozen samples are cheap. A mixed Tier is legal, only surprising, so it warns. Cams are left out of the grid: nobody minds which cam wins.
+**Revisit if:** a Tier's surprise comes from a field the grid leaves unset, such as codec.

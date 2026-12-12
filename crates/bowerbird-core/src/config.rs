@@ -32,6 +32,11 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     fn validate(&self) -> Vec<ValidationError> {
         Vec::new()
     }
+
+    /// Why no item of this kind may have this id: for a kind of which there is exactly one.
+    fn refuse_id(_id: &ConfigItemId) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

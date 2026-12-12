@@ -1,9 +1,27 @@
-# The right film in any quality, better first. A cam only while nothing else is out, and
-# replaced once something is.
+# Each resolution's Blu-ray, web and TV before the next resolution down. A file of unknown
+# quality is always kept, so a cam named without a resolution stays too.
+description: Takes the best release that is out, from a 2160p Blu-ray down to a cam, and then keeps it. Only a cam is replaced, by anything better.
 tiers:
-  - name: Blu-ray or web
-    matches: quality.source in ["blu_ray", "web_dl", "web_rip"]
-  - name: TV or DVD
-    matches: quality.source in ["tv", "dvd"]
-  - name: Anything
+  - name: 2160p Blu-ray
+    matches: quality.resolution == "2160p" && quality.source == "blu_ray"
+  - name: 2160p web
+    matches: quality.resolution == "2160p" && quality.source in ["web_dl", "web_rip"]
+  - name: 2160p TV
+    matches: quality.resolution == "2160p" && quality.source == "tv"
+  - name: 1080p Blu-ray
+    matches: quality.resolution == "1080p" && quality.source == "blu_ray"
+  - name: 1080p web
+    matches: quality.resolution == "1080p" && quality.source in ["web_dl", "web_rip"]
+  - name: 1080p TV
+    matches: quality.resolution == "1080p" && quality.source == "tv"
+  - name: 720p Blu-ray
+    matches: quality.resolution == "720p" && quality.source == "blu_ray"
+  - name: 720p web
+    matches: quality.resolution == "720p" && quality.source in ["web_dl", "web_rip"]
+  - name: 720p TV
+    matches: quality.resolution == "720p" && quality.source == "tv"
+  - name: SD or DVD
+    matches: quality.source == "dvd" || (quality.resolution in ["480p", "576p"] && quality.source in ["blu_ray", "web_dl", "web_rip", "tv"])
+  - name: Anything else
     matches: "true"
+cutoff: '!(quality.source in ["cam", "telesync", "telecine", "workprint"])'

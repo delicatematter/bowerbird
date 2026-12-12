@@ -2225,7 +2225,12 @@ async fn a_film_added_by_name_alone_takes_the_default_profile() {
         .call("want_add", json!({"kind": "film", "name": "Up"}))
         .await;
     assert_eq!(want["profile_id"], "any", "{want:#}");
-    bowerbird.placed(&want["id"]).await;
+    let placed = bowerbird.placed(&want["id"]).await;
+    // #311: the best on offer, not the smallest.
+    assert_eq!(
+        bowerbird.media_files(&placed["want"]["title"]["id"]).await,
+        ["Up (2009)/Up (2009) [Remux-2160p].mkv"]
+    );
     let listed = bowerbird.call("title_list", json!({"name": "Up"})).await;
     let summary = &listed["items"][0];
     assert_eq!(

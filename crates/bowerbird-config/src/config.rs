@@ -301,7 +301,7 @@ impl Config {
             base.update([0xff]);
             let mut withheld = false;
             if let Some(item) = &mut change.item {
-                for invalid in any.check(item) {
+                for invalid in any.check(&change.id, item) {
                     plan.errors.push(error(&invalid.field, invalid.message));
                 }
                 withheld = withhold_secrets(any.secret_keys(), item);
@@ -491,7 +491,7 @@ impl Config {
 trait AnyKind: Send + Sync {
     fn folder(&self) -> &'static str;
     fn schema(&self) -> Value;
-    fn check(&self, item: &Value) -> Vec<ValidationError>;
+    fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_keys(&self) -> &SecretKeys;
     fn publish(&self, files: &[File]);
 }
@@ -512,7 +512,10 @@ fn schema_for<K: JsonSchema>() -> Value {
 }
 
 impl<K: ConfigKind> TypedKind<K> {
-    fn parse(&self, item: &Value) -> Result<K, Vec<ValidationError>> {
+    fn parse(&self, id: &ConfigItemId, item: &Value) -> Result<K, Vec<ValidationError>> {
+        if let Some(message) = K::refuse_id(id) {
+            return Err(vec![ValidationError::new("", message)]);
+        }
         let parsed: K = serde_path_to_error::deserialize(item).map_err(|error| {
             let field = match error.path().to_string() {
                 root if root == "." => String::new(),
@@ -542,8 +545,8 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         schema_for::<K>()
     }
 
-    fn check(&self, item: &Value) -> Vec<ValidationError> {
-        self.parse(item).err().unwrap_or_default()
+    fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
+        self.parse(id, item).err().unwrap_or_default()
     }
 
     fn secret_keys(&self) -> &SecretKeys {
@@ -554,7 +557,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         let mut items = BTreeMap::new();
         for file in files {
             let parsed = match &file.content {
-                Ok(content) => self.parse(content),
+                Ok(content) => self.parse(&file.id, content),
                 Err(error) => Err(vec![error.clone()]),
             };
             match parsed {
@@ -588,7 +591,7 @@ struct File {
 fn item(any: &dyn AnyKind, file: File) -> Item {
     match file.content {
         Ok(mut content) => {
-            let errors = any.check(&content);
+            let errors = any.check(&file.id, &content);
             let withheld = withhold_secrets(any.secret_keys(), &mut content);
             Item {
                 id: file.id,
@@ -1267,6 +1270,42 @@ mod tests {
             .unwrap();
         assert_eq!(plan.errors.len(), 1, "{:?}", plan.errors);
         assert_eq!(plan.errors[0].field, "path");
+    }
+
+    /// Invariant 1, #309: one Library, under the id Bowerbird reads.
+    #[test]
+    fn a_library_under_another_id_is_refused_at_plan_and_load() {
+        let dir = TempDir::new().unwrap();
+        let library = "roots: {films: {path: /films}}\ndefault_root: films\n";
+        for id in ["library", "films"] {
+            let path = dir.path().join(format!("config/library/{id}.yaml"));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, library).unwrap();
+        }
+        let settings = ConfigSettings {
+            dir: dir.path().join("config"),
+        };
+        let mut config = Config::new(settings, store(&dir), EventBus::default());
+        let libraries = config.kind::<bowerbird_core::Library>().unwrap();
+        let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
+        assert_eq!(loaded, ["library"]);
+        let item = json!({"roots": {"films": {"path": "/films"}}, "default_root": "films"});
+        let changes = |id: &str| {
+            vec![Change {
+                kind: "library".into(),
+                id: ConfigItemId::try_new(id).unwrap(),
+                item: Some(item.clone()),
+            }]
+        };
+        let plan = config.plan(changes("films")).unwrap();
+        assert_eq!(
+            plan.errors
+                .iter()
+                .map(|e| e.message.as_str())
+                .collect::<Vec<_>>(),
+            ["there is one Library and its id is `library`; write this item as `library`"]
+        );
+        assert_eq!(config.plan(changes("library")).unwrap().errors.len(), 0);
     }
 
     #[test]

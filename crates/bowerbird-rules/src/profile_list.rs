@@ -17,6 +17,8 @@ pub struct ProfileListOutput {
 pub struct ProfileSummary {
     pub id: ProfileId,
     pub origin: ProfileOrigin,
+    /// In words: what it takes first and when it stops upgrading.
+    pub description: Option<String>,
     /// Best first, each with its expression as written.
     pub tiers: Vec<Tier>,
     pub cutoff: Option<String>,
@@ -53,6 +55,7 @@ impl Operation for ProfileList {
             .map(|(id, profile, origin)| ProfileSummary {
                 id,
                 origin,
+                description: profile.description,
                 tiers: profile.tiers,
                 cutoff: profile.cutoff,
             })

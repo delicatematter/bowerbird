@@ -45,8 +45,12 @@ const QUALITIES: &[(&str, f64, u32)] = &[
     ("1080p.HC.WEBRip.x264-MOSS", 3.1, 900),
 ];
 const PACK_QUALITY: &str = "1080p.BluRay.x264-PLUME";
-/// A misbehaving film's extra Release: PLUME's twin, with more seeders so Decide takes it.
-const MISBEHAVING_QUALITY: (&str, f64, u32) = ("1080p.BluRay.x264", 11.8, 2200);
+/// A misbehaving film's extra Releases: twins of BOWER and PLUME with more seeders, so
+/// Decide takes one first under `any` and under `1080p`.
+const MISBEHAVING_QUALITIES: &[(&str, f64, u32)] = &[
+    ("2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos", 61.3, 2200),
+    ("1080p.BluRay.x264", 11.8, 2200),
+];
 /// Group, tags, size of an episode in GiB, seeders: anime is named `[Group] Name - 28 (tags)`.
 const ANIME_QUALITIES: &[(&str, &str, f64, u32)] = &[
     ("NESTLE", "1080p WEB-DL x264", 1.4, 300),
@@ -546,15 +550,17 @@ fn film_releases(film: &Film) -> Vec<StubRelease> {
         .iter()
         .find(|(title, _)| *title == film.title)
         .map_or(Pack::Loose, |&(_, pack)| pack);
-    let (tag, gib, seeders) = MISBEHAVING_QUALITY;
-    let misbehaving = film
-        .misbehaving
-        .map(|misbehaviour| (format!("{tag}-{}", misbehaviour.group()), gib, seeders));
+    let misbehaving = film.misbehaving.into_iter().flat_map(|misbehaviour| {
+        MISBEHAVING_QUALITIES
+            .iter()
+            .map(move |&(tag, gib, seeders)| {
+                (format!("{tag}-{}", misbehaviour.group()), gib, seeders)
+            })
+    });
     let qualities = QUALITIES
         .iter()
         .map(|&(tag, gib, seeders)| (tag.to_owned(), gib, seeders));
     misbehaving
-        .into_iter()
         .chain(qualities)
         .map(|(tag, gib, seeders)| StubRelease {
             name: format!("{base}.{tag}"),
@@ -815,11 +821,18 @@ mod tests {
     #[test]
     fn a_misbehaving_film_lists_its_bad_release_first() {
         let gladiator = names("movie", &[("q", "Gladiator 2000")]);
-        assert_eq!(gladiator.len(), QUALITIES.len() + 1);
-        assert_eq!(gladiator[0], "Gladiator.2000.1080p.BluRay.x264-STALL");
-        assert_eq!(gladiator[3], "Gladiator.2000.1080p.BluRay.x264-PLUME");
+        assert_eq!(
+            gladiator.len(),
+            QUALITIES.len() + MISBEHAVING_QUALITIES.len()
+        );
+        assert_eq!(
+            gladiator[0],
+            "Gladiator.2000.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.Atmos-STALL"
+        );
+        assert_eq!(gladiator[1], "Gladiator.2000.1080p.BluRay.x264-STALL");
+        assert_eq!(gladiator[4], "Gladiator.2000.1080p.BluRay.x264-PLUME");
         let inception = names("movie", &[("q", "Inception")]);
-        assert_eq!(inception[0], "Inception.2010.1080p.BluRay.x264-ERROR");
+        assert_eq!(inception[1], "Inception.2010.1080p.BluRay.x264-ERROR");
     }
 
     #[test]

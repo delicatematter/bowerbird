@@ -9,6 +9,9 @@ use crate::id::ProfileId;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    /// In words, for people: what it takes first and when it stops upgrading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Best first. A Release is acceptable when it matches one; its Tier is the first it
     /// matches, and only a higher Tier replaces a file on disk.
     pub tiers: Vec<Tier>,

@@ -42,6 +42,9 @@ pub struct ProfileCheckOutput {
     pub tiers: Vec<Evaluated>,
     /// Whether a file of this quality on disk stops upgrades.
     pub cutoff: Option<Evaluated>,
+    /// About the Profile, not this quality: each Tier that takes clearly different
+    /// resolutions, among which the smaller file wins.
+    pub warnings: Vec<String>,
 }
 
 pub struct ProfileCheck {
@@ -58,7 +61,8 @@ impl Operation for ProfileCheck {
     const NAME: &'static str = "profile_check";
     const DESCRIPTION: &'static str = "Judge a release name or a quality against a Profile, \
         stored or a draft: which Tier it falls in, and for every Tier that did not match, \
-        which part of its expression was false. Says too whether the Cutoff is met.";
+        which part of its expression was false. Says too whether the Cutoff is met, and warns \
+        of a Tier that takes different resolutions, as the smaller file wins within a Tier.";
     const READ_ONLY: bool = true;
     type Input = ProfileCheckInput;
     type Output = ProfileCheckOutput;
@@ -96,6 +100,7 @@ impl Operation for ProfileCheck {
                 tier,
                 tiers,
                 cutoff,
+                warnings: compiled.mixed_resolutions(),
             })
         })
         .await
