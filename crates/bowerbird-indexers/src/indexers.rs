@@ -199,7 +199,7 @@ fn apply_rate_limits(
     scripts: &IndexerScripts,
 ) -> BTreeSet<IndexerId> {
     for id in applied.iter().filter(|id| !items.contains_key(*id)) {
-        http.set_rate_limit(&RateLimitKey::indexer(id), None);
+        http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), None);
     }
     for (id, indexer) in items {
         let script = || {
@@ -207,7 +207,7 @@ fn apply_rate_limits(
             script.rate_limit
         };
         let rate_limit = indexer.rate_limit.or_else(script);
-        http.set_rate_limit(&RateLimitKey::indexer(id), rate_limit);
+        http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), rate_limit);
     }
     items.keys().cloned().collect()
 }
@@ -274,7 +274,10 @@ mod tests {
             burst: 1,
             per_day: Some(100),
         };
-        assert_eq!(http.rate_limit(&RateLimitKey::indexer(&id)), expected);
+        assert_eq!(
+            http.rate_limit(&RateLimitKey::Indexer(id.clone())),
+            expected
+        );
     }
 
     /// No search runs: a grab after a restart or an apply must see the Indexer's limit.
@@ -286,7 +289,7 @@ mod tests {
             per_day: None,
         };
         let id = IndexerId::new("prowlarr");
-        let key = RateLimitKey::indexer(&id);
+        let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
             let indexer = Indexer {
                 protocol: Protocol::Torznab,

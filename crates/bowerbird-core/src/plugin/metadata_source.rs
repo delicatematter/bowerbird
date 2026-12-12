@@ -22,6 +22,9 @@ pub trait MetadataSource: Send + Sync {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>>;
+
+    /// Requests sent past the cache since start: what the Call budget spends.
+    fn requests_sent(&self) -> u64;
 }
 
 text_enum! {

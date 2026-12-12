@@ -76,14 +76,8 @@ async fn a_year_narrows_a_search() {
 }
 
 #[tokio::test]
-async fn a_film_or_an_unknown_show_is_said_plainly() {
+async fn an_unknown_show_is_not_found() {
     let running = skyhook().await;
-    let film = running
-        .skyhook
-        .lookup(Kind::Film, &ids(None, Some(438631), None))
-        .await
-        .unwrap_err();
-    assert_eq!(film.kind, ErrorKind::InvalidInput);
     let unknown = running
         .skyhook
         .lookup(Kind::Show, &ids(Some(999_999_999), None, None))

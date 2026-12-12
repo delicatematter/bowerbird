@@ -1,33 +1,25 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
-use bowerbird_cache::{CacheError, Caches, FileCache};
+use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
 use bowerbird_settings::Secret;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
-use url::Url;
 
 use crate::response::{
     FindResponse, Movie, SearchResponse, SearchResult, Season, Show, ShowResult,
 };
 use crate::tmdb_settings::TmdbSettings;
 
-const KEY: RateLimitKey = RateLimitKey::Metadata(MetadataSourceName::Tmdb);
-
 /// TMDB answers at most this many `append_to_response` items in one request.
 const APPEND_LIMIT: usize = 20;
 
-/// The Metadata source for films and shows. Cloning shares the client and the cache.
-#[derive(Clone)]
+/// The Metadata source for films and shows.
 pub struct Tmdb {
-    http: HttpClient,
-    cache: FileCache,
-    url: String,
+    client: MetadataClient,
     image_url: String,
     api_key: Option<Secret>,
 }
@@ -38,12 +30,15 @@ impl Tmdb {
         http: HttpClient,
         caches: &Caches,
     ) -> Result<Self, CacheError> {
-        let ttl = Duration::from_secs(settings.cache_hours.saturating_mul(3600));
-        http.set_rate_limit(&KEY, Some(settings.rate_limit));
         Ok(Self {
-            http,
-            cache: caches.file_cache("tmdb", ttl)?,
-            url: settings.url.trim_end_matches('/').to_owned(),
+            client: MetadataClient::new(
+                MetadataSourceName::Tmdb,
+                http,
+                caches,
+                &settings.url,
+                settings.cache_hours,
+                settings.rate_limit,
+            )?,
             image_url: settings.image_url.trim_end_matches('/').to_owned(),
             api_key: settings.api_key,
         })
@@ -121,7 +116,9 @@ impl Tmdb {
                 let Some(season) = appended.remove(&key) else {
                     continue;
                 };
-                seasons.push(serde_json::from_value::<Season>(season).map_err(unreadable)?);
+                let season = serde_json::from_value::<Season>(season)
+                    .map_err(|error| self.client.unreadable(error))?;
+                seasons.push(season);
             }
         }
         Ok(show.into_metadata(kind, seasons))
@@ -131,16 +128,15 @@ impl Tmdb {
     async fn find(&self, kind: Kind, ids: &ExternalIds) -> Result<u64, OperationError> {
         // Either goes into the URL path, so only digits pass.
         let (id, source) = match (&ids.imdb_id, ids.tvdb_id) {
-            (Some(imdb_id), _) => {
-                let digits = imdb_id.strip_prefix("tt").unwrap_or_default();
-                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            (Some(raw), _) => match bowerbird_core::title::imdb_id(raw) {
+                Some(imdb_id) => (imdb_id, "imdb_id"),
+                None => {
                     return Err(OperationError::new(
                         ErrorKind::InvalidInput,
-                        format!("{imdb_id} is not an IMDb id such as tt1160419"),
+                        format!("{raw} is not an IMDb id such as tt1160419"),
                     ));
                 }
-                (imdb_id.clone(), "imdb_id")
-            }
+            },
             (None, Some(tvdb_id)) => (tvdb_id.to_string(), "tvdb_id"),
             (None, None) => {
                 return Err(OperationError::new(
@@ -175,7 +171,6 @@ impl Tmdb {
         }
     }
 
-    /// Through the File cache, keyed by the URL without the credential.
     async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -187,27 +182,13 @@ impl Tmdb {
                     .with_hint("set tmdb.api_key, e.g. {env: TMDB_API_KEY}"),
             );
         };
-        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
-            OperationError::new(ErrorKind::Internal, format!("TMDB URL: {error}"))
-                .with_hint("check tmdb.url")
-        })?;
-        url.query_pairs_mut().extend_pairs(params);
-        let cache_key = url.to_string();
         let key = api_key.expose();
-        let request = if is_read_access_token(key) {
-            self.http
-                .request(Method::GET, url.as_str())
-                .bearer_auth(key)
+        let credential = if is_read_access_token(key) {
+            SourceKey::Bearer(key)
         } else {
-            url.query_pairs_mut().append_pair("api_key", key);
-            self.http.request(Method::GET, url.as_str())
+            SourceKey::Query("api_key", key)
         };
-        let body = self
-            .http
-            .get_cached(&self.cache, &cache_key, &KEY, request)
-            .await
-            .map_err(tmdb_error)?;
-        serde_json::from_slice(&body).map_err(unreadable)
+        self.client.get(path, params, Some(credential)).await
     }
 }
 
@@ -223,25 +204,6 @@ fn is_read_access_token(key: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         })
-}
-
-fn unreadable(error: serde_json::Error) -> OperationError {
-    OperationError::new(
-        ErrorKind::Unavailable,
-        format!("TMDB sent an answer we cannot read: {error}"),
-    )
-}
-
-fn tmdb_error(error: HttpError) -> OperationError {
-    match &error {
-        HttpError::Status { status, .. } if *status == StatusCode::NOT_FOUND => {
-            OperationError::new(ErrorKind::NotFound, "TMDB has no such Title")
-        }
-        HttpError::Status { status, .. } if *status == StatusCode::UNAUTHORIZED => {
-            OperationError::from(error).with_hint("check tmdb.api_key")
-        }
-        _ => error.into(),
-    }
 }
 
 impl MetadataSource for Tmdb {
@@ -270,6 +232,10 @@ impl MetadataSource for Tmdb {
             Ok(title)
         }
         .boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.client.requests_sent()
     }
 }
 

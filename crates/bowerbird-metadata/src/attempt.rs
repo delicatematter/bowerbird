@@ -51,7 +51,7 @@ pub fn leave_adopted_unmatched(
         title_id,
         &miss.reason,
         &miss.candidates,
-        miss.not_found,
+        miss.not_found(),
     )?;
     let logged = if miss.needs_pick {
         want::mark_adopted_needs_pick_in(&transaction, title_id)?

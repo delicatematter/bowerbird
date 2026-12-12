@@ -1,9 +1,10 @@
 //! TMDB's JSON, read into the crossing types. Only the fields we use; serde skips the rest.
 
+use bowerbird_core::date::{day, year};
 use bowerbird_core::plugin::{
     PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::{aliases, original_name as original};
+use bowerbird_core::title::{aliases, non_empty, original_name as original};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
@@ -245,7 +246,6 @@ impl SearchResult {
     /// Search results carry only the primary release date, taken as the cinema date;
     /// [`Movie::into_metadata`] has them all.
     pub fn into_metadata(self) -> TitleMetadata {
-        let release_date = non_empty(self.release_date);
         let original_name = original(&self.title, self.original_title.as_deref());
         let aliases = aliases(&self.title, self.original_title);
         TitleMetadata {
@@ -259,10 +259,10 @@ impl SearchResult {
                     ..ExternalIds::default()
                 },
                 ReleaseDates {
-                    cinema: release_date.as_deref().and_then(date),
+                    cinema: self.release_date.as_deref().and_then(day),
                     ..ReleaseDates::default()
                 },
-                poster(self.poster_path),
+                non_empty(self.poster_path),
             )
         }
     }
@@ -278,13 +278,12 @@ impl Movie {
             releases
                 .iter()
                 .filter(|release| types.contains(&release.release_type))
-                .filter_map(|release| date(release.release_date.as_deref()?))
+                .filter_map(|release| day(release.release_date.as_deref()?))
                 .min()
         };
-        let primary = non_empty(self.release_date);
         let dates = ReleaseDates {
             cinema: earliest(&[THEATRICAL_LIMITED, THEATRICAL])
-                .or_else(|| primary.as_deref().and_then(date)),
+                .or_else(|| self.release_date.as_deref().and_then(day)),
             digital: earliest(&[DIGITAL]),
             physical: earliest(&[PHYSICAL]),
             air: None,
@@ -315,7 +314,7 @@ impl Movie {
                     tvdb_id: None,
                 },
                 dates,
-                poster(self.poster_path),
+                non_empty(self.poster_path),
             )
         };
         if let Some(film) = metadata.parts.first_mut() {
@@ -334,13 +333,13 @@ impl ShowResult {
             overview: non_empty(self.overview),
             aliases: aliases(&self.name, self.original_name),
             name: self.name,
-            year: year(non_empty(self.first_air_date).as_deref()),
+            year: self.first_air_date.as_deref().and_then(year),
             ids: ExternalIds {
                 tmdb_id: Some(self.id),
                 ..ExternalIds::default()
             },
             parts: Vec::new(),
-            poster: poster(self.poster_path),
+            poster: non_empty(self.poster_path),
             status: None,
             facts: Default::default(),
         }
@@ -359,7 +358,7 @@ impl Show {
                 number: Some(episode.episode_number),
                 name: non_empty(episode.name),
                 release_dates: ReleaseDates {
-                    air: non_empty(episode.air_date).as_deref().and_then(date),
+                    air: episode.air_date.as_deref().and_then(day),
                     ..ReleaseDates::default()
                 },
                 running_minutes: episode.runtime.filter(|m| *m > 0),
@@ -378,14 +377,14 @@ impl Show {
             overview: non_empty(self.overview),
             aliases: aliases(&self.name, self.original_name.into_iter().chain(others)),
             name: self.name,
-            year: year(non_empty(self.first_air_date).as_deref()),
+            year: self.first_air_date.as_deref().and_then(year),
             ids: ExternalIds {
                 tmdb_id: Some(self.id),
                 tvdb_id: external.as_ref().and_then(|ids| ids.tvdb_id),
                 imdb_id: external.and_then(|ids| non_empty(ids.imdb_id)),
             },
             parts,
-            poster: poster(self.poster_path),
+            poster: non_empty(self.poster_path),
             status,
             facts: TitleFacts {
                 show_type,
@@ -408,7 +407,7 @@ fn film(
         aliases,
         original_name: None,
         overview: None,
-        year: year(release_dates.cinema.as_deref()),
+        year: release_dates.cinema.as_deref().and_then(year),
         ids,
         parts: vec![PartMetadata {
             release_dates,
@@ -439,27 +438,6 @@ fn show_type(text: &str) -> Option<ShowType> {
         "Documentary" => Some(ShowType::Documentary),
         _ => None,
     }
-}
-
-/// TMDB gives a path such as `/abc.jpg` on its image host; `Tmdb::full_poster_url`
-/// puts `tmdb.image_url` in front.
-fn poster(path: Option<String>) -> Option<String> {
-    non_empty(path)
-}
-
-fn year(date: Option<&str>) -> Option<u16> {
-    date?.get(0..4)?.parse().ok()
-}
-
-/// TMDB sends `""` for an unknown date or id.
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.is_empty())
-}
-
-/// The `YYYY-MM-DD` of a date or timestamp.
-fn date(text: &str) -> Option<String> {
-    bowerbird_core::date::days(text)?;
-    text.get(0..10).map(str::to_owned)
 }
 
 #[cfg(test)]

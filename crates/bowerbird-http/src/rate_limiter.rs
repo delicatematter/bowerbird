@@ -65,10 +65,6 @@ pub enum RateLimitKey {
 }
 
 impl RateLimitKey {
-    pub fn indexer(id: &IndexerId) -> Self {
-        Self::Indexer(id.clone())
-    }
-
     /// A call that could not go at once: it queued, or was refused while paused.
     fn count_wait(&self) {
         match self {
@@ -87,10 +83,6 @@ impl RateLimitKey {
                     .increment(1);
             }
         }
-    }
-
-    pub fn import(source: &'static str) -> Self {
-        Self::Import(source)
     }
 
     /// A 5xx pauses a Metadata source as a 429 would, so a struggling one is not asked
@@ -559,7 +551,7 @@ mod tests {
     }
 
     fn key(name: &str) -> RateLimitKey {
-        RateLimitKey::indexer(&IndexerId::new(name))
+        RateLimitKey::Indexer(IndexerId::new(name))
     }
 
     /// Each call's start, in seconds from the first, for `count` calls asked at once.

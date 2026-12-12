@@ -503,6 +503,7 @@ dependencies = [
  "reqwest",
  "schemars",
  "serde",
+ "serde_json",
  "thiserror",
  "tokio",
  "tracing",
@@ -722,13 +723,11 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-settings",
  "futures",
- "reqwest",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
- "url",
 ]
 
 [[package]]
@@ -814,13 +813,11 @@ dependencies = [
  "bowerbird-settings",
  "bowerbird-store",
  "futures",
- "reqwest",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
- "url",
 ]
 
 [[package]]
@@ -864,7 +861,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "url",
 ]
 
 [[package]]

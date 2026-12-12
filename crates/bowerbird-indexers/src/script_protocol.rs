@@ -86,7 +86,7 @@ impl ScriptIndexer {
         }
         Ok(Self {
             sign_ins,
-            rate_limit_key: RateLimitKey::indexer(&indexer_id),
+            rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),
             indexer_id,
             indexer,
             script,
@@ -886,7 +886,7 @@ impl IndexerProtocol for ScriptIndexer {
                 headers.insert(COOKIE, value);
             }
             self.http
-                .fetch_link_within(
+                .fetch_link(
                     &self.rate_limit_key,
                     &self.access,
                     &release.link,

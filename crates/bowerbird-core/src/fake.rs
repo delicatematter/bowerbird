@@ -69,6 +69,10 @@ impl MetadataSource for FakeMetadataSource {
             .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no Title with these ids"));
         future::ready(result).boxed()
     }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
 }
 
 /// Returns every Release it holds, whatever the query, and remembers the queries.

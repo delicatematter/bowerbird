@@ -83,7 +83,7 @@ impl Operation for IndexerList {
         let http = self.indexers.http();
         let mut indexers = Vec::new();
         for (id, indexer) in self.indexers.items().iter() {
-            let key = RateLimitKey::indexer(id);
+            let key = RateLimitKey::Indexer(id.clone());
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
                 per_day: quota.per_day,
                 used: quota.used,

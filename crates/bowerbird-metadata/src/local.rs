@@ -1,8 +1,7 @@
 //! Local search: `title_search` with `local: true` ranks what Bowerbird already knows by
 //! name and never asks the Metadata source, so the search bar can answer every keystroke.
 //! It knows every Title row and the Metadata source's recent search answers (the Searched
-//! cache). An offline title index would be a third source in [`local`], with no change
-//! to the operation.
+//! cache).
 
 use std::cmp::Ordering;
 use std::collections::HashSet;

@@ -7,16 +7,20 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
-    MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata,
+    MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
-use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Registry, Scope, Tag, Title};
+use bowerbird_core::{
+    CallContext, Caller, ExternalIds, Kind, OperationError, Registry, Scope, Tag, Title,
+};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_store::want::{self, NewWant};
 use common::{World, now};
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
 fn film(name: &str, year: u16, tmdb_id: u64, imdb_id: &str) -> TitleMetadata {
@@ -399,7 +403,10 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
             &format!("tt{}", 9_000_000 + n),
         ));
     }
-    h.catalogue = Arc::new(FakeMetadataSource { titles });
+    h.catalogue = Arc::new(Uncached {
+        source: FakeMetadataSource { titles },
+        sent: AtomicU64::new(0),
+    });
     let mut ids = Vec::new();
     for n in 0..650 {
         ids.push(
@@ -438,6 +445,35 @@ async fn a_large_library_fills_in_within_minutes_and_wants_still_go_first() {
     assert!((12 * 60..=14 * 60).contains(&done), "matched at {done} s");
     let first = h.title(&ids[0]).await;
     assert_eq!(first.ids.tmdb_id, Some(1_000_000), "{first:?}");
+}
+
+/// A source with no File cache: every answer is a request.
+struct Uncached {
+    source: FakeMetadataSource,
+    sent: AtomicU64,
+}
+
+impl MetadataSource for Uncached {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.source.search(query)
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        kind: Kind,
+        ids: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        self.source.lookup(kind, ids)
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.sent.load(Ordering::Relaxed)
+    }
 }
 
 impl Harness {

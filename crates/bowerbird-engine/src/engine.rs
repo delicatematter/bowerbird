@@ -692,18 +692,20 @@ impl Engine {
                         reason,
                         candidates: Vec::new(),
                         needs_pick: false,
-                        not_found: false,
+                        kind: ErrorKind::Conflict,
+                        hint: None,
                     },
                     Err(error) => return Err(error),
                 }
             }
             Err(unmatched) => unmatched,
         };
+        let not_found = unmatched.not_found();
         let NoMatch {
             reason,
             candidates,
             needs_pick,
-            not_found,
+            ..
         } = unmatched;
         tracing::info!(%want_id, %reason, needs_pick, "left pending for an agent");
         let bus = self.inner.bus.clone();
@@ -760,8 +762,11 @@ impl Engine {
     /// The metadata source calls it took, and how matching went.
     async fn match_one_adopted(&self, title: Title) -> (u32, Result<(), StoreError>) {
         let source = self.inner.plugins.metadata_source.as_ref();
+        // Other callers' requests meanwhile count too: on the safe side.
+        let before = source.requests_sent();
         let found = bowerbird_metadata::find(source, &title).await;
-        let calls = bowerbird_metadata::calls(&title, &found);
+        let calls = source.requests_sent().saturating_sub(before);
+        let calls = u32::try_from(calls).unwrap_or(u32::MAX);
         (calls, self.settle_adopted(title.id, found).await)
     }
 
@@ -795,7 +800,8 @@ impl Engine {
                         reason,
                         candidates: Vec::new(),
                         needs_pick: false,
-                        not_found: false,
+                        kind: ErrorKind::Conflict,
+                        hint: None,
                     },
                     // Backs off like a miss, so the Titles behind it go on.
                     Err(error) => {

@@ -45,7 +45,7 @@ pub fn register(
 ) -> Result<(), RegistryError> {
     for source in [ImportSource::Radarr, ImportSource::Sonarr] {
         http.set_rate_limit(
-            &RateLimitKey::import(source.display_name()),
+            &RateLimitKey::Import(source.display_name()),
             Some(RATE_LIMIT),
         );
     }

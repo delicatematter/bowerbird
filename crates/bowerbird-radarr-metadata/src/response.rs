@@ -1,8 +1,9 @@
 //! The service's JSON (PascalCase), read into the crossing types. Only the fields we use;
 //! serde skips the rest. Lists may come as `null`, so each is an `Option`.
 
+use bowerbird_core::date::day;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
-use bowerbird_core::title::{aliases, original_name};
+use bowerbird_core::title::{aliases, non_empty, original_name};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
@@ -67,9 +68,9 @@ impl Movie {
     /// The service gives one date of each kind, already chosen across countries.
     pub fn into_metadata(self) -> TitleMetadata {
         let dates = ReleaseDates {
-            cinema: day(self.in_cinema.as_deref()),
-            digital: day(self.digital_release.as_deref()),
-            physical: day(self.physical_release.as_deref()),
+            cinema: self.in_cinema.as_deref().and_then(day),
+            digital: self.digital_release.as_deref().and_then(day),
+            physical: self.physical_release.as_deref().and_then(day),
             air: None,
         };
         let poster = self
@@ -113,16 +114,6 @@ impl Movie {
             },
         }
     }
-}
-
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
-}
-
-fn day(text: Option<&str>) -> Option<String> {
-    let text = text?;
-    bowerbird_core::date::days(text)?;
-    text.get(0..10).map(str::to_owned)
 }
 
 #[cfg(test)]

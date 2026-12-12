@@ -27,6 +27,7 @@
 | `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an Indexer script out of step with its site? Listings the contract check dropped. |
 | `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_import_rate_limit_waits_total` | `source` | Are we queuing on, or paused by, a rate limit? |
+| `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each Metadata source get asked, how often does the File cache answer instead, and how often does its Rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `skyhook`, `radarr_metadata` | Are we queuing on, or paused by, a Metadata source? |
 | `bowerbird_library_scan_files` | `root`, `outcome`: `adopted`, `known`, `unmatched`, `gone` | What did each Root's last scan find? The four sum to the files seen. |
 | `bowerbird_library_scan_age_seconds`, `bowerbird_library_scan_duration_seconds` | `root` | When did each Root last scan, and how long did it take? A scan that changed nothing logs no Event but counts here. |

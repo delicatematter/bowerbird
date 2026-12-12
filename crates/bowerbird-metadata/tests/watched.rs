@@ -46,6 +46,10 @@ impl MetadataSource for Flaky {
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         future::ready(self.answer()).boxed()
     }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
 }
 
 #[tokio::test]

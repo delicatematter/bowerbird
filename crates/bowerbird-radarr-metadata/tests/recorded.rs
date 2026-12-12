@@ -72,7 +72,7 @@ async fn a_remake_has_its_own_id_and_year() {
 }
 
 #[tokio::test]
-async fn a_film_is_found_by_imdb_id_and_a_show_is_refused() {
+async fn a_film_is_found_by_imdb_id_and_an_unknown_one_is_not_found() {
     let running = radarr().await;
     let imdb = ExternalIds {
         imdb_id: Some("tt1160419".into()),
@@ -81,12 +81,6 @@ async fn a_film_is_found_by_imdb_id_and_a_show_is_refused() {
     let dune = running.radarr.lookup(Kind::Film, &imdb).await.unwrap();
     assert_eq!(dune.ids.tmdb_id, Some(438631));
     assert_eq!(dune.parts[0].running_minutes, Some(155));
-    let show = running
-        .radarr
-        .lookup(Kind::Show, &tmdb(1396))
-        .await
-        .unwrap_err();
-    assert_eq!(show.kind, ErrorKind::InvalidInput);
     let missing = running
         .radarr
         .lookup(Kind::Film, &tmdb(999_999_999))

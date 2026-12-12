@@ -55,7 +55,7 @@ impl Torznab {
         Ok(Self {
             api_url: base.join("api")?,
             access,
-            rate_limit_key: RateLimitKey::indexer(&indexer_id),
+            rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),
             indexer_id,
             indexer,
             http,
@@ -189,7 +189,13 @@ impl IndexerProtocol for Torznab {
             // Torznab signs in with the key in the link alone.
             let headers = HeaderMap::new();
             self.http
-                .fetch_link(&self.rate_limit_key, &self.access, &release.link, &headers)
+                .fetch_link(
+                    &self.rate_limit_key,
+                    &self.access,
+                    &release.link,
+                    &headers,
+                    &|_| true,
+                )
                 .await
         }
         .boxed()

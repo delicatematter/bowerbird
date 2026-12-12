@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
@@ -38,6 +38,14 @@ impl MetadataSource for Sources {
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
         self.of(kind).lookup(kind, ids)
     }
+
+    fn requests_sent(&self) -> u64 {
+        // TMDB may serve both.
+        if Arc::ptr_eq(&self.films, &self.shows) {
+            return self.films.requests_sent();
+        }
+        self.films.requests_sent() + self.shows.requests_sent()
+    }
 }
 
 /// A source whose refusal or outage raises a `metadata_unavailable` Warning, closed by
@@ -47,9 +55,6 @@ pub struct Watched {
     source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
-    /// Whether its Warning is open, as last seen; `None` until then, so a Warning left
-    /// open by an earlier run is closed by the first answer.
-    open: Mutex<Option<bool>>,
 }
 
 impl Watched {
@@ -64,7 +69,6 @@ impl Watched {
             source,
             store,
             bus,
-            open: Mutex::new(None),
         }
     }
 
@@ -75,18 +79,10 @@ impl Watched {
             }
             _ => None,
         };
-        let was = self.open.lock().map(|open| *open).unwrap_or(None);
-        if was == Some(failed.is_some()) {
-            return;
-        }
         let (bus, name) = (self.bus.clone(), self.name);
         let written = match failed {
             Some(error) => {
-                let message = format!(
-                    "{}: {}. Searching and matching wait until it answers again.",
-                    name.label(),
-                    error.message
-                );
+                let message = format!("{}: {}", name.label(), error.message);
                 let message = match &error.hint {
                     Some(hint) => format!("{message} ({hint})"),
                     None => message,
@@ -106,13 +102,8 @@ impl Watched {
                     .await
             }
         };
-        match written {
-            Ok(()) => {
-                if let Ok(mut open) = self.open.lock() {
-                    *open = Some(failed.is_some());
-                }
-            }
-            Err(error) => tracing::warn!(%error, source = %name, "metadata Warning not written"),
+        if let Err(error) = written {
+            tracing::warn!(%error, source = %name, "metadata Warning not written");
         }
     }
 }
@@ -141,5 +132,9 @@ impl MetadataSource for Watched {
             result
         }
         .boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.source.requests_sent()
     }
 }

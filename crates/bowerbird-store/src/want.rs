@@ -1698,7 +1698,7 @@ pub fn by_ids(
     kind: Kind,
     ids: &ExternalIds,
 ) -> Result<Option<KnownTitle>, StoreError> {
-    if ids.tmdb_id.is_none() && ids.imdb_id.is_none() && ids.tvdb_id.is_none() {
+    if ids.is_empty() {
         return Ok(None);
     }
     Ok(connection
@@ -2145,7 +2145,7 @@ fn find_title(
     except: Option<&TitleId>,
 ) -> Result<Option<TitleId>, StoreError> {
     let ids = named.ids;
-    let by_id = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
+    let by_id = !ids.is_empty();
     let show = named.kind.is_show();
     // Without an id only a Title of the same year can match: skip reading the others.
     let mut statement = connection.prepare(&format!(

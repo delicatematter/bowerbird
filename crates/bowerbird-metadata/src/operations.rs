@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attempt::leave_adopted_unmatched;
 use crate::local::{Query, SearchedCache, local, remember, searched_cache};
-use crate::pick::{Pick, find, pick};
+use crate::pick::find;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -132,11 +132,11 @@ pub struct TitleSearch {
 impl Operation for TitleSearch {
     const NAME: &'static str = "title_search";
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
-        (what every search operation calls it), and `year` if known. Same-named results \
-        differ in year, original_name and overview. Pass the chosen one's ids (tmdb_id, or tvdb_id for a show \
-        the source knows only by it) to title_lookup (its Tags and where it would be placed) and to want_add. `known` means \
-        it is a Title Bowerbird has, `held` that it is in the Library. `local: true` asks \
-        only what Bowerbird already knows, at once: its Titles and recent search answers.";
+        and `year` if known. Same-named results differ in year, original_name and overview. \
+        Pass the chosen one's ids (tmdb_id, or tvdb_id for a show the source knows only by \
+        it) to title_lookup and to want_add. `known` means it is a Title Bowerbird has, \
+        `held` that it is in the Library. `local: true` asks only what Bowerbird already \
+        knows, at once: its Titles and recent search answers.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
     type Output = TitleSearchOutput;
@@ -370,18 +370,26 @@ impl Operation for WantMatch {
                 format!("want {want_id} is already matched"),
             ));
         }
-        let known = &current.title.ids;
-        let ids = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
-            Some(ids) => ids,
-            None if known.tmdb_id.is_some()
-                || known.imdb_id.is_some()
-                || known.tvdb_id.is_some() =>
-            {
-                known.clone()
-            }
-            None => self.search_one(&current).await?,
+        let metadata = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
+            Some(ids) => self.source.lookup(current.title.kind, &ids).await?,
+            None => match find(self.source.as_ref(), &current.title).await {
+                Ok(metadata) => metadata,
+                Err(miss) => {
+                    if miss.needs_pick {
+                        let (bus, id) = (self.bus.clone(), want_id.clone());
+                        self.store
+                            .call(move |connection| want::mark_needs_pick(connection, &bus, &id))
+                            .await?;
+                    }
+                    let title = &current.title;
+                    return Err(OperationError::new(
+                        miss.kind,
+                        format!("{} {:?}: {}", title.kind, title.name, miss.reason),
+                    )
+                    .with_hint(miss.hint.unwrap_or_else(|| suggest(&miss.candidates))));
+                }
+            },
         };
-        let metadata = self.source.lookup(current.title.kind, &ids).await?;
         let today = bowerbird_core::date::today();
         let bus = self.bus.clone();
         Ok(self
@@ -392,40 +400,6 @@ impl Operation for WantMatch {
                 Ok(WantMatchOutput { want, parts })
             })
             .await?)
-    }
-}
-
-impl WantMatch {
-    /// The worker's rule, [`pick`]. Several fitting results mark the Want as needing a pick
-    /// before the error, so the worker stops retrying it too.
-    async fn search_one(&self, want: &Want) -> Result<ExternalIds, OperationError> {
-        let query = TitleQuery {
-            kind: want.title.kind,
-            name: want.title.name.clone(),
-            year: want.title.year,
-        };
-        let found = self.source.search(&query).await?;
-        let error = match pick(&want.title, &found) {
-            Pick::One(ids) => return Ok(ids),
-            Pick::Several { count, .. } => {
-                let (bus, id) = (self.bus.clone(), want.id.clone());
-                self.store
-                    .call(move |connection| want::mark_needs_pick(connection, &bus, &id))
-                    .await?;
-                OperationError::new(
-                    ErrorKind::Conflict,
-                    format!(
-                        "{count} of the {} named {:?} fit; pick one",
-                        want.title.kind, want.title.name
-                    ),
-                )
-            }
-            Pick::Nothing(_) => OperationError::new(
-                ErrorKind::NotFound,
-                format!("no {} named {:?}", want.title.kind, want.title.name),
-            ),
-        };
-        Err(error.with_hint(suggest(&found)))
     }
 }
 
@@ -539,16 +513,15 @@ impl TitleRefresh {
                             leave_adopted_unmatched(connection, &bus, &id, &miss)
                         })
                         .await?;
-                    let kind = if unmatched.needs_pick {
-                        ErrorKind::Conflict
-                    } else {
-                        ErrorKind::NotFound
-                    };
                     return Err(OperationError::new(
-                        kind,
+                        unmatched.kind,
                         format!("{} {:?}: {}", title.kind, title.name, unmatched.reason),
                     )
-                    .with_hint(suggest(&unmatched.candidates)));
+                    .with_hint(
+                        unmatched
+                            .hint
+                            .unwrap_or_else(|| suggest(&unmatched.candidates)),
+                    ));
                 }
             },
         };
@@ -614,7 +587,7 @@ pub async fn refresh(
                     move |connection| want::title(connection, &id)
                 })
                 .await?;
-            if title.ids == ExternalIds::default() {
+            if title.ids.is_empty() {
                 return Err(OperationError::new(
                     ErrorKind::Conflict,
                     format!("title {id} is not matched"),
@@ -678,5 +651,5 @@ fn picked(
         imdb_id: imdb_id.as_deref().and_then(bowerbird_core::title::imdb_id),
         tvdb_id,
     };
-    (ids != ExternalIds::default()).then_some(ids)
+    (!ids.is_empty()).then_some(ids)
 }

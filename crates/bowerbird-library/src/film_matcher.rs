@@ -149,7 +149,7 @@ impl FilmMatcher {
             year: clues
                 .year
                 .or(written.and_then(|(_, year)| year))
-                .filter(|_| has_name || clues.ids != ExternalIds::default()),
+                .filter(|_| has_name || !clues.ids.is_empty()),
             ids: clues.ids.clone(),
         };
         let parsed = FilmParser.parse(file);

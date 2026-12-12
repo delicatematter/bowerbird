@@ -93,6 +93,17 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// The `YYYY-MM-DD` of a date or timestamp.
+pub fn day(text: &str) -> Option<String> {
+    days(text)?;
+    text.get(0..10).map(str::to_owned)
+}
+
+/// The year a date or timestamp starts with.
+pub fn year(date: &str) -> Option<u16> {
+    date.get(0..4)?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

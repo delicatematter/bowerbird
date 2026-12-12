@@ -1,10 +1,11 @@
 //! Skyhook's JSON, read into the crossing types. Only the fields we use; serde skips the
 //! rest. Lists may come as `null`, so each is an `Option`.
 
+use bowerbird_core::date::{day, year};
 use bowerbird_core::plugin::{
     PartMetadata, ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata,
 };
-use bowerbird_core::title::aliases;
+use bowerbird_core::title::{aliases, non_empty};
 use bowerbird_core::{ExternalIds, Kind};
 use serde::Deserialize;
 
@@ -92,7 +93,7 @@ impl Show {
                 number: Some(episode.episode_number),
                 name: non_empty(episode.title).filter(|name| name != "TBA"),
                 release_dates: ReleaseDates {
-                    air: non_empty(episode.air_date).as_deref().and_then(date),
+                    air: episode.air_date.as_deref().and_then(day),
                     ..ReleaseDates::default()
                 },
                 running_minutes: episode.runtime.filter(|m| *m > 0).or(usual),
@@ -132,7 +133,7 @@ impl Show {
             original_name: None,
             overview: non_empty(self.overview),
             aliases: aliases(&self.title, others),
-            year: year(non_empty(self.first_aired).as_deref()),
+            year: self.first_aired.as_deref().and_then(year),
             name: self.title,
             ids: ExternalIds {
                 tvdb_id: Some(self.tvdb_id),
@@ -179,20 +180,6 @@ fn show_type(genres: &[String]) -> Option<ShowType> {
     } else {
         None
     }
-}
-
-fn year(date: Option<&str>) -> Option<u16> {
-    date?.get(0..4)?.parse().ok()
-}
-
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
-}
-
-/// The `YYYY-MM-DD` of a date.
-fn date(text: &str) -> Option<String> {
-    bowerbird_core::date::days(text)?;
-    text.get(0..10).map(str::to_owned)
 }
 
 #[cfg(test)]

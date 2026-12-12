@@ -128,7 +128,7 @@ pub fn import_item(
 ) -> Result<ImportCounts, StoreError> {
     let mut counts = ImportCounts::default();
     let ids = &item.ids;
-    if ids.tmdb_id.is_none() && ids.imdb_id.is_none() && ids.tvdb_id.is_none() {
+    if ids.is_empty() {
         counts.skipped = 1;
         return Ok(counts);
     }

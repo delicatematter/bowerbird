@@ -33,16 +33,22 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** many adopted Titles need a pick: the list becomes a queue for a person.
 
 ### Adopted Titles have their own budget, counted in requests
-**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by each lookup's request count as `calls` estimates it (a search, the Title, a show's seasons 20 at a time), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
-**Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone.
-**Because:** a show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
-**Revisit if:** a second Metadata source has a different request shape: `calls` then belongs to the source.
+**Chose:** a token bucket of `engine.adopted_calls_per_minute` (100, capped at the lowest `rate_limit.per_minute` of the chosen Metadata sources; burst 10), spent by the requests each match sent past the File cache (`MetadataSource::requests_sent`, counted by each source's own client), run by its own worker loop every second. Wants and show refreshes keep the one-a-minute match pacer and go first in `Engine::pace_at`.
+**Over:** the shared match pacer (a thousand Titles would take most of a day); one budget per Title; the HTTP rate limiter alone; an estimate of TMDB's request shape, which charged Skyhook and Radarr's metadata service for calls they never make.
+**Because:** a TMDB show costs one request plus one per 20 seasons, so a budget per Title would overrun the source on long shows; a cached answer costs nothing. Requests other callers send during a match count too, which errs on the safe side. Leaving a sixth of TMDB's limit unspent means a Want's lookup never queues behind a library. Run alone, the limiter would let a first import hold the worker's tick for minutes.
+**Revisit if:** Wants' matches during a first import starve the adopted budget.
 
 ### The metadata operations live in their own area crate
-**Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>`; `bowerbird-tmdb` only implements the trait.
+**Chose:** `title_search`, `title_lookup`, `want_match` and `title_refresh` sit in `bowerbird-metadata` over `Arc<dyn MetadataSource>` (`Sources` picks one by Kind); each source crate only implements the trait.
 **Over:** keeping them in the TMDB crate, or folding them into the engine.
-**Because:** a plugin crate implements one trait over the shared `HttpClient`; these touch the store and the Placement script, and a second source would have copied them. The engine already owns the worker and Jobs, and needs only `pick` from here.
-**Revisit if:** a second Metadata source lands and the operations must choose one by Kind.
+**Because:** these touch the store and the Placement script, and each source would have copied them. The engine already owns the worker and Jobs, and needs only `find` from here.
+**Revisit if:** a source needs an operation the others cannot answer.
+
+### One HTTP client for every Metadata source
+**Chose:** `bowerbird_http::MetadataClient` holds what the three sources share: the File cache keyed by URL without the credential, the Rate limit, the count of requests sent, and failures named for the source. A source keeps its address, its key (`SourceKey`) and its parsing.
+**Over:** a copy per source (they had drifted: TMDB mapped a refusal differently); a trait per source.
+**Because:** nothing differs between the three but the credential, which is data, not behaviour.
+**Revisit if:** a source needs more than a GET answering JSON.
 
 ### One `tmdb.api_key` takes either TMDB key, told apart by shape
 **Chose:** a JWT-shaped key (three dot-separated base64url parts) is a v4 read access token, sent as `Authorization: Bearer`; anything else goes as the v3 `api_key` query parameter. The File cache is keyed by the URL without the key.
@@ -54,7 +60,7 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Chose:** one Part per TMDB episode, keyed by season and number; specials are season 0; seasons are appended to the show request.
 **Over:** TheTVDB, whose numbering indexers and scene groups follow more closely; one request per season.
 **Because:** TMDB is already configured and cached, and its numbering matches TheTVDB's for most scripted shows. Appending keeps a 30-season show to three requests under the per-host interval.
-**Revisit if:** releases for a show stop matching its Parts. Daily shows (numbered by air date), anime absolute numbers and scene numbering maps (design unknown 10) plug in between the source and the store: a mapping from TMDB's season and number to the numbering a Kind's releases use, applied where `PartMetadata` is built or at Decide, never as a second Part row.
+**Revisit if:** releases for a show stop matching its Parts.
 
 ### An episode is out the day after its air date, in UTC
 **Chose:** an air date alone makes a Part out at the start of the next UTC day (`ReleaseDates::out_day`).
@@ -87,10 +93,10 @@ TMDB's terms (read once at themoviedb.org/api-terms-of-use, 2026-12-12) ask for 
 **Revisit if:** talk shows matched as `show` keep failing to find releases dated by air date: then the worker could raise a Warning offering the Kind.
 
 ### Local search ranks Title rows and recent search answers, in memory
-**Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every TMDB search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none. An offline title index plugs in as a third source in `local::local`, below the Title rows, with no change to the operation or the UI.
+**Chose:** `title_search` with `local: true` reads every Title row (held, wanted or neither) and the Searched cache, a Memory cache (`searched_titles`, 24 h, 5,000 entries) of every TMDB search answer, and ranks them in Rust by `title::comparable`: whole name, start of the name, start of a later word, aliases counting. Each title once: a Title row wins over a search answer with its TMDB id, or its Kind, name and year while it has none.
 **Over:** a table of search answers in SQLite; searching TMDB's File cache, which is keyed by URL; SQL `LIKE`, which cannot see `Spider-Man` in `spiderman`.
 **Because:** a ranking by comparable names needs every name in Rust anyway, and 563 Titles rank in about 1.5 ms of server time. SQLite holds state, never cache (`bowerbird-cache`); the answers are TMDB's, gone at a restart and kept no longer than their File cache.
-**Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms), or the offline index lands and needs a search structure of its own.
+**Revisit if:** the Library grows past tens of thousands of Titles (precompute the comparable forms).
 
 ## Sources
 

@@ -1,30 +1,19 @@
-use std::time::Duration;
-
-use bowerbird_cache::{CacheError, Caches, FileCache};
+use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, MetadataClient};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::{Method, StatusCode};
-use serde::de::DeserializeOwned;
-use url::Url;
 
 use crate::response::Show;
 use crate::skyhook_settings::SkyhookSettings;
 
-const KEY: RateLimitKey = RateLimitKey::Metadata(MetadataSourceName::Skyhook);
-
 /// Skyhook answers in this language; its path segment.
 const LANGUAGE: &str = "en";
 
-/// The Metadata source for shows, from Sonarr's Skyhook. Needs no key. Cloning shares the
-/// client and the cache.
-#[derive(Clone)]
+/// The Metadata source for shows, from Sonarr's Skyhook. Needs no key.
 pub struct Skyhook {
-    http: HttpClient,
-    cache: FileCache,
-    url: String,
+    client: MetadataClient,
 }
 
 impl Skyhook {
@@ -33,18 +22,20 @@ impl Skyhook {
         http: HttpClient,
         caches: &Caches,
     ) -> Result<Self, CacheError> {
-        let ttl = Duration::from_secs(settings.cache_hours.saturating_mul(3600));
-        http.set_rate_limit(&KEY, Some(settings.rate_limit));
         Ok(Self {
-            http,
-            cache: caches.file_cache("skyhook", ttl)?,
-            url: settings.url.trim_end_matches('/').to_owned(),
+            client: MetadataClient::new(
+                MetadataSourceName::Skyhook,
+                http,
+                caches,
+                &settings.url,
+                settings.cache_hours,
+                settings.rate_limit,
+            )?,
         })
     }
 
     /// Skyhook takes no year; a year asked for narrows its answer here.
     async fn search_shows(&self, query: &TitleQuery) -> Result<Vec<TitleMetadata>, OperationError> {
-        shows_only(query.kind)?;
         let found = self.search_term(&query.name).await?;
         Ok(found
             .into_iter()
@@ -55,7 +46,8 @@ impl Skyhook {
 
     async fn search_term(&self, term: &str) -> Result<Vec<Show>, OperationError> {
         let term = term.trim().to_lowercase();
-        self.get(&format!("/search/{LANGUAGE}/"), &[("term", term)])
+        self.client
+            .get(&format!("/search/{LANGUAGE}/"), &[("term", term)], None)
             .await
     }
 
@@ -66,13 +58,13 @@ impl Skyhook {
         kind: Kind,
         ids: &ExternalIds,
     ) -> Result<TitleMetadata, OperationError> {
-        shows_only(kind)?;
         let tvdb_id = match ids.tvdb_id {
             Some(id) => id,
             None => self.tvdb_id(ids).await?,
         };
         let show: Show = self
-            .get(&format!("/shows/{LANGUAGE}/{tvdb_id}"), &[])
+            .client
+            .get(&format!("/shows/{LANGUAGE}/{tvdb_id}"), &[], None)
             .await?;
         Ok(show.into_metadata(kind))
     }
@@ -93,61 +85,6 @@ impl Skyhook {
             OperationError::new(ErrorKind::NotFound, format!("Skyhook has no show {term}"))
         })
     }
-
-    /// Through the File cache, keyed by the URL: Skyhook takes no key.
-    async fn get<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        params: &[(&str, String)],
-    ) -> Result<T, OperationError> {
-        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
-            OperationError::new(ErrorKind::Internal, format!("Skyhook URL: {error}"))
-                .with_hint("check skyhook.url")
-        })?;
-        if !params.is_empty() {
-            url.query_pairs_mut().extend_pairs(params);
-        }
-        let request = self.http.request(Method::GET, url.as_str());
-        let body = self
-            .http
-            .get_cached(&self.cache, url.as_str(), &KEY, request)
-            .await
-            .map_err(skyhook_error)?;
-        serde_json::from_slice(&body).map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("Skyhook sent an answer we cannot read: {error}"),
-            )
-        })
-    }
-}
-
-fn shows_only(kind: Kind) -> Result<(), OperationError> {
-    if kind.is_show() {
-        return Ok(());
-    }
-    Err(
-        OperationError::new(ErrorKind::InvalidInput, "Skyhook knows shows, not films")
-            .with_hint("metadata.films names the source for films"),
-    )
-}
-
-fn skyhook_error(error: HttpError) -> OperationError {
-    match &error {
-        HttpError::Status { status, .. } if *status == StatusCode::NOT_FOUND => {
-            OperationError::new(ErrorKind::NotFound, "Skyhook has no such show")
-        }
-        HttpError::Status { status, .. }
-            if matches!(*status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
-        {
-            OperationError::new(
-                ErrorKind::Forbidden,
-                format!("Skyhook refused Bowerbird ({status})"),
-            )
-            .with_hint("set metadata.shows to tmdb while Skyhook refuses")
-        }
-        _ => error.into(),
-    }
 }
 
 impl MetadataSource for Skyhook {
@@ -163,6 +100,10 @@ impl MetadataSource for Skyhook {
         kind: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        async move { self.lookup_show(kind, ids).await }.boxed()
+        self.lookup_show(kind, ids).boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.client.requests_sent()
     }
 }

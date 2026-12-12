@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_cache::FileCache;
 use bowerbird_core::plugin::{FetchedLink, TorrentFile};
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
@@ -257,7 +256,7 @@ impl HttpClient {
         self.rate_limiter.set_limit(key, limit);
     }
 
-    /// The default limit for a key that was never set.
+    /// The key's limit; the default if never set.
     pub fn rate_limit(&self, key: &RateLimitKey) -> RateLimit {
         self.rate_limiter.limit(key)
     }
@@ -329,52 +328,15 @@ impl HttpClient {
         Err(paused.into())
     }
 
-    /// Sends `request` through `service`'s rate limit unless `cache` holds `key`. The key
-    /// must not hold a credential: it names a file on disk. Only success bodies are kept;
-    /// a cache write failure is logged and the body still returned.
-    pub async fn get_cached(
-        &self,
-        cache: &FileCache,
-        key: &str,
-        service: &RateLimitKey,
-        request: RequestBuilder,
-    ) -> Result<Vec<u8>, HttpError> {
-        if let Some(body) = cache.get(key).await {
-            return Ok(body);
-        }
-        let response = self.send_limited(service, request).await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(HttpError::status(response.url(), status));
-        }
-        let body = response.bytes().await?.to_vec();
-        if let Err(error) = cache.put(key, body.clone()).await {
-            tracing::warn!(%error, "file cache write failed");
-        }
-        Ok(body)
-    }
-
     /// A Release's link fetched for its Indexer, as [`IndexerProtocol::fetch_link`] says:
     /// markers filled from `access`, every hop under `key`'s Rate limit. Redirects are
     /// followed by hand so `headers` (the Indexer's sign-in) go to the link's own origin
     /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
-    /// values marked.
+    /// values marked. A hop whose URL `within` turns down is refused: a script Indexer
+    /// keeps a redirect on its Hosts.
     ///
     /// [`IndexerProtocol::fetch_link`]: bowerbird_core::plugin::IndexerProtocol::fetch_link
     pub async fn fetch_link(
-        &self,
-        key: &RateLimitKey,
-        access: &Access,
-        link: &DownloadLink,
-        headers: &HeaderMap,
-    ) -> Result<FetchedLink, OperationError> {
-        self.fetch_link_within(key, access, link, headers, &|_| true)
-            .await
-    }
-
-    /// As [`HttpClient::fetch_link`], refusing any hop whose URL `within` turns down: a
-    /// script Indexer keeps a redirect on its Hosts.
-    pub async fn fetch_link_within(
         &self,
         key: &RateLimitKey,
         access: &Access,
@@ -502,77 +464,15 @@ pub fn link_refused(url: &reqwest::Url, status: StatusCode) -> OperationError {
     reason = "tests set up and remove their own files"
 )]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use axum::Router;
     use axum::response::IntoResponse as _;
     use axum::routing::get;
-    use bowerbird_cache::{CacheSettings, Caches};
-    use bowerbird_core::plugin::MetadataSourceName;
 
     use super::*;
 
     #[test]
     fn the_compiled_in_roots_load() {
         HttpClient::new(&HttpSettings::default()).unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_cached_get_hits_the_network_once_across_calls_and_restarts() {
-        let hits = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&hits);
-        let app = Router::new().route(
-            "/thing",
-            get(move || {
-                counter.fetch_add(1, Ordering::SeqCst);
-                async { "body" }
-            }),
-        );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/thing", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-
-        let dir = std::env::temp_dir().join(format!("bowerbird-http-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let settings = CacheSettings {
-            dir: dir.clone(),
-            ..CacheSettings::default()
-        };
-        let http = HttpSettings {
-            per_host_interval_ms: 0,
-            ..HttpSettings::default()
-        };
-        let ttl = Duration::from_secs(60);
-
-        let get = |client: HttpClient, cache: FileCache| {
-            let url = url.clone();
-            async move {
-                let request = client.request(Method::GET, &url);
-                client
-                    .get_cached(
-                        &cache,
-                        &url,
-                        &RateLimitKey::Metadata(MetadataSourceName::Tmdb),
-                        request,
-                    )
-                    .await
-                    .unwrap()
-            }
-        };
-        let client = HttpClient::new(&http).unwrap();
-        let cache = Caches::new(settings.clone())
-            .file_cache("test", ttl)
-            .unwrap();
-        assert_eq!(get(client.clone(), cache.clone()).await, b"body");
-        assert_eq!(get(client, cache).await, b"body");
-
-        // A restart: new client, new caches, same directory.
-        let client = HttpClient::new(&http).unwrap();
-        let cache = Caches::new(settings).file_cache("test", ttl).unwrap();
-        assert_eq!(get(client, cache).await, b"body");
-
-        assert_eq!(hits.load(Ordering::SeqCst), 1, "one network hit in total");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The live `indexer_test` once said only "error sending request" (#92).
@@ -617,7 +517,7 @@ mod tests {
     }
 
     fn key() -> RateLimitKey {
-        RateLimitKey::indexer(&bowerbird_core::id::IndexerId::new("test"))
+        RateLimitKey::Indexer(bowerbird_core::id::IndexerId::new("test"))
     }
 
     /// Prowlarr answers a link for a magnet with a redirect to it. The key goes out filled,
@@ -647,7 +547,7 @@ mod tests {
         let link = DownloadLink::marked(&format!("{base}/dl/s3cr3t?apikey=s3cr3t"), &access);
         assert!(!link.as_str().contains("s3cr3t"), "{link}");
         let fetched = link_client()
-            .fetch_link(&key(), &access, &link, &HeaderMap::new())
+            .fetch_link(&key(), &access, &link, &HeaderMap::new(), &|_| true)
             .await
             .unwrap();
         let FetchedLink::Magnet(got) = fetched else {
@@ -697,7 +597,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-api-key", "s3cr3t".parse().unwrap());
         let fetched = link_client()
-            .fetch_link(&key(), &access, &link, &headers)
+            .fetch_link(&key(), &access, &link, &headers, &|_| true)
             .await
             .unwrap();
         assert!(matches!(fetched, FetchedLink::Torrent(_)), "{fetched:?}");
@@ -735,7 +635,7 @@ mod tests {
         ] {
             let link = DownloadLink::marked(&format!("{base}/s3cr3t/{status}"), &access);
             let error = client
-                .fetch_link(&key(), &access, &link, &HeaderMap::new())
+                .fetch_link(&key(), &access, &link, &HeaderMap::new(), &|_| true)
                 .await
                 .unwrap_err();
             assert_eq!(error.kind, kind, "{status}: {error:?}");

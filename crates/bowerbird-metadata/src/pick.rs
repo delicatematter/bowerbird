@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{ErrorKind, ExternalIds, OperationError, Title};
@@ -58,24 +56,32 @@ pub struct NoMatch {
     pub candidates: Vec<TitleMetadata>,
     /// Several fit: asking again only asks the same question.
     pub needs_pick: bool,
-    /// The source answered and nothing fits; unlike a failed call, asking again soon is
-    /// unlikely to help.
-    pub not_found: bool,
+    /// The error kind. `not_found` means the source answered and nothing fits: unlike a
+    /// failed call, asking again soon is unlikely to help.
+    pub kind: ErrorKind,
+    /// The source's own hint when its call failed, as "check tmdb.api_key".
+    pub hint: Option<String>,
+}
+
+impl NoMatch {
+    pub fn not_found(&self) -> bool {
+        self.kind == ErrorKind::NotFound
+    }
 }
 
 /// The Title's metadata as the worker finds it unasked: its own ids looked up as they are,
 /// else the one search result [`pick`] takes.
 pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
     let failed = |error: OperationError, candidates: Vec<TitleMetadata>| NoMatch {
-        not_found: error.kind == ErrorKind::NotFound,
+        kind: error.kind,
+        hint: error.hint.clone(),
         reason: error.to_string(),
         candidates,
         needs_pick: false,
     };
-    let ids = &title.ids;
-    if ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some() {
+    if !title.ids.is_empty() {
         return source
-            .lookup(title.kind, ids)
+            .lookup(title.kind, &title.ids)
             .await
             .map_err(|e| failed(e, Vec::new()));
     }
@@ -97,39 +103,18 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
             reason,
             candidates: found,
             needs_pick: true,
-            not_found: false,
+            kind: ErrorKind::Conflict,
+            hint: None,
         }),
         Pick::Nothing(reason) => Err(NoMatch {
             reason,
             candidates: found,
             needs_pick: false,
-            not_found: true,
+            kind: ErrorKind::NotFound,
+            hint: None,
         }),
     }
 }
-
-/// How many requests [`find`] made for `title`, as TMDB answers: a search or an id
-/// translation, then the Title, and a show's seasons [`SEASONS_PER_CALL`] at a time.
-/// Cached answers count too: an estimate on the safe side, for pacing.
-pub fn calls(title: &Title, found: &Result<TitleMetadata, NoMatch>) -> u32 {
-    let ids = &title.ids;
-    let has_ids = ids.tmdb_id.is_some() || ids.imdb_id.is_some() || ids.tvdb_id.is_some();
-    let before = u32::from(ids.tmdb_id.is_none());
-    match found {
-        Ok(metadata) if metadata.kind.is_show() => {
-            let seasons: BTreeSet<Option<u32>> = metadata.parts.iter().map(|p| p.season).collect();
-            let seasons = u32::try_from(seasons.len()).unwrap_or(u32::MAX);
-            before + 1 + seasons.div_ceil(SEASONS_PER_CALL)
-        }
-        Ok(_) => before + 1,
-        Err(_) if has_ids => before + 1,
-        // The search alone, or a lookup of the one pick that failed.
-        Err(no_match) => 1 + u32::from(no_match.candidates.len() == 1 && !no_match.needs_pick),
-    }
-}
-
-/// TMDB's `append_to_response` limit, which a show's seasons are fetched under.
-const SEASONS_PER_CALL: u32 = 20;
 
 #[cfg(test)]
 mod tests {
@@ -242,38 +227,5 @@ mod tests {
             ),
             "one by its name, one by its original name"
         );
-    }
-
-    #[test]
-    fn calls_count_a_search_the_title_and_a_shows_seasons() {
-        let film = found("Dune", 2021, 438_631);
-        let by_name = title("Dune", Some(2021));
-        assert_eq!(
-            calls(&by_name, &Ok(film.clone())),
-            2,
-            "search, then the film"
-        );
-        let mut with_id = by_name.clone();
-        with_id.ids.tmdb_id = Some(438_631);
-        assert_eq!(calls(&with_id, &Ok(film.clone())), 1);
-        let mut show = found("Doctor Who", 1963, 121);
-        show.kind = Kind::Show;
-        show.parts = (0..=26)
-            .map(|season| bowerbird_core::plugin::PartMetadata {
-                running_minutes: None,
-                season: Some(season),
-                number: Some(1),
-                ..Default::default()
-            })
-            .collect();
-        assert_eq!(calls(&with_id, &Ok(show)), 3, "27 seasons, 20 a request");
-        let nothing = NoMatch {
-            reason: String::new(),
-            candidates: Vec::new(),
-            needs_pick: false,
-            not_found: true,
-        };
-        assert_eq!(calls(&by_name, &Err(nothing.clone())), 1);
-        assert_eq!(calls(&with_id, &Err(nothing)), 1);
     }
 }

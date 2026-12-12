@@ -178,7 +178,7 @@ impl Arr {
             .http
             .request(Method::GET, url.as_str())
             .header("X-Api-Key", &self.api_key.0);
-        let key = RateLimitKey::import(self.source.display_name());
+        let key = RateLimitKey::Import(self.source.display_name());
         let response = self
             .http
             .send_limited(&key, request)

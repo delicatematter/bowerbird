@@ -1,27 +1,16 @@
-use std::time::Duration;
-
-use bowerbird_cache::{CacheError, Caches, FileCache};
+use bowerbird_cache::{CacheError, Caches};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, MetadataClient};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use reqwest::{Method, StatusCode};
-use serde::de::DeserializeOwned;
-use url::Url;
 
 use crate::radarr_metadata_settings::RadarrMetadataSettings;
 use crate::response::Movie;
 
-const KEY: RateLimitKey = RateLimitKey::Metadata(MetadataSourceName::RadarrMetadata);
-
-/// The Metadata source for films, from Radarr's metadata service. Needs no key. Cloning
-/// shares the client and the cache.
-#[derive(Clone)]
+/// The Metadata source for films, from Radarr's metadata service. Needs no key.
 pub struct RadarrMetadata {
-    http: HttpClient,
-    cache: FileCache,
-    url: String,
+    client: MetadataClient,
 }
 
 impl RadarrMetadata {
@@ -30,33 +19,33 @@ impl RadarrMetadata {
         http: HttpClient,
         caches: &Caches,
     ) -> Result<Self, CacheError> {
-        let ttl = Duration::from_secs(settings.cache_hours.saturating_mul(3600));
-        http.set_rate_limit(&KEY, Some(settings.rate_limit));
         Ok(Self {
-            http,
-            cache: caches.file_cache("radarr_metadata", ttl)?,
-            url: settings.url.trim_end_matches('/').to_owned(),
+            client: MetadataClient::new(
+                MetadataSourceName::RadarrMetadata,
+                http,
+                caches,
+                &settings.url,
+                settings.cache_hours,
+                settings.rate_limit,
+            )?,
         })
     }
 
     async fn search_films(&self, query: &TitleQuery) -> Result<Vec<TitleMetadata>, OperationError> {
-        films_only(query.kind)?;
         let mut params = vec![("q", query.name.trim().to_lowercase())];
         if let Some(year) = query.year {
             params.push(("year", year.to_string()));
         }
-        let found: Vec<Movie> = self.get("/search", &params).await?;
+        let found: Vec<Movie> = self.client.get("/search", &params, None).await?;
         Ok(found.into_iter().map(Movie::into_metadata).collect())
     }
 
-    async fn lookup_film(
-        &self,
-        kind: Kind,
-        ids: &ExternalIds,
-    ) -> Result<TitleMetadata, OperationError> {
-        films_only(kind)?;
+    async fn lookup_film(&self, ids: &ExternalIds) -> Result<TitleMetadata, OperationError> {
         if let Some(tmdb_id) = ids.tmdb_id {
-            let movie: Movie = self.get(&format!("/movie/{tmdb_id}"), &[]).await?;
+            let movie: Movie = self
+                .client
+                .get(&format!("/movie/{tmdb_id}"), &[], None)
+                .await?;
             return Ok(movie.into_metadata());
         }
         let Some(raw) = &ids.imdb_id else {
@@ -72,7 +61,10 @@ impl RadarrMetadata {
                 format!("{raw} is not an IMDb id such as tt1160419"),
             ));
         };
-        let found: Vec<Movie> = self.get(&format!("/movie/imdb/{imdb_id}"), &[]).await?;
+        let found: Vec<Movie> = self
+            .client
+            .get(&format!("/movie/imdb/{imdb_id}"), &[], None)
+            .await?;
         found
             .into_iter()
             .next()
@@ -83,65 +75,6 @@ impl RadarrMetadata {
                     format!("Radarr's metadata service has no film {imdb_id}"),
                 )
             })
-    }
-
-    /// Through the File cache, keyed by the URL: the service takes no key.
-    async fn get<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        params: &[(&str, String)],
-    ) -> Result<T, OperationError> {
-        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
-            OperationError::new(ErrorKind::Internal, format!("Radarr metadata URL: {error}"))
-                .with_hint("check radarr_metadata.url")
-        })?;
-        if !params.is_empty() {
-            url.query_pairs_mut().extend_pairs(params);
-        }
-        let request = self.http.request(Method::GET, url.as_str());
-        let body = self
-            .http
-            .get_cached(&self.cache, url.as_str(), &KEY, request)
-            .await
-            .map_err(service_error)?;
-        serde_json::from_slice(&body).map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("Radarr's metadata service sent an answer we cannot read: {error}"),
-            )
-        })
-    }
-}
-
-fn films_only(kind: Kind) -> Result<(), OperationError> {
-    if kind == Kind::Film {
-        return Ok(());
-    }
-    Err(OperationError::new(
-        ErrorKind::InvalidInput,
-        "Radarr's metadata service knows films, not shows",
-    )
-    .with_hint("metadata.shows names the source for shows"))
-}
-
-fn service_error(error: HttpError) -> OperationError {
-    match &error {
-        HttpError::Status { status, .. } if *status == StatusCode::NOT_FOUND => {
-            OperationError::new(
-                ErrorKind::NotFound,
-                "Radarr's metadata service has no such film",
-            )
-        }
-        HttpError::Status { status, .. }
-            if matches!(*status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
-        {
-            OperationError::new(
-                ErrorKind::Forbidden,
-                format!("Radarr's metadata service refused Bowerbird ({status})"),
-            )
-            .with_hint("set metadata.films to tmdb while it refuses")
-        }
-        _ => error.into(),
     }
 }
 
@@ -155,9 +88,13 @@ impl MetadataSource for RadarrMetadata {
 
     fn lookup<'a>(
         &'a self,
-        kind: Kind,
+        _: Kind,
         ids: &'a ExternalIds,
     ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
-        self.lookup_film(kind, ids).boxed()
+        self.lookup_film(ids).boxed()
+    }
+
+    fn requests_sent(&self) -> u64 {
+        self.client.requests_sent()
     }
 }

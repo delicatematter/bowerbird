@@ -2,6 +2,7 @@
 
 mod host_interval;
 mod http_client;
+mod metadata_client;
 mod rate_limiter;
 mod redact;
 
@@ -10,6 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 pub use http_client::{
     HttpClient, HttpError, HttpSettings, USER_AGENT, client_builder, link_refused, read_torrent,
 };
+pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
 };

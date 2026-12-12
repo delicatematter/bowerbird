@@ -70,6 +70,12 @@ pub struct ExternalIds {
     pub tvdb_id: Option<u64>,
 }
 
+impl ExternalIds {
+    pub fn is_empty(&self) -> bool {
+        self.tmdb_id.is_none() && self.imdb_id.is_none() && self.tvdb_id.is_none()
+    }
+}
+
 /// `tt` and seven or more digits. Indexers drop the prefix or the zero padding; `0` means
 /// unknown.
 pub fn imdb_id(raw: &str) -> Option<String> {
@@ -113,6 +119,11 @@ pub fn comparable(name: &str) -> String {
         }
     }
     out
+}
+
+/// `None` for blank text: sources send `""` or spaces for an unknown name, date or id.
+pub fn non_empty(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.trim().is_empty())
 }
 
 /// The original-language name, unless [`comparable`] takes it for `name`.

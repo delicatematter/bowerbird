@@ -1,0 +1,239 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use bowerbird_cache::{CacheError, Caches, FileCache};
+use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::{ErrorKind, OperationError};
+use reqwest::{Method, StatusCode, Url};
+use serde::de::DeserializeOwned;
+
+use crate::{HttpClient, HttpError, RateLimit, RateLimitKey};
+
+/// How Bowerbird signs its own request to a Metadata source. Never part of the File
+/// cache key.
+pub enum SourceKey<'a> {
+    /// A query parameter, e.g. TMDB's `api_key`.
+    Query(&'static str, &'a str),
+    Bearer(&'a str),
+}
+
+/// A Metadata source's GETs: its File cache, its Rate limit, its count of requests, and
+/// failures in its own name. The source keeps its paths, its key and its parsing.
+pub struct MetadataClient {
+    name: MetadataSourceName,
+    http: HttpClient,
+    cache: FileCache,
+    url: String,
+    key: RateLimitKey,
+    sent: AtomicU64,
+}
+
+impl MetadataClient {
+    pub fn new(
+        name: MetadataSourceName,
+        http: HttpClient,
+        caches: &Caches,
+        url: &str,
+        cache_hours: u64,
+        rate_limit: RateLimit,
+    ) -> Result<Self, CacheError> {
+        let key = RateLimitKey::Metadata(name);
+        http.set_rate_limit(&key, Some(rate_limit));
+        let ttl = Duration::from_secs(cache_hours.saturating_mul(3600));
+        Ok(Self {
+            name,
+            cache: caches.file_cache(name.as_str(), ttl)?,
+            http,
+            url: url.trim_end_matches('/').to_owned(),
+            key,
+            sent: AtomicU64::new(0),
+        })
+    }
+
+    /// Requests that went past the cache since start, refused ones included.
+    pub fn requests_sent(&self) -> u64 {
+        self.sent.load(Ordering::Relaxed)
+    }
+
+    pub async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        source_key: Option<SourceKey<'_>>,
+    ) -> Result<T, OperationError> {
+        let body = self.body(path, params, source_key).await?;
+        serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
+    }
+
+    pub fn unreadable(&self, error: serde_json::Error) -> OperationError {
+        OperationError::new(
+            ErrorKind::Unavailable,
+            format!(
+                "{} sent an answer we cannot read: {error}",
+                self.name.label()
+            ),
+        )
+    }
+
+    /// Only success bodies are cached; a cache write failure is logged and the body
+    /// still returned.
+    async fn body(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        source_key: Option<SourceKey<'_>>,
+    ) -> Result<Vec<u8>, OperationError> {
+        let source = self.name.as_str();
+        let mut url = Url::parse(&format!("{}{path}", self.url)).map_err(|error| {
+            OperationError::new(
+                ErrorKind::Internal,
+                format!("{} URL: {error}", self.name.label()),
+            )
+            .with_hint(format!("check {source}.url"))
+        })?;
+        if !params.is_empty() {
+            url.query_pairs_mut().extend_pairs(params);
+        }
+        let cache_key = url.to_string();
+        if let Some(body) = self.cache.get(&cache_key).await {
+            metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => "cache")
+                .increment(1);
+            return Ok(body);
+        }
+        self.sent.fetch_add(1, Ordering::Relaxed);
+        let request = match source_key {
+            None => self.http.request(Method::GET, url.as_str()),
+            Some(SourceKey::Query(name, value)) => {
+                url.query_pairs_mut().append_pair(name, value);
+                self.http.request(Method::GET, url.as_str())
+            }
+            Some(SourceKey::Bearer(token)) => self
+                .http
+                .request(Method::GET, url.as_str())
+                .bearer_auth(token),
+        };
+        let sent = self.http.send_limited(&self.key, request).await;
+        // The Rate limit refuses without sending while the source is paused or spent.
+        let answer = match &sent {
+            Err(HttpError::RateLimited(_)) => "refused",
+            _ => "network",
+        };
+        metrics::counter!("bowerbird_metadata_requests_total", "source" => source, "answer" => answer)
+            .increment(1);
+        let response = sent.map_err(|error| self.failed(error, path))?;
+        let status = response.status();
+        if !status.is_success() {
+            let error = HttpError::status(response.url(), status);
+            return Err(self.failed(error, path));
+        }
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| self.failed(error.into(), path))?
+            .to_vec();
+        if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
+            tracing::warn!(%error, "file cache write failed");
+        }
+        Ok(body)
+    }
+
+    fn failed(&self, error: HttpError, path: &str) -> OperationError {
+        let label = self.name.label();
+        match &error {
+            HttpError::Status { status, .. } if *status == StatusCode::NOT_FOUND => {
+                OperationError::new(
+                    ErrorKind::NotFound,
+                    format!("{label} has nothing at {path}"),
+                )
+            }
+            HttpError::Status { status, .. }
+                if matches!(*status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) =>
+            {
+                OperationError::new(
+                    ErrorKind::Forbidden,
+                    format!("{label} refused Bowerbird ({status})"),
+                )
+                .with_hint(match self.name {
+                    MetadataSourceName::Tmdb => "check tmdb.api_key",
+                    MetadataSourceName::Skyhook => "set metadata.shows to tmdb while it refuses",
+                    MetadataSourceName::RadarrMetadata => {
+                        "set metadata.films to tmdb while it refuses"
+                    }
+                })
+            }
+            _ => error.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
+
+    use axum::Router;
+    use axum::routing::get;
+    use bowerbird_cache::CacheSettings;
+
+    use super::*;
+    use crate::HttpSettings;
+
+    #[tokio::test]
+    async fn a_get_hits_the_network_once_across_calls_and_restarts() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        let app = Router::new().route(
+            "/thing",
+            get(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                async { "\"body\"" }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+
+        let dir = std::env::temp_dir().join(format!("bowerbird-http-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = CacheSettings {
+            dir: dir.clone(),
+            ..CacheSettings::default()
+        };
+        let client = || {
+            let http = HttpClient::new(&HttpSettings {
+                per_host_interval_ms: 0,
+                ..HttpSettings::default()
+            })
+            .unwrap();
+            let caches = Caches::new(settings.clone());
+            MetadataClient::new(
+                MetadataSourceName::Tmdb,
+                http,
+                &caches,
+                &url,
+                1,
+                RateLimit::INDEXER,
+            )
+            .unwrap()
+        };
+        let first = client();
+        for _ in 0..2 {
+            let body: String = first.get("/thing", &[], None).await.unwrap();
+            assert_eq!(body, "body");
+        }
+        assert_eq!(first.requests_sent(), 1, "the second came from the cache");
+
+        // A restart: new client, new caches, same directory.
+        let again = client();
+        let body: String = again.get("/thing", &[], None).await.unwrap();
+        assert_eq!(body, "body");
+        assert_eq!(again.requests_sent(), 0);
+
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "one network hit in total");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
