@@ -145,10 +145,9 @@ pub struct Saved {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Item {
     pub id: ConfigItemId,
-    /// Absent when the file is not valid YAML. Keys no field names are left out.
+    /// Absent when the file is not valid YAML. Keys no field names are left out, and so is
+    /// the value of each field in `errors`.
     pub item: Option<Value>,
-    /// The file as written; empty when `item` left out a Secret field's value.
-    pub text: String,
     /// Non-empty when the running process ignores this file.
     pub errors: Vec<ValidationError>,
 }
@@ -226,16 +225,19 @@ impl Config {
         Ok(())
     }
 
-    /// Every Secret named in any item on disk, valid or not. Blocks on file I/O.
+    /// Every set Secret named in any item on disk, valid or not. An unset name is left out:
+    /// it is most likely a value, and `config_list` names its field. Blocks on file I/O.
     pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {
         let mut found = Vec::new();
         for (kind, any) in &self.kinds {
             for (id, file) in read_folder(&self.dir.join(any.folder()))? {
-                let Ok(mut content) = file.content else {
+                let Ok(content) = file.content else {
                     continue;
                 };
-                any.drop_secret_values(&id, &mut content);
                 for (field, name) in any.secret_fields(&content) {
+                    if !self.secrets.is_set(&name) {
+                        continue;
+                    }
                     found.push(ItemSecret {
                         kind,
                         id: id.clone(),
@@ -684,6 +686,7 @@ impl<K: ConfigKind> TypedKind<K> {
                 root if root == "." => String::new(),
                 field => field,
             };
+            // #984: serde's message can quote the value; rewrite it without.
             vec![ValidationError::new(field, error.into_inner().to_string())]
         })?;
         let mut errors = parsed.validate();
@@ -744,15 +747,22 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
                 .map(|field| ValidationError::new(field, message.clone()))
                 .collect();
         }
-        let mut errors = self.check(id, item);
-        for (field, name) in self.secret_fields(item) {
-            if !self.secrets.is_set(&name) {
-                errors.push(ValidationError::new(
-                    field,
-                    format!("Secret {name} is not set"),
-                ));
-            }
-        }
+        let unset: BTreeSet<String> = self
+            .secret_fields(item)
+            .into_iter()
+            .filter(|(_, name)| !self.secrets.is_set(name))
+            .map(|(field, _)| field)
+            .collect();
+        let mut errors: Vec<ValidationError> = self
+            .check(id, item)
+            .into_iter()
+            .filter(|error| !unset.contains(&error.field))
+            .collect();
+        errors.extend(
+            unset
+                .into_iter()
+                .map(|field| ValidationError::new(field, UNSET_SECRET)),
+        );
         errors
     }
 
@@ -799,8 +809,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
                 Err(errors) => {
                     for error in errors {
                         tracing::warn!(
-                            kind = K::KEY,
-                            id = id.as_str(),
+                            file = format!("{}/{id}.{EXTENSION}", K::FOLDER),
                             field = error.field,
                             "ignoring invalid config item: {}",
                             error.message
@@ -845,25 +854,53 @@ fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
         Ok(mut content) => {
             let errors = any.check_loaded(&id, &content);
-            let values = any.drop_secret_values(&id, &mut content);
             any.drop_unknown(&mut content);
+            for error in &errors {
+                hide(&mut content, &error.field);
+            }
             Item {
-                errors,
-                item: Some(content),
                 id,
-                text: if values.is_empty() {
-                    file.text
-                } else {
-                    String::new()
-                },
+                item: Some(content),
+                errors,
             }
         }
         Err(error) => Item {
             id,
             item: None,
-            text: file.text,
             errors: vec![error],
         },
+    }
+}
+
+/// Removes the value at dotted `field`, whose keys may hold dots themselves: a refused
+/// value may be a Secret's value typed in the wrong place. An array entry becomes null.
+fn hide(value: &mut Value, field: &str) -> bool {
+    if field.is_empty() {
+        return false;
+    }
+    match value {
+        Value::Object(map) => {
+            map.remove(field).is_some()
+                || map.iter_mut().any(|(key, inner)| {
+                    field
+                        .strip_prefix(key.as_str())
+                        .and_then(|rest| rest.strip_prefix('.'))
+                        .is_some_and(|rest| hide(inner, rest))
+                })
+        }
+        Value::Array(items) => {
+            let (index, rest) = field.split_once('.').unwrap_or((field, ""));
+            let Some(entry) = index.parse::<usize>().ok().and_then(|i| items.get_mut(i)) else {
+                return false;
+            };
+            if rest.is_empty() {
+                *entry = Value::Null;
+                true
+            } else {
+                hide(entry, rest)
+            }
+        }
+        _ => false,
     }
 }
 
@@ -914,7 +951,6 @@ fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> 
 }
 
 struct File {
-    text: String,
     /// The YAML as JSON, or why it does not parse.
     content: Result<Value, ValidationError>,
 }
@@ -953,9 +989,11 @@ fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
             });
         }
     };
-    let content = serde_saphyr::from_str::<Value>(&text)
+    // A snippet would quote the file.
+    let options = serde_saphyr::options! { with_snippet: false };
+    let content = serde_saphyr::from_str_with_options::<Value>(&text, options)
         .map_err(|error| ValidationError::new("", format!("not valid YAML: {error}")));
-    Ok(Some(File { text, content }))
+    Ok(Some(File { content }))
 }
 
 /// Write beside, then rename: a reader sees the old file or the new one, never half.
@@ -1141,7 +1179,10 @@ mod tests {
             PathBuf::from("/media/films")
         );
         let got = config.get("library", "films").unwrap();
-        assert_eq!(got.text, "path: /media/films\n");
+        assert_eq!(
+            fs::read_to_string(file(&dir, "films")).unwrap(),
+            "path: /media/films\n"
+        );
         assert_eq!(got.item, Some(json!({"path": "/media/films"})));
 
         let again = save(
@@ -1264,14 +1305,8 @@ mod tests {
         let (config, libraries) = config(&dir);
         assert!(libraries.borrow().is_empty(), "loaded without its Secret");
         let listed = config.get("library", "films").unwrap();
-        assert_eq!(listed.errors[0].field, "key");
-        assert!(
-            listed.errors[0]
-                .message
-                .contains("library.films.key is not set"),
-            "{:?}",
-            listed.errors
-        );
+        assert_eq!(listed.errors, [ValidationError::new("key", UNSET_SECRET)]);
+        assert!(config.item_secrets().unwrap().is_empty());
         let name = SecretName::try_new("library.films.key").unwrap();
         config
             .secrets()
@@ -1448,7 +1483,7 @@ mod tests {
         let items = &kinds[0].items;
         assert_eq!(items.len(), 2, "{items:?}");
         assert_eq!(items[0].id.as_str(), "bad");
-        assert_eq!(items[0].text, "path: [\n");
+        assert_eq!(items[0].item, None);
         assert!(
             !items[0].errors.is_empty(),
             "bad YAML listed without errors"

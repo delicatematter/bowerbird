@@ -88,7 +88,7 @@ impl Uses {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SecretEntry {
     pub name: SecretName,
-    /// Unset: something names it and it has no value.
+    /// Unset: a setting names it and it has no value.
     pub set: bool,
     pub used_by: Vec<SecretUse>,
 }
@@ -104,7 +104,7 @@ pub struct SecretList(pub(crate) Uses);
 
 impl Operation for SecretList {
     const NAME: &'static str = "secret_list";
-    const DESCRIPTION: &'static str = "Every Secret set or named, whether it is set, and what uses each: Config items by kind, id and field, settings by key. Never a value. Also the key's recipient, for encrypting a Secret offline with age. settings_save's `secrets` sets one.";
+    const DESCRIPTION: &'static str = "Every Secret set, or named by a setting, whether it is set, and what uses each: Config items by kind, id and field, settings by key. An item naming an unset Secret is in config_list's errors. Never a value. Also the key's recipient, for encrypting a Secret offline with age. settings_save's `secrets` sets one.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SecretListOutput;

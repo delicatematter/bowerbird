@@ -432,7 +432,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord` | | The struct a Document's `body` holds. |
 | Config | `Config` | `config` | The declarative files agents manage through `settings_save`. Crate `bowerbird-config`. |
 | Config kind | `ConfigKind`, `KindItems` | `kind` | One sort of Config item, e.g. `library`. Not a media Kind. |
-| Config item | `Item`, `ConfigItemId` | `item`, `id`, `text` | One file in a Config kind's folder; its id is the file name. |
+| Config item | `Item`, `ConfigItemId` | `item`, `id` | One file in a Config kind's folder; its id is the file name. |
 | Kind receiver | `KindReceiver` | | A kind's valid items, replaced on every save that touches it. |
 | Plan, apply | `Commit` | `plan`, `applied` | A dry run that answers what a change would do, then the change. |
 | Config change | `Change`, `Written`, `ConfigChange` | `config`, `changes`, `config_applied` | An item to create, replace or delete; what was written; the record in `config_applied`. |

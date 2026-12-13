@@ -117,7 +117,7 @@ pub struct ConfigList(Config);
 
 impl Operation for ConfigList {
     const NAME: &'static str = "config_list";
-    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data and as the text of its file, and the errors that keep any of them from loading. A key in a file that no field names is left out of `item`, and the next save of the item drops it. A Secret field holding neither a set Secret's name nor one under `<kind>.<id>.` is left out of `item` and empties `text`. To change an item, edit `item` and send it whole in settings_save's `config`.";
+    const DESCRIPTION: &'static str = "Every Config kind, or one, with each item as data, never the text of its file, and the errors that keep any of them from loading, by field. A key in a file that no field names is left out of `item`, and the next save of the item drops it; so is the value of a field with an error. To change an item, edit `item` and send it whole in settings_save's `config`.";
     const READ_ONLY: bool = true;
     type Input = ConfigListInput;
     type Output = ConfigListOutput;

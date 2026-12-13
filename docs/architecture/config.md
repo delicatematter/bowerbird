@@ -26,6 +26,11 @@
 **Because:** agents repair Config through the running process. Settings are few and set by the operator.
 **Revisit if:** a missing item does more harm than a refused start (e.g. a Library left out leaves Place with nowhere to put files).
 
+### A refused value is never shown back
+**Chose:** `config_list` answers an item as data, without the value of any field in its errors; an unset Secret field's error reads `Secret is not set` and hides the field's other refusals; a YAML error carries no snippet (#935). Serde's and a kind's own messages can still quote the value (#984).
+**Over:** the file's text beside the item; replacing a refused value with a marker.
+**Because:** a hand-edited file can hold a Secret's value where its name goes, in a URL, or under a key no field names, and every answer, page and log line would repeat it (invariant 6). The field and why are what a fix needs. The cost: a real Secret name whose value was deleted is shown as an empty field and must be typed again, and a comment or unknown key in a file is seen only on disk.
+
 ### A key no field names is dropped with a warning
 **Chose:** a key in an item's file that no Field of its kind names is named in one WARN line (file and key) at each load and left out; `config_list` serves the item without it, so the next save of the item writes the file without it. `settings_save` refuses one by name. A known key of the wrong type still keeps the item out, the key named.
 **Over:** `deny_unknown_fields` refusing the item, which silently turns off the Library or an Indexer after an upgrade removes or renames a field; keeping the key in the file, listing it in Settings and following it across list moves.
@@ -44,7 +49,7 @@
 **Revisit if:** operators keep commenting Config files by hand.
 
 ### An item names its Secrets
-**Chose:** a secret field holds a Secret's name; Config finds them from the kind's schema (`$ref` to `SecretName`). An item naming a Secret that is not set loads as `ignored`, `Secret <name> is not set`. A save refuses a field, in an item or in settings, that newly names a Secret neither set nor set by the same save, without repeating the name; one already named stays. A set or delete republishes every kind.
+**Chose:** a secret field holds a Secret's name; Config finds them from the kind's schema (`$ref` to `SecretName`). An item naming a Secret that is not set loads as `ignored`, `Secret is not set`. A save refuses a field, in an item or in settings, that newly names a Secret neither set nor set by the same save, without repeating the name; one already named stays. A set or delete republishes every kind.
 **Over:** the value in the item, withheld from answers; letting a save name a Secret set later.
 **Because:** no file or Event can then hold a value ([secrets.md](secrets.md)). Many keys fit a name's pattern (a TMDB v3 key is 32 hex characters), so a name no Secret answers to is most likely the value typed in the wrong field, and saving it would put it in plain text in the file and every answer.
 

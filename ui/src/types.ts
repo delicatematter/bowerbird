@@ -501,10 +501,11 @@ export type Item = {
   /** Non-empty when the running process ignores this file. */
   errors: ValidationError[];
   id: ConfigItemId;
-  /** Absent when the file is not valid YAML. Keys no field names are left out. */
+  /**
+   * Absent when the file is not valid YAML. Keys no field names are left out, and so is
+   * the value of each field in `errors`.
+   */
   item: unknown;
-  /** The file as written; empty when `item` left out a Secret field's value. */
-  text: string;
 };
 
 export type Job = {
@@ -1938,7 +1939,7 @@ export type SearchQuery = {
 
 export type SecretEntry = {
   name: SecretName;
-  /** Unset: something names it and it has no value. */
+  /** Unset: a setting names it and it has no value. */
   set: boolean;
   used_by: SecretUse[];
 };
