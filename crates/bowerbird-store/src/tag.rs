@@ -1,17 +1,16 @@
-//! A Title's Tags: the Classifier's, and what people added or removed.
+//! A Title's Tags: the Classifier's, and what people added or removed. They live in its
+//! `TitleRecord`.
 
 use std::collections::BTreeSet;
 
 use bowerbird_core::id::TitleId;
-use bowerbird_core::plugin::{TitleFacts, TitleMetadata};
-use bowerbird_core::tag::classify;
-use bowerbird_core::{Kind, Tag, TagOrigin, UnknownVariant};
-use rusqlite::types::Type;
-use rusqlite::{Connection, OptionalExtension};
+use bowerbird_core::{Tag, TagOrigin};
+use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::store::StoreError;
+use crate::want::{self, TitleRecord};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct TitleTag {
@@ -19,66 +18,24 @@ pub struct TitleTag {
     pub origin: TagOrigin,
 }
 
-/// Replaces the Classifier's Tags from the metadata, at match and refresh.
-pub fn classify_title(
-    connection: &Connection,
-    title_id: &TitleId,
-    metadata: &TitleMetadata,
-) -> Result<(), StoreError> {
-    let tags = classify(metadata.kind, metadata.year, &metadata.facts);
-    replace_classified(connection, title_id, &tags)
-}
-
-/// What the Classifier can say from Kind and year alone: a Title first known from a Want
-/// or a scan, before any metadata.
-pub fn classify_bare(
-    connection: &Connection,
-    title_id: &TitleId,
-    kind: Kind,
-    year: Option<u16>,
-) -> Result<(), StoreError> {
-    let tags = classify(kind, year, &TitleFacts::default());
-    replace_classified(connection, title_id, &tags)
-}
-
-/// `INSERT OR IGNORE` leaves an added or removed row as it is.
-fn replace_classified(
-    connection: &Connection,
-    title_id: &TitleId,
-    tags: &BTreeSet<Tag>,
-) -> Result<(), StoreError> {
-    connection.execute(
-        "DELETE FROM title_tag WHERE title_id = ?1 AND origin = ?2",
-        (title_id, TagOrigin::Classifier.as_str()),
-    )?;
-    let mut insert = connection
-        .prepare("INSERT OR IGNORE INTO title_tag (title_id, tag, origin) VALUES (?1, ?2, ?3)")?;
+/// Replaces the Classifier's Tags; one a person added or removed stays as it is.
+pub(crate) fn replace_classified(title: &mut TitleRecord, tags: BTreeSet<Tag>) {
+    title
+        .tags
+        .retain(|_, origin| *origin != TagOrigin::Classifier);
     for tag in tags {
-        insert.execute((title_id, tag.as_str(), TagOrigin::Classifier.as_str()))?;
+        title.tags.entry(tag).or_insert(TagOrigin::Classifier);
     }
-    Ok(())
 }
 
-/// Every row, removed ones too, by Tag.
+/// Every Tag, removed ones too, by Tag.
 pub fn list(connection: &Connection, title_id: &TitleId) -> Result<Vec<TitleTag>, StoreError> {
-    exists(connection, title_id)?;
-    let mut statement =
-        connection.prepare("SELECT tag, origin FROM title_tag WHERE title_id = ?1 ORDER BY tag")?;
-    let rows = statement.query_map([title_id], |row| {
-        let tag: String = row.get(0)?;
-        let origin: String = row.get(1)?;
-        let bad = |index, error: String| {
-            rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into())
-        };
-        Ok(TitleTag {
-            tag: Tag::new(&tag).ok_or_else(|| bad(0, format!("{tag:?} is no Tag")))?,
-            origin: origin
-                .parse()
-                .map_err(|e: UnknownVariant| bad(1, e.to_string()))?,
-        })
-    })?;
-    let tags = rows.collect::<Result<Vec<_>, _>>()?;
-    Ok(tags)
+    let title = want::read_title(connection, title_id)?;
+    Ok(title
+        .tags
+        .into_iter()
+        .map(|(tag, origin)| TitleTag { tag, origin })
+        .collect())
 }
 
 /// Sets the Tag's origin to `added` or `removed`, whatever it was: a person's word outlasts
@@ -90,26 +47,9 @@ pub fn set(
     tag: &Tag,
     origin: TagOrigin,
 ) -> Result<bool, StoreError> {
-    exists(connection, title_id)?;
-    let visible = |origin: Option<&str>| origin.is_some_and(|o| o != TagOrigin::Removed.as_str());
-    let before: Option<String> = connection
-        .query_row(
-            "SELECT origin FROM title_tag WHERE title_id = ?1 AND tag = ?2",
-            (title_id, tag.as_str()),
-            |row| row.get(0),
-        )
-        .optional()?;
-    connection.execute(
-        "INSERT INTO title_tag (title_id, tag, origin) VALUES (?1, ?2, ?3)
-         ON CONFLICT (title_id, tag) DO UPDATE SET origin = excluded.origin",
-        (title_id, tag.as_str(), origin.as_str()),
-    )?;
-    Ok(visible(before.as_deref()) != visible(Some(origin.as_str())))
-}
-
-fn exists(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
-    connection
-        .query_row("SELECT 1 FROM title WHERE id = ?1", [title_id], |_| Ok(()))
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("title {title_id}")))
+    let mut title = want::read_title(connection, title_id)?;
+    let visible = |origin: Option<TagOrigin>| origin.is_some_and(|o| o != TagOrigin::Removed);
+    let before = title.tags.insert(tag.clone(), origin);
+    want::write_title(connection, &title)?;
+    Ok(visible(before) != visible(Some(origin)))
 }

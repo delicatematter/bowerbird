@@ -1,115 +1,39 @@
 -- Ids are entity ids (bowerbird_core::id): TEXT, sorting by creation time.
 
+-- `body` is its `TitleRecord`. No UNIQUE on outside ids: `find_title` decides sameness (#570).
 CREATE TABLE IF NOT EXISTS title (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    name TEXT NOT NULL,
-    year INTEGER,
-    -- Filled when a metadata source matches the Title.
-    tmdb_id INTEGER,
-    imdb_id TEXT,
-    tvdb_id INTEGER,
-    -- An image URL from the metadata source.
-    poster TEXT,
-    -- A JSON array of the other names the metadata source knows the Title by.
-    aliases TEXT,
-    -- A show's ShowType as of the last match or refresh.
-    show_type TEXT,
-    -- Set by a Want and kept after it; NULL for a Title only adopted from disk.
-    profile_id TEXT,
-    -- No Profile on purpose: a scan's adopted_profile passes it by.
-    never_upgrade INTEGER NOT NULL DEFAULT 0 CHECK (never_upgrade = 0 OR profile_id IS NULL),
-    -- The Root a person picked at want_add; files already in a Root win over it.
-    picked_root_id TEXT,
-    -- A show whose newly announced episodes get a Want by themselves.
-    follow INTEGER NOT NULL DEFAULT 0,
-    -- Taken out of the Library; a scan does not take its files in again.
-    removed_at TEXT,
-    -- 1 when the name matched several Titles and nothing narrowed them: the worker stops
-    -- trying until want_match picks one or want_add asks again. On the Title, since one a
-    -- scan adopted has no Want and can need one too.
-    needs_pick INTEGER NOT NULL DEFAULT 0,
-    -- When a metadata source last filled the Title in; NULL for one a scan adopted that has
-    -- not been matched yet. Ids alone do not say so: a scan reads them from containers and
-    -- .nfo files.
-    metadata_at TEXT
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
+-- `body` is its `PartRecord`.
 CREATE TABLE IF NOT EXISTS part (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL REFERENCES title (id),
-    state TEXT NOT NULL,
-    season INTEGER,
-    number INTEGER,
-    -- ReleaseDates, YYYY-MM-DD.
-    cinema TEXT,
-    digital TEXT,
-    physical TEXT,
-    air TEXT,
-    -- An episode's name from the metadata source.
-    name TEXT,
-    -- The metadata source's running time in minutes: what a Level's sizes per hour are
-    -- measured against.
-    running_minutes INTEGER,
-    -- The latest DownloadProgress (JSON) of the Download holding the Part, while it is
-    -- `downloading`.
-    download TEXT,
-    -- When a Job last searched for it, or judged what a Feed offered for it.
-    searched_at TEXT,
-    -- A person answered keep on a `parts_unlisted` naming this Part: refreshes stop asking.
-    unlisted_kept INTEGER NOT NULL DEFAULT 0,
-    -- The episode's number across seasons as the metadata source gives it; NULL where it
-    -- gives none, and Absolute numbers are counted.
-    absolute INTEGER
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS part_title_id ON part (title_id);
-
--- A Title's Tags. A refresh replaces the `classifier` rows only; `removed` keeps a Tag the
--- Classifier would give from coming back.
-CREATE TABLE IF NOT EXISTS title_tag (
-    title_id TEXT NOT NULL REFERENCES title (id) ON DELETE CASCADE,
-    tag TEXT NOT NULL,
-    origin TEXT NOT NULL CHECK (origin IN ('classifier', 'added', 'removed')),
-    PRIMARY KEY (title_id, tag)
-) STRICT;
+-- State by Title and Title by state without reading the body: `title_list`'s counts and
+-- the gauges, measured over 50,000 Parts (#617). Queries spell the expression exactly so.
+-- `part_title_state` also serves the foreign key and `title_id = ?`: no `title_id` index.
+CREATE INDEX IF NOT EXISTS part_title_state ON part (title_id, json_extract(body, '$.state'));
+CREATE INDEX IF NOT EXISTS part_state ON part (json_extract(body, '$.state'), title_id);
 
 -- A row only while something it asked for is missing: fulfilled or cancelled, it is
--- deleted and the event log keeps it. Its Profile is the Title's.
+-- deleted and the event log keeps it. `body` is its `WantRecord`; one Want per Title.
 CREATE TABLE IF NOT EXISTS want (
     id TEXT PRIMARY KEY,
     title_id TEXT NOT NULL UNIQUE REFERENCES title (id),
-    scope TEXT NOT NULL,
-    -- NULL until a metadata source matches the Title.
-    matched_at TEXT,
-    -- When a person last said it is still wanted; the next ask waits from here.
-    kept_at TEXT,
-    added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Open Warnings only: answering one deletes it, and the event log keeps it.
+-- Open Warnings only: answering one deletes it, and the event log keeps it. `body` is its
+-- `WarningRecord`; `title_id` is null for a Warning about a Root, Metadata source or Indexer.
 CREATE TABLE IF NOT EXISTS warning (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    -- Null for a `scan_refused`, which names a Root instead.
     title_id TEXT REFERENCES title (id),
-    root_id TEXT,
     want_id TEXT REFERENCES want (id) ON DELETE CASCADE,
-    -- A JSON array of part ids.
-    part_ids TEXT NOT NULL,
-    message TEXT NOT NULL,
-    -- The Metadata source a `metadata_unavailable` is about; NULL for every other kind.
-    metadata_source TEXT,
-    -- The Indexer an `indexer_failing` is about; NULL for every other kind.
-    indexer_id TEXT,
-    -- A JSON array of the files it is about, relative to their Root.
-    paths TEXT NOT NULL,
-    -- Why, for a `scan_refused`, `metadata_unavailable` or `indexer_failing`.
-    reason TEXT,
-    raised_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    -- Set together by warning_dismiss; cleared when it is raised again.
-    dismissed_by TEXT,
-    dismissed_at TEXT
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS warning_title_id ON warning (title_id);

@@ -61,9 +61,9 @@
 **Revisit if:** Roots need per-Root settings that make the one file unwieldy.
 
 ### Tags remember who set them
-**Chose:** a `title_tag` row per Tag with its origin; a refresh replaces only `classifier` rows, and `removed` hides a Tag the Classifier would give.
-**Over:** a JSON list on the Title, or recomputing from metadata minus a stored blacklist.
-**Because:** a person's correction must outlast every refresh, and one row per Tag answers "who said so" without a second structure.
+**Chose:** the `TitleRecord` maps each Tag to its origin; a refresh replaces only the `classifier` ones, and `removed` hides a Tag the Classifier would give.
+**Over:** a plain list of Tags on the Title, or recomputing from metadata minus a stored blacklist.
+**Because:** a person's correction must outlast every refresh, and one origin per Tag answers "who said so" without a second structure.
 **Revisit if:** Tags need history (who changed one, when).
 
 ### The Classifier is a pure function in core

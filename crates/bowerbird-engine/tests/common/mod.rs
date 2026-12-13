@@ -148,14 +148,15 @@ impl World {
                 };
                 let want = want::add(c, &bus, new)?;
                 c.execute(
-                    "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
+                    "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
+                     WHERE id = ?1",
                     [&want.id],
                 )?;
-                let part_id = PartId::generate();
+                let part_id = want::film_part(c, &want.title.id)?;
+                want::set_part_state(c, &part_id, state)?;
                 c.execute(
-                    "INSERT INTO part (id, title_id, state, running_minutes)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    (&part_id, &want.title.id, state.as_str(), running),
+                    "UPDATE part SET body = json_set(body, '$.running_minutes', ?2) WHERE id = ?1",
+                    (&part_id, running),
                 )?;
                 Ok((want, part_id))
             })

@@ -3132,7 +3132,7 @@ mod tests {
                     (bowerbird_core::id::MediaFileId::generate(), two),
                 )?;
                 c.execute(
-                    "UPDATE title SET profile_id = 'hd' WHERE id = ?1",
+                    "UPDATE title SET body = json_set(body, '$.profile_id', 'hd') WHERE id = ?1",
                     [&title_id],
                 )?;
                 Ok(())
@@ -3185,11 +3185,15 @@ mod tests {
         store
             .call(move |c| {
                 c.execute(
-                    "UPDATE title SET metadata_at = '2026-01-01T00:00:00Z'
-                     WHERE name NOT LIKE 'Arrival%'",
+                    "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-01-01T00:00:00Z')
+                     WHERE json_extract(body, '$.name') NOT LIKE 'Arrival%'",
                     [],
                 )?;
-                c.execute("UPDATE title SET needs_pick = 1 WHERE id = ?1", [&picked])?;
+                c.execute(
+                    "UPDATE title SET body = json_set(body, '$.needs_pick', json('true'))
+                     WHERE id = ?1",
+                    [&picked],
+                )?;
                 Ok(())
             })
             .await

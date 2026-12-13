@@ -131,7 +131,7 @@ impl Harness {
                     want::title_for(c, Kind::Film, &name, Some(year), &ids)?.unwrap();
                 let part_id = want::film_part(c, &title_id)?;
                 c.execute(
-                    "UPDATE part SET state = 'available' WHERE id = ?1",
+                    "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
                     [&part_id],
                 )?;
                 common::hold(

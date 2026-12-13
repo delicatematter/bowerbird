@@ -395,8 +395,8 @@ impl Operation for PlacementExplain {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{PartId, ProfileId, RootId};
-    use bowerbird_core::{Caller, Quality, Revision, Scope};
+    use bowerbird_core::id::{ProfileId, RootId};
+    use bowerbird_core::{Caller, FileNumbering, PartNumber, PartState, Quality, Revision, Scope};
     use bowerbird_store::want::NewWant;
 
     use super::*;
@@ -421,18 +421,20 @@ mod tests {
                     },
                 )?;
                 let title_id = want.title.id;
-                connection.execute(
-                    "INSERT INTO part (id, title_id, state, season, number)
-                     VALUES (printf('part_%017d', 1), ?1, 'available', 2, 1),
-                            (printf('part_%017d', 2), ?1, 'available', 1, 1),
-                            (printf('part_%017d', 3), ?1, 'missing', 1, 2)",
-                    [&title_id],
-                )?;
-                let s1e1: PartId = connection.query_row(
-                    "SELECT id FROM part WHERE season = 1 AND number = 1",
-                    [],
-                    |row| row.get(0),
-                )?;
+                let mut s1e1 = None;
+                for (season, number, state) in [
+                    (2, 1, PartState::Available),
+                    (1, 1, PartState::Available),
+                    (1, 2, PartState::Missing),
+                ] {
+                    let at = FileNumbering::Numbered(PartNumber { season, number });
+                    let id = want::show_part(connection, &title_id, &at)?;
+                    want::set_part_state(connection, &id, state)?;
+                    if (season, number) == (1, 1) {
+                        s1e1 = Some(id);
+                    }
+                }
+                let s1e1 = s1e1.unwrap();
                 let file = |path: &str| NewMediaFile {
                     part_id: s1e1.clone(),
                     root_id: RootId::new("shows"),

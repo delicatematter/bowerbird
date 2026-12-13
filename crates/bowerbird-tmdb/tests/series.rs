@@ -155,7 +155,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     store
         .call(move |connection| {
             Ok(connection.execute(
-                "UPDATE part SET state = 'available' WHERE id = ?1",
+                "UPDATE part SET body = json_set(body, '$.state', 'available') WHERE id = ?1",
                 [finale],
             )?)
         })

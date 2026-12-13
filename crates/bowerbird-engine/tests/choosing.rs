@@ -117,7 +117,10 @@ impl Harness {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
         self.store
             .call(move |c| {
-                c.execute("UPDATE part SET state = 'available'", [])?;
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'available')",
+                    [],
+                )?;
                 let part: PartId = c.query_row("SELECT id FROM part", [], |row| row.get(0))?;
                 let held = media_file::live(c, &part)?;
                 let path = "Dune (2021)/Dune (2021).mkv";

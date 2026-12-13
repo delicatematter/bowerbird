@@ -1,7 +1,7 @@
 # Store
 
 ### No migrations: an entity is a document, a changed table is a wipe
-**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Times in a body, and a field added, removed or renamed, follow [rust.md](../conventions/rust.md#stored-records); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run`, `user`, `token`, `sink_cursor`, `indexer_rate_limit`, `media_file`, `library_unmatched`, `root_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release` (#569 converts the rest).
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Times in a body, and a field added, removed or renamed, follow [rust.md](../conventions/rust.md#stored-records); what serde cannot read, and any change to a table, is a wipe. Documents: `schedule`, `schedule_run`, `user`, `token`, `sink_cursor`, `indexer_rate_limit`, `media_file`, `library_unmatched`, `root_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release`, `title`, `part`, `want`, `warning`. Kept as tables, a log, set or index whose columns are all it will hold: `event`, `release_seen`, `revoked_session`, `placing`, `job_part`, `library_ignored`, `onboarding_skipped`. Gone: `title_tag` (a Title's Tags are in its body), `last_profile`, `migration_version`.
 **Over:** numbered migrations, or a column per field.
 **Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
 **Revisit if:** a store holds data that a wipe would lose and someone needs kept.
@@ -11,6 +11,18 @@
 **Over:** `replaced_by` and `gone_at` as columns (#569's objection), or no index.
 **Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (#615), reading the body made the Library page 36 ms (20 with columns), its resolution filter 120 ms, the gauges 95 ms and a scan's paths 48 ms; with the indexes, which cover those queries, 13, 38, 28 and 14 ms. The cost: a query uses an index only when it spells the expression exactly as the index does.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `media_file` query reading the body.
+
+### A Part's state is read from expression indexes; joins to files start at the Part
+**Chose:** `part_title_state` and `part_state` on `json_extract(body, '$.state')`; `part CROSS JOIN media_file` where a Title's files are looked up.
+**Over:** a `state` column, or no index.
+**Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_root` and walked every live file for each Title: the Root filter took 72 s on main, 28 ms now.
+**Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
+
+### A served type with computed fields has a Record beside it
+**Chose:** `TitleRecord` beside `Title`, `PartRecord` beside `Part`, `WantRecord` beside `Want`, `WarningRecord` beside `Warning`; served types are unchanged.
+**Over:** storing the served type.
+**Because:** `Title::removed` and its visible `tags` are computed from `removed_at` and each Tag's origin; `Part` must stay `Eq`, and its Download progress holds a float; `Want` embeds its Title and progress; `Warning` its Title, Parts and answers.
+**Revisit if:** a served type stops computing anything.
 
 ### A newer build keeps the stored state
 **Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on the folders captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).

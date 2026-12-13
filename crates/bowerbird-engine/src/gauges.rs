@@ -112,10 +112,11 @@ struct Download {
 /// One per Download: a season pack's progress sits on each of its Parts.
 fn downloads(connection: &Connection) -> Result<Vec<Download>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT max(json_extract(download, '$.state')),
-             max(json_extract(download, '$.bytes') - json_extract(download, '$.bytes_done'))
-         FROM part WHERE download IS NOT NULL
-         GROUP BY json_extract(download, '$.client_download_id')",
+        "SELECT max(json_extract(body, '$.download.state')),
+             max(json_extract(body, '$.download.bytes')
+                 - json_extract(body, '$.download.bytes_done'))
+         FROM part WHERE json_extract(body, '$.download') IS NOT NULL
+         GROUP BY json_extract(body, '$.download.client_download_id')",
     )?;
     let rows = statement.query_map([], |row| {
         Ok(Download {

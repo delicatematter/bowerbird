@@ -62,10 +62,12 @@ pub(crate) fn event_at(connection: &Connection, at: i64, extra: &[(&str, &str)])
 }
 
 #[cfg(test)]
+/// For Retention's tests, which name rows by short ids no Record would read and look only
+/// at the columns: the body is not a whole `TitleRecord`.
 pub(crate) fn title(connection: &Connection, id: &str) {
     connection
         .execute(
-            "INSERT INTO title (id, kind, name) VALUES (?1, 'film', ?1)",
+            "INSERT INTO title (id, body) VALUES (?1, json_object('id', ?1))",
             [id],
         )
         .unwrap();
@@ -95,7 +97,8 @@ pub(crate) fn job(
     for part in parts {
         connection
             .execute(
-                "INSERT OR IGNORE INTO part (id, title_id, state) VALUES (?1, ?2, 'missing')",
+                "INSERT OR IGNORE INTO part (id, title_id, body)
+                 VALUES (?1, ?2, json_object('id', ?1, 'state', 'missing'))",
                 (part, title_id),
             )
             .unwrap();

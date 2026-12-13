@@ -810,7 +810,9 @@ impl Placer for Intruding {
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         if retire.is_some() {
             let connection = rusqlite::Connection::open(&self.db).unwrap();
-            let mut statement = connection.prepare("SELECT state FROM part").unwrap();
+            let mut statement = connection
+                .prepare("SELECT json_extract(body, '$.state') FROM part")
+                .unwrap();
             let states = statement.query_map([], |r| r.get::<_, String>(0)).unwrap();
             self.states_when_retiring
                 .lock()

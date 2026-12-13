@@ -15,9 +15,11 @@ use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
     WarningAnswer, WarningKind, date,
 };
-use rusqlite::{Connection, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use crate::event_log;
+use crate::record;
 use crate::store::StoreError;
 use crate::want;
 
@@ -33,18 +35,6 @@ pub enum Subject {
     Indexer(IndexerId),
 }
 
-impl Subject {
-    /// The `title_id`, `root_id`, `metadata_source` and `indexer_id` columns.
-    fn columns(&self) -> [Option<&str>; 4] {
-        match self {
-            Self::Title(id) => [Some(id.as_str()), None, None, None],
-            Self::Root(id) => [None, Some(id.as_str()), None, None],
-            Self::MetadataSource(source) => [None, None, Some(source.as_str()), None],
-            Self::Indexer(id) => [None, None, None, Some(id.as_str())],
-        }
-    }
-}
-
 /// A Warning to raise.
 #[derive(Debug, Clone)]
 pub struct NewWarning {
@@ -58,42 +48,83 @@ pub struct NewWarning {
     pub message: String,
 }
 
+/// A Warning as stored. [`Warning`] adds its Title, Parts and answers. One of `title_id`,
+/// `root_id`, `metadata_source` and `indexer_id` is set: its Subject.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WarningRecord {
+    pub id: WarningId,
+    pub kind: WarningKind,
+    pub title_id: Option<TitleId>,
+    pub root_id: Option<RootId>,
+    pub metadata_source: Option<MetadataSourceName>,
+    pub indexer_id: Option<IndexerId>,
+    pub want_id: Option<WantId>,
+    pub part_ids: Vec<PartId>,
+    pub paths: Vec<String>,
+    pub reason: Option<String>,
+    pub message: String,
+    pub raised_at: String,
+    pub dismissed: Option<Dismissal>,
+}
+
+/// The one write of a Warning.
+fn write(connection: &Connection, warning: &WarningRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO warning (id, title_id, want_id, body) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (id) DO UPDATE SET title_id = excluded.title_id,
+             want_id = excluded.want_id, body = excluded.body",
+        params![
+            warning.id.as_str(),
+            warning.title_id.as_ref().map(TitleId::as_str),
+            warning.want_id.as_ref().map(WantId::as_str),
+            record::encode(warning)?
+        ],
+    )?;
+    Ok(())
+}
+
+fn read(connection: &Connection, id: &WarningId) -> Result<WarningRecord, StoreError> {
+    let body: String = connection
+        .query_row("SELECT body FROM warning WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))?;
+    record::decode("warning", id.as_str(), &body)
+}
+
 /// Logs `warning_raised` in the caller's transaction; publish the Event after commit.
 /// Open Warnings of the same kind about the same subject are raised again with it.
 pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
-    let [title_id, root_id, metadata_source, indexer_id] = new.subject.columns();
-    connection.execute(
-        "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
-         WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3 AND metadata_source IS ?4
-         AND indexer_id IS ?5 AND dismissed_at IS NOT NULL",
-        (
-            new.kind.as_str(),
-            title_id,
-            root_id,
-            metadata_source,
-            indexer_id,
-        ),
-    )?;
-    let id = WarningId::generate();
-    connection.execute(
-        "INSERT INTO warning (id, kind, title_id, root_id, want_id, part_ids, message, metadata_source,
-             indexer_id, paths, reason)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        (
-            &id,
-            new.kind.as_str(),
-            title_id,
-            root_id,
-            new.want_id.as_ref().map(WantId::as_str),
-            serde_json::to_string(&new.part_ids)?,
-            &new.message,
-            metadata_source,
-            indexer_id,
-            serde_json::to_string(&new.paths)?,
-            &new.reason,
-        ),
-    )?;
-    let warning = get(connection, &id)?;
+    for id in open_ids(connection, &new.subject, new.kind)? {
+        let mut open = read(connection, &id)?;
+        if open.dismissed.take().is_some() {
+            write(connection, &open)?;
+        }
+    }
+    let mut warning = WarningRecord {
+        id: WarningId::generate(),
+        kind: new.kind,
+        title_id: None,
+        root_id: None,
+        metadata_source: None,
+        indexer_id: None,
+        want_id: new.want_id.clone(),
+        part_ids: new.part_ids.clone(),
+        paths: new.paths.clone(),
+        reason: new.reason.clone(),
+        message: new.message.clone(),
+        raised_at: date::timestamp(date::now_seconds()),
+        dismissed: None,
+    };
+    match &new.subject {
+        Subject::Title(id) => warning.title_id = Some(id.clone()),
+        Subject::Root(id) => warning.root_id = Some(id.clone()),
+        Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
+        Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
+    }
+    write(connection, &warning)?;
+    let warning = get(connection, &warning.id)?;
     event_log::append(connection, &Event::WarningRaised { warning })
 }
 
@@ -123,7 +154,7 @@ pub fn list_page(
     limit: u32,
 ) -> Result<(Vec<Warning>, u32), StoreError> {
     const WHERE: &str = "WHERE (?1 IS NULL OR want_id = ?1)
-        AND (?2 IS NULL OR (dismissed_at IS NOT NULL) = ?2)";
+        AND (?2 IS NULL OR (json_extract(body, '$.dismissed') IS NOT NULL) = ?2)";
     let matches = (filter.want_id, filter.dismissed);
     let total = connection.query_row(
         &format!("SELECT count(*) FROM warning {WHERE}"),
@@ -148,82 +179,30 @@ pub fn list_page(
 }
 
 pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreError> {
-    let row = connection
-        .query_row(
-            "SELECT kind, title_id, root_id, want_id, part_ids, message, raised_at,
-                 dismissed_by, dismissed_at, metadata_source, indexer_id, paths, reason
-             FROM warning WHERE id = ?1",
-            [id],
-            WarningRow::read,
-        )
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))?;
+    let warning = read(connection, id)?;
     let mut parts = Vec::new();
-    for part_id in &row.part_ids {
+    for part_id in &warning.part_ids {
         parts.push(want::part(connection, part_id)?);
     }
     Ok(Warning {
-        id: id.clone(),
-        kind: row.kind,
-        title: row
+        id: warning.id,
+        kind: warning.kind,
+        title: warning
             .title_id
             .map(|title_id| want::title(connection, &title_id))
             .transpose()?,
-        root_id: row.root_id,
-        metadata_source: row.metadata_source,
-        indexer_id: row.indexer_id,
-        want_id: row.want_id,
+        root_id: warning.root_id,
+        metadata_source: warning.metadata_source,
+        indexer_id: warning.indexer_id,
+        want_id: warning.want_id,
         parts,
-        paths: row.paths,
-        reason: row.reason,
-        message: row.message,
-        answers: row.kind.answers().to_vec(),
-        raised_at: row.raised_at,
-        dismissed: row.dismissed,
+        paths: warning.paths,
+        reason: warning.reason,
+        message: warning.message,
+        answers: warning.kind.answers().to_vec(),
+        raised_at: warning.raised_at,
+        dismissed: warning.dismissed,
     })
-}
-
-struct WarningRow {
-    kind: WarningKind,
-    title_id: Option<TitleId>,
-    root_id: Option<RootId>,
-    want_id: Option<WantId>,
-    part_ids: Vec<PartId>,
-    message: String,
-    raised_at: String,
-    dismissed: Option<Dismissal>,
-    metadata_source: Option<MetadataSourceName>,
-    indexer_id: Option<IndexerId>,
-    paths: Vec<String>,
-    reason: Option<String>,
-}
-
-impl WarningRow {
-    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
-        let kind: String = row.get(0)?;
-        let part_ids: String = row.get(4)?;
-        let paths: String = row.get(11)?;
-        Ok(Self {
-            kind: kind.parse().map_err(|e| want::invalid(0, e))?,
-            title_id: row.get(1)?,
-            root_id: row.get::<_, Option<String>>(2)?.map(RootId::new),
-            want_id: row.get(3)?,
-            part_ids: serde_json::from_str(&part_ids).map_err(|e| want::invalid(4, e))?,
-            message: row.get(5)?,
-            raised_at: row.get(6)?,
-            dismissed: match (row.get(7)?, row.get(8)?) {
-                (Some(by), Some(at)) => Some(Dismissal { by, at }),
-                _ => None,
-            },
-            metadata_source: match row.get::<_, Option<String>>(9)? {
-                Some(source) => Some(source.parse().map_err(|e| want::invalid(9, e))?),
-                None => None,
-            },
-            indexer_id: row.get::<_, Option<String>>(10)?.map(IndexerId::new),
-            paths: serde_json::from_str(&paths).map_err(|e| want::invalid(11, e))?,
-            reason: row.get(12)?,
-        })
-    }
 }
 
 /// Hides the Warning from the top of the Library, recording who and when; it stays open.
@@ -235,16 +214,15 @@ pub fn dismiss(
     by: &str,
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
-    let before = get(&transaction, id)?;
-    if before.dismissed.is_some() {
-        return Ok(before);
+    let mut record = read(&transaction, id)?;
+    if record.dismissed.is_some() {
+        return get(&transaction, id);
     }
-    transaction.execute(
-        "UPDATE warning SET dismissed_by = ?2,
-             dismissed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-         WHERE id = ?1",
-        (id, by),
-    )?;
+    record.dismissed = Some(Dismissal {
+        by: by.to_owned(),
+        at: date::timestamp(date::now_seconds()),
+    });
+    write(&transaction, &record)?;
     let warning = get(&transaction, id)?;
     let logged = event_log::append(
         &transaction,
@@ -261,14 +239,11 @@ pub fn dismiss(
 /// The condition an open Warning is about came back: a dismissed one shows again, logging
 /// `warning_raised` in the caller's transaction. `None` when it was not dismissed.
 pub fn again(connection: &Connection, id: &WarningId) -> Result<Option<LoggedEvent>, StoreError> {
-    let changed = connection.execute(
-        "UPDATE warning SET dismissed_by = NULL, dismissed_at = NULL
-         WHERE id = ?1 AND dismissed_at IS NOT NULL",
-        [id],
-    )?;
-    if changed == 0 {
+    let mut record = read(connection, id)?;
+    if record.dismissed.take().is_none() {
         return Ok(None);
     }
+    write(connection, &record)?;
     let warning = get(connection, id)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
 }
@@ -323,10 +298,28 @@ pub fn open_about(
     subject: &Subject,
     kind: WarningKind,
 ) -> Result<Vec<Warning>, StoreError> {
-    let [title_id, root_id, metadata_source, indexer_id] = subject.columns();
+    open_ids(connection, subject, kind)?
+        .iter()
+        .map(|id| get(connection, id))
+        .collect()
+}
+
+fn open_ids(
+    connection: &Connection,
+    subject: &Subject,
+    kind: WarningKind,
+) -> Result<Vec<WarningId>, StoreError> {
+    let (title_id, root_id, metadata_source, indexer_id) = match subject {
+        Subject::Title(id) => (Some(id.as_str()), None, None, None),
+        Subject::Root(id) => (None, Some(id.as_str()), None, None),
+        Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
+        Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
+    };
     let mut statement = connection.prepare(
-        "SELECT id FROM warning WHERE kind = ?1 AND title_id IS ?2 AND root_id IS ?3
-         AND metadata_source IS ?4 AND indexer_id IS ?5 ORDER BY id",
+        "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
+         AND json_extract(body, '$.root_id') IS ?3
+         AND json_extract(body, '$.metadata_source') IS ?4
+         AND json_extract(body, '$.indexer_id') IS ?5 ORDER BY id",
     )?;
     let ids = statement
         .query_map(
@@ -340,7 +333,7 @@ pub fn open_about(
             |row| row.get::<_, WarningId>(0),
         )?
         .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| get(connection, id)).collect()
+    Ok(ids)
 }
 
 /// Raises a `metadata_unavailable` about `source` and publishes it, unless one is open.
@@ -423,14 +416,14 @@ pub fn indexer_failing(
         return raise(connection, &new).map(Some);
     };
     let message = format!("{indexer_id}: {reason} since {}", open.raised_at);
-    let changed = connection.execute(
-        "UPDATE warning SET message = ?2, reason = ?3, dismissed_by = NULL, dismissed_at = NULL
-         WHERE id = ?1 AND message != ?2",
-        (&open.id, &message, reason),
-    )?;
-    if changed == 0 {
+    let mut record = read(connection, &open.id)?;
+    if record.message == message {
         return Ok(None);
     }
+    record.message = message;
+    record.reason = Some(reason.to_owned());
+    record.dismissed = None;
+    write(connection, &record)?;
     let warning = get(connection, &open.id)?;
     event_log::append(connection, &Event::WarningRaised { warning }).map(Some)
 }
@@ -483,10 +476,7 @@ pub fn answer(
     )?];
     match (warning.kind, answer, &warning.want_id) {
         (WarningKind::StillWanted, WarningAnswer::Keep, Some(want_id)) => {
-            transaction.execute(
-                "UPDATE want SET kept_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
-                [want_id],
-            )?;
+            want::keep(&transaction, want_id)?;
         }
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(want_id)) => {
             let want = want::get(&transaction, want_id)?;
@@ -494,10 +484,7 @@ pub fn answer(
         }
         (WarningKind::PartsUnlisted, WarningAnswer::Keep, _) => {
             for part in &warning.parts {
-                transaction.execute(
-                    "UPDATE part SET unlisted_kept = 1 WHERE id = ?1",
-                    [&part.id],
-                )?;
+                want::keep_unlisted(&transaction, &part.id)?;
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
@@ -625,9 +612,10 @@ pub fn ask_still_wanted(
     let transaction = connection.transaction()?;
     let candidates: Vec<(WantId, String, Option<String>)> = {
         let mut statement = transaction.prepare(
-            "SELECT id, matched_at, kept_at FROM want WHERE matched_at IS NOT NULL
+            "SELECT id, json_extract(body, '$.matched_at'), json_extract(body, '$.kept_at')
+             FROM want WHERE json_extract(body, '$.matched_at') IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM warning WHERE warning.want_id = want.id
-                 AND warning.kind = ?1)
+                 AND json_extract(warning.body, '$.kind') = ?1)
              ORDER BY id",
         )?;
         let rows = statement.query_map([WarningKind::StillWanted.as_str()], |row| {

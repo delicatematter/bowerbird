@@ -646,7 +646,7 @@ impl Run {
                     Err(bowerbird_store::StoreError::NotFound(_))
                 );
                 let available: i64 = c.query_row(
-                    "SELECT count(*) FROM part WHERE state = ?1",
+                    "SELECT count(*) FROM part WHERE json_extract(body, '$.state') = ?1",
                     [PartState::Available.as_str()],
                     |r| r.get(0),
                 )?;

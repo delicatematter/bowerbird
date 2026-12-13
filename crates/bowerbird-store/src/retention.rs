@@ -187,7 +187,7 @@ mod tests {
             .call(move |c| {
                 title(c, "title_a");
                 c.execute(
-                    "INSERT INTO want (id, title_id, scope) VALUES ('want_open', 'title_a', '{}')",
+                    "INSERT INTO want (id, title_id, body) VALUES ('want_open', 'title_a', '{}')",
                     [],
                 )?;
                 event_at(c, cutoff - DAY, &[]);
@@ -261,7 +261,14 @@ mod tests {
                 // Ids sort by creation, as real ones do: each Part's last Job is its latest.
                 job(c, "job_1a", "title_a", &["part_1"], "succeeded", old - DAY);
                 job(c, "job_1b", "title_a", &["part_1"], "failed", old);
-                job(c, "job_2a", "title_a", &["part_2"], "running", old - 2 * DAY);
+                job(
+                    c,
+                    "job_2a",
+                    "title_a",
+                    &["part_2"],
+                    "running",
+                    old - 2 * DAY,
+                );
                 job(c, "job_2b", "title_a", &["part_2"], "cancelled", old - DAY);
                 job(c, "job_2c", "title_a", &["part_2"], "succeeded", cutoff);
                 job(c, "job_3a", "title_a", &["part_3"], "failed", old - DAY);
@@ -278,17 +285,31 @@ mod tests {
                          json_extract(body, '$.updated_at')) WHERE id = 'job_4a'",
                     [],
                 )?;
-                job(c, "job_5a", "title_wanted", &["part_5"], "failed", old - DAY);
+                job(
+                    c,
+                    "job_5a",
+                    "title_wanted",
+                    &["part_5"],
+                    "failed",
+                    old - DAY,
+                );
                 job(c, "job_5b", "title_wanted", &["part_5"], "failed", old);
                 c.execute(
-                    "INSERT INTO want (id, title_id, scope) VALUES ('want_1', 'title_wanted', '{}')",
+                    "INSERT INTO want (id, title_id, body) VALUES ('want_1', 'title_wanted', '{}')",
                     [],
                 )?;
-                job(c, "job_6a", "title_warned", &["part_6"], "failed", old - DAY);
+                job(
+                    c,
+                    "job_6a",
+                    "title_warned",
+                    &["part_6"],
+                    "failed",
+                    old - DAY,
+                );
                 job(c, "job_6b", "title_warned", &["part_6"], "failed", old);
                 c.execute(
-                    "INSERT INTO warning (id, kind, title_id, part_ids, paths, message)
-                     VALUES ('warning_1', 'file_gone', 'title_warned', '[]', '[]', 'gone')",
+                    "INSERT INTO warning (id, title_id, body)
+                     VALUES ('warning_1', 'title_warned', '{}')",
                     [],
                 )?;
                 job(c, "job_7a", "title_a", &["part_7"], "failed", old - DAY);

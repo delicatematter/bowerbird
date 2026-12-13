@@ -453,7 +453,10 @@ async fn a_part_leaving_the_scope_stops_its_download() {
 
     h.store
         .call(|c| {
-            c.execute("UPDATE part SET state = 'skipped'", [])?;
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.state', 'skipped')",
+                [],
+            )?;
             Ok(())
         })
         .await
@@ -577,7 +580,7 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
     h.store
         .call(move |c| {
             c.execute(
-                "UPDATE title SET profile_id = 'unknown'
+                "UPDATE title SET body = json_set(body, '$.profile_id', 'unknown')
                  WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
                 [&id],
             )?;
@@ -682,11 +685,14 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     h.store
         .call(move |c| {
             c.execute(
-                "UPDATE title SET profile_id = 'up'
+                "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
                  WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
                 [&id],
             )?;
-            c.execute("UPDATE part SET state = 'available'", [])?;
+            c.execute(
+                "UPDATE part SET body = json_set(body, '$.state', 'available')",
+                [],
+            )?;
             let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
             common::hold(
                 c,
@@ -1145,11 +1151,14 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
         h.store
             .call(move |c| {
                 c.execute(
-                    "UPDATE title SET profile_id = 'up'
+                    "UPDATE title SET body = json_set(body, '$.profile_id', 'up')
                      WHERE id = (SELECT title_id FROM want WHERE id = ?1)",
                     [&id],
                 )?;
-                c.execute("UPDATE part SET state = 'available'", [])?;
+                c.execute(
+                    "UPDATE part SET body = json_set(body, '$.state', 'available')",
+                    [],
+                )?;
                 let quality = r#"{"source":"web_dl","resolution":"720p","modifier":null}"#;
                 let files = if guessed {
                     vec![(one, Some(1)), (two, Some(2))]

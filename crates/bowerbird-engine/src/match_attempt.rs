@@ -70,9 +70,9 @@ pub(crate) fn clear(connection: &Connection, title_id: &TitleId) -> Result<(), S
 
 /// A Title not removed and not matched: its Want's match decides, else its own metadata.
 /// Reads `title` and `want` LEFT JOINed on the Title.
-const UNMATCHED: &str = "title.removed_at IS NULL
-    AND (want.matched_at IS NULL AND want.id IS NOT NULL
-        OR want.id IS NULL AND title.metadata_at IS NULL)";
+const UNMATCHED: &str = "json_extract(title.body, '$.removed_at') IS NULL
+    AND (json_extract(want.body, '$.matched_at') IS NULL AND want.id IS NOT NULL
+        OR want.id IS NULL AND json_extract(title.body, '$.metadata_at') IS NULL)";
 
 /// Forgets the tries of Titles that are gone, removed or matched since. A Want can hold a
 /// Title matched long ago, so its own match decides. A Want added since the last try
@@ -83,7 +83,8 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
             "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
                  LEFT JOIN want ON want.title_id = title.id WHERE {UNMATCHED})
              OR EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
-                 AND want.added_at >= json_extract(match_attempt.body, '$.attempted_at'))"
+                 AND json_extract(want.body, '$.added_at')
+                     >= json_extract(match_attempt.body, '$.attempted_at'))"
         ),
         [],
     )?;
@@ -115,13 +116,13 @@ pub(crate) fn list(
     // Warning asks whether to want it again.
     let mut only = String::new();
     if filter.needs_pick {
-        only.push_str(" AND want.id IS NULL AND title.needs_pick = 1");
+        only.push_str(" AND want.id IS NULL AND json_extract(title.body, '$.needs_pick') = 1");
         only.push_str(" AND ");
         only.push_str(want::IN_LIBRARY);
     }
     if filter.not_found {
         only.push_str(
-            " AND want.id IS NULL AND title.needs_pick = 0
+            " AND want.id IS NULL AND json_extract(title.body, '$.needs_pick') = 0
                 AND json_extract(match_attempt.body, '$.not_found') = 1",
         );
         only.push_str(" AND ");
@@ -139,11 +140,13 @@ pub(crate) fn list(
     )?;
     // The first live file by path: for a show, any episode names the show's folder.
     let mut statement = connection.prepare(&format!(
-        "SELECT title.id, want.id, title.kind, title.name, title.year, match_attempt.body,
+        "SELECT title.id, want.id, json_extract(title.body, '$.kind'),
+             json_extract(title.body, '$.name'), json_extract(title.body, '$.year'),
+             match_attempt.body,
              file.root_id, file.path
          {from}
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
-             JOIN media_file ON media_file.part_id = part.id
+             CROSS JOIN media_file ON media_file.part_id = part.id
              WHERE part.title_id = title.id AND want.id IS NULL
                  AND json_extract(media_file.body, '$.replaced_by') IS NULL
                  AND json_extract(media_file.body, '$.gone_at') IS NULL

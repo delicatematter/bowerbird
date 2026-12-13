@@ -288,7 +288,7 @@ fn folder_title(
             "SELECT part.title_id FROM media_file JOIN part ON part.id = media_file.part_id
              JOIN title ON title.id = part.title_id
              WHERE media_file.root_id = ?1 AND substr(media_file.path, 1, length(?2)) = ?2
-                 AND title.removed_at IS NULL
+                 AND json_extract(title.body, '$.removed_at') IS NULL
              LIMIT 1",
             (root_id.as_str(), &prefix),
             |row| row.get(0),
@@ -317,7 +317,7 @@ impl Adoption {
              WHERE media_file.root_id = ?1 AND media_file.path = ?2
                  AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
                  AND json_extract(media_file.body, '$.replaced_by') IS NULL
-                 AND title.removed_at IS NULL",
+                 AND json_extract(title.body, '$.removed_at') IS NULL",
         )?;
         let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| {
             Ok((
@@ -430,7 +430,7 @@ fn gone_from_removed(
                  JOIN title ON title.id = part.title_id
              WHERE media_file.root_id = ?1 AND media_file.path = ?2
                  AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
-                 AND title.removed_at IS NOT NULL)
+                 AND json_extract(title.body, '$.removed_at') IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1 AND path = ?2
              AND json_extract(body, '$.gone_at') IS NULL
              AND json_extract(body, '$.replaced_by') IS NULL)",
@@ -621,7 +621,8 @@ pub fn live_of_title(
          FROM media_file JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL
-         ORDER BY part.season, part.number, part.id, json_extract(media_file.body, '$.piece'),
+         ORDER BY json_extract(part.body, '$.season'), json_extract(part.body, '$.number'), part.id,
+             json_extract(media_file.body, '$.piece'),
              media_file.id DESC",
         [title_id],
     )
@@ -665,7 +666,7 @@ pub fn existing_folder(
     root_id: &RootId,
 ) -> Result<Option<ExistingFolder>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT media_file.path, part.id, part.season FROM media_file
+        "SELECT media_file.path, part.id, json_extract(part.body, '$.season') FROM media_file
          JOIN part ON part.id = media_file.part_id
          WHERE part.title_id = ?1 AND media_file.root_id = ?2
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
@@ -813,15 +814,16 @@ mod tests {
         let store = bowerbird_store::testing::store(&dir);
         let refused = store
             .call(|connection| {
-                let (title_id, part_id) = (TitleId::generate(), PartId::generate());
-                connection.execute(
-                    "INSERT INTO title (id, kind, name) VALUES (?1, 'film', 'Dune')",
-                    [&title_id],
-                )?;
-                connection.execute(
-                    "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'available')",
-                    (&part_id, &title_id),
-                )?;
+                let (title_id, _) = bowerbird_store::want::title_for(
+                    connection,
+                    Kind::Film,
+                    "Dune",
+                    None,
+                    &ExternalIds::default(),
+                )?
+                .unwrap();
+                let part_id = bowerbird_store::want::film_part(connection, &title_id)?;
+                bowerbird_store::want::set_part_state(connection, &part_id, PartState::Available)?;
                 let id = record(
                     connection,
                     &NewMediaFile {
