@@ -782,8 +782,9 @@ macro_rules! in_library {
     () => {
         "title.removed_at IS NULL
          AND EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
-             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
-             AND media_file.gone_at IS NULL)"
+             WHERE part.title_id = title.id
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL)"
     };
 }
 
@@ -798,8 +799,9 @@ macro_rules! in_library_unwanted {
 
 /// A file of the Title went from disk; Gone when not also [`IN_LIBRARY`].
 const GONE_FILE: &str = "EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
-     WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
-     AND media_file.gone_at IS NOT NULL)";
+     WHERE part.title_id = title.id
+     AND json_extract(media_file.body, '$.replaced_by') IS NULL
+     AND json_extract(media_file.body, '$.gone_at') IS NOT NULL)";
 
 /// In the Library with a file on disk: what `title_list` and the gauges call held.
 pub const IN_LIBRARY: &str = in_library!();
@@ -1521,8 +1523,9 @@ pub fn remove_title(
 /// live rows count, as in `media_file::live`: a replaced row's file is gone.
 fn has_file(connection: &Connection, id: &PartId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1 AND replaced_by IS NULL
-             AND gone_at IS NULL)",
+        "SELECT EXISTS (SELECT 1 FROM media_file WHERE part_id = ?1
+             AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL)",
         [&id],
         |row| row.get(0),
     )?)
@@ -1815,14 +1818,17 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
                  WHERE title_tag.title_id = title.id AND origin != 'removed')))
          AND (:root_id IS NULL OR EXISTS (SELECT 1 FROM part JOIN media_file
              ON media_file.part_id = part.id
-             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
-             AND media_file.gone_at IS NULL AND +media_file.root_id = :root_id))
+             WHERE part.title_id = title.id
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND +media_file.root_id = :root_id))
          AND (:resolutions IS NULL OR (",
         in_library!(),
         " AND NOT EXISTS (SELECT 1 FROM part JOIN media_file ON media_file.part_id = part.id
-             WHERE part.title_id = title.id AND media_file.replaced_by IS NULL
-             AND media_file.gone_at IS NULL
-             AND coalesce(json_extract(media_file.quality, '$.resolution'), '')
+             WHERE part.title_id = title.id
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+             AND coalesce(json_extract(media_file.body, '$.quality.resolution'), '')
                  NOT IN (SELECT value FROM json_each(:resolutions)))))"
     );
     let filtered: [(&str, &dyn ToSql); 6] = [
@@ -2693,8 +2699,8 @@ mod tests {
     /// the Want fulfilled when that was its last missing Part.
     fn place(connection: &Connection, part_id: &PartId) -> Result<(), StoreError> {
         connection.execute(
-            "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-             VALUES (?1, ?2, 'films', ?1, 1, '{}')",
+            "INSERT INTO media_file (id, part_id, root_id, path, body)
+             VALUES (?1, ?2, 'films', ?1, '{}')",
             (bowerbird_core::id::MediaFileId::generate(), part_id),
         )?;
         set_part_state(connection, part_id, PartState::Available)?;
@@ -3469,12 +3475,11 @@ mod tests {
             )?;
             // Alien has a live file beside a replaced one and a gone one; Alien: Earth's is gone.
             connection.execute(
-                "INSERT INTO media_file
-                     (id, part_id, root_id, path, bytes, quality, replaced_by, gone_at)
-                 VALUES ('a', printf('part_%017d', 1), 'r', 'a', 1, '{}', NULL, NULL),
-                        ('b', printf('part_%017d', 1), 'r', 'b', 1, '{}', 'a', NULL),
-                        ('c', printf('part_%017d', 3), 'r', 'c', 1, '{}', NULL, '2026-12-11T00:00:00Z'),
-                        ('d', printf('part_%017d', 1), 'r', 'd', 1, '{}', NULL, '2026-12-11T00:00:00Z')",
+                "INSERT INTO media_file (id, part_id, root_id, path, body)
+                 VALUES ('a', printf('part_%017d', 1), 'r', 'a', '{}'),
+                        ('b', printf('part_%017d', 1), 'r', 'b', '{\"replaced_by\":\"a\"}'),
+                        ('c', printf('part_%017d', 3), 'r', 'c', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}'),
+                        ('d', printf('part_%017d', 1), 'r', 'd', '{\"gone_at\":\"2026-12-11T00:00:00Z\"}')",
                 [],
             )?;
             let filter = |kinds: Vec<Kind>, name: &str, offset| TitleFilter {

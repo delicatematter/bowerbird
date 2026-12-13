@@ -601,7 +601,8 @@ fn titled(warning: &Warning) -> Result<&bowerbird_core::Title, StoreError> {
 fn has_live_file(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
-             WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL)",
+             WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL)",
         [title_id],
         |row| row.get(0),
     )?)

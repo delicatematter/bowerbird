@@ -1,4 +1,4 @@
-//! Media file rows, and adopting a file found on disk as one.
+//! Media files, and adopting a file found on disk as one.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -7,10 +7,10 @@ use std::path::Path;
 use bowerbird_core::FileNumbering;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
 use bowerbird_core::plugin::{Unchecked, unchecked};
-use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, text_enum};
-use bowerbird_store::want;
-use bowerbird_store::{StoreError, Tables};
-use rusqlite::{Connection, OptionalExtension};
+use bowerbird_core::{ExternalIds, Kind, Part, PartState, Quality, Revision, date, text_enum};
+use bowerbird_store::record::{decode, encode};
+use bowerbird_store::{StoreError, Tables, want};
+use rusqlite::{Connection, OptionalExtension, Params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -178,7 +178,8 @@ pub fn adopt(
             None => (Vec::new(), None),
         };
         for (index, piece) in std::iter::once(first).chain(rest).enumerate() {
-            let media_file_id = record(
+            let number = joined.map(|_| u32::try_from(index + 1).unwrap_or(u32::MAX));
+            let media_file_id = record_piece(
                 connection,
                 &NewMediaFile {
                     part_id: part_id.clone(),
@@ -189,17 +190,9 @@ pub fn adopt(
                     revision: file.film.parsed.revision,
                     unchecked: unchecked_on_disk(&piece.path),
                 },
+                number,
+                joined,
             )?;
-            if let Some(joined) = joined {
-                connection.execute(
-                    "UPDATE media_file SET piece = ?2, joined = ?3 WHERE id = ?1",
-                    (
-                        &media_file_id,
-                        u32::try_from(index + 1).unwrap_or(u32::MAX),
-                        joined.as_str(),
-                    ),
-                )?;
-            }
             adoption.adopted.push(Adopted {
                 path: piece.path,
                 media_file_id,
@@ -318,32 +311,37 @@ impl Adoption {
         path: &LibraryPath,
     ) -> Result<bool, StoreError> {
         let mut statement = connection.prepare(
-            "UPDATE media_file SET gone_at = NULL
-             WHERE root_id = ?1 AND path = ?2 AND gone_at IS NOT NULL AND replaced_by IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM part JOIN title ON title.id = part.title_id
-                     WHERE part.id = media_file.part_id AND title.removed_at IS NOT NULL)
-             RETURNING id, part_id, (SELECT title_id FROM part WHERE part.id = part_id)",
+            "SELECT media_file.id, media_file.body, part.title_id
+             FROM media_file JOIN part ON part.id = media_file.part_id
+                 JOIN title ON title.id = part.title_id
+             WHERE media_file.root_id = ?1 AND media_file.path = ?2
+                 AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
+                 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND title.removed_at IS NULL",
         )?;
         let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| {
             Ok((
-                row.get::<_, MediaFileId>(0)?,
-                row.get::<_, PartId>(1)?,
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
                 row.get::<_, TitleId>(2)?,
             ))
         })?;
         let revived = rows.collect::<Result<Vec<_>, _>>()?;
-        for (media_file_id, part_id, title_id) in &revived {
+        for (id, body, title_id) in &revived {
+            let mut file: MediaFile = decode("media_file", id, body)?;
+            file.gone_at = None;
+            write(connection, &file)?;
             // `skipped` since it went, or `missing` if someone asked for it again. Any other
             // state is a running Job's.
-            let state = want::part(connection, part_id)?.state;
+            let state = want::part(connection, &file.part_id)?.state;
             if matches!(state, PartState::Missing | PartState::Skipped) {
-                want::set_part_state(connection, part_id, PartState::Available)?;
+                want::set_part_state(connection, &file.part_id, PartState::Available)?;
             }
             self.adopted.push(Adopted {
                 path: path.clone(),
-                media_file_id: media_file_id.clone(),
+                media_file_id: file.id,
                 title_id: title_id.clone(),
-                part_id: part_id.clone(),
+                part_id: file.part_id,
                 title_created: false,
             });
         }
@@ -358,7 +356,9 @@ pub fn live_paths(
 ) -> Result<Vec<LibraryPath>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT DISTINCT path FROM media_file
-         WHERE root_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY path",
+         WHERE root_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY path",
     )?;
     let rows = statement.query_map([root_id.as_str()], |row| {
         row.get::<_, String>(0).map(LibraryPath::new)
@@ -374,7 +374,8 @@ pub fn live_at(
 ) -> Result<Vec<PartId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT part_id FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND replaced_by IS NULL AND gone_at IS NULL",
+         WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -400,16 +401,19 @@ pub fn mark_gone(
     root_id: &RootId,
     paths: &[LibraryPath],
 ) -> Result<Vec<(PartId, LibraryPath)>, StoreError> {
-    let mut statement = connection.prepare(
-        "UPDATE media_file SET gone_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-         WHERE root_id = ?1 AND path = ?2 AND replaced_by IS NULL AND gone_at IS NULL
-         RETURNING part_id",
-    )?;
+    let now = date::timestamp(date::now_seconds());
     let mut lost = Vec::new();
     for path in paths {
-        let rows = statement.query_map((root_id.as_str(), path.as_str()), |row| row.get(0))?;
-        for part_id in rows.collect::<Result<Vec<PartId>, _>>()? {
-            lost.push((part_id, path.clone()));
+        for mut file in read(
+            connection,
+            "SELECT id, body FROM media_file
+             WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL",
+            (root_id.as_str(), path.as_str()),
+        )? {
+            file.gone_at = Some(now.clone());
+            write(connection, &file)?;
+            lost.push((file.part_id, path.clone()));
         }
     }
     Ok(lost)
@@ -425,9 +429,11 @@ fn gone_from_removed(
         "SELECT EXISTS (SELECT 1 FROM media_file JOIN part ON part.id = media_file.part_id
                  JOIN title ON title.id = part.title_id
              WHERE media_file.root_id = ?1 AND media_file.path = ?2
-                 AND media_file.gone_at IS NOT NULL AND title.removed_at IS NOT NULL)
+                 AND json_extract(media_file.body, '$.gone_at') IS NOT NULL
+                 AND title.removed_at IS NOT NULL)
          AND NOT EXISTS (SELECT 1 FROM media_file WHERE root_id = ?1 AND path = ?2
-             AND gone_at IS NULL AND replaced_by IS NULL)",
+             AND json_extract(body, '$.gone_at') IS NULL
+             AND json_extract(body, '$.replaced_by') IS NULL)",
         (root_id.as_str(), path.as_str()),
         |row| row.get(0),
     )?)
@@ -457,8 +463,8 @@ pub struct NewMediaFile {
     pub unchecked: Option<Unchecked>,
 }
 
-/// A media file row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+/// A media file: one file in the Library, for one Part it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaFile {
     pub id: MediaFileId,
     pub part_id: PartId,
@@ -470,6 +476,22 @@ pub struct MediaFile {
     /// The container is one Bowerbird does not read. A placed one had only its size held
     /// to the Profile's Levels; an adopted one, like every adopted file, was not checked.
     pub unchecked: Option<Unchecked>,
+    /// RFC 3339, UTC: when it was recorded, or last recorded again at its path.
+    pub added_at: String,
+    /// The file an upgrade put in its place; its own is gone from the Library. Stored, not
+    /// served: every served file is live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub replaced_by: Option<MediaFileId>,
+    /// RFC 3339, UTC: when a scan found it missing from disk. Stored, not served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub gone_at: Option<String>,
+    /// 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file.
+    pub piece: Option<u32>,
+    /// What made the pieces certainly one film. An upgrade retires a piece only when this
+    /// is set: a guess could be a second film.
+    pub joined: Option<Joined>,
 }
 
 /// An adopted file is never verified; this records only whether its container is one
@@ -481,30 +503,82 @@ pub(crate) fn unchecked_on_disk(path: &LibraryPath) -> Option<Unchecked> {
 /// The Part's row already at the path is taken over: the Placement replaced its file. A
 /// multi-episode file is recorded once for each Part it holds.
 pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileId, StoreError> {
-    let bytes = i64::try_from(file.bytes).unwrap_or(i64::MAX);
-    // On a conflict the row keeps its id, and RETURNING gives that one.
-    let id = connection.query_row(
-        "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, revision,
-             unchecked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT (root_id, path, part_id) DO UPDATE SET bytes = excluded.bytes,
-             quality = excluded.quality, revision = excluded.revision, replaced_by = NULL,
-             gone_at = NULL, unchecked = excluded.unchecked, piece = NULL, joined = NULL,
-             added_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-         RETURNING id",
+    record_piece(connection, file, None, None)
+}
+
+fn record_piece(
+    connection: &Connection,
+    file: &NewMediaFile,
+    piece: Option<u32>,
+    joined: Option<Joined>,
+) -> Result<MediaFileId, StoreError> {
+    let taken_over: Option<MediaFileId> = connection
+        .query_row(
+            "SELECT id FROM media_file WHERE root_id = ?1 AND path = ?2 AND part_id = ?3",
+            (file.root_id.as_str(), file.path.as_str(), &file.part_id),
+            |row| row.get(0),
+        )
+        .optional()?;
+    let recorded = MediaFile {
+        id: taken_over.unwrap_or_else(MediaFileId::generate),
+        part_id: file.part_id.clone(),
+        root_id: file.root_id.clone(),
+        path: file.path.clone(),
+        bytes: file.bytes,
+        quality: file.quality,
+        revision: file.revision,
+        unchecked: file.unchecked,
+        added_at: date::timestamp(date::now_seconds()),
+        replaced_by: None,
+        gone_at: None,
+        piece,
+        joined,
+    };
+    write(connection, &recorded)?;
+    Ok(recorded.id)
+}
+
+/// The one write of a media file; its columns are copies from `file`.
+fn write(connection: &Connection, file: &MediaFile) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO media_file (id, part_id, root_id, path, body) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
         (
-            MediaFileId::generate(),
+            &file.id,
             &file.part_id,
             file.root_id.as_str(),
             file.path.as_str(),
-            bytes,
-            serde_json::to_string(&file.quality)?,
-            serde_json::to_string(&file.revision)?,
-            file.unchecked.map(Unchecked::as_str),
+            encode(file)?,
         ),
-        |row| row.get(0),
     )?;
-    Ok(id)
+    Ok(())
+}
+
+/// `sql` selects `id, body`.
+fn read(
+    connection: &Connection,
+    sql: &str,
+    params: impl Params,
+) -> Result<Vec<MediaFile>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(params, |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut files = Vec::new();
+    for row in rows {
+        let (id, body) = row?;
+        files.push(decode("media_file", &id, &body)?);
+    }
+    Ok(files)
+}
+
+fn read_one(connection: &Connection, id: &MediaFileId) -> Result<Option<MediaFile>, StoreError> {
+    Ok(read(
+        connection,
+        "SELECT id, body FROM media_file WHERE id = ?1",
+        [id],
+    )?
+    .pop())
 }
 
 /// The Part's media files that nothing replaced, newest first. More than one only when a
@@ -512,27 +586,26 @@ pub fn record(connection: &Connection, file: &NewMediaFile) -> Result<MediaFileI
 pub fn live(connection: &Connection, part_id: &PartId) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
-        "SELECT id, part_id, root_id, path, bytes, quality, revision, unchecked FROM media_file
-         WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL ORDER BY id DESC",
-        part_id.as_str(),
+        "SELECT id, body FROM media_file
+         WHERE part_id = ?1 AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         ORDER BY id DESC",
+        [part_id],
     )
 }
 
 /// The Part's file as Decide weighs it: the newest live one, or a film stored in pieces
 /// as one file, their sizes summed.
 pub fn on_disk(connection: &Connection, part_id: &PartId) -> Result<Option<MediaFile>, StoreError> {
-    let Some(mut file) = live(connection, part_id)?.into_iter().next() else {
+    let files = live(connection, part_id)?;
+    let Some(mut file) = files.first().cloned() else {
         return Ok(None);
     };
-    let pieces: Option<i64> = connection.query_row(
-        "SELECT sum(bytes) FROM media_file
-         WHERE part_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL AND piece IS NOT NULL
-             AND EXISTS (SELECT 1 FROM media_file WHERE id = ?2 AND piece IS NOT NULL)",
-        (part_id, &file.id),
-        |row| row.get(0),
-    )?;
-    if let Some(bytes) = pieces.and_then(|bytes| u64::try_from(bytes).ok()) {
-        file.bytes = bytes;
+    if file.piece.is_some() {
+        file.bytes = files
+            .iter()
+            .filter(|other| other.piece.is_some())
+            .fold(0, |sum, other| sum.saturating_add(other.bytes));
     }
     Ok(Some(file))
 }
@@ -544,58 +617,14 @@ pub fn live_of_title(
 ) -> Result<Vec<MediaFile>, StoreError> {
     read(
         connection,
-        "SELECT media_file.id, part_id, root_id, path, bytes, quality, revision, unchecked
+        "SELECT media_file.id, media_file.body
          FROM media_file JOIN part ON part.id = media_file.part_id
-         WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
-         ORDER BY part.season, part.number, part.id, media_file.piece, media_file.id DESC",
-        title_id.as_str(),
+         WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+         ORDER BY part.season, part.number, part.id, json_extract(media_file.body, '$.piece'),
+             media_file.id DESC",
+        [title_id],
     )
-}
-
-fn read(connection: &Connection, sql: &str, id: &str) -> Result<Vec<MediaFile>, StoreError> {
-    let mut statement = connection.prepare(sql)?;
-    let rows = statement.query_map([id], |row| {
-        Ok((
-            row.get::<_, MediaFileId>(0)?,
-            row.get::<_, PartId>(1)?,
-            RootId::new(row.get::<_, String>(2)?),
-            LibraryPath::new(row.get::<_, String>(3)?),
-            u64::try_from(row.get::<_, i64>(4)?).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    4,
-                    rusqlite::types::Type::Integer,
-                    e.into(),
-                )
-            })?,
-            row.get::<_, String>(5)?,
-            row.get::<_, String>(6)?,
-            row.get::<_, Option<String>>(7)?
-                .map(|word| word.parse::<Unchecked>())
-                .transpose()
-                .map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        7,
-                        rusqlite::types::Type::Text,
-                        e.into(),
-                    )
-                })?,
-        ))
-    })?;
-    let mut files = Vec::new();
-    for row in rows {
-        let (id, part_id, root_id, path, bytes, quality, revision, unchecked) = row?;
-        files.push(MediaFile {
-            id,
-            part_id,
-            root_id,
-            path,
-            bytes,
-            quality: serde_json::from_str(&quality)?,
-            revision: serde_json::from_str(&revision)?,
-            unchecked,
-        });
-    }
-    Ok(files)
 }
 
 /// Whether no file was ever recorded in the Root, live, replaced or gone.
@@ -616,7 +645,8 @@ pub fn roots_of_title(
     let current = connection
         .query_row(
             "SELECT media_file.root_id FROM media_file JOIN part ON part.id = media_file.part_id
-             WHERE part.title_id = ?1 AND replaced_by IS NULL AND gone_at IS NULL
+             WHERE part.title_id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL
              ORDER BY media_file.id DESC LIMIT 1",
             [title_id],
             |row| row.get::<_, String>(0),
@@ -637,9 +667,10 @@ pub fn existing_folder(
     let mut statement = connection.prepare(
         "SELECT media_file.path, part.id, part.season FROM media_file
          JOIN part ON part.id = media_file.part_id
-         WHERE part.title_id = ?1 AND media_file.root_id = ?2 AND replaced_by IS NULL
-             AND gone_at IS NULL
-         ORDER BY media_file.added_at DESC",
+         WHERE part.title_id = ?1 AND media_file.root_id = ?2
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL
+         ORDER BY json_extract(media_file.body, '$.added_at') DESC",
     )?;
     let rows = statement.query_map((&part.title_id, root_id.as_str()), |row| {
         Ok((
@@ -672,8 +703,9 @@ pub fn existing_folder(
 pub fn sharing(connection: &Connection, file: &MediaFile) -> Result<Vec<PartId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT part_id FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND part_id != ?3 AND replaced_by IS NULL
-             AND gone_at IS NULL
+         WHERE root_id = ?1 AND path = ?2 AND part_id != ?3
+             AND json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
          ORDER BY part_id",
     )?;
     let rows = statement.query_map(
@@ -692,28 +724,34 @@ pub fn retiring(
     part_id: &PartId,
     by: &MediaFileId,
 ) -> Result<Vec<MediaFile>, StoreError> {
-    connection.execute(
-        "DELETE FROM media_file
-         WHERE part_id = ?1 AND id != ?2 AND piece IS NOT NULL AND joined IS NULL
-             AND replaced_by IS NULL AND gone_at IS NULL",
-        (part_id, by),
-    )?;
-    Ok(live(connection, part_id)?
-        .into_iter()
-        .filter(|file| file.id != *by)
-        .collect())
+    let mut going = Vec::new();
+    for file in live(connection, part_id)? {
+        if file.id == *by {
+            continue;
+        }
+        if file.piece.is_some() && file.joined.is_none() {
+            connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
+        } else {
+            going.push(file);
+        }
+    }
+    Ok(going)
 }
 
+/// `by` is read in the same transaction: no foreign key covers a field inside the body.
 pub fn replace(
     connection: &Connection,
     id: &MediaFileId,
     by: &MediaFileId,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE media_file SET replaced_by = ?2 WHERE id = ?1",
-        (id, by),
-    )?;
-    Ok(())
+    if read_one(connection, by)?.is_none() {
+        return Err(StoreError::NotFound(by.to_string()));
+    }
+    let Some(mut file) = read_one(connection, id)? else {
+        return Err(StoreError::NotFound(id.to_string()));
+    };
+    file.replaced_by = Some(by.clone());
+    write(connection, &file)
 }
 
 /// [`retiring`] and [`replace`] without the Guard, for tests that only need the rows.
@@ -739,31 +777,74 @@ pub fn split(
     root_id: &RootId,
     set: &[LibraryPath],
 ) -> Result<Vec<LibraryPath>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT id, part_id FROM media_file
-         WHERE root_id = ?1 AND path = ?2 AND piece IS NOT NULL AND replaced_by IS NULL
-             AND gone_at IS NULL",
-    )?;
     let mut kept: Vec<PartId> = Vec::new();
     let mut split = Vec::new();
     for path in set {
-        let rows = statement
-            .query_map((root_id.as_str(), path.as_str()), |row| {
-                Ok((row.get::<_, MediaFileId>(0)?, row.get::<_, PartId>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        for (id, part_id) in rows {
-            if kept.contains(&part_id) {
-                connection.execute("DELETE FROM media_file WHERE id = ?1", [&id])?;
+        let pieces = read(
+            connection,
+            "SELECT id, body FROM media_file
+             WHERE root_id = ?1 AND path = ?2 AND json_extract(body, '$.piece') IS NOT NULL
+                 AND json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL",
+            (root_id.as_str(), path.as_str()),
+        )?;
+        for mut file in pieces {
+            if kept.contains(&file.part_id) {
+                connection.execute("DELETE FROM media_file WHERE id = ?1", [&file.id])?;
                 split.push(path.clone());
             } else {
-                connection.execute(
-                    "UPDATE media_file SET piece = NULL, joined = NULL WHERE id = ?1",
-                    [&id],
-                )?;
-                kept.push(part_id);
+                file.piece = None;
+                file.joined = None;
+                write(connection, &file)?;
+                kept.push(file.part_id);
             }
         }
     }
     Ok(split)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_database_refuses_a_second_file_at_the_same_root_path_and_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::testing::store(&dir);
+        let refused = store
+            .call(|connection| {
+                let (title_id, part_id) = (TitleId::generate(), PartId::generate());
+                connection.execute(
+                    "INSERT INTO title (id, kind, name) VALUES (?1, 'film', 'Dune')",
+                    [&title_id],
+                )?;
+                connection.execute(
+                    "INSERT INTO part (id, title_id, state) VALUES (?1, ?2, 'available')",
+                    (&part_id, &title_id),
+                )?;
+                let id = record(
+                    connection,
+                    &NewMediaFile {
+                        part_id,
+                        root_id: RootId::new("films"),
+                        path: LibraryPath::new("Dune (2021)/Dune (2021).mkv"),
+                        bytes: 100,
+                        quality: Quality::default(),
+                        revision: Revision::default(),
+                        unchecked: None,
+                    },
+                )?;
+                let mut second = read_one(connection, &id)?.unwrap();
+                second.id = MediaFileId::generate();
+                Ok(write(connection, &second).unwrap_err().to_string())
+            })
+            .await
+            .unwrap();
+        assert!(
+            refused.contains(
+                "UNIQUE constraint failed: media_file.root_id, media_file.path, media_file.part_id"
+            ),
+            "{refused}"
+        );
+    }
 }

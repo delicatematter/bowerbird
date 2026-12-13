@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeIndexerProtocol, FakeMetadataSource, FakeProcessor,
 };
-use bowerbird_core::id::{IndexerId, MediaFileId, ProfileId, ReleaseId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata,
     Processor, ReleaseDates, TitleMetadata,
@@ -316,9 +316,11 @@ async fn a_want_goes_from_pending_to_fulfilled() {
     let media_file: (String, i64) = h
         .store
         .call(|c| {
-            Ok(c.query_row("SELECT path, bytes FROM media_file", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?)
+            Ok(c.query_row(
+                "SELECT path, json_extract(body, '$.bytes') FROM media_file",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
         })
         .await
         .unwrap();
@@ -685,14 +687,14 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
                 [&id],
             )?;
             c.execute("UPDATE part SET state = 'available'", [])?;
-            c.execute(
-                "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                 SELECT ?3, id, 'films', ?1, 4, ?2 FROM part",
-                (
-                    old_path,
-                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
-                    MediaFileId::generate(),
-                ),
+            let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
+            common::hold(
+                c,
+                &part,
+                "films",
+                old_path,
+                4,
+                r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
             )?;
             Ok(())
         })
@@ -719,8 +721,10 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     );
     let live = || {
         h.store.call(|c| {
-            let mut statement =
-                c.prepare("SELECT path FROM media_file WHERE replaced_by IS NULL ORDER BY id")?;
+            let mut statement = c.prepare(
+                "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
+                 ORDER BY id",
+            )?;
             let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
             Ok(rows.collect::<Result<Vec<String>, _>>()?)
         })
@@ -1040,7 +1044,8 @@ async fn read_and_place(
                     |row| row.get(0),
                 )
                 .optional()?;
-            let mut statement = c.prepare("SELECT unchecked FROM media_file")?;
+            let mut statement =
+                c.prepare("SELECT json_extract(body, '$.unchecked') FROM media_file")?;
             let rows = statement.query_map([], |row| row.get(0))?;
             Ok((cause, rows.collect::<Result<Vec<_>, _>>()?))
         })
@@ -1151,11 +1156,13 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
                 } else {
                     vec![(one, None)]
                 };
+                let part: PartId = c.query_row("SELECT id FROM part", [], |r| r.get(0))?;
                 for (path, piece) in files {
+                    let id = common::hold(c, &part, "films", path, 4, quality)?;
+                    // A join no more than a guess, as #266 left it: no scan records one.
                     c.execute(
-                        "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, piece)
-                         SELECT ?3, id, 'films', ?1, 4, ?2, ?4 FROM part",
-                        (path, quality, MediaFileId::generate(), piece),
+                        "UPDATE media_file SET body = json_set(body, '$.piece', ?2) WHERE id = ?1",
+                        (&id, piece),
                     )?;
                 }
                 Ok(())
@@ -1194,7 +1201,8 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             .store
             .call(|c| {
                 let mut statement = c.prepare(
-                    "SELECT path FROM media_file WHERE replaced_by IS NULL ORDER BY path",
+                    "SELECT path FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
+                     ORDER BY path",
                 )?;
                 let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
                 let live = rows.collect::<Result<Vec<String>, _>>()?;

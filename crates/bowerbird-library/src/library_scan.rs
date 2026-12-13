@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_parser::ShowParser;
 use bowerbird_store::warning::{self, NewWarning, Subject};
-use bowerbird_store::{Store, StoreError, event_log, want};
+use bowerbird_store::{Store, StoreError, event_log, record, want};
 use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -572,7 +572,7 @@ pub struct LibraryUnmatchedInput {
 }
 
 /// An `Unmatched` with its Root, as library_unmatched lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RootUnmatched {
     pub root_id: RootId,
     pub path: LibraryPath,
@@ -619,27 +619,25 @@ fn unmatched_page(
     connection: &mut Connection,
     input: &LibraryUnmatchedInput,
 ) -> Result<LibraryUnmatchedOutput, StoreError> {
-    let reason_of = |row: &rusqlite::Row, at: usize| {
-        row.get::<_, String>(at)?
-            .parse::<Unmatchable>()
-            .map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    at,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })
-    };
     let mut roots = BTreeMap::new();
     let mut reasons = BTreeMap::new();
     let mut waiting = 0;
     let mut statement = connection.prepare(
-        "SELECT root_id, reason, count(*) FROM library_unmatched GROUP BY root_id, reason",
+        "SELECT root_id, json_extract(body, '$.reason') AS reason, count(*)
+         FROM library_unmatched GROUP BY root_id, reason",
     )?;
     let counts = statement.query_map([], |row| {
         Ok((
             RootId::new(row.get::<_, String>(0)?),
-            reason_of(row, 1)?,
+            row.get::<_, String>(1)?
+                .parse::<Unmatchable>()
+                .map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        1,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?,
             row.get::<_, u32>(2)?,
         ))
     })?;
@@ -666,35 +664,27 @@ fn unmatched_page(
         .filter(|under| !under.is_empty());
     // As settle reads a folder: not a sibling sharing its name's start.
     let condition = "(?1 IS NULL OR root_id = ?1)
-        AND (?2 IS NULL OR reason IN (SELECT value FROM json_each(?2)))
+        AND (?2 IS NULL OR json_extract(body, '$.reason') IN (SELECT value FROM json_each(?2)))
         AND (?3 IS NULL OR path = ?3 OR substr(path, 1, length(?3) + 1) = ?3 || '/')";
     let total: u32 = connection.query_row(
         &format!("SELECT count(*) FROM library_unmatched WHERE {condition}"),
         (root_id, reasons_filter.as_deref(), under),
         |row| row.get(0),
     )?;
-    let mut statement = connection.prepare(&format!(
-        "SELECT root_id, path, reason FROM library_unmatched WHERE {condition}
-         ORDER BY root_id, path LIMIT ?4 OFFSET ?5"
-    ))?;
-    let items = statement
-        .query_map(
-            (
-                root_id,
-                reasons_filter.as_deref(),
-                under,
-                input.limit.get(),
-                input.offset.get(),
-            ),
-            |row| {
-                Ok(RootUnmatched {
-                    root_id: RootId::new(row.get::<_, String>(0)?),
-                    path: LibraryPath::new(row.get::<_, String>(1)?),
-                    reason: reason_of(row, 2)?,
-                })
-            },
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
+    let items = read_unmatched(
+        connection,
+        &format!(
+            "SELECT path, body FROM library_unmatched WHERE {condition}
+             ORDER BY root_id, path LIMIT ?4 OFFSET ?5"
+        ),
+        (
+            root_id,
+            reasons_filter.as_deref(),
+            under,
+            input.limit.get(),
+            input.offset.get(),
+        ),
+    )?;
     Ok(LibraryUnmatchedOutput {
         page: Page::new(items, total, input.offset),
         roots,
@@ -801,17 +791,15 @@ fn record_scan(
         "DELETE FROM library_unmatched WHERE root_id = ?1",
         [root_id.as_str()],
     )?;
-    {
-        let mut insert = transaction.prepare(
-            "INSERT OR IGNORE INTO library_unmatched (root_id, path, reason) VALUES (?1, ?2, ?3)",
+    for skipped in &adoption.unmatched {
+        write_unmatched(
+            &transaction,
+            &RootUnmatched {
+                root_id: root_id.clone(),
+                path: skipped.path.clone(),
+                reason: skipped.reason,
+            },
         )?;
-        for skipped in &adoption.unmatched {
-            insert.execute((
-                root_id.as_str(),
-                skipped.path.as_str(),
-                skipped.reason.as_str(),
-            ))?;
-        }
     }
     let titles: BTreeSet<_> = adoption
         .adopted
@@ -849,12 +837,44 @@ fn record_scan(
 fn listed_unmatched(
     connection: &Connection,
     root_id: &RootId,
-) -> Result<Vec<(String, String)>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT path, reason FROM library_unmatched WHERE root_id = ?1 ORDER BY path, reason",
+) -> Result<Vec<RootUnmatched>, StoreError> {
+    read_unmatched(
+        connection,
+        "SELECT path, body FROM library_unmatched WHERE root_id = ?1 ORDER BY path",
+        [root_id.as_str()],
+    )
+}
+
+/// The one write of an unmatched path; its columns are copies from `unmatched`. The
+/// first reason for a path stands.
+fn write_unmatched(connection: &Connection, unmatched: &RootUnmatched) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT OR IGNORE INTO library_unmatched (root_id, path, body) VALUES (?1, ?2, ?3)",
+        (
+            unmatched.root_id.as_str(),
+            unmatched.path.as_str(),
+            record::encode(unmatched)?,
+        ),
     )?;
-    let rows = statement.query_map([root_id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    Ok(rows.collect::<Result<_, rusqlite::Error>>()?)
+    Ok(())
+}
+
+/// `sql` selects `path, body`.
+fn read_unmatched(
+    connection: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<RootUnmatched>, StoreError> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(params, |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut listed = Vec::new();
+    for row in rows {
+        let (path, body) = row?;
+        listed.push(record::decode("library_unmatched", &path, &body)?);
+    }
+    Ok(listed)
 }
 
 fn scan_logged(connection: &Connection, root_id: &RootId) -> Result<bool, StoreError> {
@@ -1778,12 +1798,15 @@ mod tests {
         store
             .call(|connection| {
                 connection.execute_batch(
-                    "INSERT INTO library_unmatched (root_id, path, reason) VALUES
+                    "INSERT INTO library_unmatched (root_id, path, body)
+                     SELECT column1, column2,
+                         json_object('root_id', column1, 'path', column2, 'reason', column3)
+                     FROM (VALUES
                      ('films', 'Heat (1995)/sample.mkv', 'extra_video'),
                      ('films', 'Heat (1995)/trailer.mkv', 'extra_video'),
                      ('films', 'Heat (1995) Extended/x.mkv', 'extra_video'),
                      ('films', 'Junk', 'no_video'),
-                     ('shows', 'Gone/s01e01.mkv', 'removed')",
+                     ('shows', 'Gone/s01e01.mkv', 'removed'))",
                 )?;
                 Ok(())
             })
@@ -3097,10 +3120,15 @@ mod tests {
         let title_id = adoption.adopted[0].title_id.clone();
         store
             .call(move |c| {
-                c.execute("UPDATE media_file SET piece = 1", [])?;
                 c.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality, piece)
-                     SELECT ?1, part_id, root_id, ?2, 690, quality, 2 FROM media_file",
+                    "UPDATE media_file SET body = json_set(body, '$.piece', 1)",
+                    [],
+                )?;
+                c.execute(
+                    "INSERT INTO media_file (id, part_id, root_id, path, body)
+                     SELECT ?1, part_id, root_id, ?2,
+                         json_set(body, '$.id', ?1, '$.path', ?2, '$.bytes', 690, '$.piece', 2)
+                     FROM media_file",
                     (bowerbird_core::id::MediaFileId::generate(), two),
                 )?;
                 c.execute(
@@ -3198,5 +3226,41 @@ mod tests {
             let title = title(unmatched).await.unwrap();
             assert_eq!(title.profile_id, None, "{} is unmatched", title.name);
         }
+    }
+
+    #[tokio::test]
+    async fn a_scan_after_a_restart_finds_the_same_files_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        touch(&root, "Dune (2021)/Dune (2021) [Bluray-1080p].mkv", 2000);
+        touch(&root, "Fargo/Season 01/Fargo.S01E01E02.720p.mkv", 900);
+        touch(&root, "Fargo/Season 01/Fargo.S01E03.720p.mkv", 450);
+        touch(&root, "Home Videos/birthday.mp4", 100);
+        let bus = EventBus::default();
+        let files = |store: Store, adopted: Vec<Adopted>| async move {
+            store
+                .call(move |connection| {
+                    let mut files = Vec::new();
+                    for adopted in adopted {
+                        files.extend(media_file::live(connection, &adopted.part_id)?);
+                    }
+                    Ok(files)
+                })
+                .await
+                .unwrap()
+        };
+
+        let store = store_in(dir.path());
+        let (first, unmatched) = scan(&store, &bus, &root).await;
+        assert_eq!(first.adopted.len(), 4, "a film and three episodes");
+        let before = files(store.clone(), first.adopted.clone()).await;
+        drop(store);
+
+        let store = store_in(dir.path());
+        let (again, unmatched_again) = scan(&store, &bus, &root).await;
+        assert!(again.adopted.is_empty(), "{:?}", again.adopted);
+        assert_eq!(again.known, 3, "one per file");
+        assert_eq!(unmatched_again, unmatched);
+        assert_eq!(files(store, first.adopted).await, before);
     }
 }

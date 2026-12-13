@@ -13,10 +13,10 @@ use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::Library;
 use bowerbird_core::id::{MediaFileId, PartId, RootId, TitleId};
-use bowerbird_store::StoreError;
+use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::media_file::LibraryPath;
+use crate::media_file::{LibraryPath, MediaFile};
 
 /// What the Guard decided about deleting one media file's file.
 #[derive(Debug)]
@@ -91,34 +91,33 @@ pub fn clear(
 ) -> Result<Clearance, StoreError> {
     let row = connection
         .query_row(
-            "SELECT media_file.part_id, root_id, path, piece IS NOT NULL, joined IS NOT NULL,
-                 part.title_id
+            "SELECT media_file.body, part.title_id
              FROM media_file JOIN part ON part.id = media_file.part_id
-             WHERE media_file.id = ?1 AND replaced_by IS NULL AND gone_at IS NULL",
+             WHERE media_file.id = ?1 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL",
             [file_id],
-            |row| {
-                Ok((
-                    row.get::<_, PartId>(0)?,
-                    RootId::new(row.get::<_, String>(1)?),
-                    LibraryPath::new(row.get::<_, String>(2)?),
-                    row.get::<_, bool>(3)?,
-                    row.get::<_, bool>(4)?,
-                    row.get::<_, TitleId>(5)?,
-                ))
-            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, TitleId>(1)?)),
         )
         .optional()?;
-    let Some((owner, root_id, path, piece, joined, title_id)) = row else {
+    let Some((body, title_id)) = row else {
         return Ok(Clearance::Refused(format!(
             "{file_id} is not a live media file"
         )));
     };
+    let MediaFile {
+        part_id: owner,
+        root_id,
+        path,
+        piece,
+        joined,
+        ..
+    } = record::decode("media_file", file_id.as_str(), &body)?;
     if owner != *part_id {
         return Ok(Clearance::Refused(format!(
             "{path} is not a file of {part_id}"
         )));
     }
-    if piece && !joined {
+    if piece.is_some() && joined.is_none() {
         return Ok(Clearance::Refused(format!(
             "{path} is a piece not certainly of this film"
         )));
@@ -344,9 +343,10 @@ fn same_file(
     let mut statement = connection.prepare(
         "SELECT media_file.id, media_file.part_id, root_id, path, part.title_id
          FROM media_file JOIN part ON part.id = media_file.part_id
-         WHERE replaced_by IS NULL AND gone_at IS NULL
-             AND lower(substr(path, -length(?1))) = lower(?1)
-             AND (length(path) = length(?1) OR substr(path, -length(?1) - 1, 1) = '/')",
+         WHERE lower(substr(path, -length(?1))) = lower(?1)
+             AND (length(path) = length(?1) OR substr(path, -length(?1) - 1, 1) = '/')
+             AND json_extract(media_file.body, '$.replaced_by') IS NULL
+             AND json_extract(media_file.body, '$.gone_at') IS NULL",
     )?;
     let rows = statement.query_map([name], |row| {
         Ok((

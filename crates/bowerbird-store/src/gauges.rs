@@ -163,8 +163,8 @@ mod tests {
                 let dune_part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &dune_part, PartState::Available)?;
                 connection.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                     VALUES ('dune', ?1, 'films', 'Dune.mkv', 1, '{}')",
+                    "INSERT INTO media_file (id, part_id, root_id, path, body)
+                     VALUES ('dune', ?1, 'films', 'Dune.mkv', '{}')",
                     [&dune_part],
                 )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");

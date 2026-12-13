@@ -10,10 +10,11 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, MediaFileId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, Want, WantDetail, date};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_library::media_file;
 use bowerbird_store::want;
 use common::{FakeFeed, World, now};
 use serde_json::{Value, json};
@@ -114,16 +115,16 @@ impl Harness {
     /// The film's file on disk: `gb` GB of `resolution`.
     async fn hold(&self, resolution: &str, gb: u64) {
         let quality = json!({"source": "blu_ray", "resolution": resolution}).to_string();
-        let bytes = i64::try_from(gb * GB).unwrap();
         self.store
             .call(move |c| {
                 c.execute("UPDATE part SET state = 'available'", [])?;
-                c.execute("UPDATE media_file SET replaced_by = id", [])?;
-                c.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                     SELECT ?1, id, 'films', 'Dune (2021)/Dune (2021).mkv', ?2, ?3 FROM part",
-                    (MediaFileId::generate(), bytes, quality),
-                )?;
+                let part: PartId = c.query_row("SELECT id FROM part", [], |row| row.get(0))?;
+                let held = media_file::live(c, &part)?;
+                let path = "Dune (2021)/Dune (2021).mkv";
+                let id = common::hold(c, &part, "films", path, gb * GB, &quality)?;
+                for old in held.iter().filter(|old| old.id != id) {
+                    media_file::replace(c, &old.id, &id)?;
+                }
                 Ok(())
             })
             .await

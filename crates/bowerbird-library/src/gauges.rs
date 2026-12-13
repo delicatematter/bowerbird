@@ -77,8 +77,10 @@ pub(crate) fn last_scanned(
 pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Result<(), StoreError> {
     // A multi-episode file is one row per Part.
     let bytes: i64 = connection.query_row(
-        "SELECT coalesce(sum(bytes), 0) FROM (SELECT DISTINCT root_id, path, bytes
-             FROM media_file WHERE replaced_by IS NULL AND gone_at IS NULL)",
+        "SELECT coalesce(sum(bytes), 0) FROM (SELECT DISTINCT root_id, path,
+                 json_extract(body, '$.bytes') AS bytes
+             FROM media_file WHERE json_extract(body, '$.replaced_by') IS NULL
+                 AND json_extract(body, '$.gone_at') IS NULL)",
         [],
         |row| row.get(0),
     )?;

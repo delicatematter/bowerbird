@@ -110,31 +110,20 @@ impl Lib {
 
     /// A live 720p media file row of `part` at `path` in `root`; the file is the test's.
     async fn row(&self, root: &str, path: &str, part: &PartId) -> MediaFileId {
-        let (root, path, part, id) = (
-            root.to_owned(),
-            path.to_owned(),
-            part.clone(),
-            MediaFileId::generate(),
-        );
-        let row = id.clone();
+        let (root, path, part) = (root.to_owned(), path.to_owned(), part.clone());
         self.store
             .call(move |c| {
-                c.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                     VALUES (?1, ?2, ?3, ?4, 4, ?5)",
-                    (
-                        &row,
-                        &part,
-                        &root,
-                        &path,
-                        r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
-                    ),
-                )?;
-                Ok(())
+                common::hold(
+                    c,
+                    &part,
+                    &root,
+                    &path,
+                    4,
+                    r#"{"source":"web_dl","resolution":"720p","modifier":null}"#,
+                )
             })
             .await
-            .unwrap();
-        id
+            .unwrap()
     }
 
     /// `relative` under the temp folder, with its folders.
@@ -211,7 +200,9 @@ impl Lib {
             .call(|c| {
                 let mut statement = c.prepare(
                     "SELECT root_id || ':' || path FROM media_file
-                     WHERE replaced_by IS NULL AND gone_at IS NULL ORDER BY 1",
+                     WHERE json_extract(body, '$.replaced_by') IS NULL
+                         AND json_extract(body, '$.gone_at') IS NULL
+                     ORDER BY 1",
                 )?;
                 let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
                 Ok(rows.collect::<Result<Vec<String>, _>>()?)

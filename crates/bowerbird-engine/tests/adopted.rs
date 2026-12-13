@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bowerbird_core::fake::FakeMetadataSource;
-use bowerbird_core::id::{MediaFileId, ProfileId, TitleId};
+use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
     MetadataSource, PartMetadata, ReleaseDates, TitleFacts, TitleMetadata, TitleQuery,
 };
@@ -18,6 +18,7 @@ use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, Registry, Scope, Tag, Title,
 };
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_library::media_file;
 use bowerbird_store::want::{self, NewWant};
 use common::{World, now};
 use futures::future::BoxFuture;
@@ -133,15 +134,13 @@ impl Harness {
                     "UPDATE part SET state = 'available' WHERE id = ?1",
                     [&part_id],
                 )?;
-                c.execute(
-                    "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                     VALUES (?1, ?2, 'films', ?3, 4, ?4)",
-                    (
-                        MediaFileId::generate(),
-                        &part_id,
-                        format!("{name} ({year})/{name}.mkv"),
-                        r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
-                    ),
+                common::hold(
+                    c,
+                    &part_id,
+                    "films",
+                    &format!("{name} ({year})/{name}.mkv"),
+                    4,
+                    r#"{"source":"web_dl","resolution":"1080p","modifier":null}"#,
                 )?;
                 Ok(title_id)
             })
@@ -374,11 +373,12 @@ async fn no_fit_leaves_it_as_it_is_with_the_reason() {
     let gone_id = id.clone();
     h.store
         .call(move |c| {
-            Ok(c.execute(
-                "UPDATE media_file SET gone_at = '2026-12-12T00:00:00Z' WHERE part_id IN
-                     (SELECT id FROM part WHERE title_id = ?1)",
-                [&gone_id],
-            )?)
+            for part in want::parts(c, &gone_id)? {
+                for file in media_file::live(c, &part.id)? {
+                    media_file::mark_gone(c, &file.root_id, &[file.path])?;
+                }
+            }
+            Ok(())
         })
         .await
         .unwrap();

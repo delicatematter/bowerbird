@@ -482,6 +482,9 @@ export type JobSummary = {
   want_id: WantId | null;
 };
 
+/** Why numbered files are one film and not several. Anything less is never joined. */
+export type Joined = "disc" | "length";
+
 /**
  * A show numbered by season and episode is `show` (Sonarr's `series` is refused);
  * `daily_show` is numbered by air date, `anime` absolutely.
@@ -878,12 +881,21 @@ export type MatchAttempt = {
   year: number | null;
 };
 
-/** A media file row. */
+/** A media file: one file in the Library, for one Part it holds. */
 export type MediaFile = {
+  /** RFC 3339, UTC: when it was recorded, or last recorded again at its path. */
+  added_at: string;
   bytes: number;
   id: MediaFileId;
+  /**
+   * What made the pieces certainly one film. An upgrade retires a piece only when this
+   * is set: a guess could be a second film.
+   */
+  joined: Joined | null;
   part_id: PartId;
   path: LibraryPath;
+  /** 1, 2, ... for a film stored in several files (cd1, cd2): together they are its file. */
+  piece: number | null;
   quality: Quality;
   revision: Revision;
   root_id: RootId;
@@ -1301,6 +1313,7 @@ export type RootProbe = {
   path: string;
   /** RFC 3339, UTC. */
   probed_at: string;
+  root_id: RootId;
 };
 
 export type RootReason = "already_there" | "picked" | "holds" | "default";

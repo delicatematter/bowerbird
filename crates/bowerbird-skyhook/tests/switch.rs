@@ -88,8 +88,8 @@ async fn hold(store: &Store, part_id: &PartId) {
     store
         .call(move |connection| {
             connection.execute(
-                "INSERT INTO media_file (id, part_id, root_id, path, bytes, quality)
-                 VALUES (?1, ?2, 'shows', 'Friends/episode.mkv', 1, '{}')",
+                "INSERT INTO media_file (id, part_id, root_id, path, body)
+                 VALUES (?1, ?2, 'shows', 'Friends/episode.mkv', '{}')",
                 (MediaFileId::generate(), &part_id),
             )?;
             Ok(())

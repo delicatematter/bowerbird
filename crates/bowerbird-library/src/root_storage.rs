@@ -9,14 +9,15 @@ use bowerbird_core::id::{RootId, TitleId};
 use bowerbird_core::plugin::{PlacementMethod, StorageProbe};
 use bowerbird_core::{
     CallContext, ErrorKind, Library, LoggedEvent, NoInput, Operation, OperationError, Storage, Tag,
-    Title, WarningKind,
+    Title, WarningKind, date,
 };
+use bowerbird_store::record::{decode, encode};
 use bowerbird_store::want::{self, PlacementCheck};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::library_scan::no_library;
 use crate::media_file;
@@ -24,8 +25,9 @@ use crate::root_choice::{self, RootChoice, RootChooser};
 use crate::scan_refusal::{self, ScanRefusal};
 
 /// A Root's last probe.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RootProbe {
+    pub root_id: RootId,
     /// The path probed; a probe of another path says nothing about this one.
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,16 +62,18 @@ pub fn record(
     probed: &Result<StorageProbe, String>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let (found, error) = match probed {
-        Ok(found) => (Some(serde_json::to_string(found)?), None),
-        Err(error) => (None, Some(error.as_str())),
+        Ok(found) => (Some(found.clone()), None),
+        Err(error) => (None, Some(error.clone())),
+    };
+    let probe = RootProbe {
+        root_id: root_id.clone(),
+        path: path.to_owned(),
+        found,
+        error,
+        probed_at: date::timestamp(date::now_seconds()),
     };
     let transaction = connection.transaction()?;
-    transaction.execute(
-        "INSERT INTO root_storage (root_id, path, found, error) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (root_id) DO UPDATE SET path = excluded.path, found = excluded.found,
-             error = excluded.error, probed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
-        (root_id.as_str(), path.to_string_lossy(), found, error),
-    )?;
+    write(&transaction, &probe)?;
     let mut logged = Vec::new();
     if probed.as_ref().is_ok_and(|found| !found.read_only) {
         let subject = Subject::Root(root_id.clone());
@@ -180,30 +184,26 @@ pub fn unplaceable(
     Ok((unplaceable, logged))
 }
 
+/// The one write of a probe; its column is a copy from `probe`.
+fn write(connection: &Connection, probe: &RootProbe) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO root_storage (root_id, body) VALUES (?1, ?2)
+         ON CONFLICT (root_id) DO UPDATE SET body = excluded.body",
+        (probe.root_id.as_str(), encode(probe)?),
+    )?;
+    Ok(())
+}
+
 pub fn get(connection: &Connection, root_id: &RootId) -> Result<Option<RootProbe>, StoreError> {
-    let row = connection
+    connection
         .query_row(
-            "SELECT path, found, error, probed_at FROM root_storage WHERE root_id = ?1",
+            "SELECT body FROM root_storage WHERE root_id = ?1",
             [root_id.as_str()],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            },
+            |row| row.get::<_, String>(0),
         )
-        .optional()?;
-    let Some((path, found, error, probed_at)) = row else {
-        return Ok(None);
-    };
-    Ok(Some(RootProbe {
-        path: PathBuf::from(path),
-        found: found.map(|f| serde_json::from_str(&f)).transpose()?,
-        error,
-        probed_at,
-    }))
+        .optional()?
+        .map(|body| decode("root_storage", root_id.as_str(), &body))
+        .transpose()
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

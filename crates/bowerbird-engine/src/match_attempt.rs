@@ -141,7 +141,8 @@ pub(crate) fn list(
          LEFT JOIN media_file AS file ON file.id = (SELECT media_file.id FROM part
              JOIN media_file ON media_file.part_id = part.id
              WHERE part.title_id = title.id AND want.id IS NULL
-                 AND media_file.replaced_by IS NULL AND media_file.gone_at IS NULL
+                 AND json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL
              ORDER BY media_file.root_id, media_file.path LIMIT 1)
          {filter_sql}
          ORDER BY title.id LIMIT ?1 OFFSET ?2"

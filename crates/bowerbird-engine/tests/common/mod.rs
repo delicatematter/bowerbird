@@ -12,20 +12,21 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
 };
-use bowerbird_core::id::{IndexerId, LibraryId, PartId, ProfileId, RootId};
+use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, PartId, ProfileId, RootId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
 use bowerbird_core::{
     ErrorKind, EventBus, ExternalIds, Kind, Library, OperationError, PartState, Profile, Release,
-    Root, Scope, Storage, Want,
+    Revision, Root, Scope, Storage, Want,
 };
 use bowerbird_engine::{
     DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
 };
 use bowerbird_library::RootChooser;
+use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_rules::Profiles;
 use bowerbird_script::ScriptHost;
 use bowerbird_store::want::{self, NewWant};
-use bowerbird_store::{Store, WantSettings};
+use bowerbird_store::{Store, StoreError, WantSettings};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
@@ -209,6 +210,29 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
         .map(|(id, indexer)| (IndexerId::new(id), indexer))
         .collect();
     Arc::new(move || all.clone())
+}
+
+/// A live media file of `part_id`, as a placement records one; `quality` is its JSON.
+pub fn hold(
+    connection: &rusqlite::Connection,
+    part_id: &PartId,
+    root: &str,
+    path: &str,
+    bytes: u64,
+    quality: &str,
+) -> Result<MediaFileId, StoreError> {
+    media_file::record(
+        connection,
+        &NewMediaFile {
+            part_id: part_id.clone(),
+            root_id: RootId::new(root),
+            path: LibraryPath::new(path),
+            bytes,
+            quality: serde_json::from_str(quality)?,
+            revision: Revision::default(),
+            unchecked: None,
+        },
+    )
 }
 
 /// Real now: the store stamps Jobs with its own clock, so a test clock starts here.
