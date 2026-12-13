@@ -86,6 +86,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
+        &bowerbird_store::testing::no_match_at(),
     )
     .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();

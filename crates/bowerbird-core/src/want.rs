@@ -49,6 +49,10 @@ pub struct WantDetail {
     pub out_date: Option<String>,
     /// Why no Job searches for it: null while one may.
     pub not_searched: Option<NotSearched>,
+    /// RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
+    /// and while it waits for a pick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_at: Option<String>,
 }
 
 impl From<Want> for WantDetail {
@@ -61,6 +65,7 @@ impl From<Want> for WantDetail {
             read_only_media_path: None,
             out_date: None,
             not_searched: None,
+            match_at: None,
         }
     }
 }

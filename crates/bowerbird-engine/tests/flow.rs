@@ -713,6 +713,71 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(attempts[0]["candidates"].as_array().map(Vec::len), Some(2));
 }
 
+/// Wants added together wait their turn at the match pacer, one `start_spacing_seconds`
+/// apart, and each answer says when its turn is due; one the source found nothing for
+/// waits out its backoff behind the rest (#883).
+#[tokio::test]
+async fn a_pending_want_says_when_its_match_is_due() {
+    let world = World::new();
+    let plugins = Plugins {
+        profiles: profiles(),
+        ..world.plugins()
+    };
+    let settings = EngineSettings {
+        start_spacing_seconds: 60,
+        ..world.settings()
+    };
+    let engine = world.engine(settings, plugins);
+    let registry = world.registry_with(&profiles(), &engine);
+    let context = || bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    let at = |answer: &serde_json::Value| {
+        bowerbird_core::date::seconds(answer["match_at"].as_str().unwrap()).unwrap()
+    };
+    let before = bowerbird_core::date::now_seconds();
+    let mut ids = Vec::new();
+    for name in ["Dune", "Arrival", "Sicario"] {
+        let input = serde_json::json!({"kind": "film", "name": name, "profile_id": "hd"});
+        let added = registry.call(context(), "want_add", input).await.unwrap();
+        ids.push(added["id"].clone());
+        if name == "Dune" {
+            assert!(at(&added) >= before, "{added}");
+            assert!(at(&added) <= bowerbird_core::date::now_seconds(), "due now");
+        }
+    }
+    let due = |listed: &serde_json::Value| -> Vec<i64> {
+        let items = listed["items"].as_array().unwrap();
+        (ids.iter())
+            .map(|id| at(items.iter().find(|want| want["id"] == *id).unwrap()))
+            .collect()
+    };
+    let listed = (registry.call(context(), "want_list", serde_json::json!({})))
+        .await
+        .unwrap();
+    let [dune, arrival, sicario] = due(&listed).try_into().unwrap();
+    assert_eq!((arrival - dune, sicario - dune), (60, 120), "{listed}");
+
+    // A second on, so the try is not older than the Want, which forgets it.
+    let now = bowerbird_core::date::now_seconds() + 1;
+    engine.pace_at(now).await;
+    let listed = (registry.call(context(), "want_list", serde_json::json!({})))
+        .await
+        .unwrap();
+    let [dune, arrival, sicario] = due(&listed).try_into().unwrap();
+    assert_eq!((arrival, sicario), (now + 60, now + 120), "{listed}");
+    assert!(dune > sicario, "Dune waits out its backoff: {listed}");
+    let got = registry
+        .call(
+            context(),
+            "want_get",
+            serde_json::json!({"want_id": ids[1]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(at(&got["want"]), now + 60);
+}
+
 /// Issue #80: with a 720p file on disk, a 1080p release short of the target is taken, then
 /// one on target, and nothing after that is: an on-target file is never replaced. Each
 /// Job's `job_list` row names what it took and the file it replaced (#775).
@@ -1464,6 +1529,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
+            &bowerbird_store::testing::no_match_at(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {
@@ -1515,6 +1581,7 @@ async fn with_no_indexer_operations_say_why_nothing_is_searched() {
             &bowerbird_engine::has_indexer(indexers),
             bowerbird_auth::NEW_WANT_PROFILES,
             &engine.set_profile_of(),
+            &engine.match_at_of(),
         )
         .unwrap();
         let call = |name: &'static str, input: serde_json::Value| {

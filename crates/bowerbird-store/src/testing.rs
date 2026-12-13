@@ -33,6 +33,11 @@ pub fn no_profile_change() -> crate::want::SetProfileOf {
     })
 }
 
+/// Serves no `match_at`: for a test with no engine, whose match pacer it is.
+pub fn no_match_at() -> crate::want::MatchAtOf {
+    Arc::new(|| Box::pin(async { Ok(std::collections::HashMap::new()) }))
+}
+
 /// One area's tables, by crate.
 macro_rules! area {
     ($area:literal) => {

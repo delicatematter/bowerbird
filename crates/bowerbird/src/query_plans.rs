@@ -54,11 +54,18 @@ const LIBRARY: &[Walk] = &[
     walk_of("title", "SELECT title.id AS page_id FROM title"),
 ];
 
-/// The name filter reads the body, for the page and its count.
-const WANTS: &[Walk] = &[walk_of(
-    "title",
-    "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
-)];
+/// The name filter reads the body, for the page and its count. `match_at` reads the Wants
+/// not matched, in the match pacer's order: `want` holds only open Wants.
+const WANTS: &[Walk] = &[
+    walk_of(
+        "title",
+        "FROM want JOIN title ON title.id = want.title_id WHERE (?1 IS NULL OR",
+    ),
+    walk_of(
+        "want",
+        "WHERE json_extract(want.body, '$.matched_at') IS NULL",
+    ),
+];
 
 /// The page and its count, in `updated_at` order from the body; Retention prunes the history.
 const JOBS: &[Walk] = &[walk_of("job", "FROM job WHERE 1 = 1")];

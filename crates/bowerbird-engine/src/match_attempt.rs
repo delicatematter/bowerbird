@@ -87,6 +87,10 @@ const UNMATCHED: &str = "json_extract(title.body, '$.removed_at') IS NULL
     AND (json_extract(want.body, '$.matched_at') IS NULL AND want.id IS NOT NULL
         OR want.id IS NULL AND json_extract(title.body, '$.metadata_at') IS NULL)";
 
+/// A Want added since the try, which [`sweep`] forgets it for.
+const WANT_SINCE: &str = "EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
+    AND json_extract(want.body, '$.added_at') >= json_extract(match_attempt.body, '$.attempted_at'))";
+
 /// Forgets the tries of Titles that are gone, removed or matched since. A Want can hold a
 /// Title matched long ago, so its own match decides. A Want added since the last try
 /// starts afresh rather than inheriting the backoff of the adopted Title it took over.
@@ -95,9 +99,7 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
         &format!(
             "DELETE FROM match_attempt WHERE title_id NOT IN (SELECT title.id FROM title
                  LEFT JOIN want ON want.title_id = title.id WHERE {UNMATCHED})
-             OR EXISTS (SELECT 1 FROM want WHERE want.title_id = match_attempt.title_id
-                 AND json_extract(want.body, '$.added_at')
-                     >= json_extract(match_attempt.body, '$.attempted_at'))"
+             OR {WANT_SINCE}"
         ),
         [],
     )?;
@@ -105,12 +107,38 @@ pub(crate) fn sweep(connection: &Connection) -> Result<(), StoreError> {
 }
 
 pub(crate) fn tried(connection: &Connection) -> Result<HashMap<TitleId, Tried>, StoreError> {
-    let mut statement = connection.prepare(
+    tried_where(connection, "", [])
+}
+
+/// [`tried`] for these Titles, less what [`sweep`] would forget: `Engine::match_due`'s
+/// read, which does not sweep.
+pub(crate) fn tried_of(
+    connection: &Connection,
+    title_ids: &[&TitleId],
+) -> Result<HashMap<TitleId, Tried>, StoreError> {
+    tried_where(
+        connection,
+        &format!("WHERE title_id IN (SELECT value FROM json_each(?1)) AND NOT {WANT_SINCE}"),
+        [serde_json::to_string(title_ids)?],
+    )
+}
+
+/// When `title`'s match is due: at once if never tried.
+pub(crate) fn due_of(tried: &HashMap<TitleId, Tried>, title: &TitleId, backoff: Backoff) -> i64 {
+    tried.get(title).map_or(0, |tried| tried.due_at(backoff))
+}
+
+fn tried_where(
+    connection: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> Result<HashMap<TitleId, Tried>, StoreError> {
+    let mut statement = connection.prepare(&format!(
         "SELECT title_id, json_extract(body, '$.attempts'),
             unixepoch(json_extract(body, '$.attempted_at')),
-            unixepoch(json_extract(body, '$.refused_until')) FROM match_attempt",
-    )?;
-    let rows = statement.query_map([], |row| {
+            unixepoch(json_extract(body, '$.refused_until')) FROM match_attempt {filter}"
+    ))?;
+    let rows = statement.query_map(params, |row| {
         let tried = Tried {
             attempts: row.get(1)?,
             attempted_at: row.get(2)?,

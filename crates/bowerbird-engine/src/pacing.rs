@@ -217,6 +217,26 @@ impl Pacer {
         self.next = now.saturating_add(spaced);
         taken
     }
+
+    /// When each item starts, given when each is due, ascending: as [`Pacer::take`] would
+    /// hand them out from `now` if it paced nothing else.
+    pub fn starts(&self, now: i64, due: &[i64]) -> Vec<i64> {
+        let mut next = self.next.max(now);
+        let mut starts = Vec::with_capacity(due.len());
+        while let Some(&first) = due.get(starts.len()) {
+            let at = next.max(first);
+            let batch = (due[starts.len()..].iter())
+                .take(self.per_tick)
+                .take_while(|due| **due <= at)
+                .count();
+            starts.extend(std::iter::repeat_n(at, batch));
+            let spaced = self
+                .spacing
+                .saturating_mul(i64::try_from(batch).unwrap_or(i64::MAX));
+            next = at.saturating_add(spaced);
+        }
+        starts
+    }
 }
 
 /// Calls to a service, refilled at `per_minute` up to `burst`: a token bucket. Spending may
@@ -469,6 +489,29 @@ mod tests {
         assert_eq!(pacer.take(100_000, 500), 2, "a long idle is not saved up");
         assert_eq!(pacer.take(200_000, 0), 0);
         assert!(pacer.ready(200_000), "nothing due spends nothing");
+    }
+
+    #[test]
+    fn pacer_starts_are_when_take_hands_them_out() {
+        let mut pacer = Pacer::new(60, 1);
+        pacer.take(0, 1);
+        assert_eq!(
+            pacer.starts(10, &[0, 0, 0]),
+            [60, 120, 180],
+            "one a spacing"
+        );
+        assert_eq!(
+            pacer.starts(10, &[0, 1000]),
+            [60, 1000],
+            "not before it is due"
+        );
+        let pacer = Pacer::new(60, 2);
+        assert_eq!(pacer.starts(0, &[0, 0, 0]), [0, 0, 120], "per tick at most");
+        assert_eq!(
+            pacer.starts(0, &[0, 50]),
+            [0, 60],
+            "a tick takes only the due"
+        );
     }
 
     #[test]

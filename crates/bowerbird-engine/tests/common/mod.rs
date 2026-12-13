@@ -126,12 +126,17 @@ impl World {
 
     /// The store's operations over this World, under `profiles`.
     pub fn registry(&self, profiles: &Profiles) -> Registry {
-        self.registry_changing(profiles, &bowerbird_store::testing::no_profile_change())
+        self.registry_changing(
+            profiles,
+            &bowerbird_store::testing::no_profile_change(),
+            &bowerbird_store::testing::no_match_at(),
+        )
     }
 
     /// [`World::registry`] with `engine`'s operations, as the binary has them.
     pub fn registry_with(&self, profiles: &Profiles, engine: &Engine) -> Registry {
-        let mut registry = self.registry_changing(profiles, &engine.set_profile_of());
+        let mut registry =
+            self.registry_changing(profiles, &engine.set_profile_of(), &engine.match_at_of());
         bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
         registry
     }
@@ -140,6 +145,7 @@ impl World {
         &self,
         profiles: &Profiles,
         set_profile_of: &want::SetProfileOf,
+        match_at_of: &want::MatchAtOf,
     ) -> Registry {
         let mut registry = Registry::default();
         bowerbird_store::register(
@@ -153,6 +159,7 @@ impl World {
             &(Arc::new(|| true) as want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,
             set_profile_of,
+            match_at_of,
         )
         .unwrap();
         registry

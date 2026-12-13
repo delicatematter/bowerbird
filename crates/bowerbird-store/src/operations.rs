@@ -31,6 +31,7 @@ pub fn register(
     has_indexer: &want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
+    match_at_of: &want::MatchAtOf,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -42,6 +43,7 @@ pub fn register(
             has_indexer: has_indexer.clone(),
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
+            match_at_of: match_at_of.clone(),
         })?
         .register(ProfileList {
             store: store.clone(),
@@ -53,12 +55,14 @@ pub fn register(
             read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
+            match_at_of: match_at_of.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
             has_indexer: has_indexer.clone(),
+            match_at_of: match_at_of.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -121,6 +125,9 @@ pub struct WantAddOutput {
     pub change: Option<String>,
     /// Why no Job will search for it, as want_get says.
     pub not_searched: Option<NotSearched>,
+    /// RFC 3339, UTC: when the worker's match is due, while it is not matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_at: Option<String>,
 }
 
 pub struct WantAdd {
@@ -132,9 +139,9 @@ pub struct WantAdd {
     has_indexer: want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
+    match_at_of: want::MatchAtOf,
 }
 
-// #883: when the match is due goes in the answer.
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
@@ -149,7 +156,8 @@ impl Operation for WantAdd {
         everything asked for, under another Profile, is a conflict: title_set changes its \
         Profile. It answers at once: a Title not matched yet carries only what was given, and \
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
-        minute, so Wants added together wait their turn. want_match matches one now. \
+        minute, so Wants added together wait their turn: `match_at` says when its turn is \
+        due. want_match matches one now. \
         `not_searched: no_indexer`: no Job will search for it until an Indexer is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
@@ -194,7 +202,7 @@ impl Operation for WantAdd {
             .call(move |connection| want::open_want_of(connection, kind, &name, year, &ids))
             .await?;
         let picked = input.profile_id.clone();
-        let output = match open {
+        let mut output = match open {
             Some(want_id) => self.again(&context, want_id, input).await?,
             None => self.add(&context, input).await?,
         };
@@ -208,6 +216,12 @@ impl Operation for WantAdd {
                 .await;
             if let Err(error) = set {
                 tracing::warn!(%error, "could not set the New Want Profile");
+            }
+        }
+        if !output.want.matched {
+            match (self.match_at_of)().await {
+                Ok(mut due) => output.match_at = due.remove(&output.want.id),
+                Err(error) => tracing::warn!(%error, "could not read when the match is due"),
             }
         }
         Ok(output)
@@ -271,6 +285,7 @@ impl WantAdd {
             existed: false,
             change: None,
             not_searched: self.not_searched(),
+            match_at: None,
         })
     }
 
@@ -340,6 +355,7 @@ impl WantAdd {
             existed: true,
             change: (!said.is_empty()).then(|| said.join(" · ")),
             not_searched: self.not_searched(),
+            match_at: None,
         })
     }
 }
@@ -431,6 +447,7 @@ pub struct WantList {
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
+    match_at_of: want::MatchAtOf,
 }
 
 impl Operation for WantList {
@@ -444,7 +461,8 @@ impl Operation for WantList {
         in its `lead`. `not_searched` says why no Job searches for it: `no_indexer` (none in \
         Config) or `not_placeable` (its Media path is read-only). \
         `out_date` is the day its first film or episode not out yet is out; `sort: out` \
-        lists the soonest first.";
+        lists the soonest first. `match_at` is when the worker's match of one not matched is \
+        due.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
     type Output = WantListOutput;
@@ -459,7 +477,7 @@ impl Operation for WantList {
         let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
         let has_indexer = (self.has_indexer)();
-        let (wants, total) = self
+        let (mut wants, total) = self
             .store
             .call(move |connection| {
                 let (wants, total) =
@@ -481,6 +499,7 @@ impl Operation for WantList {
                 Ok((wants, total))
             })
             .await?;
+        want::with_match_at(&self.match_at_of, &mut wants).await?;
         Ok(WantListOutput {
             page: Page::new(wants, total, offset),
         })
@@ -573,6 +592,7 @@ pub struct WantGet {
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
     has_indexer: want::HasIndexer,
+    match_at_of: want::MatchAtOf,
 }
 
 impl Operation for WantGet {
@@ -585,7 +605,8 @@ impl Operation for WantGet {
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed; \
         `lead` in a few words, `words` with the closest release and the indexers not searched. \
-        `not_searched`: why no Job searches for it, as want_list says.";
+        `not_searched`: why no Job searches for it, as want_list says. \
+        `match_at` is when the worker's match of one not matched is due.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -598,7 +619,7 @@ impl Operation for WantGet {
         let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
         let has_indexer = (self.has_indexer)();
-        let output = self
+        let mut output = self
             .store
             .call(move |connection| {
                 let mut want = WantDetail::from(want::get(connection, &input.want_id)?);
@@ -630,6 +651,7 @@ impl Operation for WantGet {
                 })
             })
             .await?;
+        want::with_match_at(&self.match_at_of, std::slice::from_mut(&mut output.want)).await?;
         Ok(output)
     }
 }

@@ -2393,6 +2393,11 @@ export type WantDetail = {
   /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
   collecting: Collecting[];
   id: WantId;
+  /**
+   * RFC 3339, UTC: when the worker's match of a pending Want is due. Absent once matched
+   * and while it waits for a pick.
+   */
+  match_at?: string | null;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -3264,6 +3269,8 @@ export type WantAddOutput = {
    */
   existed: boolean;
   id: WantId;
+  /** RFC 3339, UTC: when the worker's match is due, while it is not matched. */
+  match_at?: string | null;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /** Why no Job will search for it, as want_get says. */

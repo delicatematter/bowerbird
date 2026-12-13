@@ -1440,6 +1440,71 @@ pub(crate) fn collecting(connection: &Connection) -> Result<Vec<JobRow>, StoreEr
     rows(connection, &format!("WHERE {COLLECTING} ORDER BY id"), [])
 }
 
+/// [`JobRow::unjudged`], in SQL over `job`.
+const UNJUDGED: &str = "json_extract(job.body, '$.state') = 'running'
+    AND json_extract(job.body, '$.choose_at') IS NULL
+    AND json_extract(job.body, '$.stage') = 'search'
+    AND json_array_length(job.body, '$.offered') > 0";
+
+/// Running Jobs a Feed's Release joins: collecting, or [`JobRow::unjudged`].
+pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
+    rows(
+        connection,
+        &format!("WHERE ({COLLECTING}) OR ({UNJUDGED}) ORDER BY id"),
+        [],
+    )
+}
+
+impl JobRow {
+    /// A Feed started it and the worker has not yet written what it judged.
+    pub(crate) fn unjudged(&self) -> bool {
+        self.job.state == JobState::Running
+            && self.job.stage == Stage::Search
+            && self.job.choose_at.is_none()
+            && !self.offered.is_empty()
+    }
+}
+
+/// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`]; answers
+/// whether it still was. A worker that read `offered` before this sees it moved
+/// ([`offered_moved`]) and judges again.
+pub(crate) fn offer(
+    connection: &Connection,
+    job_id: &JobId,
+    releases: &[Release],
+) -> Result<bool, StoreError> {
+    if !get(connection, job_id)?.unjudged() {
+        return Ok(false);
+    }
+    let mut record = read(connection, job_id)?;
+    let before = record.offered.len();
+    for release in releases {
+        if !record
+            .offered
+            .iter()
+            .any(|offered| offered.id == release.id)
+        {
+            record.offered.push(release.clone());
+        }
+    }
+    if record.offered.len() > before {
+        write(connection, &record)?;
+    }
+    Ok(true)
+}
+
+/// Whether what a Feed offered the Job moved since `read_offered`. Read in the writing
+/// transaction.
+pub(crate) fn offered_moved(
+    connection: &Connection,
+    job_id: &JobId,
+    read_offered: &[Release],
+) -> Result<bool, StoreError> {
+    let stored = read(connection, job_id)?.offered;
+    Ok(stored.len() != read_offered.len()
+        || stored.iter().zip(read_offered).any(|(a, b)| a.id != b.id))
+}
+
 #[cfg(test)]
 mod tests {
     use bowerbird_core::{DownloadLink, ExternalIds};

@@ -523,13 +523,17 @@ impl Schedules {
     ) -> Result<Schedule, StoreError> {
         let id = schedule.id.clone();
         let runs = self.inner.store.call(move |c| runs(c, &id)).await?;
-        let running_since = self
+        // Both the claim and an unfinished run: a read between claim and write, or between
+        // the run's end and the release, sees one without the other (#831).
+        let claimed = self
             .inner
             .running
             .lock()
-            .ok()
-            .and_then(|running| running.get(&schedule.name).copied())
-            .map(date::timestamp);
+            .is_ok_and(|running| running.contains_key(&schedule.name));
+        let running_since = runs
+            .first()
+            .filter(|run| claimed && run.finished_at.is_none())
+            .map(|run| run.started_at.clone());
         Ok(Schedule {
             id: schedule.id,
             description: description.to_owned(),
@@ -745,5 +749,22 @@ mod tests {
         holder.await.unwrap().unwrap();
         let listed = schedules.list().await.unwrap();
         assert_eq!(listed[0].running_since, None);
+    }
+
+    /// Claimed, its run not yet written: not running yet (#831).
+    #[tokio::test]
+    async fn a_schedule_shows_running_only_with_its_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let schedules =
+            Schedules::new(store.clone(), EventBus::default(), move |_| nothing.clone());
+        let listed = schedules.list().await.unwrap();
+        let name = listed[0].name;
+        let claim = schedules.claim(name, date::now_seconds()).unwrap();
+        let listed = schedules.list().await.unwrap();
+        assert_eq!(listed[0].running_since, None, "no run yet");
+        assert!(listed[0].runs.is_empty());
+        drop(claim);
     }
 }

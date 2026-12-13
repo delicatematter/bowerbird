@@ -98,6 +98,29 @@ pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
 /// Whether Config has an Indexer now. The engine area gives it, as [`IndexerPrioritiesOf`].
 pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// When each pending Want's match is due, RFC 3339, UTC. The engine area gives it: the
+/// match pacer lives in its memory.
+pub type MatchAtOf = Arc<
+    dyn Fn() -> futures::future::BoxFuture<'static, Result<HashMap<WantId, String>, StoreError>>
+        + Send
+        + Sync,
+>;
+
+/// Sets `match_at` on each pending Want of `wants`; asks `match_at_of` only if one is.
+pub async fn with_match_at(
+    match_at_of: &MatchAtOf,
+    wants: &mut [WantDetail],
+) -> Result<(), StoreError> {
+    if wants.iter().all(|want| want.want.matched) {
+        return Ok(());
+    }
+    let due = match_at_of().await?;
+    for want in wants {
+        want.match_at = due.get(&want.want.id).cloned();
+    }
+    Ok(())
+}
+
 /// Finds a Title's read-only Media path. The library area gives it: only it knows the Media paths and
 /// their probes.
 pub type ReadOnlyMediaPathOf =

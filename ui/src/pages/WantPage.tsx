@@ -262,6 +262,12 @@ function Facts(props: { want: WantDetail; files: number; minutes?: number | null
           <dd>{want.searched_at ? <Ago at={want.searched_at} /> : "never"}</dd>
         </>
       )}
+      {want.match_at && (
+        <>
+          <dt>Matches</dt>
+          <dd>{Date.parse(want.match_at) <= now ? "now" : shortTimeLabel(want.match_at, now)}</dd>
+        </>
+      )}
       {choosing && (
         <>
           <dt>Chooses at</dt>

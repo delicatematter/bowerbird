@@ -316,6 +316,7 @@ impl Harness {
             &bowerbird_engine::has_indexer(self.indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
+            &self.engine.match_at_of(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {
@@ -1637,4 +1638,43 @@ async fn an_adopted_file_outside_every_level_meets_none() {
     let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
     h.hold("2160p", 19).await;
     assert_eq!(h.judged().await, (Value::Null, json!(false)));
+}
+
+/// A Feed's Release in a later pass, while the Job a Feed started waits for the worker,
+/// joins that Job's judgement: before the worker reads the Job, and after it has read what
+/// was offered but before it writes what it judged (#847).
+// `Paused` blocks the worker's thread, so the poll needs the second one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_feed_pass_reaches_the_job_a_feed_started() {
+    for mid_judgement in [false, true] {
+        let mut h = Harness::new(Way::Feed, profile(json!([uhd()]), 0.0)).await;
+        let paused = Paused::install(&mut h, true);
+        let start = now();
+        // 15 GB/h, off target; the later one is on it.
+        let first = offer("A", "2160p", 30, start - WEEK);
+        let better = offer("B", "2160p", 40, start - WEEK);
+        h.tracker.publish(vec![first]);
+        h.engine.follow(start).await;
+        assert_eq!(h.jobs("running").await, 1, "started, not yet judged");
+
+        let later = start + 10 * MINUTE;
+        h.tracker.publish(vec![better.clone()]);
+        if mid_judgement {
+            paused.arm();
+            let engine = h.engine.clone();
+            let worker = tokio::spawn(async move { engine.tick_at(later).await });
+            paused.entered.notified().await;
+            h.engine.follow(later).await;
+            paused.open.notify_one();
+            worker.await.unwrap().unwrap();
+        } else {
+            h.engine.follow(later).await;
+        }
+        h.tick(later).await;
+        assert_eq!(
+            h.taken(),
+            std::slice::from_ref(&better.name),
+            "mid judgement {mid_judgement}"
+        );
+    }
 }

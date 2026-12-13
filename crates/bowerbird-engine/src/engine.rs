@@ -863,9 +863,7 @@ impl Engine {
         let due = pacing::due(
             now,
             pending.into_iter().map(|want| {
-                let at = tried
-                    .get(&want.title.id)
-                    .map_or(0, |tried| tried.due_at(backoff));
+                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
                 (want, Some(at))
             }),
         );
@@ -875,6 +873,49 @@ impl Engine {
             self.match_want(want, now).await?;
         }
         Ok(())
+    }
+
+    /// When each pending Want's match is due at `now`, Unix seconds: in `match_pending`'s
+    /// order, as the match pacer stands. Show refreshes share the pacer, so a Want can start
+    /// later than this.
+    async fn match_due(&self, now: i64) -> Result<HashMap<WantId, i64>, StoreError> {
+        let pacer = self.inner.match_pacer.lock().await;
+        let backoff = self.inner.settings.match_backoff();
+        let (pending, tried) = self
+            .inner
+            .store
+            .call(|c| {
+                let pending = want::to_match(c)?;
+                let titles: Vec<&TitleId> = pending.iter().map(|want| &want.title.id).collect();
+                let tried = match_attempt::tried_of(c, &titles)?;
+                Ok((pending, tried))
+            })
+            .await?;
+        let mut due: Vec<(i64, WantId)> = pending
+            .into_iter()
+            .map(|want| {
+                let at = match_attempt::due_of(&tried, &want.title.id, backoff);
+                (at, want.id)
+            })
+            .collect();
+        due.sort_by_key(|(at, _)| *at);
+        let ats: Vec<i64> = due.iter().map(|(at, _)| *at).collect();
+        let starts = pacer.starts(now, &ats);
+        Ok(due.into_iter().map(|(_, id)| id).zip(starts).collect())
+    }
+
+    /// [`Engine::match_due`] for the Want reads, which the store area registers.
+    pub fn match_at_of(&self) -> want::MatchAtOf {
+        let engine = self.clone();
+        Arc::new(move || {
+            let engine = engine.clone();
+            Box::pin(async move {
+                let due = engine.match_due(date::now_seconds()).await?;
+                Ok((due.into_iter())
+                    .map(|(id, at)| (id, date::timestamp(at)))
+                    .collect())
+            })
+        })
     }
 
     /// Only what [`bowerbird_metadata::find`] takes; the rest is left for `want_match` with
@@ -1824,15 +1865,18 @@ impl Engine {
         };
         let job = job.clone();
         let job_id = job.id.clone();
+        let offered = running.offered.clone();
         let library = self.inner.placement.library();
-        // The Profile or `choose_at` may have moved while this judged outside the store (#397).
+        // The Profile, `choose_at` or what a Feed offered may have moved while this judged
+        // outside the store (#397, #847).
         let applied = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 if let Some(profile_id) = &profile_judged
-                    && job::judged_stale(&transaction, &job, profile_id.as_ref())?
+                    && (job::judged_stale(&transaction, &job, profile_id.as_ref())?
+                        || job::offered_moved(&transaction, &job.id, &offered)?)
                 {
                     return Ok(None);
                 }

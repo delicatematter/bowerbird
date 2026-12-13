@@ -203,6 +203,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
+        &engine.match_at_of(),
     )?;
     bowerbird_library::register(
         &mut registry,
