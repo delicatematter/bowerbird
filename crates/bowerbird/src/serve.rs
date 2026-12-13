@@ -477,9 +477,9 @@ mod tests {
     }
 
     /// Invariant 3: nobody is anonymous. The probes and the UI answer without signing in;
-    /// `/api` paths, the old webhook path among them, ask for sign-in.
+    /// `/api` paths ask for sign-in.
     #[tokio::test]
-    async fn api_paths_and_the_old_webhook_path_ask_for_sign_in() {
+    async fn api_paths_ask_for_sign_in() {
         let dir = tempfile::tempdir().unwrap();
         let (router, _) = router(&dir).await;
         session_of(&router, "ada@example.com").await;
@@ -488,11 +488,7 @@ mod tests {
             let (status, body) = send(&router, request).await;
             assert_eq!(status, StatusCode::OK, "{path}: {body}");
         }
-        for path in [
-            "/api/v1/webhooks/hook",
-            "/api/v1/operations/want_add",
-            "/api/v2",
-        ] {
+        for path in ["/api/v1/operations/want_add", "/api/v2"] {
             let request = Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from("{}"))

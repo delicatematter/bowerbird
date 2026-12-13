@@ -379,7 +379,7 @@ mod tests {
 
     use super::*;
 
-    /// Stands in for a webhook Sink: an address the caller picks, and Secrets sent to it.
+    /// A kind that sends its Secrets to an address the caller picks.
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
     #[serde(deny_unknown_fields)]
     struct Hook {
@@ -534,7 +534,7 @@ mod tests {
             .unwrap();
     }
 
-    fn sinks_on_disk(dir: &Path) -> Vec<String> {
+    fn hooks_on_disk(dir: &Path) -> Vec<String> {
         let Ok(entries) = fs::read_dir(dir.join("state/config/hooks")) else {
             return Vec::new();
         };
@@ -545,7 +545,7 @@ mod tests {
         names
     }
 
-    /// #854: neither a Session nor a Token can have a Sink send another's Secret, or
+    /// #854: neither a Session nor a Token can have an item send another's Secret, or
     /// Bowerbird's own, to an address it picked.
     #[tokio::test]
     async fn an_item_naming_a_secret_not_its_own_is_refused() {
@@ -563,12 +563,12 @@ mod tests {
                     format!("Secret {header} is not this item's: name one under hook.leak.");
                 assert_eq!(messages, [expected]);
             }
-            assert_eq!(sinks_on_disk(fixture.dir.path()), Vec::<String>::new());
+            assert_eq!(hooks_on_disk(fixture.dir.path()), Vec::<String>::new());
 
             let mine = json!({"X-A": "hook.leak.headers.x-a"});
             let saved = call(&fixture, &caller, json!({"config": [hook("leak", mine)]})).await;
             assert!(saved.errors.is_empty(), "{:?}", saved.errors);
-            assert_eq!(sinks_on_disk(fixture.dir.path()), ["leak.yaml"]);
+            assert_eq!(hooks_on_disk(fixture.dir.path()), ["leak.yaml"]);
         }
     }
 
@@ -589,13 +589,13 @@ mod tests {
         let input = json!({"config": [hook("other.headers", stolen)]});
         let messages = refused(&fixture, &caller, input).await;
         assert_eq!(messages, ["nests under hook other"]);
-        assert_eq!(sinks_on_disk(fixture.dir.path()), ["other.yaml"]);
+        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.yaml"]);
 
         let delete = json!({"kind": "hook", "id": "other", "item": null});
         let input = json!({"config": [delete, hook("other.headers", json!({}))]});
         let saved = call(&fixture, &caller, input).await;
         assert!(saved.errors.is_empty(), "{:?}", saved.errors);
-        assert_eq!(sinks_on_disk(fixture.dir.path()), ["other.headers.yaml"]);
+        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.headers.yaml"]);
     }
 
     /// Ids of a kind naming no Secret may nest: `hd.x265` beside `hd`.

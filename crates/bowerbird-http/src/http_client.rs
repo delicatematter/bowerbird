@@ -337,7 +337,7 @@ impl HttpClient {
         self.link_client.request(method, url)
     }
 
-    /// Under no Rate limit: for the download client, Jellyfin and webhooks. Any status is a
+    /// Under no Rate limit: for the download client and Jellyfin. Any status is a
     /// success here; check it.
     pub async fn send(&self, request: RequestBuilder) -> Result<Response, HttpError> {
         let (client, request) = request.build_split();
@@ -708,8 +708,8 @@ mod tests {
         assert!(!seen[1].1.contains_key("referer"), "{other}");
     }
 
-    /// The shapes qBittorrent's login, an Arr import and a webhook Sink send (#855): a 307
-    /// to another port would re-send each whole.
+    /// The shapes qBittorrent's login and an Arr import send (#855): a 307 to another port
+    /// would re-send each whole.
     #[tokio::test]
     async fn a_redirect_elsewhere_carries_no_secret_there() {
         let reached: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();

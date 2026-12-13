@@ -2006,10 +2006,7 @@ export type SinkStatus = {
   cursor: EventId | null;
   /** RFC 3339, UTC. */
   failed_at: string | null;
-  /**
-   * Why it cannot send; none while it can. A webhook sink skips the Event it failed
-   * on, a Jellyfin sink tries again with growing waits.
-   */
+  /** Why it cannot send; none while it can. It tries again with growing waits. */
   failing: string | null;
   id: ConfigItemId;
   /** The Sink's Config kind, e.g. `jellyfin_sink`. */
@@ -3697,6 +3694,8 @@ export type EventListInput = {
   name?: string | null;
   /** Skip this many. A page's `next_offset` reads the next. */
   offset?: number;
+  /** Oldest first, from the oldest Event kept: where a reader of every Event starts. */
+  oldest_first?: boolean;
   /** Only Events about this Title: its Wants, Jobs, Warnings, Tags and changes. */
   title_id?: TitleId | null;
 };

@@ -299,7 +299,7 @@ mod tests {
                 event_at(c, old, &[]);
                 c.execute(
                     "INSERT INTO sink_cursor (kind, id, body)
-                     VALUES ('webhook_sink', 'hook', json_object('cursor', ?1))",
+                     VALUES ('jellyfin_sink', 'home', json_object('cursor', ?1))",
                     [&cursor],
                 )?;
                 prune_events(c, old + DAY, BATCH)?;
@@ -310,7 +310,7 @@ mod tests {
             .unwrap();
         let (count, holding, not_yet) = left;
         assert_eq!(count, 3, "the cursor's Event and those after it stay");
-        assert_eq!(holding, ["webhook_sink/hook"]);
+        assert_eq!(holding, ["jellyfin_sink/home"]);
         assert!(not_yet.is_empty(), "{not_yet:?}");
     }
 

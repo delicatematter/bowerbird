@@ -252,7 +252,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
 | File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Puts files in the Library. |
-| Sink | | `sink` | Sends Events out: a Webhook sink or a Jellyfin sink. |
+| Sink | | `sink` | Sends Events out from the event log, by its own cursor: the Jellyfin sink. |
 | Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough, and its resolution. |
@@ -407,7 +407,6 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Nudge | `Nudge` | `nudge` | A hint on the bus that something changed without an Event. Never logged. |
 | Live stream | `LIVE_PATH`, `LiveMessage`, `Hub` (UI) | `/api/v1/live` | The server-sent events the UI reads: Logged events, Nudges and `reload`. |
 | Events | `Events` | | What `serve` runs beside the registry: the Sinks and the Live stream. Not a list of Events. |
-| Webhook sink | `WebhookSink`, `WebhookSinkId` | `webhook_sink`, `headers` | A Sink that POSTs Events to a URL. |
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |

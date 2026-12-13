@@ -16,11 +16,9 @@ use crate::jellyfin_sink::{self, Jellyfin, JellyfinSink};
 use crate::live::Live;
 use crate::sink::SinkName;
 use crate::sink_runner;
-use crate::webhook_sink::{Poster, WebhookSink};
 
 /// What `serve` runs beside the registry: Sinks and the Live stream.
 pub struct Events {
-    webhook_sinks: KindReceiver<WebhookSink>,
     jellyfin_sinks: KindReceiver<JellyfinSink>,
     runner: Runner,
     live: Live,
@@ -28,7 +26,6 @@ pub struct Events {
 
 impl Events {
     pub fn new(
-        webhook_sinks: KindReceiver<WebhookSink>,
         jellyfin_sinks: KindReceiver<JellyfinSink>,
         store: Store,
         bus: EventBus,
@@ -36,7 +33,6 @@ impl Events {
         secrets: Secrets,
     ) -> Self {
         Self {
-            webhook_sinks,
             jellyfin_sinks,
             live: Live::new(store.clone(), bus.clone()),
             runner: Runner {
@@ -51,22 +47,6 @@ impl Events {
     /// One task per Sink, restarted when a save changes it. Returns once every Sink has
     /// its cursor, so no later Event is missed.
     pub async fn start_sinks(&self) -> Result<(), StoreError> {
-        let runner = self.runner.clone();
-        self.runner
-            .watch(self.webhook_sinks.clone(), move |name, sink, cursor| {
-                sink_runner::run(
-                    runner.store.clone(),
-                    runner.bus.clone(),
-                    Poster::new(
-                        name,
-                        sink.clone(),
-                        runner.http.clone(),
-                        runner.secrets.clone(),
-                    ),
-                    cursor,
-                )
-            })
-            .await?;
         let runner = self.runner.clone();
         self.runner
             .watch(self.jellyfin_sinks.clone(), move |name, sink, cursor| {
@@ -192,15 +172,15 @@ impl Runner {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::WebhookSinkId;
+    use bowerbird_core::id::JellyfinSinkId;
     use serde_json::json;
 
     use super::*;
 
-    fn sinks(entries: &[(&str, &str)]) -> BTreeMap<WebhookSinkId, WebhookSink> {
+    fn sinks(entries: &[(&str, &str)]) -> BTreeMap<JellyfinSinkId, JellyfinSink> {
         let entries: serde_json::Map<_, _> = entries
             .iter()
-            .map(|(id, url)| ((*id).to_owned(), json!({ "url": url, "secret": "hook" })))
+            .map(|(id, url)| ((*id).to_owned(), json!({ "url": url, "api_key": "key" })))
             .collect();
         serde_json::from_value(entries.into()).unwrap()
     }
@@ -217,39 +197,46 @@ mod tests {
             .unwrap()
     }
 
+    fn runner(store: &Store) -> Runner {
+        Runner {
+            store: store.clone(),
+            bus: EventBus::default(),
+            http: HttpClient::new().unwrap(),
+            secrets: bowerbird_secrets::testing::secrets_with(&[("key", "s")]).1,
+        }
+    }
+
     #[tokio::test]
     async fn a_save_restarts_changed_sinks_and_forgets_removed_ones() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap();
-        let runner = Runner {
-            store: store.clone(),
-            bus: EventBus::default(),
-            http: HttpClient::new().unwrap(),
-            secrets: bowerbird_secrets::testing::secrets_with(&[("hook", "s")]).1,
-        };
+        let runner = runner(&store);
         let mut running = BTreeMap::new();
-        let start = |_, _: &WebhookSink, _| std::future::pending::<()>();
+        let start = |_, _: &JellyfinSink, _| std::future::pending::<()>();
 
         let before = sinks(&[("a", "http://a.invalid"), ("b", "http://b.invalid")]);
         runner
             .reconcile(&mut running, &before, &start)
             .await
             .unwrap();
-        assert_eq!(cursors(&store).await, ["webhook_sink/a", "webhook_sink/b"]);
+        assert_eq!(
+            cursors(&store).await,
+            ["jellyfin_sink/a", "jellyfin_sink/b"]
+        );
 
         let after = sinks(&[("b", "http://b2.invalid")]);
         runner
             .reconcile(&mut running, &after, &start)
             .await
             .unwrap();
-        assert_eq!(cursors(&store).await, ["webhook_sink/b"]);
+        assert_eq!(cursors(&store).await, ["jellyfin_sink/b"]);
         assert_eq!(
             running.keys().collect::<Vec<_>>(),
             after.keys().collect::<Vec<_>>()
         );
         assert_eq!(
-            running[&WebhookSinkId::new("b")].sink,
-            after[&WebhookSinkId::new("b")]
+            running[&JellyfinSinkId::new("b")].sink,
+            after[&JellyfinSinkId::new("b")]
         );
     }
 }

@@ -224,7 +224,6 @@ fn app(
         Arc::new(bowerbird_process::HeaderReader),
         &statting,
     )?;
-    let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;
     let jellyfin_sinks = config.kind::<bowerbird_events::JellyfinSink>()?;
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_config::register(&mut registry, &config)?;
@@ -235,14 +234,7 @@ fn app(
         schedule_work::works(engine.clone(), retention),
     );
     bowerbird_schedules::register(&mut registry, &schedules)?;
-    let events = Events::new(
-        webhook_sinks,
-        jellyfin_sinks,
-        store.clone(),
-        bus,
-        http,
-        secrets,
-    );
+    let events = Events::new(jellyfin_sinks, store.clone(), bus, http, secrets);
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
     let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));

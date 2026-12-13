@@ -68,20 +68,12 @@ async fn start(sink: Value) -> Harness {
     let sinks: BTreeMap<JellyfinSinkId, JellyfinSink> =
         serde_json::from_value(json!({ "home": sink })).unwrap();
     let (sinks_sender, sinks) = watch::channel(Arc::new(sinks));
-    let (_, webhook_sinks) = watch::channel(Arc::new(BTreeMap::new()));
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_events::TABLES]).unwrap();
     let bus = EventBus::default();
     let http = HttpClient::new().unwrap();
     let mut registry = Registry::default();
     bowerbird_events::register(&mut registry, &store).unwrap();
-    let events = Events::new(
-        webhook_sinks,
-        sinks,
-        store.clone(),
-        bus.clone(),
-        http,
-        secrets,
-    );
+    let events = Events::new(sinks, store.clone(), bus.clone(), http, secrets);
     events.start_sinks().await.unwrap();
     Harness {
         store,

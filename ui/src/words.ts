@@ -526,7 +526,6 @@ export const CONFIG_KIND_LABEL: Record<string, string> = {
   profile: "Profiles",
   library: "Library",
   jellyfin_sink: "Jellyfin sinks",
-  webhook_sink: "Webhook sinks",
 };
 
 /** One Config item of a kind: "the Jellyfin server jellyfin". */
@@ -535,7 +534,6 @@ const CONFIG_KIND_ONE: Record<string, string> = {
   profile: "Profile",
   library: "Library",
   jellyfin_sink: "Jellyfin server",
-  webhook_sink: "outgoing webhook",
 };
 
 export const configKindOne = (kind: string) => CONFIG_KIND_ONE[kind] ?? kind.replaceAll("_", " ");

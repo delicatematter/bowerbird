@@ -39,6 +39,9 @@ pub struct EventListInput {
     /// already read. Pass the last Event of a page to read on.
     #[serde(default)]
     pub after: Option<EventId>,
+    /// Oldest first, from the oldest Event kept: where a reader of every Event starts.
+    #[serde(default)]
+    pub oldest_first: bool,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -64,9 +67,12 @@ pub struct EventList {
 impl Operation for EventList {
     const NAME: &'static str = "event_list";
     const DESCRIPTION: &'static str = "List Events from the event log, newest first, or \
-        oldest first `after` an Event. Filter by name and Title (`title_id`); page back with \
-        `before`, the last Event read. `callers` names each `by`, a removed User or Token \
-        too. An Event id the log no longer holds is not_found.";
+        oldest first with `oldest_first` or `after` an Event. To read every Event once, in \
+        order: start with `oldest_first`, then pass the last Event read as `after`, across \
+        restarts too; an empty page means nothing new yet. Filter by name and Title \
+        (`title_id`); page back with `before`, the last Event read. `callers` names each \
+        `by`, a removed User or Token too. An Event id the log no longer holds (Retention \
+        pruned it) is not_found: a reader of every Event starts again with `oldest_first`.";
     const READ_ONLY: bool = true;
     type Input = EventListInput;
     type Output = EventListOutput;
@@ -81,6 +87,7 @@ impl Operation for EventList {
             title_id: input.title_id,
             before: input.before,
             after: input.after,
+            oldest_first: input.oldest_first,
             offset: input.offset,
             limit: input.limit.get(),
         };
@@ -109,8 +116,7 @@ pub struct SinkStatus {
     pub id: ConfigItemId,
     /// The last Event it is done with.
     pub cursor: Option<EventId>,
-    /// Why it cannot send; none while it can. A webhook sink skips the Event it failed
-    /// on, a Jellyfin sink tries again with growing waits.
+    /// Why it cannot send; none while it can. It tries again with growing waits.
     pub failing: Option<String>,
     /// RFC 3339, UTC.
     pub failed_at: Option<String>,

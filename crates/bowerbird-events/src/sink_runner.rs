@@ -1,17 +1,16 @@
-//! Feeds one Sink from the event log, in order, from a cursor kept in the store. The bus
-//! only wakes the runner; the log is the source, so Events written just before a restart
+//! Each Sink's cursor in the event log, kept in the store, and how its sending goes. The
+//! bus only wakes a Sink; the log is the source, so Events written just before a restart
 //! still go out.
 
 use std::time::Duration;
 
 use bowerbird_core::id::EventId;
-use bowerbird_core::{Event, EventBus, LoggedEvent, Nudge, date};
+use bowerbird_core::{Event, EventBus, Nudge, date};
 use bowerbird_store::{Store, StoreError, event_log, record};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::operations::SinkStatus;
 use crate::sink::SinkName;
-use crate::webhook_sink::Poster;
 
 pub const TABLES: bowerbird_store::Tables = bowerbird_store::Tables {
     area: "events",
@@ -22,50 +21,6 @@ pub(crate) const BATCH: u32 = 100;
 /// An Event whose caller hung up after its write committed is in the log but never on
 /// the bus: the write's blocking task outlives the dropped future, the publish does not.
 pub(crate) const POLL: Duration = Duration::from_secs(10);
-const MAX_BACKOFF: Duration = Duration::from_secs(300);
-/// Tries at one Event, waiting twice as long after each failure, before it is skipped.
-const ATTEMPTS: u32 = 6;
-
-pub(crate) async fn run(store: Store, bus: EventBus, sink: Poster, mut cursor: Option<EventId>) {
-    let name = sink.name.clone();
-    let mut wake = bus.subscribe();
-    loop {
-        // Drops wake-ups for Events the read below already covers.
-        wake = wake.resubscribe();
-        let batch = match store
-            .call({
-                let cursor = cursor.clone();
-                move |connection| event_log::after(connection, cursor.as_ref(), BATCH)
-            })
-            .await
-        {
-            Ok(batch) => batch,
-            Err(error) => {
-                tracing::error!(sink = %name, %error, "reading the event log");
-                tokio::time::sleep(POLL).await;
-                continue;
-            }
-        };
-        if batch.is_empty() {
-            tokio::select! {
-                _ = wake.recv() => {}
-                () = tokio::time::sleep(POLL) => {}
-            }
-            continue;
-        }
-        for event in batch {
-            let sent = match deliver(&sink, &event).await {
-                Ok(()) => true,
-                Err(reason) => {
-                    failing(&store, &bus, &name, reason).await;
-                    false
-                }
-            };
-            cursor = Some(event.id.clone());
-            save(&store, &bus, &name, &event.id, sent).await;
-        }
-    }
-}
 
 /// A Sink seen for the first time starts at the newest Event, not at the whole history.
 /// `None`: before the first Event.
@@ -218,34 +173,6 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
     }
 }
 
-/// Gives up after `ATTEMPTS`, or at once on a permanent failure: one bad Event must not
-/// hold back every later one. `Err` is why it gave up.
-async fn deliver(sink: &Poster, event: &LoggedEvent) -> Result<(), String> {
-    let mut backoff = Duration::from_secs(1);
-    let mut attempt = 1;
-    loop {
-        let error = match sink.post(event).await {
-            Ok(()) => return Ok(()),
-            Err(error) => error,
-        };
-        if error.is_permanent() || attempt >= ATTEMPTS {
-            tracing::error!(
-                sink = %sink.name,
-                event_id = %event.id,
-                event = event.event.name(),
-                attempt,
-                %error,
-                "Event not delivered; skipping it"
-            );
-            return Err(error.to_string());
-        }
-        tracing::warn!(sink = %sink.name, event_id = %event.id, attempt, %error, "retrying");
-        tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(MAX_BACKOFF);
-        attempt += 1;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::ConfigItemId;
@@ -258,8 +185,8 @@ mod tests {
         let path = dir.path().join("bowerbird.db");
         let bus = EventBus::default();
         let name = SinkName {
-            kind: "webhook_sink",
-            id: ConfigItemId::try_new("hook").unwrap(),
+            kind: "jellyfin_sink",
+            id: ConfigItemId::try_new("home").unwrap(),
         };
         let store = Store::open(path.clone(), &[crate::TABLES]).unwrap();
         assert_eq!(cursor(&store, &name).await.unwrap(), None);

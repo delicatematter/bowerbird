@@ -149,4 +149,4 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 **Chose:** `WantState::of` stays a function of Parts; the answers that can see the Probes (through `ReadOnlyMediaPathOf`, which finds a Title's read-only Media path) turn Choosing, Searching and Missing into Read-only. Events keep the Parts' word.
 **Over:** filling it in `want::get` and `want_states`, which every Event and the engine also read.
 **Because:** the store cannot see Media paths or Probes, and threading `ReadOnlyMediaPathOf` through every Want read would reach the engine and the Event log for a word only pages need. A Probe changes no Part, so a logged word would go stale when the Media path turns writable.
-**Revisit if:** an Event consumer needs the word (a webhook saying why nothing happens).
+**Revisit if:** an Event consumer needs the word (a reader of the log saying why nothing happens).

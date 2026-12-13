@@ -23,8 +23,7 @@ use crate::sink::{SinkError, SinkName, secret};
 use crate::sink_runner::{self, BATCH, POLL};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
-/// `config/jellyfin_sinks/<id>.yaml`. Like a webhook sink, a new id starts at the newest
-/// Event.
+/// `config/jellyfin_sinks/<id>.yaml`. A new id starts at the newest Event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JellyfinSink {

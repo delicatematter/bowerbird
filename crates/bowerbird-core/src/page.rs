@@ -71,6 +71,10 @@ impl JsonSchema for Limit {
 pub struct Offset(u32);
 
 impl Offset {
+    pub fn new(offset: u32) -> Self {
+        Self(offset)
+    }
+
     pub fn get(self) -> u32 {
         self.0
     }

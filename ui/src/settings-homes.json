@@ -19,7 +19,7 @@
   },
   "schedules": { "settings": [], "config": [] },
   "account": { "settings": ["auth"], "config": [] },
-  "connections": { "settings": [], "config": ["jellyfin_sink", "webhook_sink"] },
+  "connections": { "settings": [], "config": ["jellyfin_sink"] },
   "warnings": { "settings": ["wants.ask_after_days"], "config": [] },
   "advanced": {
     "settings": ["observability", "retention", "serve"],

@@ -39,16 +39,19 @@ pub struct Recent {
     pub name: Option<String>,
     pub title_id: Option<TitleId>,
     pub before: Option<EventId>,
-    /// Also turns the order oldest first. Unlike the Sink's [`after`], an Event id the log
-    /// does not hold is `NotFound`: an agent asked about that Event, a Sink only resumes.
     pub after: Option<EventId>,
+    /// Oldest first, from the oldest Event kept: where a reader of every Event starts.
+    pub oldest_first: bool,
     pub offset: Offset,
     pub limit: u32,
 }
 
-/// Newest first unless `after` is set. `total` and `next_offset` count rows, a skipped one
-/// too, so paging neither repeats nor misses an Event. A `before` or `after` Event id the
-/// log does not hold (pruned, or never logged) is `NotFound`.
+/// Newest first unless `oldest_first` or `after` is set. `total` and `next_offset` count
+/// rows, a skipped one too, so paging neither repeats nor misses an Event. With `after`,
+/// a page is empty only at the end of the log, as with [`after`], so a reader following
+/// it never stalls on a run of rows that do not decode. A `before` or `after` Event id the
+/// log does not hold (pruned, or never logged) is `NotFound`; a Sink's [`after`] only
+/// resumes.
 pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEvent>, StoreError> {
     let mut filter = String::from(" FROM event WHERE 1 = 1");
     let mut params: Vec<rusqlite::types::Value> = Vec::new();
@@ -74,20 +77,33 @@ pub fn recent(connection: &Connection, query: &Recent) -> Result<Page<LoggedEven
         |row| row.get(0),
     )?;
     params.push(i64::from(query.limit).into());
-    params.push(i64::from(query.offset.get()).into());
-    let order = if query.after.is_some() { "" } else { " DESC" };
+    let order = if query.oldest_first || query.after.is_some() {
+        ""
+    } else {
+        " DESC"
+    };
     let mut statement = connection.prepare(&format!(
         "SELECT id, happened_at, payload, name{filter} ORDER BY seq{order} LIMIT ? OFFSET ?"
     ))?;
-    let rows = statement
-        .query_map(params_from_iter(params), read)?
-        .collect::<Result<Vec<_>, _>>()?;
-    let page = Page::new(rows, total, query.offset);
-    Ok(Page {
-        items: page.items.into_iter().filter_map(|row| row.event).collect(),
-        total: page.total,
-        next_offset: page.next_offset,
-    })
+    let mut offset = query.offset;
+    loop {
+        let at = rusqlite::types::Value::from(i64::from(offset.get()));
+        let rows = statement
+            .query_map(params_from_iter(params.iter().chain([&at])), read)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let page = Page::new(rows, total, offset);
+        let items: Vec<LoggedEvent> = page.items.into_iter().filter_map(|row| row.event).collect();
+        match page.next_offset {
+            Some(next) if items.is_empty() && query.after.is_some() => offset = Offset::new(next),
+            next_offset => {
+                return Ok(Page {
+                    items,
+                    total: page.total,
+                    next_offset,
+                });
+            }
+        }
+    }
 }
 
 /// When the oldest Event kept was logged; `None` while the log is empty.
@@ -278,6 +294,22 @@ mod tests {
         assert_eq!(caught_up.len(), 1, "a Sink reads past them");
         assert_eq!(caught_up[0].id, later.id);
         assert!(after(&connection, Some(&later.id), 1).unwrap().is_empty());
+
+        let following = recent(
+            &connection,
+            &Recent {
+                after: Some(before.id.clone()),
+                limit: 2,
+                ..Recent::default()
+            },
+        )
+        .unwrap();
+        let ids: Vec<&EventId> = following.items.iter().map(|logged| &logged.id).collect();
+        assert_eq!(
+            (ids, following.next_offset),
+            (vec![&later.id], None),
+            "a reader following `after` reads past a page of them"
+        );
     }
 
     fn title(name: &str) -> Title {

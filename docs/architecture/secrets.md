@@ -44,7 +44,7 @@ The deployer's key options:
 ### Credentials go only where they were configured
 **Chose:** the shared HTTP client follows a redirect only to the same scheme, host and port, or from http to https on default ports; any other redirect fails, naming where it led. Metadata fetches are held to the same rule.
 **Over:** reqwest's default policy; a second client for requests without a Secret.
-**Because:** reqwest strips only Authorization and Cookie across hosts and re-sends a body on 307, so `X-Api-Key`, a webhook Sink's headers and the qBittorrent login would reach the redirect's host (#855). A metadata API that moves host is fixed by its url.
+**Because:** reqwest strips only Authorization and Cookie across hosts and re-sends a body on 307, so `X-Api-Key` and the qBittorrent login would reach the redirect's host (#855). A metadata API that moves host is fixed by its url.
 
 ### Plaintext never reaches disk
 **Chose:** core dumps off for good at start, before any Secret is read: `RLIMIT_CORE` 0, hard limit included; on Linux also `PR_SET_DUMPABLE` 0, which a piped `core_pattern` needs.
