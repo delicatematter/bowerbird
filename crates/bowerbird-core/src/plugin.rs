@@ -5,7 +5,6 @@
 mod container_reader;
 mod download_client;
 mod indexer_protocol;
-mod matcher;
 mod metadata_source;
 mod parser;
 mod placer;
@@ -23,7 +22,6 @@ pub use indexer_protocol::{
     DropReason, Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken,
     SearchQuery, TorrentFile,
 };
-pub use matcher::{FileMatch, Matcher};
 pub use metadata_source::{
     MetadataSource, MetadataSourceName, PartMetadata, ReleaseDates, ShowStatus, ShowType,
     TitleFacts, TitleMetadata, TitleQuery,

@@ -3265,7 +3265,7 @@ impl Engine {
             .into_iter()
             .filter(|part| part.state != PartState::Skipped)
             .collect();
-        let matches = plugins.matcher.match_files(title, &wanted, &files);
+        let matches = bowerbird_library::match_files(title, &wanted, &files);
         // One video per path, with every Part it holds, in the Parts' order.
         let mut videos: Vec<(PathBuf, Vec<&Part>)> = Vec::new();
         for part in &wanted {

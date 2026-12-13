@@ -239,7 +239,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Client state | `ClientState` | `ready`, `down`, `off` | The download client's word on Settings > Downloads, as Indexer state's: `ready` (its list call answered), `down` (it failed, with its `error`), `off` (none configured). |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. At most one, chosen in `main.rs` (Unpack); its step is `processor`. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska, MP4 and AVI; any other container, MPEG-TS and M2TS among them, is unchecked. |
-| Matcher | `Matcher` | `matcher` | Files to Parts. `KindMatcher` matches a film's files by `film_matcher` and every show Kind's by `episode_matcher`. |
+| Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts: a film's by `film_matcher`, every show Kind's by `episode_matcher`. |
+| File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Put files in the Library. |
 | Sink | | `sink` | Send Events out: a Webhook sink or a Jellyfin sink, each with its own runner. |
 | Workspace | `Workspace` | `workspace` | A copy of a Download that shares blocks where the filesystem can, never a hardlink. Processors change it, so the original keeps seeding. Made only when a Processor applies to the Download; files a Processor reads in place (`download`) are not copied. Not the Cargo workspace. |
@@ -292,7 +293,6 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download progress | `DownloadProgress` | `Job::download`, `downloads` | A running Download as its client last reported it, with the Parts it is for. On a Job, `download` is its Download's progress; `title_get` and `title_list` list them as `downloads`. Its `state` tells a queued Download from one downloading; their Parts are `downloading` either way, or `available` under an upgrade. `reported_at` is when the client first gave the figures stored; pages show them as of then, never moved on between reports. |
 | Live read | `Engine::read_live_progress` | | Every running Download read from the client in one request every 2 s while a Live stream is open and a Job is in Fetch, sent as one `downloads` Nudge. Never stored, never an Event. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
-| File match | `FileMatch` | | A file the Matcher assigned to a Part. |
 
 ## Indexers
 

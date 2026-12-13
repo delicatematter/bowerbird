@@ -527,7 +527,6 @@ fn engine(world: &World, indexer: &Arc<FakeFeed>, metadata: &TitleMetadata) -> E
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
             "choose_after_hours": 0,
         }})),
-        matcher: Arc::new(bowerbird_library::KindMatcher),
         ..world.plugins()
     };
     world.engine(world.settings(), plugins)

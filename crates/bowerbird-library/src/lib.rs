@@ -37,20 +37,25 @@ pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
 };
 
-use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher};
+use std::path::PathBuf;
+
+use bowerbird_core::id::PartId;
+use bowerbird_core::plugin::DownloadFile;
 use bowerbird_core::{Kind, Part, Title};
 
-/// The Matcher: a film's files by `film_matcher`, every show Kind's by `episode_matcher`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct KindMatcher;
+/// A file the Matcher assigned to a Part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMatch {
+    pub path: PathBuf,
+    pub part_id: PartId,
+}
 
-impl Matcher for KindMatcher {
-    fn match_files(&self, title: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
-        match title.kind {
-            Kind::Film => film_matcher::match_files(parts, files),
-            Kind::Show | Kind::DailyShow | Kind::Anime => {
-                episode_matcher::match_files(parts, files)
-            }
-        }
+/// The Matcher: a Download's files to the Title's Parts, a film's by `film_matcher`, every
+/// show Kind's by `episode_matcher`. Files no Part claims (samples, extras, NFOs) are left
+/// out; a Part with no file is one the Download did not deliver.
+pub fn match_files(title: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+    match title.kind {
+        Kind::Film => film_matcher::match_files(parts, files),
+        Kind::Show | Kind::DailyShow | Kind::Anime => episode_matcher::match_files(parts, files),
     }
 }

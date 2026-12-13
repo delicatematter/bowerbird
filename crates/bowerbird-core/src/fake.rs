@@ -9,16 +9,14 @@ use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
 use crate::operation::{ErrorKind, OperationError};
-use crate::part::Part;
 use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
-    DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, FileMatch,
-    IndexerProtocol, Matcher, MetadataSource, PageToken, Placed, PlacementMethod, Placer,
-    Processed, Processor, ReadFailure, RemoveFiles, SearchQuery, SourcePath, TitleMetadata,
-    TitleQuery, Workspace,
+    DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, IndexerProtocol,
+    MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, ReadFailure,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
-use crate::title::{ExternalIds, Kind, Title};
+use crate::title::{ExternalIds, Kind};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
@@ -399,25 +397,6 @@ impl ContainerReader for FakeContainerReader {
     }
 }
 
-/// Pairs the largest files with the Parts, in order: for a film, the biggest file is it.
-/// Files of equal size keep their input order.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FakeMatcher;
-
-impl Matcher for FakeMatcher {
-    fn match_files(&self, _: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
-        let mut largest: Vec<&DownloadFile> = files.iter().collect();
-        largest.sort_by_key(|file| std::cmp::Reverse(file.bytes));
-        let pairs = largest.into_iter().zip(parts);
-        pairs
-            .map(|(file, part)| FileMatch {
-                path: file.path.clone(),
-                part_id: part.id.clone(),
-            })
-            .collect()
-    }
-}
-
 /// Places nothing on disk (a `retire` still runs); remembers the destinations and reports a
 /// `copy` of the bytes [`FakePlacer::report`] set, 0 until then.
 #[derive(Debug, Default)]
@@ -479,9 +458,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::id::{IndexerId, JobId, PartId, ReleaseId, TitleId};
-    use crate::part::PartState;
-    use crate::plugin::ReleaseDates;
+    use crate::id::{IndexerId, JobId, ReleaseId};
     use crate::release::DownloadLink;
     use crate::title::Kind;
 
@@ -507,7 +484,6 @@ mod tests {
         let indexer: Arc<dyn IndexerProtocol> = Arc::new(FakeIndexerProtocol::new(vec![release()]));
         let client = Arc::new(FakeDownloadClient::default());
         let download_client: Arc<dyn DownloadClient> = client.clone();
-        let matcher: Arc<dyn Matcher> = Arc::new(FakeMatcher);
         let placer: Arc<dyn Placer> = Arc::new(FakePlacer::default());
 
         let query = SearchQuery {
@@ -532,42 +508,11 @@ mod tests {
             path: PathBuf::from(name),
             bytes,
         };
-        client.complete(&id, vec![file("sample.mkv", 1), file("dune.mkv", 9)]);
+        client.complete(&id, vec![file("dune.mkv", 9)]);
         let files = download_client.files(&id).await.unwrap();
-
-        let title = Title {
-            id: TitleId::generate(),
-            kind: Kind::Film,
-            name: "Dune".into(),
-            year: Some(2021),
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            never_upgrade: false,
-            follow: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-            status: None,
-        };
-        let part = Part {
-            id: PartId::generate(),
-            title_id: title.id.clone(),
-            state: PartState::Processing,
-            season: None,
-            number: None,
-            name: None,
-            release_dates: ReleaseDates::default(),
-            absolute: None,
-        };
-        let matches = matcher.match_files(&title, &[part], &files);
-        assert_eq!(matches.len(), 1, "{matches:?}");
-        assert_eq!(matches[0].path, PathBuf::from("dune.mkv"));
         placer
             .place(
-                SourcePath::new(&matches[0].path),
+                SourcePath::new(&files[0].path),
                 DestinationPath::new("/films/Dune (2021)/Dune (2021).mkv"),
                 &JobId::generate(),
                 &[PlacementMethod::Copy],

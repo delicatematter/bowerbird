@@ -1020,7 +1020,6 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             Plugins {
                 metadata_source,
                 indexers: Arc::new(move || all.clone()),
-                matcher: Arc::new(bowerbird_library::KindMatcher),
                 ..h.plugins.clone()
             },
             common::placement(&[("shows", h.path("films"))]),
@@ -1119,7 +1118,6 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
         Plugins {
             metadata_source: severance(3),
             indexers: Arc::new(move || all.clone()),
-            matcher: Arc::new(bowerbird_library::KindMatcher),
             ..h.plugins.clone()
         },
         common::placement(&[("shows", h.path("films"))]),

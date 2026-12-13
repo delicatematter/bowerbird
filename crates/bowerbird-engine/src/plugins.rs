@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
-    ContainerReader, DownloadClient, IndexerProtocol, Matcher, MetadataSource, Placer, Processor,
+    ContainerReader, DownloadClient, IndexerProtocol, MetadataSource, Placer, Processor,
 };
 use bowerbird_rules::Profiles;
 
@@ -19,7 +19,6 @@ pub struct Plugins {
     pub download_client: Option<Arc<dyn DownloadClient>>,
     /// Changes the Download's files in a Workspace before Place.
     pub processor: Option<Arc<dyn Processor>>,
-    pub matcher: Arc<dyn Matcher>,
     /// Verify reads each matched video's container before Place.
     pub container_reader: Arc<dyn ContainerReader>,
     pub placer: Arc<dyn Placer>,

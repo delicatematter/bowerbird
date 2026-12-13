@@ -3,10 +3,12 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use bowerbird_core::plugin::{DownloadFile, FileMatch, Parser};
+use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::{ExternalIds, ParsedRelease, Part, text_enum};
 use bowerbird_parser::FilmParser;
 use regex::Regex;
+
+use crate::FileMatch;
 
 /// Disc images and legacy containers are in, so a Library built by another program adopts
 /// in full.

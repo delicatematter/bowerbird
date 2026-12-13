@@ -301,7 +301,6 @@ fn plugins(
         profiles,
         download_client,
         processor: Some(Arc::new(bowerbird_process::Unpack)),
-        matcher: Arc::new(bowerbird_library::KindMatcher),
         container_reader: Arc::new(bowerbird_process::HeaderReader),
         placer: Arc::new(bowerbird_placer::FilePlacer),
     }

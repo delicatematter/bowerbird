@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{
-    FakeContainerReader, FakeDownloadClient, FakeMatcher, FakeMetadataSource, FakePlacer,
+    FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
@@ -96,7 +96,6 @@ impl World {
             profiles: profiles(serde_json::json!({})),
             download_client: Some(self.client.clone()),
             processor: None,
-            matcher: Arc::new(FakeMatcher),
             container_reader: Arc::new(FakeContainerReader),
             placer: self.placer.clone(),
         }

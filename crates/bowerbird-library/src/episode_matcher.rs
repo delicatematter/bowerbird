@@ -1,10 +1,11 @@
 //! Episodes: each Part of a show is one video file.
 
 use bowerbird_core::FileNumbering;
-use bowerbird_core::plugin::{DownloadFile, FileMatch, Parser};
+use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::{Kind, ParsedRelease, Part, PartNumber};
 use bowerbird_parser::ShowParser;
 
+use crate::FileMatch;
 use crate::film_matcher::{Unmatchable, is_main_video};
 
 /// The Parts a file in a show's Library folder holds, from its parsed name. `season` is
@@ -71,11 +72,10 @@ mod tests {
     use std::path::PathBuf;
 
     use bowerbird_core::id::{PartId, TitleId};
-    use bowerbird_core::plugin::{Matcher, ReleaseDates};
+    use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{ExternalIds, PartState, Title};
 
     use super::*;
-    use crate::KindMatcher;
 
     fn part_id(n: i64) -> PartId {
         format!("part_{n:017}").parse().unwrap()
@@ -122,7 +122,7 @@ mod tests {
     }
 
     fn matched(parts: &[Part], files: &[DownloadFile]) -> Vec<(i64, String)> {
-        let found = KindMatcher.match_files(&title(), parts, files);
+        let found = crate::match_files(&title(), parts, files);
         found
             .into_iter()
             .map(|m| {
