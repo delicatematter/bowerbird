@@ -2829,8 +2829,9 @@ impl Engine {
         ))
     }
 
-    /// Deletes the Job's Download with its files unless another running Job holds it:
-    /// the step result to record, if any. `Err` while the client is unreachable.
+    /// Removes the Job's Download unless another running Job holds it, its files with it
+    /// unless `keep_files` says why not: the step result to record, if any. `Err` while the
+    /// client is unreachable.
     async fn remove_download(
         &self,
         job_id: &JobId,
@@ -2845,7 +2846,7 @@ impl Engine {
         Ok(match (shared, &self.inner.plugins.download_client) {
             (Ok(true), _) => Some((StepOutcome::Ok, "kept: another Job holds it".into())),
             (Ok(false), Some(client)) => {
-                let kept = self.keep_files(id).await?;
+                let kept = self.keep_files(client.as_ref(), id).await?;
                 let files = match kept {
                     Some(_) => RemoveFiles::Keep,
                     None => RemoveFiles::Delete,
@@ -2870,18 +2871,18 @@ impl Engine {
         })
     }
 
-    /// Why the client must keep the Download's files when it removes it, if it must: one
-    /// is in the Library, or the client cannot say where they are.
-    async fn keep_files(&self, id: &ClientDownloadId) -> Result<Option<String>, OperationError> {
-        let Some(client) = &self.inner.plugins.download_client else {
-            return Ok(None);
-        };
+    /// Why the client must keep the Download's files when it removes it, if it must:
+    /// `guard::keep_files`, plus the client-side reasons (files call failed, no Library).
+    async fn keep_files(
+        &self,
+        client: &dyn DownloadClient,
+        id: &ClientDownloadId,
+    ) -> Result<Option<String>, OperationError> {
         let files = client.files(id).await;
         self.client_said(&files).await;
         let files = match files {
             Ok(files) => files,
             Err(error) if error.kind == ErrorKind::Unavailable => return Err(error),
-            Err(error) if error.kind == ErrorKind::NotFound => return Ok(None),
             Err(error) => {
                 return Ok(Some(format!(
                     "where they are is unknown: {}",
@@ -2889,7 +2890,14 @@ impl Engine {
                 )));
             }
         };
-        Ok(self.inside_library(files).await)
+        let Some(library) = self.inner.placement.library() else {
+            return Ok(Some("no Library in config".into()));
+        };
+        let kept = tokio::task::spawn_blocking(move || {
+            guard::keep_files(&library, files.iter().map(|file| file.path.as_path()))
+        })
+        .await;
+        Ok(kept.unwrap_or_else(|error| Some(error.to_string())))
     }
 
     async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {

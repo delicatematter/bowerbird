@@ -226,30 +226,86 @@ pub fn overwrite(
     )))
 }
 
-/// Why the files of a Download must not be deleted with it, if they must not: one lies in
-/// a Media path once symlinks are resolved, so it may be, or become, a Library file.
+/// Why Process must not place from a Download, if it must not: a file of it lies in a Media
+/// path, so a scan would adopt it. Files and Media paths that do not resolve are passed over:
+/// placing from them fails on its own.
 pub fn inside_library<'a>(
     library: &Library,
     files: impl IntoIterator<Item = &'a Path>,
 ) -> Option<String> {
-    let media_paths: Vec<(&MediaPathId, PathBuf)> = library
-        .media_paths
-        .iter()
-        .filter_map(|(id, media_path)| Some((id, fs::canonicalize(&media_path.path).ok()?)))
+    let media_paths: Vec<_> = media_path_identities(library)
+        .into_iter()
+        .filter_map(Result::ok)
         .collect();
+    files.into_iter().find_map(|file| {
+        let resolved = fs::canonicalize(file).ok()?;
+        lies_in(&resolved, &media_paths)
+            .ok()?
+            .map(|id| inside(file, id))
+    })
+}
+
+/// Why removing a Download must keep its files, if it must. A file hardlinked into the Library
+/// is deleted all the same: it is another link, and the Library's keeps the data.
+pub fn keep_files<'a>(
+    library: &Library,
+    files: impl IntoIterator<Item = &'a Path>,
+) -> Option<String> {
+    let mut media_paths = Vec::new();
+    for media_path in media_path_identities(library) {
+        match media_path {
+            Ok(media_path) => media_paths.push(media_path),
+            Err(reason) => return Some(reason),
+        }
+    }
     for file in files {
-        let resolved = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-        if let Some((id, _)) = media_paths
-            .iter()
-            .find(|(_, media_path)| resolved.starts_with(media_path))
-        {
-            return Some(format!(
-                "{} is inside Media path {id}: the download client saves into the Library",
-                file.display()
-            ));
+        if !file.is_absolute() {
+            return Some(format!("{} is not an absolute path", file.display()));
+        }
+        let resolved = match fs::canonicalize(file) {
+            Ok(resolved) => resolved,
+            Err(error) => return Some(format!("{} is not found here: {error}", file.display())),
+        };
+        match lies_in(&resolved, &media_paths) {
+            Ok(None) => {}
+            Ok(Some(id)) => return Some(inside(file, id)),
+            Err(error) => return Some(format!("{}: {error}", file.display())),
         }
     }
     None
+}
+
+fn inside(file: &Path, id: &MediaPathId) -> String {
+    format!("{} is inside Media path {id}", file.display())
+}
+
+/// Each Media path's folder, or why it does not resolve.
+fn media_path_identities(library: &Library) -> Vec<Result<(&MediaPathId, Identity), String>> {
+    library
+        .media_paths
+        .iter()
+        .map(|(id, media_path)| {
+            fs::metadata(&media_path.path)
+                .map(|metadata| (id, Identity::from(&metadata)))
+                .map_err(|error| {
+                    format!("Media path {id} at {}: {error}", media_path.path.display())
+                })
+        })
+        .collect()
+}
+
+/// The Media path whose folder is `resolved` or one of its folders.
+fn lies_in<'a>(
+    resolved: &Path,
+    media_paths: &[(&'a MediaPathId, Identity)],
+) -> io::Result<Option<&'a MediaPathId>> {
+    for folder in resolved.ancestors() {
+        let identity = Identity::from(&fs::metadata(folder)?);
+        if let Some((id, _)) = media_paths.iter().find(|(_, media)| *media == identity) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 
 struct Located {
@@ -427,4 +483,132 @@ fn is_copy_of(source: &Path, there: &Path, metadata: &Metadata) -> bool {
             (Ok(a), Ok(b)) => a == b,
             _ => false,
         })
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and remove their own files"
+)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use bowerbird_core::{MediaPath, Storage};
+
+    use super::*;
+
+    fn library(media_paths: &[(&str, PathBuf)]) -> Library {
+        Library {
+            media_paths: media_paths
+                .iter()
+                .map(|(id, path)| {
+                    (
+                        MediaPathId::new(*id),
+                        MediaPath {
+                            path: path.clone(),
+                            storage: Storage::default(),
+                            holds: None,
+                        },
+                    )
+                })
+                .collect(),
+            default_media_path: MediaPathId::new(media_paths[0].0),
+            naming: Default::default(),
+            max_gone_percent: 10,
+            auto_adopt: true,
+            adopted_profile: None,
+            adopted_follow: false,
+        }
+    }
+
+    /// `films/` and `downloads/Dune/dune.mkv` in a fresh folder.
+    fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        fs::create_dir_all(&films).unwrap();
+        fs::create_dir_all(dir.path().join("downloads/Dune")).unwrap();
+        let file = dir.path().join("downloads/Dune/dune.mkv");
+        fs::write(&file, b"film").unwrap();
+        (dir, films, file)
+    }
+
+    #[test]
+    fn a_download_outside_every_media_path_may_be_deleted() {
+        let (_dir, films, file) = setup();
+        let library = library(&[("films", films)]);
+        assert_eq!(keep_files(&library, [file.as_path()]), None);
+    }
+
+    #[test]
+    fn a_missing_media_path_keeps_the_files() {
+        let (dir, films, file) = setup();
+        let unmounted = dir.path().join("shows");
+        let library = library(&[("films", films), ("shows", unmounted)]);
+        let kept = keep_files(&library, [file.as_path()]).unwrap();
+        assert!(kept.contains("Media path shows"), "{kept}");
+        // Process still places from it: one Media path's lost mount stops no other.
+        assert_eq!(inside_library(&library, [file.as_path()]), None);
+    }
+
+    /// The client's own folder with no path mapping for it: the name does not resolve here.
+    #[test]
+    fn a_path_bowerbird_cannot_see_keeps_the_files() {
+        let (dir, films, _) = setup();
+        let unmapped = dir.path().join("client-only/Dune/dune.mkv");
+        let library = library(&[("films", films)]);
+        let kept = keep_files(&library, [unmapped.as_path()]).unwrap();
+        assert!(kept.contains("not found here"), "{kept}");
+        assert!(keep_files(&library, [Path::new("Dune/dune.mkv")]).is_some());
+    }
+
+    #[test]
+    fn a_file_inside_a_media_path_keeps_the_files() {
+        let (_dir, films, _) = setup();
+        let saved = films.join("incoming/dune.mkv");
+        fs::create_dir_all(films.join("incoming")).unwrap();
+        fs::write(&saved, b"film").unwrap();
+        let library = library(&[("films", films)]);
+        assert!(keep_files(&library, [saved.as_path()]).is_some());
+        assert!(inside_library(&library, [saved.as_path()]).is_some());
+    }
+
+    /// A second name for the Media path's folder, as a bind or second mount gives it: here a
+    /// symlink, with the Media path itself configured through another.
+    #[test]
+    fn a_second_name_for_a_media_path_keeps_the_files() {
+        let (dir, films, _) = setup();
+        fs::write(films.join("dune.mkv"), b"film").unwrap();
+        let alias = dir.path().join("downloads/alias");
+        symlink(&films, &alias).unwrap();
+        let configured = dir.path().join("media-films");
+        symlink(&films, &configured).unwrap();
+        let through_alias = alias.join("dune.mkv");
+        let library = library(&[("films", configured)]);
+        assert!(keep_files(&library, [through_alias.as_path()]).is_some());
+        assert!(inside_library(&library, [through_alias.as_path()]).is_some());
+    }
+
+    /// A Download's folder that is a symlink into the Library.
+    #[test]
+    fn a_download_folder_symlinked_into_the_library_keeps_the_files() {
+        let (dir, films, _) = setup();
+        fs::create_dir_all(films.join("Arrival")).unwrap();
+        fs::write(films.join("Arrival/arrival.mkv"), b"film").unwrap();
+        symlink(films.join("Arrival"), dir.path().join("downloads/Arrival")).unwrap();
+        let file = dir.path().join("downloads/Arrival/arrival.mkv");
+        assert!(keep_files(&library(&[("films", films)]), [file.as_path()]).is_some());
+    }
+
+    /// A placement hardlinks the download into the Library: deleting the download's link
+    /// leaves the Library's.
+    #[test]
+    fn a_download_hardlinked_into_the_library_may_be_deleted() {
+        let (_dir, films, file) = setup();
+        fs::create_dir_all(films.join("Dune (2021)")).unwrap();
+        let placed = films.join("Dune (2021)/Dune (2021).mkv");
+        fs::hard_link(&file, &placed).unwrap();
+        let library = library(&[("films", films)]);
+        assert_eq!(keep_files(&library, [file.as_path()]), None);
+        assert_eq!(inside_library(&library, [file.as_path()]), None);
+    }
 }

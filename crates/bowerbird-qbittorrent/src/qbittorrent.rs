@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
@@ -381,13 +381,15 @@ impl Qbittorrent {
         }
         let files: Vec<TorrentContentEntry> = parse(self.check(response)?).await?;
         let root = self.map_path(info.files_root());
-        Ok(files
+        files
             .into_iter()
-            .map(|file| DownloadFile {
-                path: root.join(&file.name),
-                bytes: file.size,
+            .map(|file| {
+                Ok(DownloadFile {
+                    path: content_path(&root, &file.name)?,
+                    bytes: file.size,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn delete(
@@ -470,6 +472,24 @@ fn added_by(body: &str) -> Result<bool, OperationError> {
     Ok(answer.success_count + answer.pending_count > 0)
 }
 
+/// A file `name` qBittorrent reports, under `root`. A name that is absolute or holds `..`
+/// would point outside the Download, where its files are deleted or placed from.
+fn content_path(root: &Path, name: &str) -> Result<PathBuf, OperationError> {
+    let relative = Path::new(name);
+    let normal = relative
+        .components()
+        .all(|component| matches!(component, Component::Normal(_)));
+    if !normal || name.is_empty() {
+        // Internal, not Unavailable like `parse`: this stops the Job instead of retrying
+        // a name that will never change.
+        return Err(OperationError::new(
+            ErrorKind::Internal,
+            format!("qBittorrent file name {name:?} leads outside its Download"),
+        ));
+    }
+    Ok(root.join(relative))
+}
+
 async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationError> {
     let body = response.bytes().await.map_err(HttpError::from)?;
     serde_json::from_slice(&body).map_err(|error| {
@@ -539,5 +559,22 @@ mod tests {
         assert!(added_by(pending).unwrap(), "5.2 on, 202");
         let error = added_by("<html>proxy error</html>").unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+    }
+
+    #[test]
+    fn a_file_name_leading_outside_the_download_is_refused() {
+        let root = Path::new("/downloads");
+        assert_eq!(
+            content_path(root, "Film (2020)/Film.mkv").unwrap(),
+            Path::new("/downloads/Film (2020)/Film.mkv")
+        );
+        for name in [
+            "../library/Film.mkv",
+            "Film/../../x",
+            "/library/Film.mkv",
+            "",
+        ] {
+            assert!(content_path(root, name).is_err(), "{name}");
+        }
     }
 }

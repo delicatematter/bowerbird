@@ -667,6 +667,69 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     assert_eq!(read(&partial), b"half");
 }
 
+/// #852: the client names files Bowerbird cannot see, as with its save path unmapped. A
+/// cancel removes the Download and keeps them; one Bowerbird sees outside the Library goes
+/// with its files.
+#[tokio::test]
+async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
+    let lib = lib(|_| Vec::new(), false);
+    let mut cancelled = Vec::new();
+    for (name, file) in [
+        ("Arrival", lib.path("client-only/Arrival/arrival.mkv")),
+        (
+            "Sicario",
+            lib.write("downloads/Sicario/sicario.mkv", b"film"),
+        ),
+    ] {
+        let (title, part) = lib.film(name, 2016).await;
+        lib.store
+            .call(move |c| want::set_part_state(c, &part, PartState::Missing))
+            .await
+            .unwrap();
+        *lib.offered.lock().unwrap() = vec![release(&format!("{name}.2016.1080p.WEB-DL-GROUP"))];
+        let jobs = lib.engine.search_title(title.clone()).await.unwrap();
+        lib.engine.tick().await.unwrap();
+        let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
+        lib.client.set_status(
+            &id,
+            bowerbird_core::plugin::DownloadState::Downloading,
+            0.5,
+            Default::default(),
+        );
+        lib.client.set_files(
+            &id,
+            vec![DownloadFile {
+                path: file,
+                bytes: 4,
+            }],
+        );
+        lib.engine
+            .remove_title(title, Commit::Apply, "local".into())
+            .await
+            .unwrap();
+        lib.engine.tick().await.unwrap();
+        cancelled.push((id, lib.job(&jobs[0]).await));
+    }
+
+    let [(unseen, (job, steps)), (seen, (other, _))] = &cancelled[..] else {
+        panic!("{cancelled:#?}");
+    };
+    assert_eq!(job.state, JobState::Cancelled, "{steps:#?}");
+    assert_eq!(other.state, JobState::Cancelled);
+    assert_eq!(lib.client.removed(), [unseen.clone(), seen.clone()]);
+    assert_eq!(
+        lib.client.kept_files(),
+        std::slice::from_ref(unseen),
+        "{steps:#?}"
+    );
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.reason.contains("its files kept") && s.reason.contains("not found here")),
+        "{steps:#?}"
+    );
+}
+
 /// `job`'s placing file for `relative` in `films`.
 fn placing(lib: &Lib, job: &Job, relative: &str) -> PathBuf {
     DestinationPath::new(lib.path(format!("films/{relative}")))
