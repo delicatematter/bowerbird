@@ -74,7 +74,7 @@ export const PART_STATE_LABEL: Record<PartState, string> = {
 export const GONE_LABEL = "Gone";
 
 /** A succeeded Job reads In library only while its file is held. */
-export const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = {
+const PLACED_LABEL: Record<Placed, { word: string; tone?: Tone } | undefined> = {
   held: undefined,
   replaced: { word: "Replaced", tone: "off" },
   gone: { word: GONE_LABEL, tone: "off" },
@@ -744,9 +744,11 @@ const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 
 /** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */
 export function jobWord(
-  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help">>,
+  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help" | "placed">>,
   queued: boolean,
 ): { word: string; tone?: Tone } {
+  const placed = job.state === "succeeded" && job.placed ? PLACED_LABEL[job.placed] : undefined;
+  if (placed) return placed;
   if (job.state === "running") {
     if (queued) return { word: DOWNLOAD_STATE_LABEL.queued };
     return { word: STAGE_LABEL[job.stage] };

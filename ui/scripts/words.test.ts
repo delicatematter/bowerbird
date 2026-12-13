@@ -12,6 +12,7 @@ import {
   headerLabels,
   inClientWords,
   indexerState,
+  jobWord,
   INDEXER_STATE_WORDS,
   levelWords,
   newestFirst,
@@ -251,4 +252,14 @@ test("an added Indexer script says who saved it and when; a built-in one does no
   const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
   assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada, 08:15");
   assert.equal(scriptSavedWords({}, now), null);
+});
+
+test("an ended Job reads what became of its files (#906)", () => {
+  const ended = (placed: "held" | "replaced" | "gone" | null) =>
+    jobWord({ state: "succeeded", stage: "place", placed }, false).word;
+  assert.deepEqual(
+    [ended("held"), ended("replaced"), ended("gone"), ended(null)],
+    ["In library", "Replaced", "Gone", "In library"],
+  );
+  assert.equal(jobWord({ state: "failed", stage: "place", placed: "replaced" }, false).word, "Failed");
 });
