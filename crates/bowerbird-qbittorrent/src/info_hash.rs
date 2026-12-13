@@ -1,56 +1,37 @@
-//! A torrent's v1 info hash, which qBittorrent uses as its id. Its add call does not
+//! A torrent's [`InfoHash`], which qBittorrent uses as its id. Its add call does not
 //! return one, so Bowerbird works it out before adding.
 
-use std::fmt::Write as _;
-
-use bowerbird_core::plugin::ClientDownloadId;
+use bowerbird_core::InfoHash;
 use sha1::{Digest, Sha1};
 
-/// Lowercase hex, as qBittorrent reports `hash`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InfoHash(String);
-
-impl InfoHash {
-    fn from_bytes(bytes: &[u8]) -> Self {
-        let mut hex = String::with_capacity(bytes.len() * 2);
-        for byte in bytes {
-            let _ = write!(hex, "{byte:02x}");
+/// From `xt=urn:btih:`, in hex or base32. `None` when the magnet has no v1 hash.
+pub(crate) fn from_magnet(magnet: &str) -> Option<InfoHash> {
+    let query = magnet.strip_prefix("magnet:?")?;
+    for pair in query.split('&') {
+        // `:` may arrive percent-encoded.
+        let pair = pair.replace("%3A", ":").replace("%3a", ":");
+        let Some(value) = pair.strip_prefix("xt=urn:btih:") else {
+            continue;
+        };
+        if let Ok(hash) = value.parse() {
+            return Some(hash);
         }
-        Self(hex)
-    }
-
-    /// From `xt=urn:btih:`, in hex or base32. `None` when the magnet has no v1 hash.
-    pub(crate) fn from_magnet(magnet: &str) -> Option<Self> {
-        let query = magnet.strip_prefix("magnet:?")?;
-        for pair in query.split('&') {
-            // `:` may arrive percent-encoded.
-            let pair = pair.replace("%3A", ":").replace("%3a", ":");
-            let Some(value) = pair.strip_prefix("xt=urn:btih:") else {
-                continue;
-            };
-            if value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Some(Self(value.to_ascii_lowercase()));
-            }
-            if value.len() == 32 {
-                return base32(value).map(|bytes| Self::from_bytes(&bytes));
-            }
+        if value.len() == 32 {
+            let bytes = base32(value)?;
+            return <[u8; 20]>::try_from(bytes.as_slice())
+                .ok()
+                .map(InfoHash::from);
         }
-        None
     }
-
-    /// SHA-1 of the bencoded `info` dictionary, exactly as the file holds it. `None` for a
-    /// v2-only torrent (no `pieces`): qBittorrent ids those by a truncated SHA-256 instead.
-    pub(crate) fn from_torrent(torrent: &[u8]) -> Option<Self> {
-        let info = dict_value(torrent, b"info")?;
-        dict_value(info, b"pieces")?;
-        Some(Self::from_bytes(&Sha1::digest(info)))
-    }
+    None
 }
 
-impl From<InfoHash> for ClientDownloadId {
-    fn from(hash: InfoHash) -> Self {
-        ClientDownloadId::new(hash.0)
-    }
+/// SHA-1 of the bencoded `info` dictionary, exactly as the file holds it. `None` for a
+/// v2-only torrent (no `pieces`): qBittorrent ids those by a truncated SHA-256 instead.
+pub(crate) fn from_torrent(torrent: &[u8]) -> Option<InfoHash> {
+    let info = dict_value(torrent, b"info")?;
+    dict_value(info, b"pieces")?;
+    Some(<[u8; 20]>::from(Sha1::digest(info)).into())
 }
 
 /// RFC 4648 base32, upper or lower case, no padding: 32 characters to 20 bytes.
@@ -131,17 +112,17 @@ mod tests {
     #[test]
     fn magnet_in_hex_or_base32() {
         let hex = format!("magnet:?dn=a&xt=urn:btih:{}&tr=x", HEX.to_uppercase());
-        assert_eq!(InfoHash::from_magnet(&hex), Some(InfoHash(HEX.into())));
+        assert_eq!(from_magnet(&hex), HEX.parse().ok());
         let base32 = "magnet:?xt=urn:btih:AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT";
-        assert_eq!(InfoHash::from_magnet(base32), Some(InfoHash(HEX.into())));
+        assert_eq!(from_magnet(base32), HEX.parse().ok());
         let encoded = format!("magnet:?xt=urn%3Abtih%3A{HEX}");
-        assert_eq!(InfoHash::from_magnet(&encoded), Some(InfoHash(HEX.into())));
+        assert_eq!(from_magnet(&encoded), HEX.parse().ok());
     }
 
     #[test]
     fn magnet_without_v1_hash() {
-        assert_eq!(InfoHash::from_magnet("magnet:?xt=urn:btmh:1220abcd"), None);
-        assert_eq!(InfoHash::from_magnet("https://example.org/a.torrent"), None);
+        assert_eq!(from_magnet("magnet:?xt=urn:btmh:1220abcd"), None);
+        assert_eq!(from_magnet("https://example.org/a.torrent"), None);
     }
 
     #[test]
@@ -152,22 +133,19 @@ mod tests {
         let mut torrent = b"d8:announce14:http://t.local7:comment3:hi!4:info".to_vec();
         torrent.extend_from_slice(&info);
         torrent.extend_from_slice(b"3:zzzli1eee");
-        let hash = InfoHash::from_torrent(&torrent).unwrap();
+        let hash = from_torrent(&torrent).unwrap();
         // Computed independently with Python's hashlib over `info`.
-        assert_eq!(hash.0, "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
+        assert_eq!(hash.as_str(), "1a3c30ac00d8304cde81bb6bdc5679b22ccfd8c8");
     }
 
     #[test]
     fn rejects_broken_or_hostile_torrents() {
-        assert_eq!(InfoHash::from_torrent(b"<html>not a torrent</html>"), None);
-        assert_eq!(InfoHash::from_torrent(b"d4:infod4:name"), None);
-        assert_eq!(
-            InfoHash::from_torrent(b"d4:info99999999999999999999999:x"),
-            None
-        );
+        assert_eq!(from_torrent(b"<html>not a torrent</html>"), None);
+        assert_eq!(from_torrent(b"d4:infod4:name"), None);
+        assert_eq!(from_torrent(b"d4:info99999999999999999999999:x"), None);
         let v2_only = b"d4:infod12:meta versioni2e4:name5:a.mkvee";
-        assert_eq!(InfoHash::from_torrent(v2_only), None);
+        assert_eq!(from_torrent(v2_only), None);
         let deep = format!("d4:info{}", "l".repeat(10_000));
-        assert_eq!(InfoHash::from_torrent(deep.as_bytes()), None);
+        assert_eq!(from_torrent(deep.as_bytes()), None);
     }
 }

@@ -252,6 +252,7 @@ fn release(link: String) -> Release {
         categories: vec![2040],
         ids: ExternalIds::default(),
         info_url: None,
+        info_hash: None,
     }
 }
 

@@ -1,10 +1,13 @@
 use std::fmt;
+use std::fmt::Write as _;
+use std::str::FromStr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{Access, is_magnet};
 use crate::id::{IndexerId, ReleaseId};
+use crate::plugin::ClientDownloadId;
 use crate::title::ExternalIds;
 
 /// One offering as an Indexer found it.
@@ -27,6 +30,71 @@ pub struct Release {
     pub ids: ExternalIds,
     /// The Indexer's page for it, for a person to look at.
     pub info_url: Option<String>,
+    /// Lowercase, when the Indexer gives it.
+    #[serde(default)]
+    pub info_hash: Option<InfoHash>,
+}
+
+/// A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent
+/// reports `hash`.
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(try_from = "String", into = "String")]
+#[schemars(with = "String")]
+pub struct InfoHash(String);
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0:?} is not 40 hex digits")]
+pub struct InvalidInfoHash(String);
+
+impl FromStr for InfoHash {
+    type Err = InvalidInfoHash;
+
+    /// 40 hex digits in either case.
+    fn from_str(hex: &str) -> Result<Self, InvalidInfoHash> {
+        if hex.len() == 40 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok(Self(hex.to_ascii_lowercase()))
+        } else {
+            Err(InvalidInfoHash(hex.to_owned()))
+        }
+    }
+}
+
+impl TryFrom<String> for InfoHash {
+    type Error = InvalidInfoHash;
+
+    fn try_from(hex: String) -> Result<Self, InvalidInfoHash> {
+        hex.parse()
+    }
+}
+
+impl From<InfoHash> for String {
+    fn from(hash: InfoHash) -> Self {
+        hash.0
+    }
+}
+
+impl From<[u8; 20]> for InfoHash {
+    fn from(bytes: [u8; 20]) -> Self {
+        let mut hex = String::with_capacity(40);
+        for byte in bytes {
+            let _ = write!(hex, "{byte:02x}");
+        }
+        Self(hex)
+    }
+}
+
+impl InfoHash {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<InfoHash> for ClientDownloadId {
+    fn from(hash: InfoHash) -> Self {
+        ClientDownloadId::new(hash.0)
+    }
 }
 
 /// Where a Release is fetched from: a magnet or a torrent URL, as stored and shown.

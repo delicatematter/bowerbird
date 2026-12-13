@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::info_hash::InfoHash;
+use crate::info_hash;
 use crate::qbittorrent_settings::{QbittorrentLogin, QbittorrentSettings, map_path};
 use crate::torrent::{NO_ETA, TorrentContentEntry, TorrentInfo, download_state};
 
@@ -233,12 +233,12 @@ impl Qbittorrent {
     async fn add_fetched(&self, upload: FetchedLink) -> Result<ClientDownloadId, OperationError> {
         let hash = match &upload {
             FetchedLink::Magnet(magnet) => {
-                InfoHash::from_magnet(magnet.expose()).ok_or_else(|| {
+                info_hash::from_magnet(magnet.expose()).ok_or_else(|| {
                     OperationError::new(ErrorKind::InvalidInput, "the magnet has no v1 info hash")
                 })?
             }
             FetchedLink::Torrent(torrent) => {
-                InfoHash::from_torrent(&torrent.0).ok_or_else(|| {
+                info_hash::from_torrent(&torrent.0).ok_or_else(|| {
                     OperationError::new(
                         ErrorKind::InvalidInput,
                         "the link is not a v1 torrent file",

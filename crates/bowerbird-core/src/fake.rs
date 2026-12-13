@@ -414,6 +414,7 @@ mod tests {
             categories: vec![2000],
             ids: ExternalIds::default(),
             info_url: None,
+            info_hash: None,
         }
     }
 

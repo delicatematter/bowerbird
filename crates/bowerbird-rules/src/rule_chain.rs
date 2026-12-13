@@ -76,6 +76,7 @@ mod tests {
             categories: Vec::new(),
             ids: ExternalIds::default(),
             info_url: None,
+            info_hash: None,
         };
         let title = Title {
             id: TitleId::generate(),

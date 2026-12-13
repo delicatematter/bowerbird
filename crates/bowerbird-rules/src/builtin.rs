@@ -134,6 +134,7 @@ mod tests {
             categories: Vec::new(),
             ids,
             info_url: None,
+            info_hash: None,
         }
     }
 

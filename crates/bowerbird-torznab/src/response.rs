@@ -105,6 +105,7 @@ fn parse_item(
         info_url: child_text(item, "comments")
             .or_else(|| guid.filter(|guid| guid.starts_with("http")))
             .map(|url| access.mark(url)),
+        info_hash: None,
     })
 }
 

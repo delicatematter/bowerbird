@@ -52,6 +52,7 @@ fn offer(group: &str, resolution: &str, gb: u64, at: i64) -> Release {
         categories: vec![2000],
         ids: ExternalIds::default(),
         info_url: None,
+        info_hash: None,
     }
 }
 

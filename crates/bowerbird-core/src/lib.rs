@@ -51,7 +51,7 @@ pub use parsed_release::{
 pub use part::{AbsoluteNumbers, Part, PartState};
 pub use profile::{Level, LevelResolution, Profile};
 pub use refusal_cause::RefusalCause;
-pub use release::{DownloadLink, Release};
+pub use release::{DownloadLink, InfoHash, Release};
 pub use storage::{FilesystemPreset, Storage};
 pub use tag::{Tag, TagOrigin};
 pub use text_enum::UnknownVariant;

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
-use bowerbird_core::{Access, DownloadLink, ExternalIds, Kind, Release};
+use bowerbird_core::{Access, DownloadLink, ExternalIds, InfoHash, Kind, Release};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -351,17 +351,12 @@ impl Contract<'_> {
             }
             None => None,
         };
-        if let Some(hash) = listing
-            .info_hash
-            .as_deref()
-            .filter(|hash| hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            return Err(ListingDrop::new(
-                DropReason::BadInfoHash,
-                "info_hash",
-                marked(hash),
-            ));
-        }
+        let info_hash = match listing.info_hash.as_deref() {
+            Some(hex) => Some(hex.parse::<InfoHash>().map_err(|_| {
+                ListingDrop::new(DropReason::BadInfoHash, "info_hash", marked(hex))
+            })?),
+            None => None,
+        };
         let seed_rule = listing.seed_rule.unwrap_or_default();
         let numbers = [
             ("download_factor", listing.download_factor),
@@ -408,6 +403,7 @@ impl Contract<'_> {
                 tvdb_id: positive(listed.tvdb_id),
             },
             info_url,
+            info_hash,
         })
     }
 }

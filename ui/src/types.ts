@@ -110,6 +110,8 @@ export type CollectedRelease = {
   bytes_per_hour: number | null;
   /** Every Indexer that offered it. */
   indexers: IndexerId[];
+  /** Distinct, from the Releases of this name. */
+  info_hashes: InfoHash[];
   /** The Level it meets, 1 best. */
   level: number;
   name: string;
@@ -389,6 +391,12 @@ export type IndexerId = string;
 
 /** An Indexer script's id: its Config item's name, or a built-in script's. */
 export type IndexerScriptId = string;
+
+/**
+ * A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex as qBittorrent
+ * reports `hash`.
+ */
+export type InfoHash = string;
 
 /** One file as it is on disk. */
 export type Item = {
@@ -1240,6 +1248,8 @@ export type Release = {
   /** What the Indexer says the Release is; often empty. */
   ids: ExternalIds;
   indexer_id: IndexerId;
+  /** Lowercase, when the Indexer gives it. */
+  info_hash: InfoHash | null;
   /** The Indexer's page for it, for a person to look at. */
   info_url: string | null;
   link: DownloadLink;

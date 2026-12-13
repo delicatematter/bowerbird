@@ -389,6 +389,7 @@ fn release(short: &str) -> Release {
         categories: vec![5000],
         ids: ExternalIds::default(),
         info_url: None,
+        info_hash: None,
     }
 }
 

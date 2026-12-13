@@ -13,8 +13,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, Part, PartActivity, PartChange, PartNumber, PartState,
-    Resolution, Scope, Selection, Tag, Title, Want, WantDetail, WantProgress, WantState,
+    FileNumbering, InfoHash, Kind, LoggedEvent, Part, PartActivity, PartChange, PartNumber,
+    PartState, Resolution, Scope, Selection, Tag, Title, Want, WantDetail, WantProgress, WantState,
     WarningKind,
 };
 use rusqlite::ToSql;
@@ -440,7 +440,8 @@ pub fn with_collecting(
     // the larger, then a PROPER or REPACK.
     let mut kept = connection.prepare(
         "SELECT json_extract(release, '$.name') AS name, group_concat(DISTINCT indexer_id),
-             min(published_at), min(level), max(on_target), max(quality), max(bytes_per_hour)
+             min(published_at), min(level), max(on_target), max(quality), max(bytes_per_hour),
+             group_concat(DISTINCT json_extract(release, '$.info_hash'))
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
          GROUP BY name
@@ -462,6 +463,14 @@ pub fn with_collecting(
                     let indexers: Option<String> = row.get(1)?;
                     let quality: Option<String> = row.get(5)?;
                     let bytes_per_hour: Option<i64> = row.get(6)?;
+                    let info_hashes: Option<String> = row.get(7)?;
+                    // `group_concat` has no order.
+                    let mut info_hashes: Vec<InfoHash> = info_hashes
+                        .iter()
+                        .flat_map(|hashes| hashes.split(','))
+                        .filter_map(|h| h.parse().ok())
+                        .collect();
+                    info_hashes.sort();
                     Ok(CollectedRelease {
                         name: row.get(0)?,
                         indexers: indexers
@@ -476,6 +485,7 @@ pub fn with_collecting(
                             .map(|q| serde_json::from_str(&q).map_err(|e| invalid(5, e)))
                             .transpose()?,
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
+                        info_hashes,
                     })
                 })?
                 .collect::<Result<Vec<_>, _>>()?;

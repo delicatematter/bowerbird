@@ -17,6 +17,10 @@ fn main() -> io::Result<()> {
     if dist.join("index.html").is_file() {
         println!("cargo::rerun-if-changed={}", dist.display());
         collect(&dist, &dist, &mut files)?;
+        // A shared target cache judges dist by mtime alone; naming each file reruns when one is gone.
+        for (_, source) in &files {
+            println!("cargo::rerun-if-changed={}", source.display());
+        }
     } else if env::var_os(REQUIRED).is_some_and(|v| !v.is_empty() && v != "0") {
         return Err(io::Error::other(format!(
             "{REQUIRED} is set but ui/dist/index.html is missing; run `pnpm build` in ui/"

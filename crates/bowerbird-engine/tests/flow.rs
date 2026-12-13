@@ -110,6 +110,7 @@ fn sized(name: &str, bytes: u64) -> Release {
         categories: vec![2000],
         ids: ExternalIds::default(),
         info_url: None,
+        info_hash: None,
     }
 }
 

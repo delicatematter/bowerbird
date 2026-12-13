@@ -7,6 +7,7 @@ use crate::id::{IndexerId, JobId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
+use crate::release::InfoHash;
 use crate::text_enum;
 use crate::title::Title;
 
@@ -86,6 +87,8 @@ pub struct CollectedRelease {
     pub quality: Option<Quality>,
     /// Its size against the running time of the Parts it holds.
     pub bytes_per_hour: Option<u64>,
+    /// Distinct, from the Releases of this name.
+    pub info_hashes: Vec<InfoHash>,
 }
 
 /// Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether
