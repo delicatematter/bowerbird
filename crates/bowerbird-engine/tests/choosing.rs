@@ -313,6 +313,7 @@ impl Harness {
             self.placement.config(),
             &bowerbird_library::media_path_storage::read_only_media_path_of(self.placement.clone()),
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
+            &bowerbird_engine::has_indexer(self.indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
         )
@@ -1376,8 +1377,8 @@ async fn without_an_indexer_nothing_is_searched_for_better() {
     let refused = h
         .call("want_search", json!({ "title_id": h.title_id }))
         .await
-        .unwrap_err();
-    assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict);
+        .unwrap();
+    assert_eq!(refused["not_searched"], "no_indexer", "{refused}");
     h.tick(now()).await;
     assert_eq!(h.jobs("running").await + h.jobs("failed").await, 0);
 }

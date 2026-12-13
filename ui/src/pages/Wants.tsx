@@ -3,7 +3,7 @@ import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, ReadOnlyMed
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, IndexerListOutput, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
+import type { DownloadProgress, JobListOutput, WantDetail, WantListOutput, WantSort } from "../types";
 import { countsWords, dateLabel, isShow } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
@@ -51,10 +51,9 @@ export function Wants() {
   const loaded = useLoad(
     `wants:${name}:${sort}:${page}`,
     async () => {
-      const [{ items: wants, total }, { items: jobs }, { indexers }] = await Promise.all([
+      const [{ items: wants, total }, { items: jobs }] = await Promise.all([
         call<WantListOutput>("want_list", { name: name || undefined, sort, offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
-        call<IndexerListOutput>("indexer_list"),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
       for (const job of jobs) {
@@ -62,7 +61,7 @@ export function Wants() {
           downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
         }
       }
-      return { wants, total, downloads, hasIndexers: indexers.length > 0 };
+      return { wants, total, downloads };
     },
     (change, { downloads }) => {
       if (change.kind === "event") return change.event.name !== "feed_gap";
@@ -131,7 +130,6 @@ export function Wants() {
                   key={want.id}
                   want={want}
                   downloads={loaded.value.downloads.get(want.id) ?? []}
-                  hasIndexers={loaded.value.hasIndexers}
                 />
               ))}
             </tbody>
@@ -142,7 +140,7 @@ export function Wants() {
   );
 }
 
-function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads: DownloadProgress[]; hasIndexers: boolean }) {
+function WantRow({ want, downloads }: { want: WantDetail; downloads: DownloadProgress[] }) {
   const { title, progress } = want;
   // The pill already says Queued; a show's many season Downloads would crowd the row, so one bar.
   const moving = downloads.filter((download) => download.state !== "queued").slice(0, 1);
@@ -160,7 +158,7 @@ function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads
           <span>
             <WantPill state={want.state} />
             <ReadOnlyMediaPathLink media_path={want.read_only_media_path} />
-            <MissingReason want={want} hasIndexers={hasIndexers} />
+            <MissingReason want={want} />
           </span>
           {moving.map((download) => (
             <DownloadBar key={download.client_download_id} download={download} compact />
@@ -184,9 +182,9 @@ function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads
 }
 
 /** The Want page's reason for Missing, lead words only: the page holds the rest. */
-function MissingReason({ want, hasIndexers }: { want: WantDetail; hasIndexers: boolean }) {
+function MissingReason({ want }: { want: WantDetail }) {
   if (want.state !== "missing" || !want.matched) return null;
-  if (!hasIndexers) {
+  if (want.not_searched === "no_indexer") {
     return (
       <>
         {" · "}

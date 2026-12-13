@@ -1288,7 +1288,7 @@ export type Missed = {
 
 export type Modifier = "screener" | "regional" | "remux" | "disc" | "raw";
 
-/** Why a new Profile started no search. */
+/** Why no Job searches for a Title. */
 export type NotSearched = "no_indexer" | "not_placeable";
 
 /** What the Parser reads from a Release name. */
@@ -2391,6 +2391,8 @@ export type WantDetail = {
    * first.
    */
   missed: Missed[];
+  /** Why no Job searches for it: null while one may. */
+  not_searched: NotSearched | null;
   /**
    * `YYYY-MM-DD`, UTC: the day its first Part not out yet is out. Absent when every Part
    * is out or none not out yet is dated.
@@ -2580,10 +2582,14 @@ export type ConfigSchemaOutput = {
 
 export type DownloadListOutput = {
   client: ClientState;
-  /** Empty unless `ready`. */
-  downloads: DownloadSummary[];
   /** Why the client is `down`, `refused` or `off` with a url set. */
   error: string | null;
+  /** Empty unless `ready`. By name. */
+  items: DownloadSummary[];
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
+  /** Across every page. */
+  total: number;
 };
 
 export type EventListOutput = {
@@ -3248,6 +3254,8 @@ export type WantAddOutput = {
   id: WantId;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
+  /** Why no Job will search for it, as want_get says. */
+  not_searched: NotSearched | null;
   progress: WantProgress;
   scope: Scope;
   /** One word for where it stands, the same in every answer and on every page. */
@@ -3270,8 +3278,8 @@ export type WantCancelOutput = {
 
 export type WantGetOutput = {
   /**
-   * Every Part of the Title by season, `skipped` ones too. A film's one group has no
-   * season.
+   * The Parts in its Scope by season, or with input `skipped` every Part of the Title.
+   * A film's one group has no season.
    */
   seasons: PartGroup[];
   want: WantDetail;
@@ -3308,7 +3316,7 @@ export type WantRescopeOutput = {
 export type WantSearchOutput = {
   /** The Jobs started; none for a plan. */
   jobs: Job[];
-  /** A plan only: why it would search nothing. */
+  /** Why it searched nothing, or for a plan would: no Job started. */
   not_searched: NotSearched | null;
   /** The Parts searched, or for a plan those it would search. */
   part_ids: PartId[];
@@ -3471,7 +3479,12 @@ export type ConfigSchemaInput = {
   kind?: string | null;
 };
 
-export type DownloadListInput = Record<string, never>;
+export type DownloadListInput = {
+  /** At most this many, 1 to 500. Default 100. */
+  limit?: number;
+  /** Skip this many. A page's `next_offset` reads the next. */
+  offset?: number;
+};
 
 export type EventListInput = {
   /**
@@ -4011,6 +4024,8 @@ export type WantCancelInput = {
 };
 
 export type WantGetInput = {
+  /** Serve the Parts outside its Scope too, as `skipped`. */
+  skipped?: boolean;
   want_id: WantId;
 };
 
@@ -4058,7 +4073,7 @@ export type WantSearchInput = {
   release_name?: string | null;
   /**
    * A Title, with or without a Want: how a held Title's better copy is searched for on
-   * request. With no Indexer it is a conflict and nothing starts.
+   * request.
    */
   title_id?: TitleId | null;
   /** The Want whose Title is searched. Give this or `title_id`. */

@@ -200,6 +200,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &libraries,
         &bowerbird_library::media_path_storage::read_only_media_path_of(placement.clone()),
         &bowerbird_engine::indexer_priorities_of(Arc::clone(&indexers)),
+        &bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         bowerbird_auth::NEW_WANT_PROFILES,
         &engine.set_profile_of(),
     )?;

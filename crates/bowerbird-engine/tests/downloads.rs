@@ -222,7 +222,7 @@ async fn served_seed_rule(world: &World, engine: &Engine) -> serde_json::Value {
         .call(context, "download_list", serde_json::json!({}))
         .await
         .unwrap();
-    listed["downloads"][0]["seed_rule"].clone()
+    listed["items"][0]["seed_rule"].clone()
 }
 
 #[tokio::test]

@@ -46,6 +46,7 @@ async fn surface() -> Surface {
             bowerbird_library::MediaPathChooser::new(libraries.clone()),
         ),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
+        &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
     )

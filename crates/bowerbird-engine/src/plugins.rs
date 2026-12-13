@@ -27,3 +27,8 @@ pub struct Plugins {
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.
 pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;
+
+/// Whether Config has an Indexer, for the store's Want reads.
+pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_store::want::HasIndexer {
+    Arc::new(move || !indexers().is_empty())
+}

@@ -17,9 +17,9 @@ use bowerbird_core::tag::classify;
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
-    FileNumbering, Kind, LoggedEvent, Missed, Part, PartActivity, PartChange, PartNumber,
-    PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want, WantDetail,
-    WantProgress, WantState, WarningKind, date,
+    FileNumbering, Kind, LoggedEvent, Missed, NotSearched, Part, PartActivity, PartChange,
+    PartNumber, PartState, Resolution, RunningJob, Scope, Selection, Tag, TagOrigin, Title, Want,
+    WantDetail, WantProgress, WantState, WarningKind, date,
 };
 use bowerbird_rules::{Fit, IndexerPriorities, Profiles, Rank};
 use rusqlite::types::Type;
@@ -94,6 +94,9 @@ impl ReadOnlyMediaPath {
 
 /// The Indexers' priorities now. The engine area gives it: Indexers live in Config.
 pub type IndexerPrioritiesOf = Arc<dyn Fn() -> IndexerPriorities + Send + Sync>;
+
+/// Whether Config has an Indexer now. The engine area gives it, as [`IndexerPrioritiesOf`].
+pub type HasIndexer = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Finds a Title's read-only Media path. The library area gives it: only it knows the Media paths and
 /// their probes.
@@ -850,6 +853,24 @@ pub fn with_read_only_media_path(
         if detail.read_only_media_path.is_some() {
             want.state = want.state.on_read_only_media_path();
         }
+    }
+    Ok(())
+}
+
+/// Each Want's `not_searched`, by [`NotSearched::of`]; after [`with_read_only_media_path`].
+pub fn with_not_searched(
+    connection: &Connection,
+    has_indexer: bool,
+    read_only_media_path_of: &ReadOnlyMediaPathOf,
+    wants: &mut [WantDetail],
+) -> Result<(), StoreError> {
+    for detail in wants {
+        // `read_only_media_path` is served only while the state waits on a search; the rule
+        // asks whatever the state, and only when it would decide.
+        let read_only = has_indexer
+            && (detail.read_only_media_path.is_some()
+                || read_only_media_path_of(connection, &detail.want.title)?.is_some());
+        detail.not_searched = NotSearched::of(has_indexer, read_only);
     }
     Ok(())
 }

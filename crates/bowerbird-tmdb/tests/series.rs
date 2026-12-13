@@ -90,39 +90,9 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         cache_hours: 0,
         ..TmdbSettings::default()
     };
-    let http = HttpClient::new().unwrap();
     let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_store::testing::store(&dir);
-    let bus = EventBus::default();
-    let mut registry = Registry::default();
-    let profiles = bowerbird_rules::Profiles::builtin();
-    bowerbird_store::register(
-        &mut registry,
-        &store,
-        &bus,
-        &profiles,
-        &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_library::media_path_storage::read_only_media_path_of(
-            bowerbird_library::MediaPathChooser::new(
-                tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-            ),
-        ),
-        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
-        bowerbird_auth::NEW_WANT_PROFILES,
-        &bowerbird_store::testing::no_profile_change(),
-    )
-    .unwrap();
-    let tmdb = Tmdb::new(settings, http, &caches, secrets.clone()).unwrap();
-    let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
-    bowerbird_metadata::register(
-        &mut registry,
-        &source,
-        &store,
-        &bus,
-        &no_placement(),
-        &caches,
-    )
-    .unwrap();
+    let registry = registry(&store, settings, &caches, secrets);
 
     let add = json!({"kind": "show", "name": "severance",
                      "profile_id": "1080p"});
@@ -168,7 +138,8 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(first["redated"], json!([finale_id]));
 
     let parts = want_parts(&registry, &want).await;
-    assert_eq!(parts.as_array().unwrap().len(), 21);
+    // 21 with the special, which is outside its Scope.
+    assert_eq!(parts.as_array().unwrap().len(), 20);
     let announced = part(&parts, 2, 11);
     assert_eq!(announced["state"], "unreleased", "future on, airs in 2099");
     let finale = part(&parts, 2, 10);
@@ -195,9 +166,79 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     assert_eq!(part(&matched["parts"], 2, 10)["state"], "available");
 }
 
+/// #864: `want_get` serves the Parts in the Want's Scope; `skipped: true` serves the rest.
+#[tokio::test]
+async fn want_get_serves_the_parts_in_its_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_secrets_dir, secrets) =
+        bowerbird_secrets::testing::secrets_with(&[("tmdb.api_key", "k3y")]);
+    let settings = TmdbSettings {
+        api_key: Some(bowerbird_secrets::SecretName::try_new("tmdb.api_key").unwrap()),
+        url: fake_tmdb(Arc::new(AtomicBool::new(false))).await,
+        ..TmdbSettings::default()
+    };
+    let caches = Caches::new(dir.path().join("cache"));
+    let store = bowerbird_store::testing::store(&dir);
+    let registry = registry(&store, settings, &caches, secrets);
+
+    let add = json!({"kind": "show", "name": "severance", "profile_id": "1080p",
+                     "scope": {"selection": {"seasons": [2]}, "future": false}});
+    let want = call(&registry, "want_add", add).await;
+    call(&registry, "want_match", json!({"want_id": want["id"]})).await;
+
+    let scoped = call(&registry, "want_get", json!({"want_id": want["id"]})).await;
+    let seasons = scoped["seasons"].as_array().unwrap();
+    assert_eq!(seasons.len(), 1, "{scoped}");
+    assert_eq!(seasons[0]["season"], 2);
+    assert_eq!(seasons[0]["parts"].as_array().unwrap().len(), 10);
+    let all = call(
+        &registry,
+        "want_get",
+        json!({"want_id": want["id"], "skipped": true}),
+    )
+    .await;
+    let parts = seasons_parts(&all);
+    assert_eq!(parts.as_array().unwrap().len(), 20, "{all}");
+    assert_eq!(part(&parts, 1, 1)["state"], "skipped");
+}
+
+/// The store's and the metadata area's operations over a TMDB at `settings.url`.
+fn registry(
+    store: &bowerbird_store::Store,
+    settings: TmdbSettings,
+    caches: &Caches,
+    secrets: bowerbird_secrets::Secrets,
+) -> Registry {
+    let bus = EventBus::default();
+    let mut registry = Registry::default();
+    bowerbird_store::register(
+        &mut registry,
+        store,
+        &bus,
+        &bowerbird_rules::Profiles::builtin(),
+        &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
+        &bowerbird_library::media_path_storage::read_only_media_path_of(no_placement()),
+        &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
+        &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
+        bowerbird_auth::NEW_WANT_PROFILES,
+        &bowerbird_store::testing::no_profile_change(),
+    )
+    .unwrap();
+    let tmdb = Tmdb::new(settings, HttpClient::new().unwrap(), caches, secrets).unwrap();
+    let source: Arc<dyn MetadataSource> = Arc::new(tmdb);
+    bowerbird_metadata::register(&mut registry, &source, store, &bus, &no_placement(), caches)
+        .unwrap();
+    registry
+}
+
 /// Every Part of the Want, across its seasons.
 async fn want_parts(registry: &Registry, want: &Value) -> Value {
     let got = call(registry, "want_get", json!({"want_id": want["id"]})).await;
+    seasons_parts(&got)
+}
+
+/// Every Part of a `want_get` answer.
+fn seasons_parts(got: &Value) -> Value {
     let mut parts = Vec::new();
     for season in got["seasons"].as_array().unwrap() {
         parts.extend(season["parts"].as_array().unwrap().iter().cloned());

@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
-    Offset, Operation, OperationError, Page, Part, PartActivity, PartChange, Registry,
-    RegistryError, Scope, Want, WantDetail, Warning, WarningDetail, WarningKind, date,
+    NotSearched, Offset, Operation, OperationError, Page, Part, PartActivity, PartChange,
+    PartState, Registry, RegistryError, Scope, Want, WantDetail, Warning, WarningDetail,
+    WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -27,6 +28,7 @@ pub fn register(
     libraries: &KindReceiver<Library>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
     priorities_of: &want::IndexerPrioritiesOf,
+    has_indexer: &want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
 ) -> Result<(), RegistryError> {
@@ -37,6 +39,7 @@ pub fn register(
             profiles: profiles.clone(),
             libraries: libraries.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
+            has_indexer: has_indexer.clone(),
             new_want_profiles,
             set_profile_of: set_profile_of.clone(),
         })?
@@ -49,11 +52,13 @@ pub fn register(
             store: store.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
+            has_indexer: has_indexer.clone(),
         })?
         .register(WantGet {
             store: store.clone(),
             read_only_media_path_of: read_only_media_path_of.clone(),
             priorities_of: priorities_of.clone(),
+            has_indexer: has_indexer.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -114,6 +119,8 @@ pub struct WantAddOutput {
     /// For an open Want, what changed as its Events say it, e.g. `profile hd → 4k-preferred
     /// · searching`; null when nothing did.
     pub change: Option<String>,
+    /// Why no Job will search for it, as want_get says.
+    pub not_searched: Option<NotSearched>,
 }
 
 pub struct WantAdd {
@@ -122,6 +129,7 @@ pub struct WantAdd {
     profiles: Profiles,
     libraries: KindReceiver<Library>,
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
+    has_indexer: want::HasIndexer,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: want::SetProfileOf,
 }
@@ -141,7 +149,8 @@ impl Operation for WantAdd {
         everything asked for, under another Profile, is a conflict: title_set changes its \
         Profile. It answers at once: a Title not matched yet carries only what was given, and \
         gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
-        minute, so Wants added together wait their turn. want_match matches one now.";
+        minute, so Wants added together wait their turn. want_match matches one now. \
+        `not_searched: no_indexer`: no Job will search for it until an Indexer is added.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -206,6 +215,11 @@ impl Operation for WantAdd {
 }
 
 impl WantAdd {
+    /// A read-only Media path refuses the call, so only `no_indexer` is left to say.
+    fn not_searched(&self) -> Option<NotSearched> {
+        NotSearched::of((self.has_indexer)(), false)
+    }
+
     async fn add(
         &self,
         context: &CallContext,
@@ -256,6 +270,7 @@ impl WantAdd {
             want,
             existed: false,
             change: None,
+            not_searched: self.not_searched(),
         })
     }
 
@@ -324,6 +339,7 @@ impl WantAdd {
             want,
             existed: true,
             change: (!said.is_empty()).then(|| said.join(" · ")),
+            not_searched: self.not_searched(),
         })
     }
 }
@@ -414,6 +430,7 @@ pub struct WantList {
     store: Store,
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
+    has_indexer: want::HasIndexer,
 }
 
 impl Operation for WantList {
@@ -424,7 +441,8 @@ impl Operation for WantList {
         chosen tmdb_id to want_match. `read_only` marks one whose Media path (`read_only_media_path`) is \
         read-only: no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing, in words \
-        in its `lead`. \
+        in its `lead`. `not_searched` says why no Job searches for it: `no_indexer` (none in \
+        Config) or `not_placeable` (its Media path is read-only). \
         `out_date` is the day its first film or episode not out yet is out; `sort: out` \
         lists the soonest first.";
     const READ_ONLY: bool = true;
@@ -440,6 +458,7 @@ impl Operation for WantList {
         let name = input.name.filter(|name| !name.trim().is_empty());
         let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
+        let has_indexer = (self.has_indexer)();
         let (wants, total) = self
             .store
             .call(move |connection| {
@@ -452,6 +471,12 @@ impl Operation for WantList {
                 want::with_missed(connection, &mut wants)?;
                 want::with_collecting(connection, &priorities, &mut wants)?;
                 want::with_read_only_media_path(connection, &read_only_media_path_of, &mut wants)?;
+                want::with_not_searched(
+                    connection,
+                    has_indexer,
+                    &read_only_media_path_of,
+                    &mut wants,
+                )?;
                 want::with_out_date(connection, &mut wants)?;
                 Ok((wants, total))
             })
@@ -466,13 +491,16 @@ impl Operation for WantList {
 #[serde(deny_unknown_fields)]
 pub struct WantGetInput {
     pub want_id: WantId,
+    /// Serve the Parts outside its Scope too, as `skipped`.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantGetOutput {
     pub want: WantDetail,
-    /// Every Part of the Title by season, `skipped` ones too. A film's one group has no
-    /// season.
+    /// The Parts in its Scope by season, or with input `skipped` every Part of the Title.
+    /// A film's one group has no season.
     pub seasons: Vec<PartGroup>,
 }
 
@@ -544,18 +572,20 @@ pub struct WantGet {
     store: Store,
     read_only_media_path_of: want::ReadOnlyMediaPathOf,
     priorities_of: want::IndexerPrioritiesOf,
+    has_indexer: want::HasIndexer,
 }
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
-        progress, with the Title's Parts, each with its release dates, `out_date` and \
-        `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
+        progress, with the Parts in its Scope (`skipped: true` adds the rest), each with its \
+        release dates, `out_date` and `running_minutes`; the Want's `out_date` is the soonest of its Parts not out yet. `needs_pick`: its name fits several Titles; \
         match_attempt_list has them, want_match with a tmdb_id picks one. \
         `read_only`: its Media path (`read_only_media_path`) is read-only, so no Job starts for it. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed; \
-        `lead` in a few words, `words` with the closest release and the indexers not searched.";
+        `lead` in a few words, `words` with the closest release and the indexers not searched. \
+        `not_searched`: why no Job searches for it, as want_list says.";
     const READ_ONLY: bool = true;
     type Input = WantGetInput;
     type Output = WantGetOutput;
@@ -567,6 +597,7 @@ impl Operation for WantGet {
     ) -> Result<WantGetOutput, OperationError> {
         let read_only_media_path_of = self.read_only_media_path_of.clone();
         let priorities = (self.priorities_of)();
+        let has_indexer = (self.has_indexer)();
         let output = self
             .store
             .call(move |connection| {
@@ -579,9 +610,18 @@ impl Operation for WantGet {
                     &read_only_media_path_of,
                     std::slice::from_mut(&mut want),
                 )?;
+                want::with_not_searched(
+                    connection,
+                    has_indexer,
+                    &read_only_media_path_of,
+                    std::slice::from_mut(&mut want),
+                )?;
                 want::with_out_date(connection, std::slice::from_mut(&mut want))?;
                 let title_id = &want.want.title.id;
-                let parts = want::parts(connection, title_id)?;
+                let mut parts = want::parts(connection, title_id)?;
+                if !input.skipped {
+                    parts.retain(|part| part.state != PartState::Skipped);
+                }
                 let running = want::running_minutes(connection, title_id)?;
                 let activity = want::activity(connection, title_id)?;
                 Ok(WantGetOutput {

@@ -6,9 +6,9 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, Offset, Operation, OperationError,
-    Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, SeedRule, Tag,
-    Title, Want, WantState, Warning, WarningAnswer, WarningKind, date,
+    CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, NotSearched, Offset, Operation,
+    OperationError, Page, Part, PartNumber, PartState, Quality, Registry, RegistryError,
+    Resolution, SeedRule, Tag, Title, Want, WantState, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::download_settings::DownloadSettings;
-use crate::engine::{Changed, Engine, NotSearched, judge_held, wanting_better};
+use crate::engine::{Changed, Engine, judge_held, wanting_better};
 use crate::feed::Feed;
 use crate::job::{self, Job, JobRow, JobState, StepResult};
 use crate::match_attempt::{self, MatchAttempt};
@@ -92,8 +92,21 @@ pub struct DownloadListOutput {
     pub client: ClientState,
     /// Why the client is `down`, `refused` or `off` with a url set.
     pub error: Option<String>,
-    /// Empty unless `ready`.
-    pub downloads: Vec<DownloadSummary>,
+    /// Empty unless `ready`. By name.
+    pub items: Vec<DownloadSummary>,
+    /// Across every page.
+    pub total: u32,
+    /// The `offset` of the next page; null on the last.
+    pub next_offset: Option<u32>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadListInput {
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default)]
+    pub limit: Limit,
 }
 
 /// A Download in the client, with the Job that holds it.
@@ -116,31 +129,42 @@ pub struct DownloadList {
 
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
-    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it, and the `seed_rule` that keeps a seeding one. `client`: `off` with no qbittorrent.url or no password for its login, `down` for any other failure (no answer, an error status, or an answer it cannot read), `refused` when it refuses the login.";
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the \
+        Downloads in its category by name, a page at a time, each with the Job and Title that \
+        hold it, and the `seed_rule` that keeps a seeding one. `client`: `off` with no \
+        qbittorrent.url or no password for its login, `down` for any other failure (no answer, \
+        an error status, or an answer it cannot read), `refused` when it refuses the login.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = DownloadListInput;
     type Output = DownloadListOutput;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<DownloadListOutput, OperationError> {
-        let Some(client) = &self.engine.inner.plugins.download_client else {
-            return Ok(DownloadListOutput {
-                client: ClientState::Off,
-                error: None,
-                downloads: Vec::new(),
-            });
+    async fn call(
+        &self,
+        _: CallContext,
+        input: DownloadListInput,
+    ) -> Result<DownloadListOutput, OperationError> {
+        let none = |client, error| DownloadListOutput {
+            client,
+            error,
+            items: Vec::new(),
+            total: 0,
+            next_offset: None,
         };
-        let listed = match client.list().await {
+        let Some(client) = &self.engine.inner.plugins.download_client else {
+            return Ok(none(ClientState::Off, None));
+        };
+        let mut listed = match client.list().await {
             Ok(listed) => listed,
-            Err(error) => {
-                return Ok(DownloadListOutput {
-                    client: ClientState::of(&error),
-                    error: Some(error.message),
-                    downloads: Vec::new(),
-                });
-            }
+            Err(error) => return Ok(none(ClientState::of(&error), Some(error.message))),
         };
         let settings = self.engine.inner.downloads.clone();
-        let downloads = self
+        // The client lists in no set order; pages need one.
+        listed.sort_by(|a, b| {
+            (&a.name, a.client_download_id.as_str()).cmp(&(&b.name, b.client_download_id.as_str()))
+        });
+        let page = Page::of(listed, input.offset, input.limit);
+        let listed = page.items;
+        let items = self
             .engine
             .inner
             .store
@@ -149,7 +173,9 @@ impl Operation for DownloadList {
         Ok(DownloadListOutput {
             client: ClientState::Ready,
             error: None,
-            downloads,
+            items,
+            total: page.total,
+            next_offset: page.next_offset,
         })
     }
 }
@@ -519,7 +545,7 @@ pub struct WantSearchInput {
     #[serde(default)]
     pub want_id: Option<WantId>,
     /// A Title, with or without a Want: how a held Title's better copy is searched for on
-    /// request. With no Indexer it is a conflict and nothing starts.
+    /// request.
     #[serde(default)]
     pub title_id: Option<TitleId>,
     /// Take this Release by its name, as a Job's steps list it: one Job searches for it and
@@ -538,7 +564,7 @@ pub struct WantSearchOutput {
     pub jobs: Vec<Job>,
     /// The Parts searched, or for a plan those it would search.
     pub part_ids: Vec<PartId>,
-    /// A plan only: why it would search nothing.
+    /// Why it searched nothing, or for a plan would: no Job started.
     pub not_searched: Option<NotSearched>,
 }
 
@@ -553,9 +579,9 @@ impl Operation for WantSearch {
         better than its file: search, decide and grab. A Part a running Job holds is left out. \
         The worker does the same on its own schedule. With release_name, take that one \
         Release by hand, e.g. a full season Bowerbird will not take for one missing episode. \
-        Follow it with job_get. A plan starts nothing and lists the Parts it would search; \
-        none, with `not_searched` (`no_indexer`, `not_placeable`), when it would search \
-        nothing.";
+        Follow it with job_get. A plan starts nothing and lists the Parts it would search. \
+        With no Indexer, or the Title's Media path read-only, it starts nothing, plan or \
+        not, and answers `not_searched` (`no_indexer`, `not_placeable`), as want_get does.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -568,42 +594,37 @@ impl Operation for WantSearch {
         if input.plan && input.release_name.is_some() {
             return invalid("plan searches nothing to take release_name with");
         }
-        let jobs = match (input.want_id, input.title_id, input.release_name) {
-            (Some(want_id), None, Some(name)) => self.engine.take(want_id, name).await?,
-            (Some(want_id), None, None) if input.plan => {
-                let title_id = self.engine.matched_title(want_id).await?;
-                return self.plan(title_id).await;
-            }
-            (Some(want_id), None, None) => self.engine.search(want_id).await?,
-            (None, Some(title_id), None) if input.plan => return self.plan(title_id).await,
-            (None, Some(title_id), None) => {
-                if (self.engine.inner.plugins.indexers)().is_empty() {
-                    return Err(OperationError::new(
-                        ErrorKind::Conflict,
-                        "no Indexer to search; add one first",
-                    ));
-                }
-                self.engine.search_title(title_id).await?
-            }
+        let title_id = match (&input.want_id, input.title_id, &input.release_name) {
+            (Some(want_id), None, _) => self.engine.matched_title(want_id.clone()).await?,
+            (None, Some(title_id), None) => title_id,
             (None, Some(_), Some(_)) => return invalid("release_name needs want_id"),
             _ => return invalid("give want_id or title_id"),
+        };
+        if input.plan {
+            let (part_ids, not_searched) = self.engine.search_plan(title_id).await?;
+            return Ok(WantSearchOutput {
+                jobs: Vec::new(),
+                part_ids,
+                not_searched,
+            });
+        }
+        // The plan's refusal: no Job is started only to fail.
+        if let Some(why) = self.engine.not_searched(&title_id).await? {
+            return Ok(WantSearchOutput {
+                jobs: Vec::new(),
+                part_ids: Vec::new(),
+                not_searched: Some(why),
+            });
+        }
+        let jobs = match (input.want_id, input.release_name) {
+            (Some(want_id), Some(name)) => self.engine.take(want_id, name).await?,
+            _ => self.engine.search_title(title_id).await?,
         };
         let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
         Ok(WantSearchOutput {
             jobs,
             part_ids,
             not_searched: None,
-        })
-    }
-}
-
-impl WantSearch {
-    async fn plan(&self, title_id: TitleId) -> Result<WantSearchOutput, OperationError> {
-        let (part_ids, not_searched) = self.engine.search_plan(title_id).await?;
-        Ok(WantSearchOutput {
-            jobs: Vec::new(),
-            part_ids,
-            not_searched,
         })
     }
 }

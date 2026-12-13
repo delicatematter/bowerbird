@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     unchecked,
 };
 use bowerbird_core::{
-    ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState,
+    ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, OperationError, Part, PartState,
     RefusalCause, Release, Title, Want, WarningKind, date,
 };
 use bowerbird_library::guard::{self, Clearance, Cleared, Overwrite};
@@ -88,25 +88,6 @@ pub struct Changed {
     /// RFC 3339: when the earliest Job judged again under the new Profile chooses, while it
     /// collects.
     pub choose_at: Option<String>,
-}
-
-bowerbird_core::text_enum! {
-    /// Why a new Profile started no search.
-    pub enum NotSearched ("not searched") {
-        NoIndexer = "no_indexer",
-        /// The Title's Media path is read-only.
-        NotPlaceable = "not_placeable",
-    }
-}
-
-impl NotSearched {
-    /// As `change` says it.
-    const fn words(self) -> &'static str {
-        match self {
-            Self::NoIndexer => "no Indexer",
-            Self::NotPlaceable => "not placeable",
-        }
-    }
 }
 
 pub(crate) struct Inner {
@@ -1476,11 +1457,11 @@ impl Engine {
         &self,
         title_id: &TitleId,
     ) -> Result<Option<NotSearched>, StoreError> {
-        if (self.inner.plugins.indexers)().is_empty() {
-            return Ok(Some(NotSearched::NoIndexer));
-        }
         let unplaceable = self.unplaceable(BTreeSet::from([title_id.clone()])).await?;
-        Ok((!unplaceable.is_empty()).then_some(NotSearched::NotPlaceable))
+        Ok(NotSearched::of(
+            !(self.inner.plugins.indexers)().is_empty(),
+            !unplaceable.is_empty(),
+        ))
     }
 
     /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect

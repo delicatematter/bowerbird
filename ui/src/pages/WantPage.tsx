@@ -25,7 +25,6 @@ import { Link, navigate } from "../router";
 import { ScopePicker, ScopePreview, type Episode } from "../scope";
 import type {
   Collecting,
-  IndexerListOutput,
   Part,
   Refusal,
   RefusalClearOutput,
@@ -66,13 +65,13 @@ export function WantPage({ wantId }: { wantId: string }) {
   const loaded = useLoad(
     `want:${wantId}`,
     async () => {
-      const { want, seasons } = await call<WantGetOutput>("want_get", { want_id: wantId });
-      const [title, { items: warnings }, { indexers }] = await Promise.all([
+      // Every Part: changing the Scope offers the skipped ones too.
+      const { want, seasons } = await call<WantGetOutput>("want_get", { want_id: wantId, skipped: true });
+      const [title, { items: warnings }] = await Promise.all([
         call<TitleGetOutput>("title_get", { title_id: want.title.id, held_or_wanted: true }),
         call<WarningListOutput>("warning_list", { want_id: wantId }),
-        call<IndexerListOutput>("indexer_list"),
       ]);
-      return { want, seasons, title, warnings, hasIndexers: indexers.length > 0 };
+      return { want, seasons, title, warnings };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||
@@ -87,7 +86,8 @@ export function WantPage({ wantId }: { wantId: string }) {
     if (loaded.error.kind === "not_found") return <NotFound />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { want, seasons, title: got, warnings, hasIndexers } = loaded.value;
+  const { want, seasons, title: got, warnings } = loaded.value;
+  const noIndexer = want.not_searched === "no_indexer";
   const { title } = want;
   const parts = seasons.flatMap((group) => group.parts);
   const episodes: Episode[] = parts.flatMap((part) =>
@@ -119,7 +119,7 @@ export function WantPage({ wantId }: { wantId: string }) {
           </p>
           {notice && <p className="notice">{notice}</p>}
           <div className="actions">
-            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={!hasIndexers} onChanged={refresh} />}
+            {want.matched && missing.length > 0 && want.state !== "read_only" && <SearchNow want={want} disabled={noIndexer} onChanged={refresh} />}
             <WantActions want={want} onChanged={() => navigate("/wants")} />
           </div>
           {title.tags.length > 0 && <Tags tags={title.tags} />}
@@ -141,7 +141,7 @@ export function WantPage({ wantId }: { wantId: string }) {
               </dd>
             </>
           )}
-          {want.matched && !hasIndexers && missing.length > 0 && want.state !== "read_only" && (
+          {want.matched && noIndexer && missing.length > 0 && want.state !== "read_only" && (
             <>
               <dt>Missing</dt>
               <dd>
@@ -151,7 +151,7 @@ export function WantPage({ wantId }: { wantId: string }) {
             </>
           )}
           {/* With no Indexer, the row above says why; older misses would only confuse. */}
-          {hasIndexers && want.missed.length > 0 && (
+          {!noIndexer && want.missed.length > 0 && (
             <>
               <dt>Missing</dt>
               <dd className="lines">
@@ -376,7 +376,8 @@ function SearchNow(props: { want: Want; disabled: boolean; onChanged: (notice?: 
   const search = () =>
     run(
       () => call<WantSearchOutput>("want_search", { want_id: want.id }),
-      ({ jobs }) => onChanged(jobs.length === 0 ? "Already running" : undefined),
+      // A refusal shows from the re-read Want's `not_searched`.
+      ({ jobs, not_searched }) => onChanged(jobs.length === 0 && !not_searched ? "Already running" : undefined),
     );
   return (
     <>
@@ -424,8 +425,8 @@ function NeedsHelp(props: { titleId: string; parts: Part[]; want: Want; onChange
       for (const part of parts) {
         await call<RefusalClearOutput>("refusal_clear", { part_id: part.id, keep: keeps(part.id) });
       }
-      const { jobs } = await call<WantSearchOutput>("want_search", { want_id: want.id });
-      onChanged(jobs.length === 0 ? "Already running" : undefined);
+      const { jobs, not_searched } = await call<WantSearchOutput>("want_search", { want_id: want.id });
+      onChanged(jobs.length === 0 && !not_searched ? "Already running" : undefined);
     } catch (e: unknown) {
       setError(toOperationError(e));
       onChanged();

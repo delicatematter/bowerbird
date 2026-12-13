@@ -33,5 +33,5 @@ pub use job::{Job, JobState, Stage, StepOutcome, StepResult, TABLES, history as 
 pub use match_attempt::MatchAttempt;
 pub use operations::register;
 pub use pacing::PastJob;
-pub use plugins::{Indexers, Plugins};
+pub use plugins::{Indexers, Plugins, has_indexer};
 pub use refusal::Refusal;

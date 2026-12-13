@@ -47,6 +47,8 @@ pub struct WantDetail {
     /// is out or none not out yet is dated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_date: Option<String>,
+    /// Why no Job searches for it: null while one may.
+    pub not_searched: Option<NotSearched>,
 }
 
 impl From<Want> for WantDetail {
@@ -58,6 +60,34 @@ impl From<Want> for WantDetail {
             collecting: Vec::new(),
             read_only_media_path: None,
             out_date: None,
+            not_searched: None,
+        }
+    }
+}
+
+text_enum! {
+    /// Why no Job searches for a Title.
+    pub enum NotSearched ("not searched") {
+        NoIndexer = "no_indexer",
+        /// The Title's Media path is read-only.
+        NotPlaceable = "not_placeable",
+    }
+}
+
+impl NotSearched {
+    /// No Indexer first, then a read-only Media path.
+    pub fn of(has_indexer: bool, read_only: bool) -> Option<Self> {
+        if !has_indexer {
+            return Some(Self::NoIndexer);
+        }
+        read_only.then_some(Self::NotPlaceable)
+    }
+
+    /// As an Event's `change` says it.
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::NoIndexer => "no Indexer",
+            Self::NotPlaceable => "not placeable",
         }
     }
 }

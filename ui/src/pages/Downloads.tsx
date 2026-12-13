@@ -1,8 +1,8 @@
 // Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
 import { call } from "../api";
-import { Empty, ErrorBox, Loading, useLoad } from "../common";
+import { Empty, ErrorBox, Loading, Pager, useLoad } from "../common";
 import { liveSummary, rereadsDownloadList, useNow } from "../live";
-import { Link } from "../router";
+import { Link, useLocation } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, seedRuleWords, sizeLabel, timeLabel } from "../words";
 
@@ -13,51 +13,63 @@ const CLIENT_PILL: Record<ClientState, string> = {
   ready: "pill-done",
 };
 
-function useDownloads() {
+const PAGE = 100;
+
+function usePage(): number {
+  const { query } = useLocation();
+  return Math.max(0, Number(query.get("page") ?? 1) - 1) || 0;
+}
+
+function useDownloads(page: number) {
   return useLoad(
-    "download_list",
-    () => call<DownloadListOutput>("download_list"),
+    `download_list:${page}`,
+    () => call<DownloadListOutput>("download_list", { offset: page * PAGE, limit: PAGE }),
     rereadsDownloadList,
   );
 }
 
 /** The client's state, for the page's head. */
 export function ClientPill() {
-  const loaded = useDownloads();
+  const loaded = useDownloads(usePage());
   if (loaded.status !== "ready") return null;
   const { client } = loaded.value;
   return <span className={`pill ${CLIENT_PILL[client]}`}>{CLIENT_STATE_WORDS[client]}</span>;
 }
 
 export function Downloads() {
-  const loaded = useDownloads();
+  const page = usePage();
+  const loaded = useDownloads(page);
   // Each second, to draw the stream's newest figures.
   useNow();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  if (loaded.value.client !== "ready") return null;
-  const downloads = loaded.value.downloads.map(liveSummary);
-  if (downloads.length === 0) return <Empty title="No downloads" />;
+  const { client, total } = loaded.value;
+  if (client !== "ready") return null;
+  const downloads = loaded.value.items.map(liveSummary);
+  if (total === 0) return <Empty title="No downloads" />;
   const seeding = downloads.some((download) => download.seeding_since);
   return (
-    <div className="table-scroll">
-      <table className="data stack">
-        <thead>
-          <tr>
-            <th>Title</th>
-            <th>State</th>
-            <th className="num">Progress</th>
-            <th className="num">Size</th>
-            {seeding && <th>Seeding since</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {downloads.map((download) => (
-            <Row key={download.client_download_id} download={download} seeding={seeding} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="table-scroll">
+        <table className="data stack">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>State</th>
+              <th className="num">Progress</th>
+              <th className="num">Size</th>
+              {seeding && <th>Seeding since</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {downloads.map((download) => (
+              <Row key={download.client_download_id} download={download} seeding={seeding} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager path="/settings/downloads" page={page} pages={Math.ceil(total / PAGE)} />
+    </>
   );
 }
 

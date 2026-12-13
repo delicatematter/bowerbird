@@ -1461,6 +1461,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             h.placement.config(),
             &bowerbird_library::media_path_storage::read_only_media_path_of(h.placement.clone()),
             &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
+            &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
         )
@@ -1482,6 +1483,75 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         let (_, steps) = h.job(&jobs[0]).await;
         let choose = steps.iter().rfind(|step| step.step == "choose").unwrap();
         assert_eq!(choose.reason, words);
+    }
+}
+
+/// #861: with no Indexer, `want_search` starts no Job and says why, and `want_add`,
+/// `want_list` and `want_get` say it before any search; with one, none of them does.
+#[tokio::test]
+async fn with_no_indexer_operations_say_why_nothing_is_searched() {
+    for (indexers, why) in [
+        (no_indexers(), serde_json::json!("no_indexer")),
+        (indexers(Vec::new()), serde_json::Value::Null),
+    ] {
+        let h = harness(false);
+        let engine = h.engine_with(
+            h.settings.clone(),
+            Plugins {
+                indexers: indexers.clone(),
+                ..h.plugins.clone()
+            },
+        );
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+        bowerbird_store::register(
+            &mut registry,
+            &h.store,
+            &h.bus,
+            &h.plugins.profiles,
+            h.placement.config(),
+            &bowerbird_library::media_path_storage::read_only_media_path_of(h.placement.clone()),
+            &bowerbird_engine::indexer_priorities_of(indexers.clone()),
+            &bowerbird_engine::has_indexer(indexers),
+            bowerbird_auth::NEW_WANT_PROFILES,
+            &engine.set_profile_of(),
+        )
+        .unwrap();
+        let call = |name: &'static str, input: serde_json::Value| {
+            let context = bowerbird_core::CallContext {
+                caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+            };
+            let registry = &registry;
+            async move { registry.call(context, name, input).await.unwrap() }
+        };
+        let added = call(
+            "want_add",
+            serde_json::json!({"kind": "film", "name": "Arrival", "profile_id": "hd"}),
+        )
+        .await;
+        assert_eq!(added["not_searched"], why, "{added}");
+
+        let want_id = h.matched_want().await;
+        let got = call("want_get", serde_json::json!({ "want_id": want_id })).await;
+        assert_eq!(got["want"]["not_searched"], why, "{got}");
+        let listed = call("want_list", serde_json::json!({})).await;
+        assert!(
+            listed["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|want| want["not_searched"] == why),
+            "{listed}"
+        );
+
+        let searched = call("want_search", serde_json::json!({ "want_id": want_id })).await;
+        assert_eq!(searched["not_searched"], why, "{searched}");
+        let jobs = call("job_list", serde_json::json!({})).await;
+        assert_eq!(
+            jobs["total"],
+            u32::from(why.is_null()),
+            "a Job only with an Indexer: {jobs}"
+        );
     }
 }
 
@@ -1545,13 +1615,13 @@ async fn download_list_names_each_download_s_title_and_seeding() {
     };
     let listed = list().await;
     assert_eq!(listed["client"], "ready", "{listed}");
-    assert_eq!(listed["downloads"], serde_json::json!([]));
+    assert_eq!(listed["items"], serde_json::json!([]));
 
     let want_id = h.matched_want().await;
     h.engine.search(want_id).await.unwrap();
     h.engine.tick().await.unwrap();
     let listed = list().await;
-    let download = &listed["downloads"][0];
+    let download = &listed["items"][0];
     assert_eq!(download["client_download_id"], "fake-1", "{listed}");
     assert_eq!(download["name"], "Dune.2021.1080p.WEB-DL-GROUP");
     assert_eq!(download["state"], "queued");
@@ -1564,7 +1634,7 @@ async fn download_list_names_each_download_s_title_and_seeding() {
     let before = common::now();
     h.engine.tick().await.unwrap();
     let listed = list().await;
-    let download = &listed["downloads"][0];
+    let download = &listed["items"][0];
     assert_eq!(download["state"], "completed", "{listed}");
     assert_eq!(download["title"]["name"], "Dune");
     let since = download["seeding_since"].as_str().unwrap();
@@ -1578,7 +1648,49 @@ async fn download_list_names_each_download_s_title_and_seeding() {
     let listed = list().await;
     assert_eq!(listed["client"], "down", "{listed}");
     assert_eq!(listed["error"], "connection refused");
-    assert_eq!(listed["downloads"], serde_json::json!([]));
+    assert_eq!(listed["items"], serde_json::json!([]));
+}
+
+/// #864: `download_list` pages, by name.
+#[tokio::test]
+async fn download_list_pages_by_name() {
+    use bowerbird_core::plugin::{DownloadClient, FetchedLink, TorrentFile};
+    let h = harness(false);
+    for name in ["C", "A", "B"] {
+        let link = FetchedLink::Torrent(TorrentFile(Vec::new()));
+        h.client.add(&release(name), link).await.unwrap();
+    }
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+    let list = |input: serde_json::Value| {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        let registry = &registry;
+        async move {
+            registry
+                .call(context, "download_list", input)
+                .await
+                .unwrap()
+        }
+    };
+    let names = |listed: &serde_json::Value| -> Vec<String> {
+        listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|download| download["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let first = list(serde_json::json!({"limit": 2})).await;
+    assert_eq!(names(&first), ["A", "B"], "{first}");
+    assert_eq!(
+        (&first["total"], &first["next_offset"]),
+        (&3.into(), &2.into())
+    );
+    let last = list(serde_json::json!({"limit": 2, "offset": 2})).await;
+    assert_eq!(names(&last), ["C"], "{last}");
+    assert_eq!(last["next_offset"], serde_json::Value::Null);
 }
 
 #[tokio::test]
@@ -1601,5 +1713,5 @@ async fn download_list_is_off_without_a_download_client() {
         .await
         .unwrap();
     assert_eq!(listed["client"], "off", "{listed}");
-    assert_eq!(listed["downloads"], serde_json::json!([]));
+    assert_eq!(listed["items"], serde_json::json!([]));
 }

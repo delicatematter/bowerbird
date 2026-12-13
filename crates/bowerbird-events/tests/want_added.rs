@@ -64,6 +64,7 @@ async fn a_new_want_reaches_the_sink_and_the_event_list() {
         &(Arc::new(|_: &rusqlite::Connection, _: &bowerbird_core::Title| Ok(None))
             as bowerbird_store::want::ReadOnlyMediaPathOf),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
+        &(Arc::new(|| true) as bowerbird_store::want::HasIndexer),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
     )

@@ -83,11 +83,11 @@
 **Because:** an agent branched on what its own call did by reading `event_list` (#783). Reusing the Event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome grows past what its Event says.
 
-### A plan that would search nothing says why
-**Chose:** a `want_search` plan on a Title it could not search (no Indexer, a read-only Media path) answers no Parts and `not_searched`, the reason word `title_set` already answers.
-**Over:** the 409 the search answers, or a page that reads the Media path's state before asking (#766).
-**Because:** a plan is a read that should not fail on a state it can name; no page repeats the engine's placeable and Indexer checks.
-**Revisit if:** a plan needs to say which Parts it would search once the reason clears.
+### A search that would search nothing says why
+**Chose:** `want_search` on a Title it could not search (no Indexer, a read-only Media path), plan or not, starts nothing and answers `not_searched`, the reason word `title_set` already answers. Each Want as served (`want_add`, `want_list`, `want_get`) carries the same word from the same rule (`NotSearched::of`), and the pages read it.
+**Over:** a 409, a Job started only to fail Search, or a page that reads `indexer_list` or the Media path's state itself (#766, #861).
+**Because:** an agent asking why nothing downloads had to piece it together from four other operations, while the Wants page worked it out on its own; a search that cannot run is a state it can name, not a failure.
+**Revisit if:** an answer needs to say which Parts it would search once the reason clears.
 
 ### A Schedule is named by its name or its id
 **Chose:** `schedule_id` on `schedule_set` and `schedule_run` takes `missing_search` as readily as the id (`ScheduleRef`).
