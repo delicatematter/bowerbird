@@ -951,6 +951,7 @@ name = "bowerbird-store"
 version = "0.1.0"
 dependencies = [
  "bowerbird-core",
+ "bowerbird-parser",
  "bowerbird-rules",
  "bowerbird-settings",
  "metrics",

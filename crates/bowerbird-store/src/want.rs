@@ -18,7 +18,7 @@ use bowerbird_core::{
     PartState, Resolution, Scope, Selection, Tag, Title, Want, WantDetail, WantProgress, WantState,
     WarningKind,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_rules::{Fit, Profiles, Rank};
 use rusqlite::ToSql;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -442,19 +442,14 @@ pub fn with_collecting(
          ORDER BY id DESC",
     )?;
     // One row per name: two Indexers offering the same file are one Release to a person.
-    // Ranked as `rank` does up to seeders, which are not kept: Level, on target, distance,
-    // the larger, then a PROPER or REPACK.
     let mut kept = connection.prepare(
         "SELECT json_extract(release, '$.name') AS name, group_concat(DISTINCT indexer_id),
              min(published_at), min(level), max(on_target), max(quality), max(bytes_per_hour),
-             group_concat(DISTINCT json_extract(release, '$.info_hash'))
+             group_concat(DISTINCT json_extract(release, '$.info_hash')), min(distance),
+             max(json_extract(release, '$.seeders')), min(release_id)
          FROM collected_release
          WHERE part_id IN (SELECT part_id FROM job_part WHERE job_id = ?1)
-         GROUP BY name
-         ORDER BY min(level), max(on_target) DESC, min(distance) IS NULL, min(distance),
-             max(bytes_per_hour) DESC,
-             name LIKE '%.PROPER.%' OR name LIKE '%.REPACK.%' DESC,
-             min(published_at), name",
+         GROUP BY name",
     )?;
     for want in wants {
         let found = jobs
@@ -464,7 +459,8 @@ pub fn with_collecting(
             .collect::<Result<Vec<_>, _>>()?;
         want.collecting.clear();
         for (job_id, choose_at) in found {
-            let collected = kept
+            let parser = bowerbird_parser::for_kind(want.want.title.kind);
+            let mut ranked = kept
                 .query_map([&job_id], |row| {
                     let indexers: Option<String> = row.get(1)?;
                     let quality: Option<String> = row.get(5)?;
@@ -477,24 +473,48 @@ pub fn with_collecting(
                         .filter_map(|h| h.parse().ok())
                         .collect();
                     info_hashes.sort();
-                    Ok(CollectedRelease {
-                        name: row.get(0)?,
+                    let name: String = row.get(0)?;
+                    let level: i64 = row.get(3)?;
+                    let on_target: bool = row.get(4)?;
+                    let distance: Option<i64> = row.get(8)?;
+                    // The page leaves out Parts and Indexer priority, which lives in Config.
+                    let rank = Rank {
+                        parts: 0,
+                        fit: Some(Fit {
+                            level: usize::try_from(level).unwrap_or(usize::MAX),
+                            on_target,
+                            distance: distance.and_then(|d| u64::try_from(d).ok()),
+                            bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
+                        }),
+                        revision: parser.parse(&name).revision.version,
+                        seeders: row
+                            .get::<_, Option<i64>>(9)?
+                            .and_then(|s| u32::try_from(s).ok()),
+                        indexer_priority: None,
+                        release_id: row.get(10)?,
+                    };
+                    let release = CollectedRelease {
+                        name,
                         indexers: indexers
                             .iter()
                             .flat_map(|ids| ids.split(','))
                             .map(IndexerId::new)
                             .collect(),
                         published_at: row.get(2)?,
-                        level: level_number(row.get(3)?),
-                        on_target: row.get(4)?,
+                        level: level_number(level),
+                        on_target,
                         quality: quality
                             .map(|q| serde_json::from_str(&q).map_err(|e| invalid(5, e)))
                             .transpose()?,
                         bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                         info_hashes,
-                    })
+                    };
+                    Ok((rank, release))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
+            ranked.sort_by(|a, b| b.0.cmp(&a.0));
+            let collected: Vec<CollectedRelease> =
+                ranked.into_iter().map(|(_, release)| release).collect();
             let Some(best) = collected.first() else {
                 continue;
             };

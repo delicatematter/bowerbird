@@ -660,3 +660,21 @@ async fn a_profile_picked_just_after_placing_goes_to_the_title() {
         .unwrap();
     assert_eq!(title.profile_id, Some(ProfileId::new("q")));
 }
+
+/// Without a target, size is no preference: the Want page's best is the Release the Job
+/// takes (#527).
+#[tokio::test]
+async fn the_want_page_ranks_collected_releases_as_the_job_does() {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let start = now();
+        let large = offer("A", "2160p", 40, start);
+        let mut seeded = offer("B", "1080p", 10, start);
+        seeded.seeders = Some(150);
+        h.at(start, vec![large, seeded]).await;
+        let [collecting] = h.want().await.collecting.try_into().unwrap();
+        assert_eq!(collecting.best, "Dune.2021.1080p.BluRay.x265-B", "{way:?}");
+        h.tick(start + HOUR).await;
+        assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-B"], "{way:?}");
+    }
+}

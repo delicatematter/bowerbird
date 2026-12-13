@@ -37,6 +37,12 @@
 **Because:** the site already sends them in every torrent's link, as Sonarr relies on, so a person giving them adds a step and a way to get them wrong. Taking them before `parse` keeps the rule that a script sees markers only. Memory alone, as for a Site session: a stored copy protects nothing a stored key does not. A restart costs grabs until the first poll; `unavailable` rather than `forbidden` keeps that from raising `link_refused`.
 **Revisit if:** a site's answers carry the value only transformed, or a grab after a restart cannot wait for a poll (a Feed turned off with searches rare).
 
+### Tracker Three's download link from the list page's key ([#472](https://github.com/delicatematter/bowerbird/issues/472))
+**Chose:** the `tracker_three` script builds `torrents.php?action=download&id=<id>&key=⟦access:key⟧`; `key` is Link Access, read from the download template every list page's script carries.
+**Over:** the site's `ajax.php?action=torrent_drop` page, read for the link and then fetched: a two-request `link_request`.
+**Because:** one Site request per grab instead of two, and no new protocol step.
+**Revisit if:** Tracker Three's list pages stop carrying the template; grabs would then fail `unavailable` after a restart, or as a site refusal while a stale key is still held.
+
 ### A Site session lives in memory alone
 **Chose:** the cookies a form sign-in got live in `SiteSessions`, per Indexer, shared by every build of it so a Config apply keeps them; a restart signs in again.
 **Over:** storing them encrypted; storing them hashed.
@@ -64,7 +70,7 @@
 |---|---|---|---|
 | `tracker_one` | none: `api_key` in the JSON-RPC params; `authkey`, `torrent_pass` are Link Access | 1 per 10 s, 100 a day (hourly cap: #468) | recorded searches (#477), episode and season searches (#550) |
 | `tracker_two` | `[form, cookie]` | the settings' | recorded: the form, its POST answered with a cookie and a 302 to `/`, then `/t`; the signed-in page and search unproven (#469) |
-| `tracker_three` | `[form]` | the settings' | recorded sign-in, Feed and searches (#470); fetching a Release: #472 |
+| `tracker_three` | `[form]`; `key` is Link Access | the settings' | recorded sign-in, Feed and searches (#470); a Want to a placed file (#527) |
 
 **Revisit if:** a source changes under a script (the cited commit is where to diff from).
 
