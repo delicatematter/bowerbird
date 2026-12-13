@@ -16,7 +16,7 @@ use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::indexer_settings::IndexerSettings;
-use crate::job::{self, CollectMode, JobRow, StepOutcome};
+use crate::job::{self, CollectMode, JobRow, Ranking, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
@@ -284,8 +284,18 @@ impl Engine {
                         .and_then(date::seconds)
                         .unwrap_or(now)
                 };
-                let collect =
-                    decide::collect(&judged, published, choose_after, now, CollectMode::Add);
+                let ranking = Ranking {
+                    kind: target.title.kind,
+                    priorities: decide::priorities(self.inner.plugins.indexers.as_ref()),
+                };
+                let collect = decide::collect(
+                    &judged,
+                    published,
+                    choose_after,
+                    now,
+                    CollectMode::Add,
+                    ranking,
+                );
                 let (job_id, parts) = (job_id.clone(), target.wanted.clone());
                 self.inner
                     .store

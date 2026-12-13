@@ -36,8 +36,8 @@ use crate::engine_settings::EngineSettings;
 use crate::feed::{self, Worked};
 use crate::indexer_settings::IndexerSettings;
 use crate::job::{
-    self, CollectMode, Job, JobRow, JobState, NewStepResult, Stage, StepDetail, StepOutcome,
-    Transition,
+    self, CollectMode, Job, JobRow, JobState, NewStepResult, Ranking, Stage, StepDetail,
+    StepOutcome, Transition,
 };
 use crate::match_attempt;
 use crate::pacing::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
@@ -1598,6 +1598,10 @@ impl Engine {
         let (job, offered, take) = (&running.job, &running.offered, running.take.clone());
         let plugins = &self.inner.plugins;
         let priorities = decide::priorities(plugins.indexers.as_ref());
+        let ranking = Ranking {
+            kind: title.kind,
+            priorities: priorities.clone(),
+        };
         let mut steps = Vec::new();
         let mut releases = Vec::new();
         let mut unsearched = Vec::new();
@@ -1606,7 +1610,10 @@ impl Engine {
         let collected = match self
             .inner
             .store
-            .call(move |c| job::collected(c, &job_parts))
+            .call({
+                let ranking = ranking.clone();
+                move |c| job::collected(c, &job_parts, &ranking)
+            })
             .await
         {
             Ok(collected) => collected,
@@ -1811,7 +1818,7 @@ impl Engine {
                 CollectMode::Add
             };
             let accepted = (judged.iter()).filter(|judged| judged.outcome == StepOutcome::Accepted);
-            let collect = decide::collect(accepted, published, choose_after, now, mode);
+            let collect = decide::collect(accepted, published, choose_after, now, mode, ranking);
             if collect.choose_at > now {
                 let at = date::timestamp(collect.choose_at);
                 let mut step = NewStepResult::new(

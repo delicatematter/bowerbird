@@ -27,7 +27,7 @@
 ### Something better is collected, then chosen
 **Chose:** a Job whose Decide finds something better than what is held, and whose choosing time is ahead, stays at Decide with `job.choose_at`, the first better Release's publish time plus `choose_after_hours`, and keeps every acceptable Release in `collected_release`. It searches no more; the Feed hands it what else appears for its Parts and moves `choose_at` earlier, never later. At `choose_at` the worker chooses from what was collected, and the rows go. A Job asked for one Release by name, or whose time is past, chooses at once.
 **Over:** keeping the choosing time in memory; searching again at `choose_at`.
-**Because:** a restart must not lose a pending choice, and a second search costs Indexer calls for what the Feed already brought. At most 100 rows per Part, the best by Level, on target and distance, and a sweep each tick of rows no collecting Job holds, keep the table small.
+**Because:** a restart must not lose a pending choice, and a second search costs Indexer calls for what the Feed already brought. At most 100 rows per Part, the best by Decide's rank, and a sweep each tick of rows no collecting Job holds, keep the table small. Pruning and the Want page rank without the Parts rung, which only Decide can count, and the Want page without Indexer priority too; Decide ranks again at `choose_at` with both.
 **Revisit if:** a Feed that misses releases leaves a collecting Job with less than a search would find.
 
 ### An Indexer's order is a `priority` number, not its file name

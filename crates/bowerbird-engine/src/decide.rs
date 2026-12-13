@@ -14,7 +14,7 @@ use bowerbird_rules::{
     ChainDecision, CompiledProfile, DecidedBy, Fit, Measured, Rank, Running, Unmet,
 };
 
-use crate::job::{Collect, CollectMode, Collected, RuledOut, StepOutcome};
+use crate::job::{Collect, CollectMode, Collected, Ranking, RuledOut, StepOutcome};
 use crate::plugins::Indexers;
 use crate::refusal::Refused;
 
@@ -156,6 +156,7 @@ pub(crate) fn collect<'a>(
     choose_after: i64,
     now: i64,
     mode: CollectMode,
+    ranking: Ranking,
 ) -> Collect {
     let releases: Vec<Collected> = accepted
         .into_iter()
@@ -177,6 +178,7 @@ pub(crate) fn collect<'a>(
         choose_at: first.unwrap_or(now).saturating_add(choose_after),
         releases,
         mode,
+        ranking,
     }
 }
 

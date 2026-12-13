@@ -16,7 +16,7 @@ use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, Want, WantDe
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
 use bowerbird_store::want;
-use common::{FakeFeed, World, now};
+use common::{FakeFeed, PAGE, World, now};
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
@@ -742,6 +742,36 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
         assert_eq!(collecting.best, "Dune.2021.1080p.BluRay.x265-B", "{way:?}");
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-B"], "{way:?}");
+    }
+}
+
+/// Past 100 collected for a Part, what is kept is what the Job ranks best: the last to
+/// appear stays when it has more seeders (#384).
+#[tokio::test]
+async fn keeping_the_best_hundred_keeps_the_release_the_job_would_take() {
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let start = now();
+        let mut offers: Vec<Release> = (0..100)
+            .map(|n| offer(&format!("G{n}"), "1080p", 10, start))
+            .collect();
+        let last = start + 10;
+        let mut seeded = offer("S", "1080p", 10, last);
+        seeded.seeders = Some(150);
+        offers.push(seeded);
+        match way {
+            // A Feed's first poll reads one page.
+            Way::Feed => {
+                for (at, page) in (start..).zip(offers.chunks(PAGE)) {
+                    h.at(at, page.to_vec()).await;
+                }
+            }
+            // A collecting Job searches no more.
+            Way::Search => h.at(last, offers).await,
+        }
+        assert_eq!(h.collected().await, 100, "{way:?}");
+        h.tick(start + HOUR).await;
+        assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-S"], "{way:?}");
     }
 }
 

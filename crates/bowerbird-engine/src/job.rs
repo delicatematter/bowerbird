@@ -10,19 +10,20 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
-    ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
-    date, text_enum,
+    ErrorKind, Event, Kind, Library, LoggedEvent, Missed, OperationError, PartState, Quality,
+    Release, date, text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
 use bowerbird_library::media_file;
-use bowerbird_rules::{DecidedBy, RuleDecision};
+use bowerbird_rules::{DecidedBy, Fit, Rank, RuleDecision};
 use bowerbird_store::{StoreError, Tables, event_log, record, want};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::decide::IndexerPriorities;
 use crate::pacing::PastJob;
 use crate::refusal::{self, NewRefusal};
 
@@ -328,6 +329,39 @@ pub(crate) struct Collected {
     pub quality: Quality,
 }
 
+/// What ranks collected Releases besides the Releases themselves. Engine-internal, not a
+/// domain term.
+#[derive(Debug, Clone)]
+pub(crate) struct Ranking {
+    /// Which parser reads a PROPER or REPACK from the name.
+    pub kind: Kind,
+    pub priorities: IndexerPriorities,
+}
+
+impl Ranking {
+    /// Decide's `Rank` without the Parts rung, which only Decide counts: collected Releases
+    /// are kept per Part.
+    pub(crate) fn rank(&self, kept: &Collected) -> Rank {
+        let release = &kept.release;
+        Rank {
+            parts: 0,
+            fit: Some(Fit {
+                level: kept.level,
+                on_target: kept.on_target,
+                distance: kept.distance,
+                bytes_per_hour: kept.bytes_per_hour,
+            }),
+            revision: bowerbird_parser::for_kind(self.kind)
+                .parse(&release.name)
+                .revision
+                .version,
+            seeders: release.seeders,
+            indexer_priority: self.priorities.get(&release.indexer_id).copied(),
+            release_id: release.id.clone(),
+        }
+    }
+}
+
 /// A [`Collected`] as stored, one per Part.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct CollectedRecord {
@@ -342,6 +376,8 @@ pub(crate) struct Collect {
     pub choose_at: i64,
     pub releases: Vec<Collected>,
     pub mode: CollectMode,
+    /// Orders a Part's Releases when more than `COLLECTED_PER_PART` are kept.
+    pub ranking: Ranking,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1120,9 +1156,9 @@ fn invalid(index: usize, error: impl std::error::Error + Send + Sync + 'static) 
     rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(error))
 }
 
-/// Kept per Part at most: the best by Level, on target, then distance. A choice needs few,
-/// and a Feed that floods one title must not grow the store.
-const COLLECTED_PER_PART: u32 = 100;
+/// Kept per Part at most, the best by [`Ranking`]. A choice needs few, and a Feed that
+/// floods one title must not grow the store.
+const COLLECTED_PER_PART: usize = 100;
 
 /// Keeps `collect`'s Releases for each of `parts` and moves the Job's choice to
 /// `choose_at`, or leaves it where it was if that is earlier. [`CollectMode::Replace`] replaces both.
@@ -1161,53 +1197,66 @@ pub(crate) fn collect(
                 record::encode(&kept)?,
             ])?;
         }
-        connection.execute(
-            "DELETE FROM collected_release WHERE part_id = ?1 AND release_id NOT IN (
-                 SELECT release_id FROM collected_release WHERE part_id = ?1
-                 ORDER BY json_extract(body, '$.level'), json_extract(body, '$.on_target') DESC,
-                     json_extract(body, '$.distance') IS NULL, json_extract(body, '$.distance'),
-                     json_extract(body, '$.published_at')
-                 LIMIT ?2)",
-            (part_id, COLLECTED_PER_PART),
-        )?;
+    }
+    let mut by_part: HashMap<PartId, Vec<Rank>> = HashMap::new();
+    for kept in kept_for(connection, parts)? {
+        let rank = collect.ranking.rank(&kept.collected);
+        by_part.entry(kept.part_id).or_default().push(rank);
+    }
+    let mut delete = connection
+        .prepare("DELETE FROM collected_release WHERE part_id = ?1 AND release_id = ?2")?;
+    for (part_id, mut ranks) in by_part {
+        if ranks.len() <= COLLECTED_PER_PART {
+            continue;
+        }
+        ranks.sort_by(|a, b| b.cmp(a));
+        for rank in &ranks[COLLECTED_PER_PART..] {
+            delete.execute((&part_id, &rank.release_id))?;
+        }
     }
     Ok(())
 }
 
-/// What the Parts collected, each Release once, best first.
+/// What the Parts collected, as stored.
+fn kept_for(connection: &Connection, parts: &[PartId]) -> Result<Vec<CollectedRecord>, StoreError> {
+    let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
+    let mut statement = connection.prepare(
+        "SELECT release_id, body FROM collected_release
+         WHERE part_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let rows = statement
+        .query_map([serde_json::to_string(&ids)?], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.iter()
+        .map(|(id, body)| record::decode("collected_release", id, body))
+        .collect()
+}
+
+/// What the Parts collected, each Release once with its first publish time, best first by
+/// `ranking` of its first row's fit.
 pub(crate) fn collected(
     connection: &Connection,
     parts: &[PartId],
+    ranking: &Ranking,
 ) -> Result<Vec<Collected>, StoreError> {
-    let ids: Vec<&str> = parts.iter().map(PartId::as_str).collect();
-    let mut statement = connection.prepare(
-        "SELECT json_extract(body, '$.release'), min(json_extract(body, '$.published_at')),
-             min(json_extract(body, '$.level')) AS level,
-             max(json_extract(body, '$.on_target')) AS on_target,
-             min(json_extract(body, '$.distance')) AS distance,
-             max(json_extract(body, '$.bytes_per_hour')), max(json_extract(body, '$.quality'))
-         FROM collected_release WHERE part_id IN (SELECT value FROM json_each(?1))
-         GROUP BY release_id
-         ORDER BY level, on_target DESC, distance IS NULL, distance, release_id",
-    )?;
-    let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
-        let release: String = row.get(0)?;
-        let published_at: String = row.get(1)?;
-        let distance: Option<i64> = row.get(4)?;
-        let bytes_per_hour: Option<i64> = row.get(5)?;
-        let quality: String = row.get(6)?;
-        Ok(Collected {
-            release: serde_json::from_str(&release).map_err(|e| invalid(0, e))?,
-            published_at: date::stored::deserialize(serde_json::Value::String(published_at))
-                .map_err(|e| invalid(1, e))?,
-            level: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(usize::MAX),
-            on_target: row.get(3)?,
-            distance: distance.and_then(|distance| u64::try_from(distance).ok()),
-            bytes_per_hour: bytes_per_hour.and_then(|bytes| u64::try_from(bytes).ok()),
-            quality: serde_json::from_str(&quality).map_err(|e| invalid(6, e))?,
-        })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    let mut first: HashMap<ReleaseId, Collected> = HashMap::new();
+    for kept in kept_for(connection, parts)? {
+        let kept = kept.collected;
+        match first.get_mut(&kept.release.id) {
+            Some(seen) => seen.published_at = seen.published_at.min(kept.published_at),
+            None => {
+                first.insert(kept.release.id.clone(), kept);
+            }
+        }
+    }
+    let mut ranked: Vec<(Rank, Collected)> = first
+        .into_values()
+        .map(|kept| (ranking.rank(&kept), kept))
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(ranked.into_iter().map(|(_, kept)| kept).collect())
 }
 
 pub(crate) fn forget_collected(
@@ -1246,7 +1295,7 @@ pub(crate) fn collecting(connection: &Connection) -> Result<Vec<JobRow>, StoreEr
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::{DownloadLink, ExternalIds, Kind};
+    use bowerbird_core::{DownloadLink, ExternalIds};
     use bowerbird_store::testing;
 
     use super::*;
@@ -1265,6 +1314,13 @@ mod tests {
             ids: ExternalIds::default(),
             info_url: None,
             info_hash: Some("0123456789abcdef0123456789abcdef01234567".parse().unwrap()),
+        }
+    }
+
+    fn ranking() -> Ranking {
+        Ranking {
+            kind: Kind::Film,
+            priorities: IndexerPriorities::new(),
         }
     }
 
@@ -1376,6 +1432,7 @@ mod tests {
                         choose_at: 1_781_300_000,
                         releases: written,
                         mode: CollectMode::Add,
+                        ranking: ranking(),
                     }),
                     ..transition(Stage::Decide)
                 };
@@ -1387,7 +1444,7 @@ mod tests {
         drop(store);
 
         let (jobs, collected) = testing::store(&dir)
-            .call(move |c| Ok((collecting(c)?, collected(c, &[part_id])?)))
+            .call(move |c| Ok((collecting(c)?, collected(c, &[part_id], &ranking())?)))
             .await
             .unwrap();
         assert_eq!(jobs.len(), 1);
@@ -1427,10 +1484,11 @@ mod tests {
                         choose_at: 1_767_300_000,
                         releases: vec![kept(at)],
                         mode: CollectMode::Add,
+                        ranking: ranking(),
                     };
                     collect(c, &id, std::slice::from_ref(part), &keep)?;
                 }
-                collected(c, &[part_a, part_b])
+                collected(c, &[part_a, part_b], &ranking())
             })
             .await
             .unwrap();
