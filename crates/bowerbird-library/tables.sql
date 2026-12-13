@@ -27,6 +27,14 @@ CREATE INDEX IF NOT EXISTS media_file_live_root ON media_file (
     json_extract(body, '$.bytes')
 );
 
+-- `root_list`'s Titles per Root: live files by Root with their Part, from the index alone.
+CREATE INDEX IF NOT EXISTS media_file_live_root_part ON media_file (
+    json_extract(body, '$.replaced_by'),
+    json_extract(body, '$.gone_at'),
+    root_id,
+    part_id
+);
+
 -- What each Root's last scan could not match; each scan replaces its Root's rows. `body`
 -- is its `RootUnmatched`.
 CREATE TABLE IF NOT EXISTS library_unmatched (

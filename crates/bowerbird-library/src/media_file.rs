@@ -1,6 +1,6 @@
 //! Media files, and adopting a file found on disk as one.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::path::Path;
 
@@ -650,6 +650,46 @@ pub fn root_is_new(connection: &Connection, root_id: &RootId) -> Result<bool, St
         [root_id.as_str()],
         |row| row.get(0),
     )?)
+}
+
+/// What the store holds in a Root.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct RootHeld {
+    /// Held Titles with a live file in the Root.
+    pub titles: u32,
+    /// Live files in the Root, a removed Title's kept ones too.
+    pub files: u32,
+}
+
+/// [`RootHeld`] of every Root with a live file.
+pub fn held_by_root(connection: &Connection) -> Result<BTreeMap<RootId, RootHeld>, StoreError> {
+    let mut held = BTreeMap::<RootId, RootHeld>::new();
+    // Covered by `media_file_live_root`, and the Titles by `media_file_live_root_part`.
+    let mut files = connection.prepare(
+        "SELECT root_id, count(DISTINCT path) FROM media_file
+         WHERE json_extract(body, '$.replaced_by') IS NULL
+             AND json_extract(body, '$.gone_at') IS NULL
+         GROUP BY root_id",
+    )?;
+    for row in files.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
+        let (root_id, count) = row?;
+        held.entry(RootId::new(root_id)).or_default().files = count;
+    }
+    // Distinct first: each Title's body is read once, not once per file.
+    let mut titles = connection.prepare(
+        "SELECT placed.root_id, count(*) FROM (SELECT DISTINCT media_file.root_id, part.title_id
+             FROM media_file CROSS JOIN part ON part.id = media_file.part_id
+             WHERE json_extract(media_file.body, '$.replaced_by') IS NULL
+                 AND json_extract(media_file.body, '$.gone_at') IS NULL) AS placed
+         CROSS JOIN title ON title.id = placed.title_id
+         WHERE json_extract(title.body, '$.removed_at') IS NULL
+         GROUP BY placed.root_id",
+    )?;
+    for row in titles.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
+        let (root_id, count) = row?;
+        held.entry(RootId::new(root_id)).or_default().titles = count;
+    }
+    Ok(held)
 }
 
 /// The Root holding the Title's newest live file, where its next ones go too, and the one

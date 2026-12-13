@@ -2,6 +2,7 @@
 // `settings-homes.json` gives it, each drawn from its Field.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call } from "../api";
+import { Confirm, useConfirm } from "../confirm";
 import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad, useRoots } from "../common";
 import { useLocation } from "../router";
 import { AddBox, CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
@@ -17,7 +18,7 @@ import type {
   SaveFieldError,
   SettingsGetOutput,
 } from "../types";
-import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS, configKindOne } from "../words";
+import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS, configKindOne, countOf } from "../words";
 import { Tooltip } from "../tooltip";
 
 export type SettingsPage = keyof typeof HOMES;
@@ -509,6 +510,8 @@ function RootPanel(props: {
   }, [shown]);
   const removed = was !== undefined && value === undefined;
   const added = was === undefined && value !== undefined;
+  const confirm = useConfirm();
+  const held = status && status.held.files > 0 ? status.held : undefined;
   const readOnly = status ? rootReadOnly(status) : false;
   const probe = status?.probe;
   const fromConfig = status && (status.storage.placement_methods != null || status.storage.filesystem != null);
@@ -560,8 +563,34 @@ function RootPanel(props: {
               <button type="button" className="link" onClick={() => onChange(was)}>
                 Undo
               </button>
+            ) : confirm.asking ? (
+              <Confirm as="span" back="Keep" onBack={confirm.back}>
+                Remove {id}?
+                {held && (
+                  <>
+                    {" "}
+                    {countOf(held.titles, "Title")} · {countOf(held.files, "file")} · stays on disk
+                  </>
+                )}{" "}
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => {
+                    confirm.done();
+                    onChange(undefined);
+                  }}
+                >
+                  Remove
+                </button>
+              </Confirm>
             ) : (
-              <button type="button" className="link" aria-label={`Remove Root ${id}`} onClick={() => onChange(undefined)}>
+              <button
+                ref={confirm.opener}
+                type="button"
+                className="link"
+                aria-label={`Remove Root ${id}`}
+                onClick={() => (status ? confirm.ask(true) : onChange(undefined))}
+              >
                 Remove
               </button>
             ))}

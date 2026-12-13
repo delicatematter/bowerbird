@@ -7,7 +7,7 @@
 **Revisit if:** a needed change is one no reader rule reads.
 
 ### A media file's liveness is read from expression indexes
-**Chose:** two expression indexes on liveness ([tables.sql](../../crates/bowerbird-library/tables.sql)).
+**Chose:** expression indexes on liveness ([tables.sql](../../crates/bowerbird-library/tables.sql)).
 **Over:** `replaced_by` and `gone_at` as columns (#569's objection), or no index.
 **Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (#615), reading the body made the Library page 36 ms (20 with columns), its resolution filter 120 ms, the gauges 95 ms and a scan's paths 48 ms; with the indexes, which cover those queries, 13, 38, 28 and 14 ms. The cost: a query uses an index only when it spells the expression exactly as the index does.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `media_file` query reading the body.
@@ -17,6 +17,12 @@
 **Over:** a `state` column, or no index.
 **Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_root` and walked every live file for each Title: the Root filter took 72 s on main, 28 ms now.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
+
+### A Root's Titles are counted from a third liveness index
+**Chose:** `media_file_live_root_part`, live files by Root with their Part, for `root_list`'s `held` (#516).
+**Over:** the two liveness indexes alone.
+**Because:** at 5,000 Titles, 50,000 Parts and 60,000 files (release build, median of 9) `held` took 64 ms: neither index has both `root_id` and `part_id`, so every live file's row was read. With the index it takes 36 ms, the Part join and the distinct pairs being the rest. The cost: one more index entry per file written.
+**Revisit if:** `held` passes 50 ms.
 
 ### The Library's sorts use no index
 **Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.

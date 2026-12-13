@@ -19,8 +19,7 @@ use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::library_scan::no_library;
-use crate::media_file;
+use crate::media_file::{self, RootHeld};
 use crate::root_choice::{self, RootChoice, RootChooser};
 use crate::scan_refusal::{self, ScanRefusal};
 
@@ -257,6 +256,8 @@ pub struct RootStatus {
     /// Bowerbird's own folders, which placements refuse too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<ScanRefusal>,
+    /// What the store holds in it now, not what the last scan saw.
+    pub held: RootHeld,
 }
 
 pub struct RootList {
@@ -274,18 +275,21 @@ impl Operation for RootList {
         trying it; it is assumed on ZFS only. Each Root also says when it was last scanned and \
         what that scan found, even a scan that changed nothing, and why scans refuse it: the \
         latest scan's refusal, or an overlap with another Root or one of Bowerbird's own \
-        folders, which no scan or placement touches.";
+        folders, which no scan or placement touches. `held` counts the Held Titles with a live \
+        file in the Root and its live files. With no Library yet, there is no Root.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = RootListOutput;
 
     async fn call(&self, _: CallContext, _: NoInput) -> Result<RootListOutput, OperationError> {
         let Some(library) = self.placement.library() else {
-            return Err(no_library());
+            return Ok(RootListOutput {
+                roots: BTreeMap::new(),
+            });
         };
         let ids: Vec<RootId> = library.roots.keys().cloned().collect();
         let scanned_library = library.clone();
-        let (probes, mut scans, mut refusals) = self
+        let (probes, mut scans, mut refusals, mut held) = self
             .store
             .call(move |connection| {
                 let probes = ids
@@ -294,7 +298,8 @@ impl Operation for RootList {
                     .collect::<Result<Vec<_>, StoreError>>()?;
                 let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
                 let refusals = scan_refusal::kept(connection, &scanned_library)?;
-                Ok((probes, scans, refusals))
+                let held = media_file::held_by_root(connection)?;
+                Ok((probes, scans, refusals, held))
             })
             .await?;
         let mut overlaps = {
@@ -306,6 +311,7 @@ impl Operation for RootList {
         let mut roots = BTreeMap::new();
         for (probe, id) in probes {
             let last_scan = scans.remove(&id).map(LastScan::from);
+            let held = held.remove(&id).unwrap_or_default();
             let refused = match overlaps.remove(&id) {
                 Some(why) => Some(ScanRefusal::overlap(why)),
                 None => refusals.remove(&id),
@@ -329,6 +335,7 @@ impl Operation for RootList {
                     probe,
                     last_scan,
                     refused,
+                    held,
                 },
             );
         }

@@ -1408,6 +1408,14 @@ export type RootFolderFound = {
   titles: number;
 };
 
+/** What the store holds in a Root. */
+export type RootHeld = {
+  /** Live files in the Root, a removed Title's kept ones too. */
+  files: number;
+  /** Held Titles with a live file in the Root. */
+  titles: number;
+};
+
 /** A Root's id, as the Library's Config item names it. */
 export type RootId = string;
 
@@ -1460,6 +1468,8 @@ export type RootStatus = {
    * Empty while the probe found the Root read-only: nothing can be placed there.
    */
   effective_methods: PlacementMethod[];
+  /** What the store holds in it now, not what the last scan saw. */
+  held: RootHeld;
   holds?: Tag | null;
   /** The last scan of the path. Absent until scanned. */
   last_scan?: LastScan | null;

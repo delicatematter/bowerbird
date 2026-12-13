@@ -270,18 +270,10 @@ export function useChoices(): Loaded<{ profiles: ProfileSummary[]; newWantProfil
 /** The server gives no effective methods only to a Root its probe found read-only. */
 export const rootReadOnly = (root: RootStatus) => root.effective_methods.length === 0;
 
-/** No Library answers not_found: no Root either. */
-export const loadRoots = () =>
-  call<RootListOutput>("root_list").catch((e: unknown) => {
-    if (toOperationError(e).kind === "not_found") return { roots: {} } as RootListOutput;
-    throw e;
-  });
-
-/** `root_list` for every page: they share one cache entry, so they must share its loader. */
 export function useRoots() {
   return useLoad(
     "root_list",
-    loadRoots,
+    () => call<RootListOutput>("root_list"),
     (change) =>
       (change.kind === "event" && change.event.name === "config_applied") ||
       (change.kind === "nudge" && change.nudge.name === "scan" && !change.nudge.running),

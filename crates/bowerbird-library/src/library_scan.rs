@@ -2732,6 +2732,135 @@ mod tests {
         assert_eq!(quiet.1, [0, 2, 1, 0], "the second scan only knows");
     }
 
+    /// Each Root says what the store holds in it: Held Titles and live files, a
+    /// multi-episode file once, a gone file not at all, a removed Title's kept file among
+    /// the files only. A Root leaving the Library leaves its Titles and files as they were.
+    #[tokio::test]
+    async fn root_list_counts_what_each_root_holds() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::media_file::RootHeld;
+        use crate::root_storage::RootList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
+        touch(&films, "Heat (1995)/Heat (1995).mkv", 2000);
+        touch(&films, "Arrival (2016)/Arrival (2016).mkv", 2000);
+        let shows = dir.path().join("shows");
+        touch(&shows, "Fargo/Season 01/Fargo.S01E01E02.720p.mkv", 900);
+        touch(&shows, "Fargo/Season 01/Fargo.S01E03.720p.mkv", 900);
+        let empty = dir.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let store = store_in(dir.path());
+        let roots = [("films", films), ("shows", shows), ("empty", empty)];
+        let scan = scanner(&store, &roots, Tagged(BTreeMap::new()));
+        let adopted = scan.scan(LibraryScanInput::default()).await.unwrap();
+        let title_of = |path: &str| {
+            adopted.roots[&RootId::new("films")]
+                .first_adopted
+                .iter()
+                .find(|a| a.path.as_str() == path)
+                .map(|a| a.title_id.clone())
+                .unwrap()
+        };
+        let heat = title_of("Heat (1995)/Heat (1995).mkv");
+        fs::remove_file(roots[0].1.join("Arrival (2016)/Arrival (2016).mkv")).unwrap();
+        store
+            .call(move |connection| {
+                // Removed with its file kept, as when deleting is off.
+                want::remove_title(connection, &heat, "local")?;
+                media_file::mark_gone(
+                    connection,
+                    &RootId::new("films"),
+                    &[LibraryPath::new("Arrival (2016)/Arrival (2016).mkv")],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let list = |placement: RootChooser| {
+            let store = store.clone();
+            async move {
+                let listed = RootList { store, placement }
+                    .call(
+                        CallContext {
+                            caller: Caller::Local,
+                        },
+                        NoInput {},
+                    )
+                    .await
+                    .unwrap();
+                listed
+                    .roots
+                    .into_iter()
+                    .map(|(id, root)| (id.to_string(), root.held))
+                    .collect::<Vec<_>>()
+            }
+        };
+        let held = |titles, files| RootHeld { titles, files };
+        assert_eq!(
+            list(scan.placement.clone()).await,
+            [
+                ("empty".to_owned(), held(0, 0)),
+                ("films".to_owned(), held(1, 2)),
+                ("shows".to_owned(), held(1, 2)),
+            ]
+        );
+
+        let mut library = scan.placement.library().unwrap();
+        library.roots.remove(&RootId::new("shows"));
+        let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
+        let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
+        let without = RootChooser::new(receiver);
+        LibraryScan::new(
+            store.clone(),
+            EventBus::default(),
+            without.clone(),
+            Arc::new(Tagged(BTreeMap::new())),
+        )
+        .scan(LibraryScanInput::default())
+        .await
+        .unwrap();
+        assert_eq!(
+            list(without).await,
+            [
+                ("empty".to_owned(), held(0, 0)),
+                ("films".to_owned(), held(1, 2)),
+            ]
+        );
+        let kept = store
+            .call(|connection| media_file::held_by_root(connection))
+            .await
+            .unwrap()
+            .remove(&RootId::new("shows"));
+        assert_eq!(kept, Some(held(1, 2)), "the store still holds them");
+    }
+
+    /// Before setup there is no Library: `root_list` answers no Root, not an error.
+    #[tokio::test]
+    async fn root_list_without_a_library_is_empty() {
+        use bowerbird_core::{CallContext, Caller, NoInput};
+
+        use crate::root_storage::RootList;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
+        let listed = RootList {
+            store: store_in(dir.path()),
+            placement: RootChooser::new(receiver),
+        }
+        .call(
+            CallContext {
+                caller: Caller::Local,
+            },
+            NoInput {},
+        )
+        .await
+        .unwrap();
+        assert!(listed.roots.is_empty());
+    }
+
     #[test]
     fn marking_gone_stops_at_an_empty_root_or_too_many() {
         assert!(check_gone(0, 100, true, 10).is_ok(), "nothing gone");
