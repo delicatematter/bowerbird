@@ -51,21 +51,21 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 ## Stored records
 
-A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body, or the store is wiped.
+A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body. A change it cannot read is agreed first.
 
 A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::timestamp`), and a day `YYYY-MM-DD`: fixed width, so `json_extract` compares them as text, with 'now' bound in the same form. A field that computes with a time holds Unix seconds under `#[serde(with = "date::stored")]` (or `stored_option`, `stored_day`). `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
 
 | Change | Rule |
 |---|---|
 | Field added | `#[serde(default)]` whose value is true of every record written before it; if none is, an `Option` and the code says what `None` means. A default that stands in for an older stored shape belongs only on records and Event payloads. |
-| Field removed | delete it. Never `deny_unknown_fields` on a record: the old key is ignored and gone at the next write. |
+| Field removed | delete it. Never `deny_unknown_fields` on a record: the old key is ignored and gone at the next write. A stored type that refuses unknown keys keeps it as a `#[deprecated]` `Option`. |
 | Field renamed | `#[serde(alias = "old")]`. |
-| Field reshaped, beyond what a default, alias or `Option` reads | a wipe; no rewrite passes. |
+| Field reshaped, beyond what a default, alias or `Option` reads | ask in the issue first; no rewrite passes. |
 | Enum gains a variant | nothing; no downgrades. |
-| Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days); or wipe. |
-| Fixed column or id format changed | a wipe: the open-time check refuses the old store. |
+| Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days). |
+| Fixed column or id format changed | ask in the issue first: the open-time check refuses the old store. A `tables.sql` changes only by adding an index. |
 
-Defaults, aliases and deprecated variants go at the next wipe. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `date::stored_option`, which refuses a missing field; elsewhere, `deserialize_with = "Option::deserialize"`.
+Defaults, aliases and deprecated variants stay: a kept store still holds the older shape. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `date::stored_option`, which refuses a missing field; elsewhere, `deserialize_with = "Option::deserialize"`.
 
 ## Code shape
 

@@ -1,10 +1,10 @@
 # Store
 
-### No migrations: an entity is a document, a changed table is a wipe
-**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Times in a body, and a field added, removed or renamed, follow [rust.md](../conventions/rust.md#stored-records); what serde cannot read, and any change to a table, is a wipe. Documents: `schedule`, `schedule_run`, `user`, `token`, `sink_cursor`, `indexer_rate_limit`, `media_file`, `library_unmatched`, `root_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release`, `title`, `part`, `want`, `warning`. Kept as tables, a log, set or index whose columns are all it will hold: `event`, `release_seen`, `revoked_session`, `placing`, `job_part`, `library_ignored`, `onboarding_skipped`. Gone: `title_tag` (a Title's Tags are in its body), `last_profile`, `migration_version`.
+### No migrations: an entity is a document
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. Every table is a document kind or a kept table. Documents: `schedule`, `schedule_run`, `user`, `token`, `sink_cursor`, `indexer_rate_limit`, `media_file`, `library_unmatched`, `root_storage`, `job`, `step_result`, `match_attempt`, `refusal`, `feed`, `collected_release`, `title`, `part`, `want`, `warning`. Kept as tables, a log, set or index whose columns are all it will hold: `event`, `release_seen`, `revoked_session`, `placing`, `job_part`, `library_ignored`, `onboarding_skipped`. Gone: `title_tag` (a Title's Tags are in its body), `last_profile`, `migration_version`.
 **Over:** numbered migrations, or a column per field.
 **Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
-**Revisit if:** a store holds data that a wipe would lose and someone needs kept.
+**Revisit if:** a needed change is one no reader rule reads.
 
 ### A media file's liveness is read from expression indexes
 **Chose:** two expression indexes on liveness ([tables.sql](../../crates/bowerbird-library/tables.sql)).
@@ -25,9 +25,9 @@
 **Revisit if:** a served type stops computing anything.
 
 ### A newer build keeps the stored state
-**Chose:** `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on the folders captured from an older one ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. Until #569's step 7, a PR that changes a stored shape or where the store lives edits the area's SQL in place, adds no numbered migration, and re-captures the fixture with its README's command. At step 7 the fixture is captured once more and frozen; re-capturing it after that is a wipe and is agreed first. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
-**Over:** numbered migrations, or no upgrade test.
-**Because:** a product decision. Every store, the operator's included, is wiped once at step 7, so a migration before it keeps nothing.
+**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding an index. A change Rust cannot read is agreed first. `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on folders captured at #649 ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. The fixture is frozen: when the test fails, the reader is wrong, not the fixture; re-capturing it needs the director's word. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Over:** numbered migrations, a wipe on each shape change, or no upgrade test.
+**Because:** a product decision. The fixture stands in for people's stores: re-capturing it hides the change that would refuse theirs.
 
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database and every table there is compared with the store's by what SQLite's pragmas report: columns (name, type, NOT NULL, default, primary key), UNIQUE constraints, foreign keys, STRICT. The first difference of each table, and each table no file defines, go in an error that says to wipe. Indexes, triggers and CHECKs are left out; changing an index or a trigger means a new name. The check runs before the files, so an index on a column an older table lacks fails with ours, not SQLite's.
