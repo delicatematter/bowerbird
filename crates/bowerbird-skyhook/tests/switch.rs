@@ -146,8 +146,9 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
                     },
                     profile_id: ProfileId::new("any"),
                 },
+                "local",
             )?;
-            want::match_title(connection, &bus, &want.id, &metadata, "2026-12-12")
+            want::match_title(connection, &bus, &want.id, &metadata, "2026-12-12", None)
         })
         .await
         .unwrap();
@@ -225,7 +226,7 @@ async fn switching_friends_between_sources_keeps_its_title_and_says_what_it_cann
     let (bus, id) = (world.bus.clone(), open[0].id.clone());
     world
         .store
-        .call(move |c| warning::answer(c, &bus, &id, WarningAnswer::Keep, None))
+        .call(move |c| warning::answer(c, &bus, &id, WarningAnswer::Keep, None, "local"))
         .await
         .unwrap();
     let again = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, Some(title_id))

@@ -321,6 +321,7 @@ async fn a_want_with_ids_on_a_title_waiting_for_a_pick_is_matched() {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 },
+                "local",
             )
         })
         .await
@@ -490,7 +491,7 @@ impl Harness {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                want::add(c, &bus, new)
+                want::add(c, &bus, new, "local")
             })
             .await
             .unwrap();

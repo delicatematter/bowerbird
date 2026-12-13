@@ -490,7 +490,7 @@ impl Script {
         };
         let added_bus = world.bus.clone();
         let want = (world.store)
-            .call(move |c| want::add(c, &added_bus, input))
+            .call(move |c| want::add(c, &added_bus, input, "local"))
             .await
             .unwrap();
         let mut run = Run {

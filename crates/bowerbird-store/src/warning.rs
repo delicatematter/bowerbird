@@ -449,6 +449,7 @@ pub fn answer(
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
+    by: &str,
 ) -> Result<Warning, StoreError> {
     let transaction = connection.transaction()?;
     let warning = get(&transaction, id)?;
@@ -470,6 +471,7 @@ pub fn answer(
     let mut logged = vec![event_log::append(
         &transaction,
         &Event::WarningAnswered {
+            by: Some(by.to_owned()),
             warning: warning.clone(),
             answer,
         },
@@ -480,7 +482,7 @@ pub fn answer(
         }
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(want_id)) => {
             let want = want::get(&transaction, want_id)?;
-            logged.extend(want::cancel_in(&transaction, &want)?);
+            logged.extend(want::cancel_in(&transaction, &want, by)?);
         }
         (WarningKind::PartsUnlisted, WarningAnswer::Keep, _) => {
             for part in &warning.parts {
@@ -488,7 +490,7 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            logged.extend(want_again(&transaction, &warning, profile_id)?);
+            logged.extend(want_again(&transaction, &warning, profile_id, by)?);
         }
         (WarningKind::FileGone, WarningAnswer::Remove, _) => {
             // A show with other files on disk keeps them; its gone Parts stay unwanted.
@@ -496,12 +498,13 @@ pub fn answer(
             // the two in step.
             let title_id = &titled(&warning)?.id;
             if !has_live_file(&transaction, title_id)? {
-                let (_, cancelled) = want::remove_title(&transaction, title_id)?;
+                let (_, cancelled) = want::remove_title(&transaction, title_id, by)?;
                 logged.extend(cancelled);
                 let title = want::title(&transaction, title_id)?;
                 logged.push(event_log::append(
                     &transaction,
                     &Event::TitleRemoved {
+                        by: Some(by.to_owned()),
                         title,
                         files_deleted: false,
                         files: Vec::new(),
@@ -525,6 +528,7 @@ fn want_again(
     connection: &Connection,
     warning: &Warning,
     profile_id: Option<ProfileId>,
+    by: &str,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let title = titled(warning)?;
     for part in &warning.parts {
@@ -572,7 +576,7 @@ fn want_again(
         },
         profile_id,
     };
-    let (_, logged) = want::add_in(connection, input, Some(title.id.clone()))?;
+    let (_, logged) = want::add_in(connection, input, Some(title.id.clone()), by)?;
     Ok(logged)
 }
 

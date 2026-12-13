@@ -1691,7 +1691,7 @@ mod tests {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                want::add(connection, &EventBus::default(), input)
+                want::add(connection, &EventBus::default(), input, "local")
             })
             .await
             .unwrap();
@@ -2072,7 +2072,7 @@ mod tests {
         store
             .call(move |connection| {
                 for title_id in &titles {
-                    want::remove_title(connection, title_id)?;
+                    want::remove_title(connection, title_id, "local")?;
                 }
                 media_file::mark_gone(
                     connection,
@@ -2745,14 +2745,14 @@ mod tests {
                     (show_want(Kind::Anime, "Frieren", 2023), frieren),
                     (show_want(Kind::DailyShow, "The Daily Show", 1996), daily),
                 ] {
-                    let want = want::add(connection, &EventBus::default(), want)?;
+                    let want = want::add(connection, &EventBus::default(), want, "local")?;
                     assert!(
                         adopted.contains(&want.title.id),
                         "{} reuses",
                         want.title.name
                     );
                     let bus = EventBus::default();
-                    let want = want::match_title(connection, &bus, &want.id, &metadata, day)?;
+                    let want = want::match_title(connection, &bus, &want.id, &metadata, day, None)?;
                     assert_eq!(want.title.kind, metadata.kind);
                     for part in want::parts(connection, &want.title.id)? {
                         let files = media_file::live(connection, &part.id)?;

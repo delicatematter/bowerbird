@@ -70,3 +70,8 @@
 **Over:** storing the name in the Event.
 **Because:** a display name changes and a Token is renamed by removing it; the id stays true, and one lookup per page costs nothing. A removed User or Token has no name, so its id shows.
 **Revisit if:** a Sink receiver needs names, which it would have to resolve itself.
+
+### Who an Event names is who asked, not what followed
+**Chose:** an Event an operation logs carries its Caller as `by`, including what the answer did on the way (a Warning answered `remove` names the person on its `title_removed` too). What follows on its own names no one: a followed show's new-episode Want, a scan's `adopted_profile`, the worker's matches. `by` on the Want, Title and Warning-answer Events is an `Option`, so those logged before it read as Bowerbird's.
+**Over:** naming the Caller only on the first Event of a call, or giving a follow Want the name of whoever last ran `title_refresh`.
+**Because:** Activity reads one line per Event, and a line the person caused without their name reads as Bowerbird acting alone; a follow is Bowerbird keeping a promise, whoever happened to refresh.

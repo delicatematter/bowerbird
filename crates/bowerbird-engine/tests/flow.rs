@@ -567,6 +567,7 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("unknown"),
                 },
+                "local",
             )
         })
         .await
@@ -632,7 +633,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                want::add(connection, &bus, input)
+                want::add(connection, &bus, input, "local")
             })
             .await
             .unwrap();
@@ -853,7 +854,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            want::add(connection, &bus, input)
+            want::add(connection, &bus, input, "local")
         })
         .await
         .unwrap();
@@ -950,7 +951,7 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            want::add(connection, &bus, input)
+            want::add(connection, &bus, input, "local")
         })
         .await
         .unwrap();
@@ -1321,7 +1322,7 @@ async fn job_list_says_why_a_job_failed_and_whether_its_want_is_open() {
 
     let bus = h.bus.clone();
     h.store
-        .call(move |connection| want::cancel(connection, &bus, &want_id))
+        .call(move |connection| want::cancel(connection, &bus, &want_id, "local"))
         .await
         .unwrap();
     let job = list().await;

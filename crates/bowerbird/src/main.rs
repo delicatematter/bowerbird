@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod caller_events;
+#[cfg(test)]
 mod described;
 mod folders;
 #[cfg(test)]

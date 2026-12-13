@@ -700,17 +700,25 @@ export type LoggedEvent = {
   happened_at: string;
   id: EventId;
 } & ({
+  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  by: string | null;
   name: "want_added";
   want: Want;
 } | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  by: string | null;
   name: "want_matched";
   want: Want;
 } | {
+  /** The Caller, as `Caller` displays; none when logged before #653. */
+  by: string | null;
   name: "want_rescoped";
   skipped: PartChange[];
   unskipped: PartChange[];
   want: Want;
 } | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  by: string | null;
   /** What changed and what it did, e.g. `profile 4k → hd · choosing at …`. */
   change: string;
   name: "want_changed";
@@ -720,9 +728,13 @@ export type LoggedEvent = {
   parts: Part[];
   want: Want;
 } | {
+  /** The Caller, as `Caller` displays; none when logged before #653. */
+  by: string | null;
   name: "want_cancelled";
   want: Want;
 } | {
+  /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
+  by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
    * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
@@ -743,6 +755,8 @@ export type LoggedEvent = {
   tag: Tag;
   title: Title;
 } | {
+  /** The Caller, as `Caller` displays; none when logged before #653. */
+  by: string | null;
   /** The files deleted, absolute; empty when none were. */
   files: string[];
   /** Its files were deleted from disk, as `engine.delete_removed_files` permits. */
@@ -756,6 +770,8 @@ export type LoggedEvent = {
   warning: Warning;
 } | {
   answer: WarningAnswer;
+  /** The Caller, as `Caller` displays; none when logged before #653. */
+  by: string | null;
   name: "warning_answered";
   warning: Warning;
 } | {
@@ -777,6 +793,16 @@ export type LoggedEvent = {
   /** Dotted keys, without their values. */
   keys: string[];
   name: "settings_saved";
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "secret_saved";
+  secret: string;
+} | {
+  /** The Caller, as `Caller` displays. */
+  by: string;
+  name: "secret_removed";
+  secret: string;
 } | {
   job_id: JobId;
   name: "release_chosen";

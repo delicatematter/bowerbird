@@ -386,9 +386,10 @@ impl Operation for WantMatch {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: WantMatchInput,
     ) -> Result<WantMatchOutput, OperationError> {
+        let by = context.caller.to_string();
         let want_id = input.want_id;
         let id = want_id.clone();
         let current = self
@@ -408,9 +409,11 @@ impl Operation for WantMatch {
                 Ok(metadata) => metadata,
                 Err(miss) => {
                     if miss.needs_pick {
-                        let (bus, id) = (self.bus.clone(), want_id.clone());
+                        let (bus, id, by) = (self.bus.clone(), want_id.clone(), by.clone());
                         self.store
-                            .call(move |connection| want::mark_needs_pick(connection, &bus, &id))
+                            .call(move |connection| {
+                                want::mark_needs_pick(connection, &bus, &id, Some(&by))
+                            })
                             .await?;
                     }
                     let title = &current.title;
@@ -427,7 +430,8 @@ impl Operation for WantMatch {
         Ok(self
             .store
             .call(move |connection| {
-                let want = want::match_title(connection, &bus, &want_id, &metadata, &today)?;
+                let want =
+                    want::match_title(connection, &bus, &want_id, &metadata, &today, Some(&by))?;
                 let parts = want::parts(connection, &want.title.id)?;
                 Ok(WantMatchOutput { want, parts })
             })
@@ -496,7 +500,7 @@ impl Operation for TitleRefresh {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
         let picked_ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id);
@@ -507,7 +511,9 @@ impl Operation for TitleRefresh {
                 .call(move |connection| want::is_adopted_unmatched(connection, &id))
                 .await?;
             if adopted {
-                return self.match_adopted(title_id, picked_ids).await;
+                return self
+                    .match_adopted(title_id, picked_ids, context.caller.to_string())
+                    .await;
             }
         }
         if picked_ids.is_some() {
@@ -528,6 +534,7 @@ impl TitleRefresh {
         &self,
         title_id: &TitleId,
         picked_ids: Option<ExternalIds>,
+        by: String,
     ) -> Result<TitleRefreshOutput, OperationError> {
         let id = title_id.clone();
         let title = self
@@ -539,10 +546,15 @@ impl TitleRefresh {
             None => match find(self.source.as_ref(), &title).await {
                 Ok(found) => found,
                 Err(unmatched) => {
-                    let (bus, id, miss) = (self.bus.clone(), title_id.clone(), unmatched.clone());
+                    let (bus, id, miss, by) = (
+                        self.bus.clone(),
+                        title_id.clone(),
+                        unmatched.clone(),
+                        by.clone(),
+                    );
                     self.store
                         .call(move |connection| {
-                            leave_adopted_unmatched(connection, &bus, &id, &miss)
+                            leave_adopted_unmatched(connection, &bus, &id, &miss, Some(&by))
                         })
                         .await?;
                     return Err(OperationError::new(
@@ -563,7 +575,7 @@ impl TitleRefresh {
             .store
             .call(move |connection| {
                 let before = want::parts(connection, &id)?;
-                want::match_adopted(connection, &bus, &id, &found, &today)?;
+                want::match_adopted(connection, &bus, &id, &found, &today, Some(&by))?;
                 let after = want::parts(connection, &id)?;
                 Ok(after
                     .into_iter()

@@ -448,9 +448,13 @@ impl Operation for WantSet {
     type Input = WantSetInput;
     type Output = Want;
 
-    async fn call(&self, _: CallContext, input: WantSetInput) -> Result<Want, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: WantSetInput,
+    ) -> Result<Want, OperationError> {
         self.engine
-            .set_profile(input.want_id, input.profile_id)
+            .set_profile(input.want_id, input.profile_id, context.caller.to_string())
             .await
     }
 }
@@ -572,7 +576,11 @@ impl Operation for TitleSet {
     type Input = TitleSetInput;
     type Output = Title;
 
-    async fn call(&self, _: CallContext, input: TitleSetInput) -> Result<Title, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: TitleSetInput,
+    ) -> Result<Title, OperationError> {
         if input.profile_id.is_some() && input.never_upgrade == Some(true) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
@@ -584,7 +592,9 @@ impl Operation for TitleSet {
             follow: input.follow,
             never_upgrade: input.never_upgrade,
         };
-        self.engine.set_title(input.title_id, change).await
+        self.engine
+            .set_title(input.title_id, change, context.caller.to_string())
+            .await
     }
 }
 
@@ -890,7 +900,7 @@ impl Operation for TitleRemove {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: TitleRemoveInput,
     ) -> Result<TitleRemoveOutput, OperationError> {
         let commit = if input.plan {
@@ -898,7 +908,10 @@ impl Operation for TitleRemove {
         } else {
             want::Commit::Apply
         };
-        let removal = self.engine.remove_title(input.title_id, commit).await?;
+        let removal = self
+            .engine
+            .remove_title(input.title_id, commit, context.caller.to_string())
+            .await?;
         Ok(TitleRemoveOutput {
             title: removal.title,
             files: removal.files,
@@ -938,6 +951,7 @@ mod tests {
                         scope: Scope::default(),
                         profile_id: ProfileId::new("hd"),
                     },
+                    "local",
                 )?;
                 let title_id = want.title.id;
                 let mut s1e1 = None;
@@ -1069,8 +1083,10 @@ mod tests {
                         scope,
                         profile_id: ProfileId::new("hd"),
                     },
+                    "local",
                 )?;
-                let want = want::match_title(connection, &bus, &want.id, &metadata, &match_today)?;
+                let want =
+                    want::match_title(connection, &bus, &want.id, &metadata, &match_today, None)?;
                 for part in want::parts(connection, &want.title.id)? {
                     // S1E1 held as wanted; S0E2 held though nobody wanted it.
                     if matches!(

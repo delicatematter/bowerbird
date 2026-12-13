@@ -198,7 +198,9 @@ function EventRun({ run, fresh, who }: { run: Line[]; fresh: Set<string>; who: W
                 {describe(newest.event, who)} · {countOf(run.length, "time")}
               </>
             ) : (
-              `${FOLD_VERB[newest.event.name] ?? ""} ${countOf(titles.size, "Title")}`
+              <>
+                {lead(byOf(newest.event), FOLD_VERB[newest.event.name] ?? "", who)} {countOf(titles.size, "Title")}
+              </>
             )}
           </button>
         </td>
@@ -355,29 +357,44 @@ function byOf(event: LoggedEvent): string | null | undefined {
   return "by" in event ? event.by : undefined;
 }
 
+/** "root wanted" when a Caller did it; "Wanted" when Bowerbird did, or the Event predates `by`. */
+function lead(by: string | null | undefined, verb: string, who: Who): ReactNode {
+  if (!by) return verb;
+  const lower = verb.charAt(0).toLowerCase() + verb.slice(1);
+  return (
+    <>
+      {who(by)} {lower}
+    </>
+  );
+}
+
 function describe(event: LoggedEvent, who: Who) {
   switch (event.name) {
-    // #653: the Want Events name their Caller here once they carry `by`.
     case "want_added":
-      return <>Wanted <TitleName title={event.want.title} /></>;
+      return <>{lead(event.by, "Wanted", who)} <TitleName title={event.want.title} /></>;
     case "want_matched":
-      return <>Matched <TitleName title={event.want.title} /></>;
+      return <>{lead(event.by, "Matched", who)} <TitleName title={event.want.title} /></>;
     case "want_rescoped":
       return (
         <>
-          Episodes of <TitleName title={event.want.title} />: {event.unskipped.length} in, {event.skipped.length} out
+          {event.by ? <>{who(event.by)} changed the episodes of</> : "Episodes of"} <TitleName title={event.want.title} />: {event.unskipped.length} in,{" "}
+          {event.skipped.length} out
         </>
       );
     case "want_changed":
-      return <>Changed the Want of <TitleName title={event.want.title} />: {event.change}</>;
+      return (
+        <>
+          {lead(event.by, "Changed the Want of", who)} <TitleName title={event.want.title} />: {event.change}
+        </>
+      );
     case "want_fulfilled":
       return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
     case "want_cancelled":
-      return <>Cancelled <TitleName title={event.want.title} /></>;
+      return <>{lead(event.by, "Cancelled", who)} <TitleName title={event.want.title} /></>;
     case "title_changed":
       return (
         <>
-          Updated <TitleName title={event.title} />: {event.change}
+          {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
         </>
       );
     case "tag_added":
@@ -387,19 +404,25 @@ function describe(event: LoggedEvent, who: Who) {
     case "title_removed":
       return (
         <>
-          Removed <TitleName title={event.title} />
+          {lead(event.by, "Removed", who)} <TitleName title={event.title} />
           {event.files_deleted ? ", files deleted" : ""}
         </>
       );
     case "warning_raised":
       return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
-    case "warning_answered":
-      return (
+    case "warning_answered": {
+      const answer = warningAnswerLabel(event.warning.kind, event.answer);
+      return event.by ? (
         <>
-          <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> answered “
-          {warningAnswerLabel(event.warning.kind, event.answer)}”
+          {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> “
+          {answer}”
+        </>
+      ) : (
+        <>
+          <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> answered “{answer}”
         </>
       );
+    }
     case "warning_closed":
       return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> closed</>;
     case "warning_dismissed":
@@ -523,6 +546,18 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {who(event.by)} saved <code>{event.keys.join(", ")}</code>
+        </>
+      );
+    case "secret_saved":
+      return (
+        <>
+          {who(event.by)} set Secret <code>{event.secret}</code>
+        </>
+      );
+    case "secret_removed":
+      return (
+        <>
+          {who(event.by)} removed Secret <code>{event.secret}</code>
         </>
       );
     default: {

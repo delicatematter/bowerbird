@@ -146,7 +146,7 @@ impl World {
                     scope: Scope::default(),
                     profile_id: profile,
                 };
-                let want = want::add(c, &bus, new)?;
+                let want = want::add(c, &bus, new, "local")?;
                 c.execute(
                     "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                      WHERE id = ?1",

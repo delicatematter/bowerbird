@@ -174,6 +174,7 @@ impl Operation for WantAdd {
             profile_id,
         };
         let bus = self.bus.clone();
+        let by = context.caller.to_string();
         let user = context.caller.user_id().cloned();
         let read_only_root_of = self.read_only_root_of.clone();
         let new_want_profiles = self.new_want_profiles;
@@ -181,8 +182,14 @@ impl Operation for WantAdd {
             .store
             .call(move |connection| {
                 want::refuse_held_in_full(connection, &new)?;
-                let want =
-                    want::add_picked(connection, &bus, new, root_id.as_ref(), &read_only_root_of)?;
+                let want = want::add_picked(
+                    connection,
+                    &bus,
+                    new,
+                    root_id.as_ref(),
+                    &read_only_root_of,
+                    &by,
+                )?;
                 if let (Some(user), Some(profile_id)) = (user, picked) {
                     // The Want is already added and published; failing here would report it as not.
                     if let Err(error) = (new_want_profiles.set)(connection, &user, &profile_id) {
@@ -461,10 +468,11 @@ impl Operation for WantRescope {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: WantRescopeInput,
     ) -> Result<WantRescopeOutput, OperationError> {
         let bus = self.bus.clone();
+        let by = context.caller.to_string();
         let today = date::today();
         let commit = if input.plan {
             want::Commit::Plan
@@ -481,6 +489,7 @@ impl Operation for WantRescope {
                     input.scope,
                     &today,
                     commit,
+                    &by,
                 )
             })
             .await?;
@@ -513,11 +522,16 @@ impl Operation for WantCancel {
     type Input = WantCancelInput;
     type Output = Want;
 
-    async fn call(&self, _: CallContext, input: WantCancelInput) -> Result<Want, OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: WantCancelInput,
+    ) -> Result<Want, OperationError> {
         let bus = self.bus.clone();
+        let by = context.caller.to_string();
         Ok(self
             .store
-            .call(move |connection| want::cancel(connection, &bus, &input.want_id))
+            .call(move |connection| want::cancel(connection, &bus, &input.want_id, &by))
             .await?)
     }
 }
@@ -692,13 +706,14 @@ impl Operation for WarningAnswerOp {
 
     async fn call(
         &self,
-        _: CallContext,
+        context: CallContext,
         input: WarningAnswerInput,
     ) -> Result<Warning, OperationError> {
         if let Some(profile_id) = &input.profile_id {
             check_profile(&self.profiles, profile_id)?;
         }
         let bus = self.bus.clone();
+        let by = context.caller.to_string();
         Ok(self
             .store
             .call(move |connection| {
@@ -708,6 +723,7 @@ impl Operation for WarningAnswerOp {
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
+                    &by,
                 )
             })
             .await?)
@@ -759,6 +775,7 @@ mod tests {
                         scope: Scope::default(),
                         profile_id: ProfileId::new("hd"),
                     },
+                    "local",
                 )?;
                 let (heat, _) = want::title_for(
                     connection,

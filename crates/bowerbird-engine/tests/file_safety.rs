@@ -438,7 +438,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
 
         let removed = lib
             .engine
-            .remove_title(other_title, Commit::Apply)
+            .remove_title(other_title, Commit::Apply, "local".into())
             .await
             .unwrap();
         assert!(
@@ -562,7 +562,7 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
 
     let plan = lib
         .engine
-        .remove_title(title.clone(), Commit::Plan)
+        .remove_title(title.clone(), Commit::Plan, "local".into())
         .await
         .unwrap();
     assert_eq!((plan.files, plan.deletes_files), (1, true));
@@ -570,7 +570,10 @@ async fn removing_a_title_deletes_its_videos_and_nothing_else() {
         lib.path(format!("films/{OLD_PATH}")).exists(),
         "a plan deleted"
     );
-    lib.engine.remove_title(title, Commit::Apply).await.unwrap();
+    lib.engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
     assert!(!lib.path(format!("films/{OLD_PATH}")).exists());
     for path in beside {
         assert_eq!(read(&lib.path(path)), path.as_bytes(), "{path}");
@@ -585,7 +588,11 @@ async fn removing_a_title_keeps_its_files_unless_settings_permit() {
     lib.write(&format!("films/{OLD_PATH}"), OLD);
     lib.row("films", OLD_PATH, &part).await;
 
-    let removed = lib.engine.remove_title(title, Commit::Apply).await.unwrap();
+    let removed = lib
+        .engine
+        .remove_title(title, Commit::Apply, "local".into())
+        .await
+        .unwrap();
     assert!(!removed.deletes_files);
     assert_eq!(read(&lib.path(format!("films/{OLD_PATH}"))), OLD);
 }
@@ -644,7 +651,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
     };
     lib.client.set_status(&id, status);
     lib.engine
-        .remove_title(arrival, Commit::Apply)
+        .remove_title(arrival, Commit::Apply, "local".into())
         .await
         .unwrap();
     lib.engine.tick().await.unwrap();

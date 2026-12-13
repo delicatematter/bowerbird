@@ -12,7 +12,7 @@ use bowerbird_core::{
     Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, OperationError,
     ValidationError,
 };
-use bowerbird_secrets::{SecretName, Secrets};
+use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_settings::{Prepared, SaveError, SavedSettings};
 use bowerbird_store::{Store, StoreError, event_log};
 use rusqlite::Connection;
@@ -218,6 +218,40 @@ impl Config {
 
     pub fn secrets(&self) -> &Secrets {
         &self.secrets
+    }
+
+    /// Sets a Secret and logs `secret_set`, naming `by` and never the value.
+    pub async fn set_secret(
+        &self,
+        name: SecretName,
+        value: Plaintext,
+        by: &Caller,
+    ) -> Result<(), OperationError> {
+        self.secrets.set(name.clone(), value).await?;
+        self.log(Event::SecretSaved {
+            by: by.to_string(),
+            secret: name.to_string(),
+        })
+        .await
+    }
+
+    /// Deletes a Secret and logs `secret_removed`, naming `by`.
+    pub async fn remove_secret(&self, name: SecretName, by: &Caller) -> Result<(), OperationError> {
+        self.secrets.delete(name.clone()).await?;
+        self.log(Event::SecretRemoved {
+            by: by.to_string(),
+            secret: name.to_string(),
+        })
+        .await
+    }
+
+    async fn log(&self, event: Event) -> Result<(), OperationError> {
+        let logged = self
+            .store
+            .call(move |connection| event_log::append(connection, &event))
+            .await?;
+        self.bus.publish(logged);
+        Ok(())
     }
 
     /// Hands every kind's items to its receivers again, so a Secret set or deleted is in

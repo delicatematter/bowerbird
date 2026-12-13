@@ -22,20 +22,28 @@ use crate::warning::{Warning, WarningAnswer};
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Event {
     WantAdded {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        by: Option<String>,
         want: Want,
     },
     /// A metadata source filled in the Title and its Parts; the Want left `pending`.
     WantMatched {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        by: Option<String>,
         want: Want,
     },
     /// The Want's Scope changed and Parts moved into or out of `skipped`.
     WantRescoped {
+        /// The Caller, as `Caller` displays; none when logged before #653.
+        by: Option<String>,
         want: Want,
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
     /// The Want changed: its Profile (and with it its Title's), or needs a pick.
     WantChanged {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        by: Option<String>,
         want: Want,
         /// What changed and what it did, e.g. `profile 4k → hd · choosing at …`.
         change: String,
@@ -48,11 +56,15 @@ pub enum Event {
     },
     /// The Want is gone; what is in the Library stays.
     WantCancelled {
+        /// The Caller, as `Caller` displays; none when logged before #653.
+        by: Option<String>,
         want: Want,
     },
     /// A Title changed outside a Want: its Profile or follow choice, or the metadata
     /// source matched one a scan adopted, or found several it could be.
     TitleChanged {
+        /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
+        by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
         /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
@@ -74,6 +86,8 @@ pub enum Event {
     },
     /// Taken out of the Library; any Want for it is gone.
     TitleRemoved {
+        /// The Caller, as `Caller` displays; none when logged before #653.
+        by: Option<String>,
         title: Title,
         /// Its files were deleted from disk, as `engine.delete_removed_files` permits.
         files_deleted: bool,
@@ -86,6 +100,8 @@ pub enum Event {
         warning: Warning,
     },
     WarningAnswered {
+        /// The Caller, as `Caller` displays; none when logged before #653.
+        by: Option<String>,
         warning: Warning,
         answer: WarningAnswer,
     },
@@ -110,6 +126,18 @@ pub enum Event {
         by: String,
         /// Dotted keys, without their values.
         keys: Vec<String>,
+    },
+    /// A Secret was set, by `secret_set` or `settings_save`; the Event never holds its value.
+    SecretSaved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        secret: String,
+    },
+    /// `secret_remove` deleted a Secret.
+    SecretRemoved {
+        /// The Caller, as `Caller` displays.
+        by: String,
+        secret: String,
     },
     /// Decide chose the Release a Job grabs.
     ReleaseChosen {
@@ -321,6 +349,8 @@ impl Event {
             Self::ScheduleChanged { .. } => "schedule_changed",
             Self::OnboardingSkipped { .. } => "onboarding_skipped",
             Self::SettingsSaved { .. } => "settings_saved",
+            Self::SecretSaved { .. } => "secret_saved",
+            Self::SecretRemoved { .. } => "secret_removed",
         }
     }
 
@@ -332,23 +362,25 @@ impl Event {
             | Self::WarningDismissed { by, .. }
             | Self::ConfigApplied { by, .. }
             | Self::SettingsSaved { by, .. }
+            | Self::SecretSaved { by, .. }
+            | Self::SecretRemoved { by, .. }
             | Self::RefusalCleared { by, .. }
             | Self::LibraryAdopted { by, .. }
             | Self::LibraryIgnored { by, .. }
             | Self::ScheduleChanged { by, .. }
             | Self::OnboardingSkipped { by }
             | Self::ImportFinished { by, .. } => Some(by),
-            Self::ScheduleRan { by, .. } => by.as_deref(),
-            Self::WantAdded { .. }
-            | Self::WantMatched { .. }
-            | Self::WantRescoped { .. }
-            | Self::WantChanged { .. }
-            | Self::WantFulfilled { .. }
-            | Self::WantCancelled { .. }
-            | Self::TitleChanged { .. }
-            | Self::TitleRemoved { .. }
+            Self::ScheduleRan { by, .. }
+            | Self::WantAdded { by, .. }
+            | Self::WantMatched { by, .. }
+            | Self::WantRescoped { by, .. }
+            | Self::WantChanged { by, .. }
+            | Self::WantCancelled { by, .. }
+            | Self::TitleChanged { by, .. }
+            | Self::TitleRemoved { by, .. }
+            | Self::WarningAnswered { by, .. } => by.as_deref(),
+            Self::WantFulfilled { .. }
             | Self::WarningRaised { .. }
-            | Self::WarningAnswered { .. }
             | Self::WarningClosed { .. }
             | Self::ReleaseChosen { .. }
             | Self::ReleaseGrabbed { .. }
@@ -390,19 +422,35 @@ mod tests {
         }
     }
 
+    fn want() -> Want {
+        Want {
+            id: WantId::generate(),
+            title: dune(),
+            scope: Scope::default(),
+            matched: false,
+            progress: WantProgress::default(),
+            state: crate::want::WantState::Missing,
+            added_at: "2026-12-11T00:00:00Z".into(),
+        }
+    }
+
     #[test]
     fn name_is_the_serde_tag() {
         let event = Event::WantAdded {
-            want: Want {
-                id: WantId::generate(),
-                title: dune(),
-                scope: Scope::default(),
-                matched: false,
-                progress: WantProgress::default(),
-                state: crate::want::WantState::Missing,
-                added_at: "2026-12-11T00:00:00Z".into(),
-            },
+            by: Some("user_a".into()),
+            want: want(),
         };
         assert_eq!(serde_json::json!(event)["name"], event.name());
+    }
+
+    #[test]
+    fn an_event_logged_before_its_caller_was_kept_names_no_one() {
+        let mut stored = serde_json::json!(Event::WantAdded {
+            by: Some("user_a".into()),
+            want: want(),
+        });
+        stored.as_object_mut().unwrap().remove("by");
+        let event: Event = serde_json::from_value(stored).unwrap();
+        assert_eq!(event.by(), None);
     }
 }

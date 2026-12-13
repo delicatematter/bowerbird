@@ -734,7 +734,7 @@ impl Engine {
                     .inner
                     .store
                     .call(move |c| {
-                        let want = want::match_title(c, &bus, &id, &metadata, &today)?;
+                        let want = want::match_title(c, &bus, &id, &metadata, &today, None)?;
                         match_attempt::clear(c, &title)?;
                         Ok(want)
                     })
@@ -771,7 +771,7 @@ impl Engine {
             .call(move |c| {
                 bowerbird_metadata::record_attempt(c, &title_id, &reason, &candidates, not_found)?;
                 if needs_pick {
-                    want::mark_needs_pick(c, &bus, &want_id)?;
+                    want::mark_needs_pick(c, &bus, &want_id, None)?;
                 }
                 Ok(())
             })
@@ -841,7 +841,7 @@ impl Engine {
                     .inner
                     .store
                     .call(move |c| {
-                        let title = want::match_adopted(c, &bus, &id, &metadata, &today)?;
+                        let title = want::match_adopted(c, &bus, &id, &metadata, &today, None)?;
                         match_attempt::clear(c, &id)?;
                         Ok(title)
                     })
@@ -887,7 +887,7 @@ impl Engine {
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::leave_adopted_unmatched(c, &bus, &title_id, &unmatched)
+                bowerbird_metadata::leave_adopted_unmatched(c, &bus, &title_id, &unmatched, None)
             })
             .await
     }
@@ -1298,6 +1298,7 @@ impl Engine {
         &self,
         title_id: TitleId,
         change: TitleChange,
+        by: String,
     ) -> Result<Title, OperationError> {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
@@ -1418,16 +1419,19 @@ impl Engine {
                     format!("profile {from} → {to} · {}", did.join(" · "))
                 });
                 let want = want::of_title(&transaction, &title_id)?;
+                let by = Some(by);
                 let event = match (said, settings) {
                     (Some(change), _) => Some(match want {
-                        Some(want) => Event::WantChanged { want, change },
+                        Some(want) => Event::WantChanged { by, want, change },
                         None => Event::TitleChanged {
+                            by,
                             title: title.clone(),
                             change,
                         },
                     }),
                     // A change that changed nothing logs nothing.
                     (None, change) => change.map(|change| Event::TitleChanged {
+                        by,
                         title: title.clone(),
                         change,
                     }),
@@ -1452,6 +1456,7 @@ impl Engine {
         &self,
         want_id: WantId,
         profile_id: ProfileId,
+        by: String,
     ) -> Result<Want, OperationError> {
         let id = want_id.clone();
         let open = self
@@ -1473,13 +1478,13 @@ impl Engine {
                 .store
                 .call(move |c| want::fulfilled(c, &want_id))
                 .await?;
-            want.title = self.set_title(want.title.id.clone(), change).await?;
+            want.title = self.set_title(want.title.id.clone(), change, by).await?;
             return Ok(want);
         };
         if want.title.profile_id.as_ref() == Some(&profile_id) {
             return Ok(want);
         }
-        self.set_title(want.title.id, change).await?;
+        self.set_title(want.title.id, change, by).await?;
         Ok(self
             .inner
             .store
@@ -3208,6 +3213,7 @@ impl Engine {
         &self,
         title_id: TitleId,
         commit: want::Commit,
+        by: String,
     ) -> Result<TitleRemoval, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.settings.delete_removed_files;
@@ -3257,7 +3263,7 @@ impl Engine {
                     let title = want::title(&transaction, &title_id)?;
                     return Ok((title, files, Vec::new(), kept, Vec::new()));
                 }
-                let (_, mut logged) = want::remove_title(&transaction, &title_id)?;
+                let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
                 if delete {
                     for file in &files {
                         media_file::mark_gone(
@@ -3273,6 +3279,7 @@ impl Engine {
                 }
                 let title = want::title(&transaction, &title_id)?;
                 let event = Event::TitleRemoved {
+                    by: Some(by),
                     title: title.clone(),
                     files_deleted: delete,
                     files: cleared.iter().map(|c| c.path().to_path_buf()).collect(),

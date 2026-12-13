@@ -102,14 +102,20 @@ impl Operation for SecretSet {
     type Input = SecretSetInput;
     type Output = ();
 
-    async fn call(&self, _: CallContext, input: SecretSetInput) -> Result<(), OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: SecretSetInput,
+    ) -> Result<(), OperationError> {
         if input.value.is_empty() {
             return Err(
                 OperationError::new(ErrorKind::InvalidInput, "a Secret's value is empty")
                     .with_hint("secret_remove removes a Secret"),
             );
         }
-        self.0.secrets().set(input.name, input.value).await?;
+        self.0
+            .set_secret(input.name, input.value, &context.caller)
+            .await?;
         let config = self.0.clone();
         blocking(move || config.refresh()).await
     }
@@ -173,7 +179,11 @@ impl Operation for SecretRemove {
     type Input = SecretRemoveInput;
     type Output = ();
 
-    async fn call(&self, _: CallContext, input: SecretRemoveInput) -> Result<(), OperationError> {
+    async fn call(
+        &self,
+        context: CallContext,
+        input: SecretRemoveInput,
+    ) -> Result<(), OperationError> {
         let uses = self.0.clone();
         let all = blocking(move || uses.all()).await?;
         if let Some(users) = all.get(&input.name).filter(|users| !users.is_empty()) {
@@ -189,7 +199,10 @@ impl Operation for SecretRemove {
             }
             return Err(error);
         }
-        self.0.config.secrets().delete(input.name).await?;
+        self.0
+            .config
+            .remove_secret(input.name, &context.caller)
+            .await?;
         let config = self.0.config.clone();
         blocking(move || config.refresh()).await
     }

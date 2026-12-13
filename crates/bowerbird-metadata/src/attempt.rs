@@ -77,6 +77,7 @@ pub fn leave_adopted_unmatched(
     bus: &EventBus,
     title_id: &TitleId,
     miss: &NoMatch,
+    by: Option<&str>,
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     record_attempt(
@@ -87,7 +88,7 @@ pub fn leave_adopted_unmatched(
         miss.not_found(),
     )?;
     let logged = if miss.needs_pick {
-        want::mark_adopted_needs_pick_in(&transaction, title_id)?
+        want::mark_adopted_needs_pick_in(&transaction, title_id, by)?
     } else {
         None
     };

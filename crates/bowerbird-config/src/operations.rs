@@ -331,7 +331,7 @@ impl Operation for SettingsSave {
         // First, so the Config naming them loads with them.
         let has_secrets = !input.secrets.is_empty();
         for (name, value) in input.secrets {
-            self.config.secrets().set(name, value).await?;
+            self.config.set_secret(name, value, &context.caller).await?;
         }
         let saved = self
             .config

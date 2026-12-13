@@ -169,8 +169,8 @@ mod tests {
                 let bus = EventBus::default();
                 let today = "2026-12-11";
                 let (dune, dune_metadata) = film("Dune", 438631, "2021-10-22");
-                let dune = want::add(connection, &bus, dune)?;
-                want::match_title(connection, &bus, &dune.id, &dune_metadata, today)?;
+                let dune = want::add(connection, &bus, dune, "local")?;
+                want::match_title(connection, &bus, &dune.id, &dune_metadata, today, None)?;
                 let dune_part = want::film_part(connection, &dune.title.id)?;
                 want::set_part_state(connection, &dune_part, PartState::Available)?;
                 connection.execute(
@@ -179,9 +179,14 @@ mod tests {
                     [&dune_part],
                 )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");
-                let future = want::add(connection, &bus, future)?;
-                want::match_title(connection, &bus, &future.id, &future_metadata, today)?;
-                want::add(connection, &bus, film("Unmatched", 2, "2000-01-01").0)?;
+                let future = want::add(connection, &bus, future, "local")?;
+                want::match_title(connection, &bus, &future.id, &future_metadata, today, None)?;
+                want::add(
+                    connection,
+                    &bus,
+                    film("Unmatched", 2, "2000-01-01").0,
+                    "local",
+                )?;
                 let mut record = want::read_want(connection, &dune.id)?;
                 record.added_at = "2026-12-01T00:00:00Z".into();
                 want::write_want(connection, &record)?;

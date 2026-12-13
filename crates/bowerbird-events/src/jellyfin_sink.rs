@@ -421,6 +421,7 @@ mod tests {
             id: EventId::generate(),
             happened_at: "2026-12-12T00:00:00Z".into(),
             event: Event::TitleRemoved {
+                by: None,
                 title: title(),
                 files_deleted: true,
                 files: files.iter().map(PathBuf::from).collect(),
