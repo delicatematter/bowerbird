@@ -14,7 +14,16 @@ import type {
   RateLimit,
   SignInHold,
 } from "../types";
-import { HOLD_WHY_WORDS, INDEXER_STATE_WORDS, indexerOn, indexerState, shortTimeLabel, type IndexerState } from "../words";
+import {
+  HOLD_WHY_WORDS,
+  INDEXER_STATE_WORDS,
+  indexerOn,
+  indexerState,
+  SCRIPT_ORIGIN_WORDS,
+  scriptSavedWords,
+  shortTimeLabel,
+  type IndexerState,
+} from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
 import { Tooltip } from "../tooltip";
 import { at } from "../tree";
@@ -80,6 +89,7 @@ export function Indexers() {
             {offered.map((script) => (
               <li key={script.id}>
                 {script.name}
+                {script.origin !== "builtin" && <Origin script={script} />}
                 <button type="button" aria-label={`Add ${script.name}`} onClick={() => draft.setItem("indexer", script.id, newIndexer(script), undefined)}>
                   Add
                 </button>
@@ -88,9 +98,31 @@ export function Indexers() {
           </ul>
         </>
       )}
-      <ConfigKind kind="indexer_script" />
+      <ConfigKind
+        kind="indexer_script"
+        state={(id) => {
+          // Undefined for a file Config refused, so ConfigItem still shows it ignored.
+          const script = scripts.find((s) => s.id === id && s.origin !== "builtin");
+          return script && <Saved script={script} />;
+        }}
+      />
       <SettingValues page="indexers" />
     </section>
+  );
+}
+
+function Origin({ script }: { script: ListedScript }) {
+  return <span className="pill pill-done">{SCRIPT_ORIGIN_WORDS[script.origin]}</span>;
+}
+
+/** A Config script's origin, and who saved it when. */
+function Saved({ script }: { script: ListedScript }) {
+  const saved = scriptSavedWords(script, Date.now());
+  return (
+    <>
+      <Origin script={script} />
+      {saved && <span>{saved}</span>}
+    </>
   );
 }
 

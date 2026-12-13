@@ -2,6 +2,8 @@
 //! same transaction as the change the Event describes, so the log never disagrees with
 //! the state, and publish the returned [`LoggedEvent`] on the bus after commit.
 
+use std::collections::BTreeMap;
+
 use bowerbird_core::id::{EventId, TitleId};
 use bowerbird_core::page::{Offset, Page};
 use bowerbird_core::{Event, LoggedEvent};
@@ -122,6 +124,50 @@ pub fn after(
             return Ok(events);
         }
     }
+}
+
+/// Who saved a Config item, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigSaved {
+    /// The Caller, as `config_applied` holds it.
+    pub by: String,
+    /// RFC 3339, UTC.
+    pub at: String,
+}
+
+/// Each item of Config `kind` by id, from the newest `config_applied` Event that changed it.
+/// An item whose newest change deleted it is left out, as is one whose Event Retention
+/// pruned.
+pub fn config_saved(
+    connection: &Connection,
+    kind: &str,
+) -> Result<BTreeMap<String, ConfigSaved>, StoreError> {
+    // SQLite's max() takes the bare columns from the row holding the maximum.
+    let mut statement = connection.prepare(
+        "SELECT json_extract(change.value, '$.id'), json_extract(change.value, '$.action'),
+                json_extract(event.payload, '$.by'), event.happened_at, max(event.seq)
+         FROM event, json_each(event.payload, '$.changes') AS change
+         WHERE event.name = 'config_applied' AND json_extract(change.value, '$.kind') = ?1
+         GROUP BY 1",
+    )?;
+    let rows = statement.query_map([kind], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            ConfigSaved {
+                by: row.get(2)?,
+                at: row.get(3)?,
+            },
+        ))
+    })?;
+    let mut saved = BTreeMap::new();
+    for row in rows {
+        let (id, action, by) = row?;
+        if action != "delete" {
+            saved.insert(id, by);
+        }
+    }
+    Ok(saved)
 }
 
 fn seq_of(connection: &Connection, id: &EventId) -> Result<i64, StoreError> {

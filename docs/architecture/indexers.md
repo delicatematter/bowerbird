@@ -206,6 +206,12 @@
 **Because:** a wrong or expired key would refuse every Release from that Indexer in turn until Parts need help, and fixing the key would not bring them back. A Feed can still work with links turned down, so the failure must not send the Indexer to daily searches.
 **Revisit if:** an Indexer answers 403 for one Release it withholds, not for a bad key.
 
+### Who saved a Config script is read from the event log ([#923](https://github.com/delicatematter/bowerbird/issues/923))
+**Chose:** `indexer_list` serves each script's `origin` and, for a Config item, `by` and `saved_at` from the newest `config_applied` that wrote it. A Config item may replace a built-in script; the page says `Replaces built-in`.
+**Over:** storing the saver in the item or in a table of its own.
+**Because:** `config_applied` already records every save with its Caller, and the item file stays what an agent wrote. The cost: once [Retention](store.md) prunes that Event, `by` is absent; a file edited by hand after a save still names the earlier saver.
+**Revisit if:** the operator needs the saver of scripts older than the event log.
+
 ### Links at rest hold Secret markers, found by value
 **Chose:** as a Release is parsed, each of the Indexer's secret values in its link or info URL, plain or percent-encoded once or twice, becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the Indexer's fetch. Errors and logs about an Indexer go through `bowerbird_http::redact`: its values first, then parameter names as a second net.
 **Over:** redacting by parameter name; keeping the raw link and hiding it per call site.

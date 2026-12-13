@@ -21,7 +21,8 @@ pub use host_functions::register_host_functions;
 pub use html::HtmlNode;
 pub use indexer::Indexer;
 pub use indexer_script::{
-    COOKIE, IndexerScript, IndexerScripts, SignIn, built_in, check_source, validate_indexer_script,
+    COOKIE, IndexerScript, IndexerScripts, ScriptOrigin, SignIn, built_in, check_source,
+    validate_indexer_script,
 };
 pub use indexers::Indexers;
 pub use listing::{

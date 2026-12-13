@@ -209,6 +209,11 @@ fn screens(title_id: &str, event_id: &str) -> Vec<Screen> {
             walks: ON_DISK,
         },
         Screen {
+            name: "Indexers",
+            run: Run::Operation("indexer_list", json!({})),
+            walks: &[],
+        },
+        Screen {
             name: "Scrape",
             run: Run::Scrape,
             walks: SCRAPE,

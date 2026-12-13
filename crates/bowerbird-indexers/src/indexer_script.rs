@@ -22,6 +22,19 @@ bowerbird_core::text_enum! {
     }
 }
 
+bowerbird_core::text_enum! {
+    /// Where an Indexer script comes from. A Config item runs with the operator's tracker
+    /// credentials, so Settings says which ones are not shipped.
+    pub enum ScriptOrigin ("script origin") {
+        /// Shipped in the binary.
+        Builtin = "builtin",
+        /// A Config item with an id no built-in script has.
+        Added = "added",
+        /// A Config item with a built-in script's id, run in its place.
+        ReplacesBuiltin = "replaces_builtin",
+    }
+}
+
 impl SignIn {
     /// The Access names an Indexer gives to sign in this way.
     pub const fn access(self) -> &'static [&'static str] {
@@ -260,10 +273,17 @@ impl IndexerScripts {
     }
 
     /// Every script by id, a Config item over the built-in one of its id.
-    pub fn all(&self) -> BTreeMap<IndexerScriptId, IndexerScript> {
-        let mut all = (*self.built_in).clone();
+    pub fn all(&self) -> BTreeMap<IndexerScriptId, (IndexerScript, ScriptOrigin)> {
+        let mut all: BTreeMap<_, _> = (self.built_in.iter())
+            .map(|(id, script)| (id.clone(), (script.clone(), ScriptOrigin::Builtin)))
+            .collect();
         for (id, script) in self.config.borrow().iter() {
-            all.insert(id.clone(), script.clone());
+            let origin = if self.built_in.contains_key(id) {
+                ScriptOrigin::ReplacesBuiltin
+            } else {
+                ScriptOrigin::Added
+            };
+            all.insert(id.clone(), (script.clone(), origin));
         }
         all
     }

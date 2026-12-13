@@ -635,6 +635,7 @@ name = "bowerbird-indexers"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bowerbird-auth",
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-script",

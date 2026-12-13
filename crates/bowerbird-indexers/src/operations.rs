@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use bowerbird_auth::{CallerName, caller_names};
+use bowerbird_core::ConfigKind;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::{
@@ -7,10 +9,11 @@ use bowerbird_core::{
     Release, date,
 };
 use bowerbird_http::{RateLimit, RateLimitKey};
+use bowerbird_store::event_log;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::indexer_script::SignIn;
+use crate::indexer_script::{IndexerScript, ScriptOrigin, SignIn};
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
@@ -56,6 +59,14 @@ pub struct ListedScript {
     pub sign_in: Vec<SignIn>,
     /// The Access names it gives with the first Sign-in.
     pub access: Vec<String>,
+    pub origin: ScriptOrigin,
+    /// Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+    /// Absent for a built-in script, and once Retention pruned that Event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<CallerName>,
+    /// RFC 3339, UTC: when `by` saved it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -98,7 +109,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls made today (`used`), calls `reserved` (charged ahead of a restart without knowing they were made: at most one burst per restart, and they count until the reset), calls `left` and when it resets (00:00 UTC). A restart never grants a call. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, its Sign-in hold (since when, why, and the error calls fail with), and until when its Rate limit refuses calls. Also every Indexer script with its site's name and address, its Sign-ins, its Rate limit, the Access names a new Indexer gives, and its `origin`: `builtin` (shipped in Bowerbird), `added` (a Config item, `config_list` kind `indexer_script`, with an id no built-in has) or `replaces_builtin` (a Config item run in place of the built-in of its id; deleting the item brings the built-in back); for the last two, who saved it (`by`, a name) and when (`saved_at`).";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -129,14 +140,30 @@ impl Operation for IndexerList {
                 sign_in_hold,
             });
         }
+        let (saved, callers) = (self.indexers.store())
+            .call(|connection| {
+                let saved = event_log::config_saved(connection, IndexerScript::KEY)?;
+                let bys = saved.values().map(|saved| saved.by.as_str());
+                let callers = caller_names(connection, date::now_seconds(), bys)?;
+                Ok((saved, callers))
+            })
+            .await?;
         let scripts = (self.indexers.scripts().all().into_iter())
-            .map(|(id, script)| ListedScript {
-                access: script.first_access(),
-                id,
-                name: script.name,
-                url: script.url,
-                rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),
-                sign_in: script.sign_in,
+            .map(|(id, (script, origin))| {
+                let saved = (origin != ScriptOrigin::Builtin)
+                    .then(|| saved.get(id.as_str()))
+                    .flatten();
+                ListedScript {
+                    access: script.first_access(),
+                    name: script.name,
+                    url: script.url,
+                    rate_limit: script.rate_limit.unwrap_or(RateLimit::INDEXER),
+                    sign_in: script.sign_in,
+                    origin,
+                    by: saved.and_then(|saved| callers.get(&saved.by).cloned()),
+                    saved_at: saved.map(|saved| saved.at.clone()),
+                    id,
+                }
             })
             .collect();
         Ok(IndexerListOutput { indexers, scripts })

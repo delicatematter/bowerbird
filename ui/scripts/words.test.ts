@@ -20,6 +20,7 @@ import {
   revisionWord,
   seasonWords,
   scanNews,
+  scriptSavedWords,
   seasonsLabel,
   shortTimeLabel,
   sizeLabel,
@@ -244,4 +245,11 @@ test("a choice reads as words, never its stored value (#872)", () => {
 test("an Indexer not set up or not answering reads as the download client does (#887)", () => {
   assert.equal(INDEXER_STATE_WORDS.off, CLIENT_STATE_WORDS.off);
   assert.equal(INDEXER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
+});
+
+test("an added Indexer script says who saved it and when; a built-in one does not (#923)", () => {
+  const now = new Date(2026, 11, 13, 9, 0).getTime();
+  const savedAt = new Date(2026, 11, 13, 8, 15).toISOString();
+  assert.equal(scriptSavedWords({ by: { name: "Ada", removed: false }, saved_at: savedAt }, now), "Ada, 08:15");
+  assert.equal(scriptSavedWords({}, now), null);
 });

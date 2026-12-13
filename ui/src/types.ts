@@ -723,10 +723,18 @@ export type ListedIndexer = {
 export type ListedScript = {
   /** The Access names it gives with the first Sign-in. */
   access: string[];
+  /**
+   * Who saved the Config item: the Caller of the newest `config_applied` that wrote it.
+   * Absent for a built-in script, and once Retention pruned that Event.
+   */
+  by?: CallerName | null;
   id: IndexerScriptId;
   name: string | null;
+  origin: ScriptOrigin;
   /** What a new Indexer using it is held to: the script's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
+  /** RFC 3339, UTC: when `by` saved it. */
+  saved_at?: string | null;
   sign_in: SignIn[];
   url: string | null;
 };
@@ -1787,6 +1795,12 @@ export type ScriptFunction = {
   name: string;
   params: string[];
 };
+
+/**
+ * Where an Indexer script comes from. A Config item runs with the operator's tracker
+ * credentials, so Settings says which ones are not shipped.
+ */
+export type ScriptOrigin = "builtin" | "added" | "replaces_builtin";
 
 /**
  * What the Search stage asks every Indexer. A protocol uses the ids when its Indexer

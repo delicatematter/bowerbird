@@ -15,6 +15,7 @@ import type {
   Kind,
   LevelSummary,
   ListedIndexer,
+  ListedScript,
   MetadataSourceName,
   OperationError,
   Part,
@@ -27,6 +28,7 @@ import type {
   Quality,
   Revision,
   ScheduleName,
+  ScriptOrigin,
   SeedRule,
   TitleFile,
   TitleSeason,
@@ -696,6 +698,18 @@ export function indexerState(listed: ListedIndexer | undefined, feed: Feed | und
 
 /** Bowerbird calls it: off, sign_in_held and paused it does not. */
 export const indexerOn = (state: IndexerState) => !["off", "sign_in_held", "paused"].includes(state);
+
+export const SCRIPT_ORIGIN_WORDS: Record<ScriptOrigin, string> = {
+  builtin: "Built in",
+  added: "Added",
+  replaces_builtin: "Replaces built-in",
+};
+
+/** Who saved a Config script and when; null for a built-in one, or once its Event is pruned. */
+export function scriptSavedWords(script: Pick<ListedScript, "by" | "saved_at">, now: number): string | null {
+  if (!script.by || !script.saved_at) return null;
+  return `${script.by.name}, ${shortTimeLabel(script.saved_at, now)}`;
+}
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",

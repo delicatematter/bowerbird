@@ -29,6 +29,7 @@ pub struct Indexers {
     built: Mutex<Option<BuiltFrom>>,
     responses: RecentResponses,
     sessions: SiteSessions,
+    store: Store,
 }
 
 struct BuiltFrom {
@@ -67,7 +68,8 @@ impl Indexers {
             secrets,
             built: Mutex::new(None),
             responses: RecentResponses::default(),
-            sessions: SiteSessions::new(store),
+            sessions: SiteSessions::new(store.clone()),
+            store,
         }
     }
 
@@ -127,6 +129,10 @@ impl Indexers {
 
     pub fn scripts(&self) -> &IndexerScripts {
         &self.scripts
+    }
+
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
     }
 
     /// Config loads an Indexer only once its Secrets are set; one deleted since is

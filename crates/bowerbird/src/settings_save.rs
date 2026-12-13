@@ -610,3 +610,79 @@ async fn a_media_path_folder_missing_or_unreadable_is_refused_and_a_read_only_on
         "an unchanged path is not checked: {answer}"
     );
 }
+
+/// A made-up Indexer script: no site is called.
+fn script(name: &str) -> Value {
+    let source = "fn feed_request(feed) { #{ url: url(feed.url, \"rss\") } }\n\
+        fn search_request(query) { #{ url: url(query.url, \"search\", #{ q: query.name }) } }\n\
+        fn parse(response) { #{ listings: [] } }\n";
+    json!({"name": name, "url": "https://tracker.example/", "search": ["film"], "source": source})
+}
+
+/// #923: `indexer_list` says which scripts a Caller added, which replace a built-in, and who
+/// saved them; deleting a replacement brings the built-in back.
+#[tokio::test]
+async fn an_added_script_names_its_saver_and_a_removed_replacement_restores_the_built_in() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let email = "ada@example.com".parse().expect("email");
+    let session = (app
+        .auth
+        .setup(email, Some("Ada".into()), "secret".into())
+        .await)
+        .expect("setup")
+        .expect("no user yet");
+    let ada = (app.auth.verify(&session).await)
+        .expect("verify")
+        .expect("signed in");
+    let save = async |config: Value| {
+        let context = CallContext {
+            caller: ada.clone(),
+        };
+        let input = json!({ "config": config });
+        let answer = (app.registry.call(context, "settings_save", input).await)
+            .expect("settings_save answers");
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    let scripts = async || {
+        let listed = call(&app, "indexer_list", json!({})).await;
+        (listed["scripts"].as_array().expect("scripts").iter())
+            .map(|script| {
+                (
+                    script["id"].as_str().expect("id").to_owned(),
+                    script.clone(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<String, Value>>()
+    };
+
+    save(json!([
+        {"kind": "indexer_script", "id": "example-tracker", "item": script("Example Tracker")},
+        {"kind": "indexer_script", "id": "tracker_three", "item": script("Not Tracker Three")},
+    ]))
+    .await;
+    let listed = scripts().await;
+    for (id, origin) in [("example-tracker", "added"), ("tracker_three", "replaces_builtin")] {
+        let script = &listed[id];
+        assert_eq!(script["origin"], origin, "{script}");
+        assert_eq!(
+            script["by"],
+            json!({"name": "Ada", "removed": false}),
+            "{script}"
+        );
+        assert!(script["saved_at"].is_string(), "{script}");
+    }
+    assert_eq!(listed["tracker_three"]["name"], "Not Tracker Three");
+    let built_in = &listed["tracker_two"];
+    assert_eq!(built_in["origin"], "builtin", "{built_in}");
+    assert!(
+        built_in.get("by").is_none() && built_in.get("saved_at").is_none(),
+        "{built_in}"
+    );
+
+    save(json!([{"kind": "indexer_script", "id": "tracker_three", "item": null}])).await;
+    let tracker_three = &scripts().await["tracker_three"];
+    assert_eq!(tracker_three["origin"], "builtin", "{tracker_three}");
+    assert_eq!(tracker_three["name"], "Tracker Three", "{tracker_three}");
+    assert!(tracker_three.get("by").is_none(), "{tracker_three}");
+}
