@@ -11,7 +11,7 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 
 Only a human adds, changes or removes a rule here. An agent that thinks a rule is wrong says so in an issue and keeps following it.
 
-1. **One binary, no linked libc.** [Invariant 5](INVARIANTS.md). A `settings.yaml`, environment variables or flags are all it needs to run.
+1. **One binary, no linked libc.** [Invariant 5](INVARIANTS.md). A `settings.yaml`, environment variables or flags configure it.
 2. **The design guides; it does not bind.** Issue #1 and the architecture notes are ideas and a place for agents to find alignment, not a spec. Do what is practical and makes sense, above all for anything not built yet. No agent should be cornered by them.
 3. **Every change is a pull request.**
 4. **CI runs on the project's self-hosted runner** (`runs-on: ${{ vars.CI_RUNNER }}`), never a GitHub-hosted one.
