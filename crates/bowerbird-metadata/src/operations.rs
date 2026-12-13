@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bowerbird_cache::{CacheError, Caches};
-use bowerbird_core::id::{PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{MetadataSource, ShowType, TitleMetadata, TitleQuery};
 use bowerbird_core::tag::classify;
 use bowerbird_core::{
@@ -236,8 +236,6 @@ pub struct TitleLookupOutput {
     /// The Kind its show type points to when that is not the `kind` asked: `daily_show`
     /// for a talk or news show. Only offered; pass it to want_add to take it.
     pub suggested_kind: Option<Kind>,
-    /// The Profile of the Want the caller added last: offer it first.
-    pub last_profile_id: Option<ProfileId>,
 }
 
 pub struct TitleLookup {
@@ -258,7 +256,7 @@ impl Operation for TitleLookup {
 
     async fn call(
         &self,
-        context: CallContext,
+        _: CallContext,
         input: TitleLookupInput,
     ) -> Result<TitleLookupOutput, OperationError> {
         let ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id).ok_or_else(|| {
@@ -286,8 +284,7 @@ impl Operation for TitleLookup {
             show_type: title.facts.show_type,
         };
         let metadata = title.clone();
-        let caller = context.caller.to_string();
-        let (known, last_profile_id, stored) = self
+        let (known, stored) = self
             .store
             .call(move |connection| {
                 let mut found = [Found {
@@ -304,7 +301,7 @@ impl Operation for TitleLookup {
                     )),
                     None => None,
                 };
-                Ok((known, want::last_profile(connection, &caller)?, stored))
+                Ok((known, stored))
             })
             .await?;
         let root_choice = match &stored {
@@ -322,7 +319,6 @@ impl Operation for TitleLookup {
             root_choice,
             known,
             suggested_kind,
-            last_profile_id,
         })
     }
 }

@@ -6,17 +6,18 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, WantId};
+use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RootId, TitleId, UserId, WantId};
 use bowerbird_core::plugin::{
     DownloadProgress, PartMetadata, ReleaseDates, ShowType, TitleMetadata,
 };
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
-    AbsoluteNumbers, Announced, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
+    AbsoluteNumbers, Announced, Caller, CollectedRelease, Collecting, Event, EventBus, ExternalIds,
     FileNumbering, InfoHash, Kind, LoggedEvent, Part, PartActivity, PartChange, PartNumber,
     PartState, Resolution, Scope, Selection, Tag, Title, Want, WantDetail, WantProgress, WantState,
     WarningKind,
 };
+use bowerbird_rules::Profiles;
 use rusqlite::ToSql;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -73,33 +74,40 @@ pub fn add_picked(
     Ok(want)
 }
 
-/// `caller` (as Events name it) just added a Want with this Profile.
-pub fn set_last_profile(
+pub fn set_new_want_profile(
     connection: &Connection,
-    caller: &str,
+    user: &UserId,
     profile_id: &ProfileId,
 ) -> Result<(), StoreError> {
     connection.execute(
-        "INSERT INTO last_profile (caller, profile_id) VALUES (?1, ?2)
-         ON CONFLICT (caller) DO UPDATE SET profile_id = excluded.profile_id",
-        (caller, profile_id.as_str()),
+        "UPDATE user SET new_want_profile_id = ?2 WHERE id = ?1",
+        (user, profile_id.as_str()),
     )?;
     Ok(())
 }
 
-/// The Profile of the Want `caller` added last.
-pub fn last_profile(
+/// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
+/// else the default.
+pub fn new_want_profile(
     connection: &Connection,
-    caller: &str,
-) -> Result<Option<ProfileId>, StoreError> {
-    Ok(connection
-        .query_row(
-            "SELECT profile_id FROM last_profile WHERE caller = ?1",
-            [caller],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .map(ProfileId::new))
+    profiles: &Profiles,
+    caller: &Caller,
+) -> Result<ProfileId, StoreError> {
+    let stored = match caller.user_id() {
+        Some(user) => connection
+            .query_row(
+                "SELECT new_want_profile_id FROM user WHERE id = ?1",
+                [user],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .map(ProfileId::new),
+        None => None,
+    };
+    Ok(stored
+        .filter(|id| profiles.get(id).is_ok())
+        .unwrap_or_else(bowerbird_rules::default_profile))
 }
 
 /// The Root picked for the Title at want_add.

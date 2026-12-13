@@ -22,7 +22,7 @@
 **Revisit if:** operators keep editing `settings.yaml` under a saved value; then the save could fold its keys back into the file it came from.
 
 ### A save checks by building every section again
-**Chose:** a claim records its section's type, so a save rebuilds every section from the same sources plus the new saved layer: the same deserialize, `SettingsSection::validate` and secret resolution as a start, every error by key, and a binary check (`wants.default_profile` names a Profile). Nothing is written while any fails.
+**Chose:** a claim records its section's type, so a save rebuilds every section from the same sources plus the new saved layer: the same deserialize, `SettingsSection::validate` and secret resolution as a start, every error by key. Nothing is written while any fails.
 **Over:** validating the changed keys against the JSON Schema.
 **Because:** a start that refuses the file is the failure to prevent, and only the start's own code knows every rule.
 

@@ -33,7 +33,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"http.timeout_seconds": 61, "wants.default_profile": "nope"}, "config": [bad_indexer]}),
+        json!({"values": {"http.timeout_seconds": 61, "wants.ask_after_days": "soon"}, "config": [bad_indexer]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -48,7 +48,7 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         })
         .collect();
     assert!(
-        refused.contains(&("", "wants.default_profile")),
+        refused.contains(&("", "wants.ask_after_days")),
         "{refused:?}"
     );
     assert!(

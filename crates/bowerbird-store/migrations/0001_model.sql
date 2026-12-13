@@ -118,13 +118,6 @@ CREATE TABLE warning (
 
 CREATE INDEX warning_title_id ON warning (title_id);
 
--- The Profile of the Want each caller added last: adding the next one offers it first, in
--- any browser. `caller` is the Caller as Events name it.
-CREATE TABLE last_profile (
-    caller TEXT PRIMARY KEY,
-    profile_id TEXT NOT NULL
-) STRICT;
-
 -- `seq` is the log's order, not `id`: two processes (the CLI and `serve`) can write ids
 -- out of order, and a Sink's cursor must never skip an Event.
 CREATE TABLE event (

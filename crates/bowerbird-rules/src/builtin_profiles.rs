@@ -14,6 +14,12 @@ const PROFILES: &[(&str, &str)] = &[
     ("any", include_str!("../profiles/any.yaml")),
 ];
 
+/// The New Want Profile of a user with none, or whose was deleted, and of a caller with no
+/// user. Built in, so it always exists.
+pub fn default_profile() -> ProfileId {
+    ProfileId::new("4k-preferred")
+}
+
 /// The Profiles that exist without any Config. A Config item with the same id replaces one.
 pub fn builtin_profiles() -> BTreeMap<ProfileId, Profile> {
     PROFILES

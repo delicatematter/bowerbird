@@ -49,7 +49,6 @@ async fn surface() -> Surface {
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> = Arc::new(Tmdb::new(settings, http, &caches).unwrap());

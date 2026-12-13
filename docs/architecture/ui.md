@@ -157,11 +157,17 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Because:** the Wants list, the Want page, the Title page and search said different words for the same Want; and an agent reading `want_list` gets the word a person sees.
 **Revisit if:** a state needs a word per Part the list cannot give.
 
-### Adding opens a dialog preselecting the Profile last used
-**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Root when there are several; Enter adds, Escape cancels. The Profile is the one the same caller's last `want_add` named (`title_lookup`'s `last_profile_id`), else the Library's default.
-**Over:** adding in one click with the default Profile and an expander for the rest.
-**Because:** one click with the default added Wants under the wrong Profile; the last-used Profile is what a person adding several in a row means. Kept per caller on the server, so it follows the person across browsers and an agent's Token keeps its own.
+### Adding opens a dialog preselecting the New Want Profile
+**Chose:** a search result Bowerbird neither holds nor wants opens a dialog: Profile, for a show its Kind and episodes, the Root when there are several; Enter adds, Escape cancels. The Profile is the user's New Want Profile, read from `profile_list`; on a Title that has a Profile, that one.
+**Over:** adding in one click with the default Profile and an expander for the rest; the Title page's dialog starting on the New Want Profile too.
+**Because:** one click with the default added Wants under the wrong Profile; the last pick is what a person adding several in a row means. A Title's own Profile wins there because `want_add` replaces it: starting elsewhere would silently change a whole show's Profile to add one episode.
 **Revisit if:** people want a Profile per Kind remembered.
+
+### The New Want Profile is on the user row, read through `profile_list`
+**Chose:** a `user` column the store's `want_add` sets and reads, resolved on the server (deleted means `4k-preferred`) and named by `profile_list`, which every Profile picker already loads.
+**Over:** a store table keyed by user (one more place a user's data lives); a field on `/auth/session`'s `user` (read once at sign-in, so stale after the first add, and auth cannot see Profiles to resolve a deleted one); browser storage (per browser, not per person).
+**Because:** one value, one row, one resolver. The cost: the store's SQL reaches the auth area's table, which `testing::store` already migrates.
+**Revisit if:** a second per-user preference appears; then auth should own a preferences read.
 
 ### Want on the Title page sends the whole Scope it means
 **Chose:** a season's or episode's Want opens the add dialog with a chosen Selection: every Part not `skipped`, plus the one asked for, whole seasons by number.

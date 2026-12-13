@@ -40,7 +40,6 @@ pub fn register(
     store: &Store,
     bus: &EventBus,
     profiles: &Profiles,
-    default_profile: &ProfileId,
     placement: &RootChooser,
 ) -> Result<(), RegistryError> {
     for source in [ImportSource::Radarr, ImportSource::Sonarr] {
@@ -54,7 +53,6 @@ pub fn register(
         store: store.clone(),
         bus: bus.clone(),
         profiles: profiles.clone(),
-        default_profile: default_profile.clone(),
         placement: placement.clone(),
         state: Mutex::default(),
     });
@@ -70,7 +68,6 @@ struct Shared {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    default_profile: ProfileId,
     placement: RootChooser,
     state: Mutex<ImportState>,
 }
@@ -93,7 +90,8 @@ pub struct ImportInput {
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
     pub sonarr_api_key: Option<ApiKey>,
-    /// The Profile of what they monitor. Default: wants.default_profile.
+    /// The Profile of what they monitor. Default: 4k-preferred, not the caller's New
+    /// Want Profile, which an import never sets.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -135,7 +133,7 @@ impl Shared {
     fn arrs(&self, input: ImportInput) -> Result<(Vec<Arr>, ProfileId), OperationError> {
         let profile_id = input
             .profile_id
-            .unwrap_or_else(|| self.default_profile.clone());
+            .unwrap_or_else(bowerbird_rules::default_profile);
         self.profiles
             .get(&profile_id)
             .map_err(|error| OperationError {

@@ -1246,7 +1246,6 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.bus,
             &h.plugins.profiles,
             h.placement.config(),
-            &ProfileId::new("hd"),
         )
         .unwrap();
         let context = bowerbird_core::CallContext {

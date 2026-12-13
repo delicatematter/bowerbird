@@ -2304,8 +2304,8 @@ export type ProfileCheckOutput = {
 };
 
 export type ProfileListOutput = {
-  /** What want_add uses when given no Profile: the setting `wants.default_profile`. */
-  default_profile_id: ProfileId;
+  /** The caller's New Want Profile: what want_add uses when given none. */
+  new_want_profile_id: ProfileId;
   /** By id. */
   profiles: ProfileSummary[];
 };
@@ -2571,8 +2571,6 @@ export type TitleListOutput = {
 
 export type TitleLookupOutput = {
   known: Known | null;
-  /** The Profile of the Want the caller added last: offer it first. */
-  last_profile_id: ProfileId | null;
   /** Where its files would go, and every Root that could hold it. Absent without a Library. */
   root_choice: RootChoice | null;
   /**
@@ -2951,7 +2949,10 @@ export type EventListInput = {
 export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
-  /** The Profile of what they monitor. Default: wants.default_profile. */
+  /**
+   * The Profile of what they monitor. Default: 4k-preferred, not the caller's New
+   * Want Profile, which an import never sets.
+   */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
@@ -2969,7 +2970,10 @@ export type ImportCheckInput = {
 export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
-  /** The Profile of what they monitor. Default: wants.default_profile. */
+  /**
+   * The Profile of what they monitor. Default: 4k-preferred, not the caller's New
+   * Want Profile, which an import never sets.
+   */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
   radarr_api_key?: ApiKey | null;
@@ -3389,8 +3393,8 @@ export type WantAddInput = {
   /** The Title's name as you would search for it, e.g. "Dune". */
   name: string;
   /**
-   * Default: the setting `wants.default_profile` (`any` unless changed); profile_list
-   * names it.
+   * Default: the caller's New Want Profile, which profile_list names. Naming one makes
+   * it the New Want Profile of the caller's user, if any.
    */
   profile_id?: ProfileId | null;
   /**

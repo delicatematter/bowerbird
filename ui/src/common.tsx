@@ -51,6 +51,10 @@ export function forgetLoaded() {
   cache.clear();
 }
 
+export function forget(key: string) {
+  cache.delete(key);
+}
+
 export function remembered<T>(key: string): T | undefined {
   return cache.get(key) as T | undefined;
 }
@@ -246,13 +250,13 @@ export function PartPill({ part, download }: { part: Part; download?: DownloadPr
   return <StatePill state={part.state} label={PART_STATE_LABEL[part.state]} />;
 }
 
-/** The Profiles a Want can name. */
-export function useChoices(): Loaded<{ profiles: ProfileSummary[]; defaultProfileId: ProfileId }> {
+/** The Profiles a Want can name, and the one the signed-in user's new Want starts on. */
+export function useChoices(): Loaded<{ profiles: ProfileSummary[]; newWantProfileId: ProfileId }> {
   return useLoad(
     "profile_list",
     async () => {
       const listed = await call<ProfileListOutput>("profile_list");
-      return { profiles: listed.profiles, defaultProfileId: listed.default_profile_id };
+      return { profiles: listed.profiles, newWantProfileId: listed.new_want_profile_id };
     },
     (change) => change.kind === "event" && change.event.name === "config_applied",
   );

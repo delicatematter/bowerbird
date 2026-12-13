@@ -2,12 +2,14 @@
 -- display_name stays NULL until they choose one at their first sign-in.
 -- sessions_ended_through: a Session id; every Session whose id sorts at or before it is
 -- ended (a password reset). Ids sort by creation, finer than a JWT's whole-second iat.
+-- new_want_profile_id: the Profile their last want_add named; the store sets and reads it.
 CREATE TABLE user (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
     display_name TEXT,
     password_hash TEXT,
     sessions_ended_through TEXT,
+    new_want_profile_id TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 ) STRICT;
 

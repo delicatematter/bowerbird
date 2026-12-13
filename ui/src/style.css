@@ -1794,44 +1794,6 @@ tr.arrived {
   font-weight: 500;
 }
 
-.choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 8px;
-}
-
-.choice {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  /* A card stretched to its row's tallest would share the spare height among its rows. */
-  align-content: start;
-  column-gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: 0 0 0 1px var(--line);
-  cursor: pointer;
-}
-
-.choice:hover {
-  box-shadow: 0 0 0 1px var(--seam);
-}
-
-.choice.on {
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--ink);
-}
-
-.choice-name {
-  font-weight: 600;
-}
-
-.choice-words {
-  grid-column: 2;
-  color: var(--mute);
-  font-size: 13px;
-}
-
 .scope {
   display: grid;
   justify-items: start;

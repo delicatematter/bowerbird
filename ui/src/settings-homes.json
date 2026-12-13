@@ -4,7 +4,7 @@
     "config": ["library"]
   },
   "disk": { "settings": [], "config": [] },
-  "profiles": { "settings": ["wants.default_profile"], "config": ["profile"] },
+  "profiles": { "settings": [], "config": ["profile"] },
   "indexers": {
     "settings": ["indexers", "http.indexer_rate_limit"],
     "config": ["indexer", "indexer_script"]

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, Pager, announceChange, toOperationError, useAction, useChoices, useLoad } from "../common";
 import type { LiveMessage } from "../live";
+import { ProfileSelect } from "../profile-select";
 import { Link, useLocation } from "../router";
 import type { Warning, WarningAnswer, WarningKind, WarningListOutput } from "../types";
 import {
@@ -10,7 +11,6 @@ import {
   WARNING_KIND_LABEL,
   episodesLabel,
   partNumbers,
-  profileWords,
   warningAnswerLabel,
 } from "../words";
 
@@ -185,22 +185,12 @@ function ProfilePick({ onPick, onCancel }: { onPick: (profileId: string) => void
   const [picked, setPicked] = useState<string>();
   if (choices.status === "loading") return <Loading />;
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
-  const { profiles, defaultProfileId } = choices.value;
-  const chosen = picked ?? profiles.find((p) => p.id === defaultProfileId)?.id ?? profiles[0]?.id;
+  const chosen = picked ?? choices.value.newWantProfileId;
   return (
     <div className="profile-pick">
-      <p>Profile</p>
-      <div className="choices" role="radiogroup" aria-label="Profile">
-        {profiles.map((p) => (
-          <label key={p.id} className={p.id === chosen ? "choice on" : "choice"}>
-            <input type="radio" checked={p.id === chosen} onChange={() => setPicked(p.id)} />
-            <span className="choice-name">{p.id}</span>
-            <span className="choice-words">{profileWords(p)}</span>
-          </label>
-        ))}
-      </div>
+      <ProfileSelect value={chosen} onChange={setPicked} />
       <div className="actions">
-        <button type="button" className="primary" disabled={!chosen} onClick={() => chosen && onPick(chosen)}>
+        <button type="button" className="primary" onClick={() => onPick(chosen)}>
           {WARNING_ANSWER_LABEL.want}
         </button>
         <button type="button" onClick={onCancel}>

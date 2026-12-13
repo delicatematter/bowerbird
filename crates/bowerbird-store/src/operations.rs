@@ -1,10 +1,10 @@
 use bowerbird_core::id::{ProfileId, RootId, TitleId, WantId, WarningId};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, Offset,
-    Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope, Title, Want,
-    WantDetail, Warning, WarningAnswer, date,
+    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
+    Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
+    Title, Want, WantDetail, Warning, WarningAnswer, date,
 };
-use bowerbird_rules::Profiles;
+use bowerbird_rules::{ProfileSummary, Profiles};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -17,15 +17,17 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
-            default_profile: default_profile.clone(),
             libraries: libraries.clone(),
+        })?
+        .register(ProfileList {
+            store: store.clone(),
+            profiles: profiles.clone(),
         })?
         .register(WantList {
             store: store.clone(),
@@ -81,8 +83,8 @@ pub struct WantAddInput {
     /// only "all".
     #[serde(default)]
     pub scope: Scope,
-    /// Default: the setting `wants.default_profile` (`any` unless changed); profile_list
-    /// names it.
+    /// Default: the caller's New Want Profile, which profile_list names. Naming one makes
+    /// it the New Want Profile of the caller's user, if any.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
     /// The Root its files go to: any Root, usually one of title_lookup's `root_choice.holders`. Default: the one
@@ -96,7 +98,6 @@ pub struct WantAdd {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    default_profile: ProfileId,
     libraries: KindReceiver<Library>,
 }
 
@@ -123,9 +124,16 @@ impl Operation for WantAdd {
                 "name is empty",
             ));
         }
-        let profile_id = input
-            .profile_id
-            .unwrap_or_else(|| self.default_profile.clone());
+        let picked = input.profile_id;
+        let profile_id = match &picked {
+            Some(profile_id) => profile_id.clone(),
+            None => {
+                let (profiles, caller) = (self.profiles.clone(), context.caller.clone());
+                self.store
+                    .call(move |connection| want::new_want_profile(connection, &profiles, &caller))
+                    .await?
+            }
+        };
         check_profile(&self.profiles, &profile_id)?;
         if let Some(root_id) = &input.root_id {
             let roots: Vec<RootId> = Library::of(&self.libraries.borrow())
@@ -149,19 +157,61 @@ impl Operation for WantAdd {
             profile_id,
         };
         let bus = self.bus.clone();
-        let caller = context.caller.to_string();
+        let user = context.caller.user_id().cloned();
         Ok(self
             .store
             .call(move |connection| {
-                let profile_id = new.profile_id.clone();
                 let want = want::add_picked(connection, &bus, new, root_id.as_ref())?;
-                // The Want is already added and published; failing here would report it as not.
-                if let Err(error) = want::set_last_profile(connection, &caller, &profile_id) {
-                    tracing::warn!(%error, "could not remember the last-used Profile");
+                if let (Some(user), Some(profile_id)) = (user, picked) {
+                    // The Want is already added and published; failing here would report it as not.
+                    if let Err(error) = want::set_new_want_profile(connection, &user, &profile_id) {
+                        tracing::warn!(%error, "could not set the New Want Profile");
+                    }
                 }
                 Ok(want)
             })
             .await?)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ProfileListOutput {
+    /// By id.
+    pub profiles: Vec<ProfileSummary>,
+    /// The caller's New Want Profile: what want_add uses when given none.
+    pub new_want_profile_id: ProfileId,
+}
+
+pub struct ProfileList {
+    store: Store,
+    profiles: Profiles,
+}
+
+impl Operation for ProfileList {
+    const NAME: &'static str = "profile_list";
+    const DESCRIPTION: &'static str = "Every Profile a Want can use, built-in and from Config, \
+        with its Levels (best first) as written and what each comes to for a two-hour film, \
+        and its choose_after_hours and tolerance_percent. A Config Profile replaces a built-in \
+        one of the same id. new_want_profile_id is the one the caller's last want_add named \
+        while it exists, else 4k-preferred.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = ProfileListOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        _: NoInput,
+    ) -> Result<ProfileListOutput, OperationError> {
+        let profiles = self.profiles.clone();
+        let new_want_profile_id = self
+            .store
+            .call(move |connection| want::new_want_profile(connection, &profiles, &context.caller))
+            .await?;
+        Ok(ProfileListOutput {
+            profiles: ProfileSummary::all(&self.profiles),
+            new_want_profile_id,
+        })
     }
 }
 

@@ -109,7 +109,6 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();
     let tmdb = Tmdb::new(settings, http, &caches).unwrap();

@@ -312,7 +312,7 @@ function ImportStep({ onNext }: { onNext: () => void }) {
   if (choices.status === "failed") return <ErrorBox error={choices.error} />;
   if (run.status === "failed") return <ErrorBox error={run.error} />;
   const state = run.value;
-  const profileId = profile ?? choices.value.defaultProfileId;
+  const profileId = profile ?? choices.value.newWantProfileId;
   const input = () => {
     const access = (source: Source) =>
       given[source].url.trim() ? { [`${source}_url`]: given[source].url, [`${source}_api_key`]: given[source].api_key } : {};

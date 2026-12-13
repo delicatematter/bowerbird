@@ -13,13 +13,10 @@ use tokio::sync::watch;
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, SettingsError};
 
-type Check = Box<dyn Fn(&Effective) -> Vec<ValidationError> + Send + Sync>;
-
 /// The running settings and the saved layer over the file: what the next start reads.
 pub struct SavedSettings {
     running: Effective,
     next: Mutex<Effective>,
-    check: Check,
     /// Whether a save made the next start differ from what this process runs with.
     restart: watch::Sender<bool>,
 }
@@ -58,16 +55,10 @@ pub struct SettingsView {
 }
 
 impl SavedSettings {
-    /// `check` sees every section at once, and what settings cannot see, such as that
-    /// `wants.default_profile` names a Profile.
-    pub fn new(
-        running: Effective,
-        check: impl Fn(&Effective) -> Vec<ValidationError> + Send + Sync + 'static,
-    ) -> Self {
+    pub fn new(running: Effective) -> Self {
         Self {
             next: Mutex::new(running.clone()),
             running,
-            check: Box::new(check),
             restart: watch::Sender::new(false),
         }
     }
@@ -155,10 +146,6 @@ impl SavedSettings {
         }
         if again {
             built = next.with_saved(saved).map_err(by_key)?;
-        }
-        let errors = (self.check)(&built);
-        if !errors.is_empty() {
-            return Err(errors);
         }
         Ok(Prepared {
             base,
@@ -380,7 +367,7 @@ mod tests {
         let mut settings =
             Settings::from_sources(Some((Path::new("s.yaml"), FILE)), environment, &[]).unwrap();
         settings.section::<Radarr>().unwrap();
-        SavedSettings::new(settings.finish().unwrap(), |_| Vec::new())
+        SavedSettings::new(settings.finish().unwrap())
     }
 
     fn save(saved: &SavedSettings, set: Value, reset: &[&str]) -> Result<(), Vec<ValidationError>> {

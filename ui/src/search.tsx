@@ -14,6 +14,7 @@ import {
   Poster,
   WantPill,
   announceChange,
+  forget,
   toOperationError,
   useChoices,
   useLoad,
@@ -94,6 +95,8 @@ export async function addWant(pick: Pick, profileId?: string, scope?: Scope, roo
     profile_id: profileId,
     root_id: rootId,
   });
+  // The add may have changed the user's New Want Profile: the next Add dialog must not start on the old one.
+  forget("profile_list");
   const ids = idsOf(pick);
   if (ids == null || want.matched) return { want };
   try {
@@ -506,16 +509,7 @@ export function AddDialog(props: {
       : [],
   );
   const { wanted, skipped } = scopeCounts(scope, episodes);
-  // Not the default while the lookup that names the last-used Profile is still out, nor one
-  // since removed from config: the select could not show it.
-  const last = looked?.last_profile_id;
-  const chosen =
-    profile ??
-    (lookup.status === "loading" || choices.status !== "ready"
-      ? undefined
-      : last && choices.value.profiles.some((p) => p.id === last)
-        ? last
-        : choices.value.defaultProfileId);
+  const chosen = profile ?? (choices.status === "ready" ? choices.value.newWantProfileId : undefined);
   const manyRoots = roots.status === "ready" && Object.keys(roots.value.roots).length > 1;
   const ready = !!chosen && lookup.status !== "loading" && !adding;
   const form = useRef<HTMLFormElement>(null);

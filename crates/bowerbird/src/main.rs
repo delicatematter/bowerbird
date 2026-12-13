@@ -2,6 +2,8 @@
 mod described;
 #[cfg(test)]
 mod lists;
+#[cfg(test)]
+mod new_want_profile;
 mod schedule_work;
 mod serve;
 #[cfg(test)]
@@ -18,9 +20,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_auth::Auth;
-use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{DownloadClient, MetadataSource, MetadataSourceName};
-use bowerbird_core::{EventBus, Registry, ValidationError};
+use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::{Engine, Indexers, Plugins};
 use bowerbird_events::Events;
 use bowerbird_http::{HttpClient, RateLimitKey};
@@ -123,11 +124,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &scripts,
     );
     let wants: bowerbird_store::WantSettings = settings.section()?;
-    // Caught here rather than at the first want_add without a Profile.
-    if let Err(error) = profiles.get(&wants.default_profile) {
-        anyhow::bail!("wants.default_profile: {}", error.message);
-    }
-    bowerbird_rules::register(&mut registry, &profiles, &wants.default_profile)?;
+    bowerbird_rules::register(&mut registry, &profiles)?;
     // Adopted Titles never queue a metadata source's limit past what it allows.
     let metadata_limit = metadata_keys
         .iter()
@@ -137,23 +134,8 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
-    bowerbird_store::register(
-        &mut registry,
-        &store,
-        &bus,
-        &profiles,
-        &libraries,
-        &wants.default_profile,
-    )?;
-    bowerbird_import::register(
-        &mut registry,
-        &http,
-        &store,
-        &bus,
-        &profiles,
-        &wants.default_profile,
-        &placement,
-    )?;
+    bowerbird_store::register(&mut registry, &store, &bus, &profiles, &libraries)?;
+    bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
@@ -181,7 +163,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     bowerbird_onboarding::register(&mut registry, &store, &bus, &config)?;
     bowerbird_config::register(&mut registry, &config)?;
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;
-    let profile_check = profiles.clone();
     let engine = Engine::new(
         engine_settings,
         download_settings,
@@ -209,10 +190,7 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
     );
     system::register(&mut registry)?;
     // Last: it rejects any section no crate claimed above.
-    let saved = Arc::new(bowerbird_settings::SavedSettings::new(
-        settings.finish()?,
-        default_profile_check(profile_check),
-    ));
+    let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
     bowerbird_settings::register(&mut registry, &saved)?;
     bowerbird_config::register_save(&mut registry, &config, &saved)?;
     Ok(App {
@@ -224,23 +202,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         store,
         saved,
     })
-}
-
-/// `wants.default_profile` must name a Profile; settings alone cannot see Profiles.
-fn default_profile_check(
-    profiles: Profiles,
-) -> impl Fn(&bowerbird_settings::Effective) -> Vec<ValidationError> + Send + Sync + 'static {
-    move |next| {
-        let id = next
-            .configured
-            .get("wants")
-            .and_then(|wants| wants.get("default_profile"))
-            .and_then(|id| id.as_str());
-        match profiles.get(&ProfileId::new(id.unwrap_or_default())) {
-            Ok(_) => Vec::new(),
-            Err(error) => vec![ValidationError::new("wants.default_profile", error.message)],
-        }
-    }
 }
 
 /// The Metadata sources `metadata` names for films and for shows, and the Rate limit keys
