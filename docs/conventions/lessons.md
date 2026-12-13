@@ -4,7 +4,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 ## Stored state
 
-- A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. Installed stores are kept, so "rebuild the store" is never the fix.
+- A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. A strict contract type merged into a stored one brought `deny_unknown_fields` into the store (#869): the contract keeps its own type. Installed stores are kept, so "rebuild the store" is never the fix.
 - Making `title_changed.change` required broke `event_list` on a kept store (#711): an Event's fields, and those of the served structs it embeds, are stored fields too.
 - #685 passed CI because `kept_state` held no row of that kind (#697): a new stored kind gets its own decode test.
 - A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.

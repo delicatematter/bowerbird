@@ -26,7 +26,7 @@ pub use indexer_script::{
 pub use indexers::Indexers;
 pub use listing::{
     Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
-    SiteText,
+    ListingSeedRule, SiteText,
 };
 pub use operations::{
     IndexerList, IndexerListOutput, IndexerResponse, IndexerResponseInput, IndexerResponseOutput,

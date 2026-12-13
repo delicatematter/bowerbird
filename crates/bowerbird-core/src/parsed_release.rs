@@ -57,7 +57,6 @@ impl ParsedRelease {
 /// What a Release or a media file has, as a Profile's Levels read it. `None` where the name
 /// or the file does not say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Quality {
     pub source: Option<Source>,
     pub resolution: Option<Resolution>,

@@ -8,7 +8,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
-use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker, SeedRule};
+use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker};
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
@@ -22,7 +22,7 @@ use url::Url;
 
 use crate::indexer::Indexer;
 use crate::indexer_script::{self, IndexerScript, SignIn};
-use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
+use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, ListingSeedRule};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, Refused, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
 use crate::sign_in_hold::{Hold, HoldWhy};
@@ -894,7 +894,7 @@ fn field_error(field: &str, value: &Value) -> Option<String> {
     }
     let nested = match field {
         "ids" => first::<ListingIds>("ids", value),
-        "seed_rule" => first::<SeedRule>("seed_rule", value),
+        "seed_rule" => first::<ListingSeedRule>("seed_rule", value),
         _ => None,
     };
     nested.or_else(|| {

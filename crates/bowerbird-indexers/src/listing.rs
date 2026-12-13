@@ -40,7 +40,7 @@ pub struct Listing {
     pub info_hash: Option<String>,
     /// The site's hit-and-run rule; seeding waits for it.
     #[serde(default)]
-    pub seed_rule: Option<SeedRule>,
+    pub seed_rule: Option<ListingSeedRule>,
 }
 
 /// What one Site response yields. `next` is handed back unchanged as the next page's
@@ -80,6 +80,17 @@ pub struct ListingIds {
     pub tmdb_id: Option<i64>,
     #[serde(default)]
     pub tvdb_id: Option<i64>,
+}
+
+/// The script's `seed_rule`, strict where the stored `SeedRule` may not be: a misspelt
+/// term would otherwise drop the site's rule unseen.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListingSeedRule {
+    #[serde(default)]
+    pub min_ratio: Option<f64>,
+    #[serde(default)]
+    pub min_hours: Option<f64>,
 }
 
 /// The only hosts an Indexer's requests and links may reach, lowercased.
@@ -317,8 +328,7 @@ impl Contract<'_> {
             })?),
             None => None,
         };
-        let rule = listing.seed_rule;
-        let terms = rule.clone().unwrap_or_default();
+        let terms = listing.seed_rule.unwrap_or_default();
         let numbers = [
             ("seed_rule.min_ratio", terms.min_ratio),
             ("seed_rule.min_hours", terms.min_hours),
@@ -358,7 +368,12 @@ impl Contract<'_> {
             },
             info_url,
             info_hash,
-            seed_rule: rule.filter(|r| r.min_ratio.is_some() || r.min_hours.is_some()),
+            seed_rule: (terms.min_ratio.is_some() || terms.min_hours.is_some()).then_some(
+                SeedRule {
+                    min_ratio: terms.min_ratio,
+                    min_hours: terms.min_hours,
+                },
+            ),
         })
     }
 }

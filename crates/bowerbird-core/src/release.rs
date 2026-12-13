@@ -39,7 +39,6 @@ pub struct Release {
 /// A site's hit-and-run rule: seed to `min_ratio` or for `min_hours`, whichever comes
 /// first. A Download is removed only once it is met.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct SeedRule {
     #[serde(default)]
     pub min_ratio: Option<f64>,
