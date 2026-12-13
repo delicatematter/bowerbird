@@ -674,8 +674,8 @@ impl Engine {
         if let Err(error) = self.refresh_shows(now).await {
             tracing::error!(%error, "refreshing shows");
         }
-        // With no Indexer a search fails at once yet counts as searched, which would put
-        // off every Part's real first search until the comb reaches it (#535).
+        // With no Indexer a search fails at once, and pacing reads that failed Job as a
+        // search: every Part's real first search would wait for the comb (#535).
         if !(self.inner.plugins.indexers)().is_empty() {
             if let Err(error) = self.search_due(now).await {
                 tracing::error!(%error, "searching due Parts");
