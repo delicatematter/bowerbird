@@ -91,20 +91,54 @@ pub struct Polls {
     pub failed: u32,
 }
 
+/// A Feed read in this pass, its new Releases waiting to be judged with every other Feed's.
+struct Polled {
+    indexer_id: IndexerId,
+    row: feed::FeedRow,
+    unseen: Vec<Release>,
+    seen: Vec<ReleaseId>,
+    gap: bool,
+    pages: u32,
+}
+
 impl Engine {
     /// Polls every Feed at `now`, Unix seconds: the `feed_poll` Schedule's run. Errors are
-    /// logged; the next run retries.
+    /// logged; the next run retries. Every Feed's new Releases are judged together (#726).
     pub async fn follow(&self, now: i64) -> Polls {
         let indexers = (self.inner.plugins.indexers)();
         let mut polls = Polls::default();
+        let mut polled = Vec::new();
         for (id, indexer) in indexers {
             if !indexer.has_feed() {
                 continue;
             }
             polls.feeds += 1;
-            match self.follow_one(&id, indexer, now).await {
-                Ok(true) => polls.read += 1,
-                Ok(false) => polls.failed += 1,
+            match self.poll_feed(&id, indexer, now).await {
+                Ok(Some(feed)) => polled.push(feed),
+                Ok(None) => polls.failed += 1,
+                Err(error) => {
+                    polls.failed += 1;
+                    tracing::error!(indexer_id = %id, %error, "following a Feed");
+                }
+            }
+        }
+        let unseen = polled
+            .iter_mut()
+            .flat_map(|feed| std::mem::take(&mut feed.unseen))
+            .collect();
+        // Marked seen only once judged, so a failed judgement leaves them for the next poll.
+        let matched = match self.judge(unseen, now).await {
+            Ok(matched) => matched,
+            Err(error) => {
+                polls.failed += u32::try_from(polled.len()).unwrap_or(u32::MAX);
+                tracing::error!(%error, "judging the Feeds' Releases");
+                return polls;
+            }
+        };
+        for feed in polled {
+            let id = feed.indexer_id.clone();
+            match self.feed_read(feed, &matched, now).await {
+                Ok(()) => polls.read += 1,
                 Err(error) => {
                     polls.failed += 1;
                     tracing::error!(indexer_id = %id, %error, "following a Feed");
@@ -114,13 +148,13 @@ impl Engine {
         polls
     }
 
-    /// Whether the poll read the Feed.
-    async fn follow_one(
+    /// Reads the Feed's new pages; `None` when the poll failed, which is recorded.
+    async fn poll_feed(
         &self,
         id: &IndexerId,
         indexer: Arc<dyn IndexerProtocol>,
         now: i64,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Option<Polled>, StoreError> {
         let settings = &self.inner.indexer_settings;
         let read_id = id.clone();
         let stored = self
@@ -179,7 +213,7 @@ impl Engine {
             self.inner.bus.nudge(Nudge::Feed {
                 indexer_id: id.clone(),
             });
-            return Ok(false);
+            return Ok(None);
         }
         let gap = row.cursor.is_some() && !read.reached;
         if let Some(newest) = read.releases.first() {
@@ -195,10 +229,36 @@ impl Engine {
             .store
             .call(move |c| feed::unseen(c, releases))
             .await?;
-        let seen: Vec<ReleaseId> = unseen.iter().map(|r| r.id.clone()).collect();
+        let seen = unseen.iter().map(|r| r.id.clone()).collect();
+        Ok(Some(Polled {
+            indexer_id: id.clone(),
+            row,
+            unseen,
+            seen,
+            gap,
+            pages,
+        }))
+    }
+
+    /// Stores a Feed's read once the pass judged it. `matched`: the pass's Releases that went
+    /// to a Job; a ReleaseId includes its Indexer, so no two Feeds share one.
+    async fn feed_read(
+        &self,
+        polled: Polled,
+        matched: &HashSet<ReleaseId>,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let Polled {
+            indexer_id: id,
+            mut row,
+            seen,
+            gap,
+            pages,
+            ..
+        } = polled;
         row.seen = u32::try_from(seen.len()).unwrap_or(u32::MAX);
-        // Marked seen only once judged, so a failed judgement leaves them for the next poll.
-        row.matched = self.judge(unseen, now).await?;
+        let matched = seen.iter().filter(|id| matched.contains(*id)).count();
+        row.matched = u32::try_from(matched).unwrap_or(u32::MAX);
         let since = row.succeeded_at.map(date::timestamp);
         row.error = None;
         row.succeeded_at = Some(now);
@@ -237,18 +297,20 @@ impl Engine {
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);
         }
-        self.inner.bus.nudge(Nudge::Feed {
-            indexer_id: id.clone(),
-        });
-        Ok(true)
+        self.inner.bus.nudge(Nudge::Feed { indexer_id: id });
+        Ok(())
     }
 
     /// Starts a Job for each Title the Releases bring something to, with the Releases its
     /// Profile accepts, or hands them to the Job already collecting for those Parts; returns
-    /// how many Releases went to a Job.
-    async fn judge(&self, releases: Vec<Release>, now: i64) -> Result<u32, StoreError> {
+    /// those that went to a Job.
+    async fn judge(
+        &self,
+        releases: Vec<Release>,
+        now: i64,
+    ) -> Result<HashSet<ReleaseId>, StoreError> {
         if releases.is_empty() {
-            return Ok(0);
+            return Ok(HashSet::new());
         }
         let targets = Targets::new(self.targets().await?);
         let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
@@ -262,7 +324,7 @@ impl Engine {
             let target = targets.targets[index].clone();
             matched.extend(self.offer(target, releases, now).await?);
         }
-        Ok(u32::try_from(matched.len()).unwrap_or(u32::MAX))
+        Ok(matched)
     }
 
     /// Hands the Releases the Target's Profile accepts to its collecting Job, or starts a Job

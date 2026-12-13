@@ -852,11 +852,22 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
 }
 
 /// Tied on every rung above Indexer, `want_get`'s best is the Release from the Indexer
-/// with the lower `priority`: the one the Job takes (#707).
+/// with the lower `priority`: the one the Job takes (#707). Both Indexers bring theirs in
+/// one Feed pass or one search, for a missing film and for an upgrade (#726).
 #[tokio::test]
 async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
-    for way in [Way::Feed, Way::Search] {
-        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
+    let levels = json!([uhd(), {"resolution": "1080p", "min_gb_per_hour": 2.5,
+                                "max_gb_per_hour": 10, "target_gb_per_hour": 5}]);
+    for (way, upgrade) in [
+        (Way::Feed, false),
+        (Way::Search, false),
+        (Way::Feed, true),
+        (Way::Search, true),
+    ] {
+        let mut h = Harness::new(way, profile(levels.clone(), 1.0)).await;
+        if upgrade {
+            h.hold("1080p", 10).await;
+        }
         let first = Arc::new(FakeFeed {
             has_feed: true,
             priority: Some(1),
@@ -877,21 +888,24 @@ async fn the_want_page_ranks_by_indexer_priority_as_the_job_does() {
             "the last rung alone picks the other"
         );
         first.find(vec![preferred.clone()]);
-        h.at(start, vec![other]).await;
-        // #726: in the same poll pass it would miss the Job.
         first.publish([preferred.clone()]);
-        h.at(start + 30 * MINUTE, Vec::new()).await;
+        h.at(start, vec![other]).await;
 
-        let want_id = h.want().await.want.id;
-        let got = h
-            .call("want_get", json!({ "want_id": want_id }))
-            .await
-            .unwrap();
-        let collecting = &got["want"]["collecting"][0];
-        assert_eq!(collecting["releases"], 2, "{way:?}");
-        assert_eq!(collecting["best"], json!(preferred.name), "{way:?}");
+        let case = format!("{way:?}, upgrade {upgrade}");
+        assert_eq!(h.collected().await, 2, "{case}");
+        // A held film's Want is settled: its upgrade has no Want page.
+        if !upgrade {
+            let want_id = h.want().await.want.id;
+            let got = h
+                .call("want_get", json!({ "want_id": want_id }))
+                .await
+                .unwrap();
+            let collecting = &got["want"]["collecting"][0];
+            assert_eq!(collecting["releases"], 2, "{case}");
+            assert_eq!(collecting["best"], json!(preferred.name), "{case}");
+        }
         h.tick(start + HOUR).await;
-        assert_eq!(h.taken(), [preferred.name.clone()], "{way:?}");
+        assert_eq!(h.taken(), [preferred.name.clone()], "{case}");
     }
 }
 
@@ -929,11 +943,9 @@ async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
         let rival = from("second", "B", 150);
         first.find(vec![ranked.clone()]);
         second.find(vec![rival.clone()]);
-        h.at(start, vec![seeded]).await;
-        // #726: in the same poll pass they would miss the Job.
         first.publish([ranked]);
         second.publish([rival.clone()]);
-        h.at(start + 30 * MINUTE, Vec::new()).await;
+        h.at(start, vec![seeded]).await;
 
         let [collecting] = h.want().await.collecting.try_into().unwrap();
         assert_eq!(collecting.releases, 2, "{way:?}");

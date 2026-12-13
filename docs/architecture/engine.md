@@ -73,9 +73,9 @@
 **Revisit if:** Profile changes become frequent enough that the repeated searches show in an Indexer's budget.
 
 ### A Feed match is a Job that judges what the Feed offered
-**Chose:** a poll judges each new Release against every Title it names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real.
-**Over:** grabbing at the poll, outside a Job; a search per match.
-**Because:** one path, Decide in a Job, picks and explains every grab, and a Feed's Release is already in hand. Judging at the poll keeps a Feed full of rejects from starting a Job each.
+**Chose:** a `follow` pass reads every Feed, then judges all their new Releases together against every Title each names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real.
+**Over:** grabbing at the poll, outside a Job; a search per match; judging each Feed as it is read.
+**Because:** one path, Decide in a Job, picks and explains every grab, and a Feed's Release is already in hand. Judging at the poll keeps a Feed full of rejects from starting a Job each. Judged one Feed at a time, the first Feed's Job is not collecting yet when the second's Releases come, so they reached no Job (#726); judging the pass together has a cost: a failed judgement leaves every Feed of the pass for the next.
 **Revisit if:** offered Releases go stale before the Job reaches Fetch, e.g. while the Job waits on the Rate limit.
 
 ### The comb's clock lives in memory and hurries after a gap

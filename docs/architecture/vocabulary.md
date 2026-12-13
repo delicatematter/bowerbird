@@ -298,7 +298,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases (its script's `feed_request`). The `feed_poll` Schedule polls each Indexer's Feed, judges every Release it has not seen against everything missing or wanting better, and starts a Job for a match, or hands it to the Job already collecting for those Parts. An Indexer with `feed: false`, or whose last poll failed, has no usable Feed and is searched by the `missing_search` Schedule instead. `feed_list` shows each one's last poll. |
+| Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `feed_poll` | An Indexer's list of its newest Releases (its script's `feed_request`). The `feed_poll` Schedule polls every Feed, then judges together the Releases none has seen against everything missing or wanting better, and starts a Job for a match, or hands it to the Job already collecting for those Parts. An Indexer with `feed: false`, or whose last poll failed, has no usable Feed and is searched by the `missing_search` Schedule instead. `feed_list` shows each one's last poll. |
 | Cursor | `Cursor` | `cursor` | The newest Release a Feed's last complete poll processed. The next poll pages back until it reaches it. |
 | Gap | `Event::FeedGap` | `gap_open`, `feed_gap` | A poll that did not reach its Cursor within 10 pages: Releases may have been missed, so the comb catches up. |
 | Comb | | `indexers.comb_per_hour` | The worker's slow, steady search over everything missing or wanting better, oldest searched first, faster for a while after a Gap. |
