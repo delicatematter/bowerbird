@@ -234,7 +234,8 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Challenge | | `challenge` | A second factor, a CAPTCHA or a browser check a site puts before its pages or sign-in. A script reports one where it can tell; Bowerbird never answers one, and the Indexer is failing (`refused`) until a person acts. |
 | Parser | `Parser` | `parser` | Release name to fields. `FilmParser` for films, `ShowParser` for every show Kind. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile: the right Title, seeders, dubs, hardcoded subs. |
-| Download client | `DownloadClient` | `download_client` | Add, status, remove a Download. |
+| Download client | `DownloadClient`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Add, status, remove a Download; list those in its category. |
+| Client state | `ClientState` | `ready`, `down`, `off` | The download client's word on Settings > Downloads, as Indexer state's: `ready` (its list call answered), `down` (it failed, with its `error`), `off` (none configured). |
 | Processor | `Processor` | `processor` | Change files after download, inside the Workspace. At most one, chosen in `main.rs` (Unpack); its step is `processor`. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Read a video's container headers (duration, picture size) without decoding a frame. `HeaderReader` (crate `bowerbird-process`) reads Matroska, MP4, AVI and MPEG-TS (M2TS too); a transport stream's picture size comes from its sequence header (MPEG-2, VC-1, H.264, HEVC). |
 | Matcher | `Matcher` | `matcher` | Files to Parts. `FilmMatcher` for films, `EpisodeMatcher` for every show Kind; `KindMatcher` picks one by the Title's Kind. |

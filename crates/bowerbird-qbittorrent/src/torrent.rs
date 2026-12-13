@@ -31,9 +31,6 @@ pub(crate) struct TorrentInfo {
     /// Missing before Web API 2.8.4.
     #[serde(default)]
     pub download_path: PathBuf,
-    /// Missing before Web API 2.6.1.
-    #[serde(default)]
-    pub content_path: PathBuf,
 }
 
 /// qBittorrent's "infinity": 100 days.
@@ -191,7 +188,6 @@ mod tests {
         let torrents = fixture("torrents_info_states.json");
         let fetching = &torrents[2];
         assert_eq!(fetching.size, 0, "no metadata yet");
-        assert_eq!(fetching.content_path, Path::new(""));
         let seeding = &torrents[10];
         assert_eq!(seeding.eta, Some(-1200), "negative past the ratio limit");
         assert_eq!(seeding.ratio(), Some(1.5));

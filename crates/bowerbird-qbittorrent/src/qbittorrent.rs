@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, FetchedLink, RemoveFiles,
+    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, DownloadStatus, FetchedLink,
+    RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError};
@@ -80,12 +81,27 @@ impl Qbittorrent {
     }
 
     /// Every torrent in Bowerbird's category.
-    pub(crate) async fn list(&self) -> Result<Vec<TorrentInfo>, OperationError> {
-        self.json(|c| {
-            c.request(Method::GET, "torrents/info")
-                .query(&[("category", c.settings.category.as_str())])
-        })
-        .await
+    async fn listed(&self) -> Result<Vec<ClientDownload>, OperationError> {
+        let torrents: Vec<TorrentInfo> = self
+            .json(|c| {
+                c.request(Method::GET, "torrents/info")
+                    .query(&[("category", c.settings.category.as_str())])
+            })
+            .await?;
+        Ok(torrents
+            .into_iter()
+            .map(|torrent| {
+                let (state, message) = download_state(&torrent.state);
+                ClientDownload {
+                    client_download_id: ClientDownloadId::new(torrent.hash),
+                    name: torrent.name,
+                    state,
+                    progress: torrent.progress,
+                    message,
+                    bytes: Some(torrent.size),
+                }
+            })
+            .collect())
     }
 
     pub(crate) fn map_path(&self, path: &Path) -> PathBuf {
@@ -493,6 +509,10 @@ impl DownloadClient for Qbittorrent {
         files: RemoveFiles,
     ) -> BoxFuture<'a, Result<(), OperationError>> {
         self.delete(id, files).boxed()
+    }
+
+    fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
+        self.listed().boxed()
     }
 }
 

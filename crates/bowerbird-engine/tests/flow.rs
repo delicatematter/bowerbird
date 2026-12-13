@@ -1277,3 +1277,80 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         assert_eq!(choose.reason, words);
     }
 }
+
+/// `download_list` names the Title holding each Download and when a placed one began
+/// seeding; a client whose list fails reads `down`, with its error.
+#[tokio::test]
+async fn download_list_names_each_download_s_title_and_seeding() {
+    let h = harness(false);
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+    let list = || async {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        registry
+            .call(context, "download_list", serde_json::json!({}))
+            .await
+            .unwrap()
+    };
+    let listed = list().await;
+    assert_eq!(listed["client"], "ready", "{listed}");
+    assert_eq!(listed["downloads"], serde_json::json!([]));
+
+    let want_id = h.matched_want().await;
+    h.engine.search(want_id).await.unwrap();
+    h.engine.tick().await.unwrap();
+    let listed = list().await;
+    let download = &listed["downloads"][0];
+    assert_eq!(download["client_download_id"], "fake-1", "{listed}");
+    assert_eq!(download["name"], "Dune.2021.1080p.WEB-DL-GROUP");
+    assert_eq!(download["state"], "queued");
+    assert_eq!(download["title"]["name"], "Dune");
+    assert!(download["job_id"].is_string(), "{listed}");
+    assert_eq!(download["seeding_since"], serde_json::Value::Null);
+
+    h.placer.report(6 * GB);
+    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
+    let before = common::now();
+    h.engine.tick().await.unwrap();
+    let listed = list().await;
+    let download = &listed["downloads"][0];
+    assert_eq!(download["state"], "completed", "{listed}");
+    assert_eq!(download["title"]["name"], "Dune");
+    let since = download["seeding_since"].as_str().unwrap();
+    let since = bowerbird_core::date::seconds(since).unwrap();
+    assert!((before - 1..=common::now()).contains(&since), "{listed}");
+
+    h.client.fail_lists(Some(OperationError::new(
+        ErrorKind::Unavailable,
+        "connection refused",
+    )));
+    let listed = list().await;
+    assert_eq!(listed["client"], "down", "{listed}");
+    assert_eq!(listed["error"], "connection refused");
+    assert_eq!(listed["downloads"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn download_list_is_off_without_a_download_client() {
+    let h = harness(false);
+    let engine = h.engine_with(
+        h.settings.clone(),
+        Plugins {
+            download_client: None,
+            ..h.plugins.clone()
+        },
+    );
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_engine::register(&mut registry, &engine, &h.store).unwrap();
+    let context = bowerbird_core::CallContext {
+        caller: bowerbird_core::Caller::Local,
+    };
+    let listed = registry
+        .call(context, "download_list", serde_json::json!({}))
+        .await
+        .unwrap();
+    assert_eq!(listed["client"], "off", "{listed}");
+    assert_eq!(listed["downloads"], serde_json::json!([]));
+}

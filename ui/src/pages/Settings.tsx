@@ -6,6 +6,7 @@ import { DraftProvider } from "../fields";
 import { Link } from "../router";
 import type { SystemInfoOutput, User, WarningListOutput } from "../types";
 import { Account } from "./Account";
+import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
@@ -114,11 +115,12 @@ function Build() {
   );
 }
 
-function Subpage(props: { page: SettingsPage; title: string; children?: ReactNode }) {
+function Subpage(props: { page: SettingsPage; title: string; head?: ReactNode; children?: ReactNode }) {
   return (
     <section>
       <div className="page-head">
         <h1>{props.title}</h1>
+        {props.head}
       </div>
       {props.children}
       <ConfigItems page={props.page} />
@@ -159,7 +161,11 @@ function Blocks({ page, user, onChanged }: { page: SettingsPage; user: User; onC
     case "indexers":
       return <Indexers />;
     case "downloads":
-      return <Subpage page={page} title="Downloads" />;
+      return (
+        <Subpage page={page} title="Downloads" head={<ClientPill />}>
+          <Downloads />
+        </Subpage>
+      );
     case "metadata":
       return (
         <Subpage page={page} title="Metadata">

@@ -13,6 +13,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ("config_list", "Config, written by a person"),
     ("config_plan", "the changes given"),
     ("config_schema", "one per Config kind"),
+    (
+        "download_list",
+        "the download client's category: its running and seeding Downloads",
+    ),
     ("feed_list", "one per Indexer in Config"),
     ("import_get", "the first 20 files outside every Root"),
     ("indexer_list", "Config, written by a person"),
@@ -21,10 +25,6 @@ const UNPAGED: &[(&str, &str)] = &[
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),
-    (
-        "qbittorrent_list",
-        "Bowerbird's category in qBittorrent: its running Downloads",
-    ),
     ("refusal_list", "one Title or Want"),
     ("release_explain", "the Releases given"),
     ("release_parse", "one name"),

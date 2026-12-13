@@ -83,6 +83,8 @@ export type ChosenInput = {
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
+export type ClientState = "off" | "ready" | "down";
+
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
 /** One Release a collecting Job has kept: one row per name, however many Indexers offer it. */
@@ -178,6 +180,23 @@ export type DownloadProgress = {
 };
 
 export type DownloadState = "queued" | "downloading" | "paused" | "failed" | "completed";
+
+/** A Download in the client, with the Job that holds it. */
+export type DownloadSummary = {
+  bytes: number | null;
+  client_download_id: ClientDownloadId;
+  /** The running or seeding Job that added it; none when no Job holds it any more. */
+  job_id: JobId | null;
+  message: string | null;
+  /** The client's name for it, mostly the Release's. */
+  name: string;
+  /** 0.0 to 1.0 by contract, unchecked, as in `DownloadStatus`. */
+  progress: number;
+  /** RFC 3339, UTC: when its Job placed it. */
+  seeding_since: string | null;
+  state: DownloadState;
+  title: Title | null;
+};
 
 /** Why the contract check dropped a Listing. */
 export type DropReason = "no_name" | "no_link" | "bad_link" | "no_published_at" | "bad_published_at" | "bad_bytes" | "bad_peers" | "bad_info_url" | "bad_info_hash" | "bad_number";
@@ -1097,17 +1116,6 @@ export type ProfileSummary = {
   origin: ProfileOrigin;
   /** With the default filled in. */
   tolerance_percent: number;
-};
-
-export type QbittorrentDownload = {
-  bytes: number;
-  client_download_id: ClientDownloadId;
-  /** The torrent's folder, or its file when it has one; as Bowerbird sees it. */
-  content_path: string;
-  message: string | null;
-  name: string;
-  progress: number;
-  state: DownloadState;
 };
 
 /**
@@ -2186,6 +2194,14 @@ export type ConfigSchemaOutput = {
   kinds: Record<string, unknown>;
 };
 
+export type DownloadListOutput = {
+  client: ClientState;
+  /** Empty unless `ready`. */
+  downloads: DownloadSummary[];
+  /** Why the client is `down`. */
+  error: string | null;
+};
+
 export type EventListOutput = {
   /**
    * The name of each User and Token an Event's `by` holds: a User's display name, else
@@ -2359,10 +2375,6 @@ export type ProfileListOutput = {
   new_want_profile_id: ProfileId;
   /** By id. */
   profiles: ProfileSummary[];
-};
-
-export type QbittorrentListOutput = {
-  downloads: QbittorrentDownload[];
 };
 
 export type RefusalClearOutput = {
@@ -2997,6 +3009,8 @@ export type ConfigSchemaInput = {
   kind?: string | null;
 };
 
+export type DownloadListInput = Record<string, never>;
+
 export type EventListInput = {
   /** At most this many, 1 to 500. Default 100. */
   limit?: number;
@@ -3175,8 +3189,6 @@ export type ProfileCheckInput = {
 };
 
 export type ProfileListInput = Record<string, never>;
-
-export type QbittorrentListInput = Record<string, never>;
 
 export type RefusalClearInput = {
   /**

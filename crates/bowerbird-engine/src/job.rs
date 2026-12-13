@@ -885,7 +885,7 @@ fn write(connection: &Connection, job: &JobRecord) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn read(connection: &Connection, id: &JobId) -> Result<JobRecord, StoreError> {
+pub(crate) fn read(connection: &Connection, id: &JobId) -> Result<JobRecord, StoreError> {
     let body: String = connection
         .query_row("SELECT body FROM job WHERE id = ?1", [id], |row| row.get(0))
         .optional()?

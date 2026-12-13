@@ -34,6 +34,23 @@ pub trait DownloadClient: Send + Sync {
         id: &'a ClientDownloadId,
         files: RemoveFiles,
     ) -> BoxFuture<'a, Result<(), OperationError>>;
+
+    /// Every Download in the client's own category, in one call.
+    fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>>;
+}
+
+/// One Download as the client lists it. Only these fields: the client's own record can
+/// carry a tracker URL with a passkey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ClientDownload {
+    pub client_download_id: ClientDownloadId,
+    /// The client's name for it, mostly the Release's.
+    pub name: String,
+    pub state: DownloadState,
+    /// 0.0 to 1.0 by contract, unchecked, as in `DownloadStatus`.
+    pub progress: f32,
+    pub message: Option<String>,
+    pub bytes: Option<u64>,
 }
 
 /// The client's own id for a Download, e.g. a torrent's info hash.

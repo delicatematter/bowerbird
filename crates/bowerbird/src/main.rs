@@ -85,16 +85,12 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     // Built once: clones share the connection pool and the per-host interval. Plugin
     // crates take a clone at registration.
     let http = HttpClient::new(&settings.section()?)?;
-    let qbittorrent = bowerbird_qbittorrent::Qbittorrent::new(
+    let download_client = bowerbird_qbittorrent::Qbittorrent::new(
         settings.section()?,
         http.clone(),
         secrets.clone(),
     )?
-    .map(Arc::new);
-    let download_client = qbittorrent
-        .clone()
-        .map(|client| client as Arc<dyn DownloadClient>);
-    bowerbird_qbittorrent::register(&mut registry, qbittorrent)?;
+    .map(|client| Arc::new(client) as Arc<dyn DownloadClient>);
     let bus = EventBus::default();
     let store = Store::new(database, AREAS);
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(

@@ -1,6 +1,7 @@
 // What a person reads: film, show, season, episode, never Title or Part.
 import type {
   When,
+  ClientState,
   ConfigAction,
   DecidedBy,
   DownloadProgress,
@@ -501,6 +502,20 @@ export function titleState(
   if (available >= out) return { word: PART_STATE_LABEL.available, tone: tone("available") };
   return { word: PART_STATE_LABEL.missing, tone: tone("missing") };
 }
+
+/** One word each, where the download client is already the context. */
+export const DOWNLOAD_WORDS = {
+  ...DOWNLOAD_STATE_LABEL,
+  paused: "Paused",
+  failed: "Failed",
+  seeding: "Seeding",
+} satisfies Record<DownloadState | "seeding", string>;
+
+export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
+  ready: "Ready",
+  down: "Down",
+  off: "Off",
+};
 
 /** "45 s", "3 min", "1 h 05 min". */
 export function durationLabel(seconds: number): string {

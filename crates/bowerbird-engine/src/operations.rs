@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Registry, RegistryError, Title, Want,
+    Part, PartNumber, Registry, RegistryError, Title, Want, date, text_enum,
 };
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -49,8 +50,125 @@ pub fn register(
         })?
         .register(TitleRemove {
             engine: engine.clone(),
+        })?
+        .register(DownloadList {
+            engine: engine.clone(),
         })?;
     Ok(())
+}
+
+text_enum! {
+    pub enum ClientState ("client state") {
+        /// No download client is configured.
+        Off = "off",
+        /// Its list call answered.
+        Ready = "ready",
+        /// Its list call failed: not reachable, or it refused the login.
+        Down = "down",
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DownloadListOutput {
+    pub client: ClientState,
+    /// Why the client is `down`.
+    pub error: Option<String>,
+    /// Empty unless `ready`.
+    pub downloads: Vec<DownloadSummary>,
+}
+
+/// A Download in the client, with the Job that holds it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DownloadSummary {
+    #[serde(flatten)]
+    pub download: ClientDownload,
+    /// The running or seeding Job that added it; none when no Job holds it any more.
+    pub job_id: Option<JobId>,
+    pub title: Option<Title>,
+    /// RFC 3339, UTC: when its Job placed it.
+    pub seeding_since: Option<String>,
+}
+
+pub struct DownloadList {
+    engine: Engine,
+}
+
+impl Operation for DownloadList {
+    const NAME: &'static str = "download_list";
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it. `off` until qbittorrent.url is set.";
+    const READ_ONLY: bool = true;
+    type Input = NoInput;
+    type Output = DownloadListOutput;
+
+    async fn call(&self, _: CallContext, _: NoInput) -> Result<DownloadListOutput, OperationError> {
+        let Some(client) = &self.engine.inner.plugins.download_client else {
+            return Ok(DownloadListOutput {
+                client: ClientState::Off,
+                error: None,
+                downloads: Vec::new(),
+            });
+        };
+        let listed = match client.list().await {
+            Ok(listed) => listed,
+            Err(error) => {
+                return Ok(DownloadListOutput {
+                    client: ClientState::Down,
+                    error: Some(error.message),
+                    downloads: Vec::new(),
+                });
+            }
+        };
+        let downloads = self
+            .engine
+            .inner
+            .store
+            .call(move |connection| held_by(connection, listed))
+            .await?;
+        Ok(DownloadListOutput {
+            client: ClientState::Ready,
+            error: None,
+            downloads,
+        })
+    }
+}
+
+/// Each Download with the running Job that holds it, or the placed one it seeds for.
+fn held_by(
+    connection: &Connection,
+    listed: Vec<ClientDownload>,
+) -> Result<Vec<DownloadSummary>, StoreError> {
+    let mut holders: HashMap<ClientDownloadId, (JobId, TitleId, Option<String>)> = HashMap::new();
+    for row in job::running(connection)? {
+        if let Some(id) = row.job.client_download_id {
+            holders.insert(id, (row.job.id, row.job.title_id, None));
+        }
+    }
+    for seeding in job::seeding(connection, date::now_seconds())? {
+        let job = job::read(connection, &seeding.job_id)?;
+        holders.insert(
+            seeding.client_download_id,
+            (job.id, job.title_id, job.seeding_since),
+        );
+    }
+    let mut titles = BTreeMap::new();
+    let mut summaries = Vec::with_capacity(listed.len());
+    for download in listed {
+        let (job_id, title, seeding_since) = match holders.remove(&download.client_download_id) {
+            Some((job_id, title_id, since)) => (
+                Some(job_id),
+                Some(title_of(connection, &mut titles, &title_id)?),
+                since,
+            ),
+            None => (None, None, None),
+        };
+        summaries.push(DownloadSummary {
+            download,
+            job_id,
+            title,
+            seeding_since,
+        });
+    }
+    Ok(summaries)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

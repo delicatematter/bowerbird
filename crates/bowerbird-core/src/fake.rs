@@ -11,10 +11,10 @@ use futures::future::{self, BoxFuture};
 use crate::operation::{ErrorKind, OperationError};
 use crate::part::Part;
 use crate::plugin::{
-    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient, DownloadFile,
-    DownloadState, DownloadStatus, FeedPage, FetchedLink, FileMatch, IndexerProtocol, Matcher,
-    MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, RemoveFiles,
-    SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
+    ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
+    DownloadFile, DownloadState, DownloadStatus, FeedPage, FetchedLink, FileMatch, IndexerProtocol,
+    Matcher, MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
@@ -162,12 +162,18 @@ struct FakeDownloads {
     /// Those of `removed` whose files the client was told to keep.
     kept_files: Vec<ClientDownloadId>,
     add_error: Option<OperationError>,
+    list_error: Option<OperationError>,
 }
 
 impl FakeDownloadClient {
     /// Every `add` from now on fails with `error`, or works again with `None`.
     pub fn fail_adds(&self, error: Option<OperationError>) {
         lock(&self.downloads).add_error = error;
+    }
+
+    /// Every `list` from now on fails with `error`, or works again with `None`.
+    pub fn fail_lists(&self, error: Option<OperationError>) {
+        lock(&self.downloads).list_error = error;
     }
 
     pub fn set_status(&self, id: &ClientDownloadId, status: DownloadStatus) {
@@ -261,6 +267,32 @@ impl DownloadClient for FakeDownloadClient {
             None => Err(not_found(id)),
         };
         future::ready(result).boxed()
+    }
+
+    /// Named after the Release added, `fake-1` first.
+    fn list(&self) -> BoxFuture<'_, Result<Vec<ClientDownload>, OperationError>> {
+        let downloads = lock(&self.downloads);
+        if let Some(error) = &downloads.list_error {
+            return future::ready(Err(error.clone())).boxed();
+        }
+        let listed = downloads
+            .added
+            .iter()
+            .enumerate()
+            .filter_map(|(index, release)| {
+                let id = ClientDownloadId::new(format!("fake-{}", index + 1));
+                let status = downloads.statuses.get(&id)?;
+                Some(ClientDownload {
+                    client_download_id: id,
+                    name: release.name.clone(),
+                    state: status.state,
+                    progress: status.progress,
+                    message: status.message.clone(),
+                    bytes: status.bytes,
+                })
+            })
+            .collect();
+        future::ready(Ok(listed)).boxed()
     }
 }
 

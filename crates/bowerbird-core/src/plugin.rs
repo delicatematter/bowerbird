@@ -14,8 +14,8 @@ mod rule;
 
 pub use container_reader::{Container, ContainerReader, Picture, Unchecked, unchecked};
 pub use download_client::{
-    ClientDownloadId, DownloadClient, DownloadFile, DownloadProgress, DownloadState,
-    DownloadStatus, RemoveFiles,
+    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, DownloadProgress,
+    DownloadState, DownloadStatus, RemoveFiles,
 };
 pub use indexer_protocol::{
     DropReason, Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken,

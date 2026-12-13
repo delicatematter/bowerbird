@@ -19,12 +19,10 @@ use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles, TorrentFile,
 };
-use bowerbird_core::{
-    CallContext, Caller, DownloadLink, ErrorKind, ExternalIds, FilledLink, Registry, Release,
-};
+use bowerbird_core::{DownloadLink, ErrorKind, ExternalIds, FilledLink, Release};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_qbittorrent::{Qbittorrent, QbittorrentSettings};
-use serde_json::{Value, json};
+use serde_json::json;
 
 const HASH: &str = "000102030405060708090a0b0c0d0e0f10111213";
 const BANNED: &str =
@@ -497,23 +495,13 @@ async fn an_unknown_hash_is_not_found() {
 }
 
 #[tokio::test]
-async fn qbittorrent_list_reads_the_category() {
+async fn the_list_reads_the_category() {
     let (_fake, client, _secrets) = start(Answers::Text).await;
-    let mut registry = Registry::default();
-    bowerbird_qbittorrent::register(&mut registry, Some(client)).unwrap();
-    let context = CallContext {
-        caller: Caller::Local,
-    };
-    let output = registry
-        .call(context, "qbittorrent_list", Value::Null)
-        .await
-        .unwrap();
-    let downloads = output["downloads"].as_array().unwrap();
+    let downloads = client.list().await.unwrap();
     assert_eq!(downloads.len(), 1);
-    assert_eq!(downloads[0]["client_download_id"], HASH);
-    assert_eq!(downloads[0]["state"], "downloading");
-    assert_eq!(
-        downloads[0]["content_path"],
-        "/data/torrents/bowerbird/Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP"
-    );
+    let download = &downloads[0];
+    assert_eq!(download.client_download_id.as_str(), HASH);
+    assert_eq!(download.name, "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP");
+    assert_eq!(download.state, DownloadState::Downloading);
+    assert_eq!(download.bytes, Some(1_500_000_000));
 }
