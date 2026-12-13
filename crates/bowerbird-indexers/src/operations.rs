@@ -14,6 +14,7 @@ use crate::indexer_script::SignIn;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
+use crate::sign_in::Standing;
 
 pub fn register(registry: &mut Registry, indexers: &Arc<Indexers>) -> Result<(), RegistryError> {
     registry.register(IndexerTest {
@@ -56,6 +57,16 @@ pub struct ListedIndexer {
     /// Only with a `per_day`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<QuotaToday>,
+    /// A form sign-in's Site session is held, made with its Access as it is now.
+    pub signed_in: bool,
+    /// The site's refusal of its last form sign-in: no sign-in is tried again until its
+    /// Access changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in_refused: Option<String>,
+    /// Its Rate limit refuses every call until then: a pause after a 429 or a 503's
+    /// Retry-After, or the day's quota spent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused_until: Option<String>,
 }
 
 /// A daily quota as it stands today.
@@ -74,7 +85,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Each also says, from what Bowerbird holds without calling the site, whether a form sign-in's session is held, the site's refusal of its last form sign-in, and until when its Rate limit refuses calls. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -82,7 +93,7 @@ impl Operation for IndexerList {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<IndexerListOutput, OperationError> {
         let http = self.indexers.http();
         let mut indexers = Vec::new();
-        for id in self.indexers.items().keys() {
+        for (id, item) in self.indexers.items().iter() {
             let key = RateLimitKey::Indexer(id.clone());
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
                 per_day: quota.per_day,
@@ -90,10 +101,18 @@ impl Operation for IndexerList {
                 left: quota.left(),
                 resets_at: date::timestamp(quota.resets_at),
             });
+            let (signed_in, sign_in_refused) = match self.indexers.standing(id, item) {
+                Standing::NoSession => (false, None),
+                Standing::SignedIn => (true, None),
+                Standing::Refused(refused) => (false, Some(refused.error.message)),
+            };
             indexers.push(ListedIndexer {
                 id: id.clone(),
                 rate_limit: http.rate_limit(&key),
+                refused_until: http.refused_until(&key).await.map(date::timestamp),
                 quota,
+                signed_in,
+                sign_in_refused,
             });
         }
         let scripts = (self.indexers.scripts().all().into_iter())

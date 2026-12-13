@@ -59,6 +59,28 @@ pub struct WithAccess {
     pub values: BTreeMap<String, Plaintext>,
 }
 
+/// The Access an Indexer's Secrets give its script: what a Site session is made with.
+pub(crate) fn config_access(
+    script: &IndexerScript,
+    values: &BTreeMap<String, Plaintext>,
+) -> Access {
+    let mut access = Access::default();
+    for (name, value) in values {
+        access = access.with(name, value.expose());
+    }
+    let sign_ins = script.usable_sign_ins(|name| values.contains_key(name));
+    // Each value of a pasted cookie is marked too, should the site echo one alone;
+    // filling one of those markers gives the whole cookie, which nothing asks for.
+    if sign_ins.contains(&SignIn::Cookie)
+        && let Some(cookie) = values.get(indexer_script::COOKIE)
+    {
+        for (_, value) in Jar::pasted(cookie.expose()).cookies() {
+            access = access.with(indexer_script::COOKIE, value);
+        }
+    }
+    access
+}
+
 impl ScriptIndexer {
     pub fn new(
         WithAccess {
@@ -84,20 +106,8 @@ impl ScriptIndexer {
                 .cloned()
                 .chain(url.host_str().map(str::to_owned)),
         );
-        let mut access = Access::default();
-        for (name, value) in &values {
-            access = access.with(name, value.expose());
-        }
+        let access = config_access(&script, &values);
         let sign_ins = script.usable_sign_ins(|name| values.contains_key(name));
-        // Each value of a pasted cookie is marked too, should the site echo one alone;
-        // filling one of those markers gives the whole cookie, which nothing asks for.
-        if sign_ins.contains(&SignIn::Cookie)
-            && let Some(cookie) = values.get(indexer_script::COOKIE)
-        {
-            for (_, value) in Jar::pasted(cookie.expose()).cookies() {
-                access = access.with(indexer_script::COOKIE, value);
-            }
-        }
         Ok(Self {
             sign_ins,
             rate_limit_key: RateLimitKey::Indexer(indexer_id.clone()),

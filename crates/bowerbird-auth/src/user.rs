@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use bowerbird_core::date;
 use bowerbird_core::id::{ProfileId, SessionId, UserId};
-use bowerbird_store::want::NewWantProfiles;
+use bowerbird_store::want::{NewWantProfiles, UserNewWantProfile};
 use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
@@ -113,6 +113,16 @@ pub struct User {
     pub added_at: String,
 }
 
+impl UserRecord {
+    /// Their display name, else their email when it is unset or blank.
+    pub(crate) fn name(&self) -> String {
+        match self.display_name.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => name.to_owned(),
+            _ => self.email.to_string(),
+        }
+    }
+}
+
 impl From<UserRecord> for User {
     fn from(record: UserRecord) -> Self {
         Self {
@@ -202,12 +212,16 @@ pub fn add(connection: &Connection, user: NewUser) -> Result<User, StoreError> {
 }
 
 pub fn list(connection: &Connection) -> Result<Vec<User>, StoreError> {
+    Ok(records(connection)?.into_iter().map(User::from).collect())
+}
+
+fn records(connection: &Connection) -> Result<Vec<UserRecord>, StoreError> {
     let mut statement = connection.prepare("SELECT id, body FROM user ORDER BY id")?;
     let rows = statement
         .query_map([], id_and_body)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.iter()
-        .map(|(id, body)| Ok(record::decode::<UserRecord>("user", id, body)?.into()))
+        .map(|(id, body)| record::decode::<UserRecord>("user", id, body))
         .collect()
 }
 
@@ -281,11 +295,23 @@ pub fn set_new_want_profile(
     })
 }
 
+/// Every user by name, with the Profile their last want_add named.
+pub fn new_want_profiles(connection: &Connection) -> Result<Vec<UserNewWantProfile>, StoreError> {
+    Ok(records(connection)?
+        .into_iter()
+        .map(|user| UserNewWantProfile {
+            user: user.name(),
+            profile_id: user.new_want_profile_id,
+        })
+        .collect())
+}
+
 /// What the store crate's want_add and profile_list read and write a New Want Profile
 /// through; it cannot name this crate.
 pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
     get: new_want_profile,
     set: set_new_want_profile,
+    every: new_want_profiles,
 };
 
 /// Its Tokens go with it, and its Sessions name a user no longer there.

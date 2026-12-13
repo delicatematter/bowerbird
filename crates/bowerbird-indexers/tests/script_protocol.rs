@@ -43,6 +43,7 @@ async fn site() -> (String, Asked) {
         .route("/file", get(file))
         .route("/signed", get(signed))
         .route("/token", get(token_form).post(token_sign_in))
+        .route("/busy", get(busy))
         .with_state(Arc::clone(&asked));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -128,6 +129,10 @@ async fn signed(State(asked): State<Asked>, headers: HeaderMap) -> &'static str 
     "[]"
 }
 
+async fn busy() -> (StatusCode, [(&'static str, &'static str); 1]) {
+    (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "120")])
+}
+
 /// A form token the site also sets as a cookie, as Tracker Two's `fk` is.
 const TOKEN: &str = "f00dfeed0123456789";
 
@@ -196,7 +201,7 @@ fn row(id: u64, title: &str, uploaded: i64) -> Value {
 }
 
 struct Run {
-    indexers: Indexers,
+    indexers: Arc<Indexers>,
     asked: Asked,
     _dir: TempDir,
 }
@@ -258,13 +263,13 @@ impl Run {
             ..HttpSettings::default()
         })
         .unwrap();
-        let indexers = Indexers::new(
+        let indexers = Arc::new(Indexers::new(
             watch::channel(Arc::new(indexers)).1,
             scripts,
             Arc::new(host),
             http,
             secrets,
-        );
+        ));
         Self {
             indexers,
             asked,
@@ -514,6 +519,72 @@ async fn a_form_sign_in_answered_with_a_challenge_falls_to_the_pasted_cookie() {
         refused.message.contains("the site asks for a CAPTCHA"),
         "{refused:?}"
     );
+}
+
+/// A site answering every request with a 429.
+const BUSY: &str = r#"
+feed: newest_first
+source: |
+  fn feed_request(feed) { #{ url: url(feed.url, "busy") } }
+  fn parse(response) { #{ listings: [] } }
+"#;
+
+/// `indexer_list` says what Bowerbird holds of each Indexer without calling the site: a
+/// session from a form sign-in, a refused sign-in (but not a challenge a pasted cookie takes
+/// over from), and a pause the site asked for.
+#[tokio::test]
+async fn indexer_list_says_signed_in_refused_and_paused() {
+    let run = Run::new(&[("other", CHALLENGED), ("token", TOKENED), ("keyed", BUSY)]).await;
+    let mut registry = bowerbird_core::Registry::default();
+    bowerbird_indexers::register(&mut registry, &run.indexers).unwrap();
+    let list = async || {
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        let answer = registry
+            .call(context, "indexer_list", json!({}))
+            .await
+            .unwrap();
+        let indexers = answer["indexers"].as_array().unwrap().clone();
+        (indexers.into_iter())
+            .map(|indexer| (indexer["id"].as_str().unwrap().to_owned(), indexer))
+            .collect::<BTreeMap<String, Value>>()
+    };
+    let before = list().await;
+    for id in ["public", "challenged", "signed", "tokened", "keyed"] {
+        assert_eq!(before[id]["signed_in"], false, "{id}: {before:?}");
+        assert!(
+            before[id].get("sign_in_refused").is_none(),
+            "{id}: {before:?}"
+        );
+        assert!(
+            before[id].get("refused_until").is_none(),
+            "{id}: {before:?}"
+        );
+    }
+
+    for id in ["challenged", "signed", "tokened", "keyed"] {
+        let _ = run.indexer(id).feed_page(None).await;
+    }
+    let after = list().await;
+    assert_eq!(after["tokened"]["signed_in"], true, "{after:?}");
+    assert!(
+        (after["challenged"]["sign_in_refused"].as_str().unwrap()).contains("a CAPTCHA"),
+        "{after:?}"
+    );
+    assert!(
+        after["signed"].get("sign_in_refused").is_none(),
+        "the pasted cookie took over"
+    );
+    let paused = after["keyed"]["refused_until"].as_str().unwrap();
+    let wait = (paused.parse::<jiff::Timestamp>().unwrap())
+        .duration_since(jiff::Timestamp::now())
+        .as_secs();
+    assert!(
+        (100..=121).contains(&wait),
+        "the site's Retry-After: {paused}"
+    );
+    assert!(after["public"].get("refused_until").is_none(), "{after:?}");
 }
 
 /// Posts back the form's hidden token, which the script sees only as a marker.

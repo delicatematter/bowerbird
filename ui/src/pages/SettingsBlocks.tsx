@@ -169,12 +169,13 @@ export function ConfigItems({ page }: { page: SettingsPage }) {
 export type Seed = { id: string; item: unknown; label: string };
 
 /**
- * Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item, `state` beside one that
- * loads. `inForce` is what an unset field holds.
+ * Every item of `kind`, editable, with a way to add one; `summary` goes beside each saved item's name, `extra` under
+ * it, `state` beside each one on disk, and then no `ignored` pill. `inForce` is what an unset field holds.
  */
 export function ConfigKind(props: {
   kind: string;
   seeds?: Seed[];
+  summary?: (id: string) => ReactNode;
   extra?: (id: string) => ReactNode;
   state?: (id: string) => ReactNode;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
@@ -226,8 +227,9 @@ export function ConfigKind(props: {
           file={onDisk.get(id)}
           seed={seeds.get(id)}
           open={ids.length === 1}
+          summary={onDisk.has(id) || seeds.has(id) ? props.summary?.(id) : undefined}
           extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
-          state={onDisk.get(id)?.errors.length === 0 ? props.state?.(id) : undefined}
+          state={onDisk.has(id) ? props.state?.(id) : undefined}
           inForce={props.inForce}
         />
       ))}
@@ -281,6 +283,7 @@ function ItemPanel(props: {
   fields: Field[];
   file?: Item;
   seed?: Seed;
+  summary?: ReactNode;
   extra?: ReactNode;
   state?: ReactNode;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
@@ -309,7 +312,12 @@ function ItemPanel(props: {
       className={`panel config-item${drafted ? " changed" : ""}`}
       data={{ "data-item": `${kind}/${id}` }}
       open={props.open || (!file && !seed) || errors.length > 0 || (file?.errors.length ?? 0) > 0}
-      title={id}
+      title={
+        <>
+          {id}
+          {props.summary && <span className="fold-summary">{props.summary}</span>}
+        </>
+      }
       side={
         <span className="muted">
           {file ? (
@@ -322,7 +330,7 @@ function ItemPanel(props: {
             "new"
           )}
           {props.state}
-          {file && file.errors.length > 0 && <span className="pill pill-trouble">ignored</span>}
+          {file && file.errors.length > 0 && !props.state && <span className="pill pill-trouble">ignored</span>}
           {removed && <span className="pill pill-trouble">removed</span>}{" "}
           {removed ? (
             <button type="button" className="link" onClick={() => draft.setItem(kind, id, original, original)}>

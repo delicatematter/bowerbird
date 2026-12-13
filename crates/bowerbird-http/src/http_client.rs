@@ -285,6 +285,11 @@ impl HttpClient {
         self.rate_limiter.quota(key).await
     }
 
+    /// Unix seconds until which `key`'s calls are refused: a pause, or its spent quota.
+    pub async fn refused_until(&self, key: &RateLimitKey) -> Option<i64> {
+        self.rate_limiter.refused_until(key).await
+    }
+
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
     /// both the per-host interval and the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {

@@ -41,7 +41,7 @@ Or offline, with Bowerbird stopped: `age -r <recipient> -o ~/.config/bowerbird-l
 
 ## Indexers
 
-Settings > Indexers > Trackers: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/indexers/` and set its Secrets. An Indexer whose Secret is not set shows `ignored` and Bowerbird starts without it.
+Settings > Indexers > Trackers: Add, the key in its field, Save. Or copy the tracker's example into `~/.config/bowerbird-local/state/config/indexers/` and set its Secrets. An Indexer whose Secret is not set reads Off and Bowerbird starts without it.
 
 | Tracker | Secrets | Example |
 |---|---|---|

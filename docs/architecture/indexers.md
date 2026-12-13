@@ -49,6 +49,12 @@
 **Because:** a hash cannot be replayed, and the cookie must go back to the site as it came. Encrypted at rest needs a key, and a key beside the database protects nothing the person who can read the database lacks. One sign-in per restart costs two Site requests of the day's quota.
 **Revisit if:** restarts become frequent enough that the sign-ins they cost matter to a site's limits, or a site emails the account on every new sign-in.
 
+### An Indexer's state is read from what Bowerbird holds, never from the site ([#552](https://github.com/delicatematter/bowerbird/issues/552))
+**Chose:** `indexer_list` serves `signed_in`, `sign_in_refused` and `refused_until` from the Site session and the Rate limit; Settings adds the Feed's `failing` and `error` and picks one word (vocabulary: Indexer state). A session made with an older Access, or locked by a sign-in under way, counts as none. A challenge a pasted cookie takes over from is not `sign_in_refused`.
+**Over:** a test call per Indexer; one state computed in `bowerbird-indexers`; waiting on the session's lock.
+**Because:** a call to show a page spends the quota and can lock an account. The Feed lives in the Engine, which the indexers crate cannot name. A sign-in holds the lock across Site requests and Rate limit waits, so waiting could stall the page for minutes; while it runs the Indexer is still searching, which `ready` says.
+**Revisit if:** a state needs a fact only a call to the site gives.
+
 ### HTML pages read by a selector subset ([#407](https://github.com/delicatematter/bowerbird/issues/407))
 **Chose:** `response.html()` and `parse_html(text)` give a read-only tree; `select`, `first`, `text` and `attr` take tags, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`. Parsed by html5ever (MIT or Apache-2.0) into `markup5ever_rcdom` and copied at once into a tree that can cross threads. A page nested deeper than 2000 by its tags is refused before parsing; elements deeper than 256 are left out; a selector is at most 256 characters. This lifts #327's deferral of HTML host functions.
 **Over:** `scraper` (its `selectors` and `cssparser` are MPL-2.0, which deny.toml allows only per crate); regexes over the page; a full CSS engine.

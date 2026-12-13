@@ -307,6 +307,31 @@ impl RateLimiter {
         })
     }
 
+    /// Unix seconds until which `key`'s calls are refused at once: a pause (a 429, a 503's Retry-After),
+    /// else its spent daily quota until 00:00 UTC. `None` while the stored state cannot be
+    /// read, as for [`Self::quota`].
+    pub(crate) async fn refused_until(&self, key: &RateLimitKey) -> Option<i64> {
+        self.restore(key).await.ok()?;
+        let now = Instant::now();
+        let now_seconds = (self.now_seconds)();
+        let paused = self
+            .services()
+            .get(key)
+            .and_then(|service| service.paused_until)
+            .filter(|&until| until > now)
+            .map(|until| {
+                let left = until.duration_since(now);
+                let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                now_seconds + seconds.cast_signed()
+            });
+        let spent = self
+            .quota(key)
+            .await
+            .filter(|quota| quota.left() == 0)
+            .map(|quota| quota.resets_at);
+        paused.max(spent)
+    }
+
     /// Waits for `key`'s turn; refuses at once while it is paused, its daily quota is
     /// spent, or the wait is too long.
     pub(crate) async fn wait_turn(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
@@ -826,5 +851,28 @@ mod tests {
             "Indexer a: daily quota of 2 spent, resets in 3h 1m"
         );
         limiter.wait_turn(&key("b")).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn calls_are_refused_until_a_pause_ends_or_the_quota_resets() {
+        let start = BEFORE_MIDNIGHT - 3600;
+        let limit = RateLimit {
+            per_minute: 6000,
+            burst: 100,
+            per_day: Some(1),
+        };
+        let limiter = kept(limit, &Arc::new(MemoryStore::default()), start);
+        let a = key("a");
+        assert_eq!(limiter.refused_until(&a).await, None, "a fresh Indexer");
+        limiter.pause(&a, Some(Duration::from_secs(120))).await;
+        assert_eq!(limiter.refused_until(&a).await, Some(start + 120));
+        tokio::time::advance(Duration::from_secs(120)).await;
+        assert_eq!(limiter.refused_until(&a).await, None, "the pause ended");
+        limiter.wait_turn(&a).await.unwrap();
+        assert_eq!(
+            limiter.refused_until(&a).await,
+            Some(BEFORE_MIDNIGHT + 60),
+            "the day's one call spent until 00:00 UTC"
+        );
     }
 }

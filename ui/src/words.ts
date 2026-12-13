@@ -6,10 +6,12 @@ import type {
   DecidedBy,
   DownloadProgress,
   DownloadState,
+  Feed,
   JobState,
   JobSummary,
   Kind,
   LevelSummary,
+  ListedIndexer,
   MediaFile,
   MetadataSourceName,
   Missed,
@@ -413,14 +415,33 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
 
-/** An Indexer that loads, by its last Feed poll; one that does not load reads `ignored`. */
-export type IndexerState = "ready" | "down" | "failing";
+export type IndexerState = "off" | "sign_in_refused" | "paused" | "failing" | "down" | "signed_in" | "ready";
 
 export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
-  ready: "Ready",
-  down: "Down",
+  off: "Off",
+  sign_in_refused: "Sign-in refused",
+  paused: "Paused",
   failing: "Failing",
+  down: "Down",
+  signed_in: "Signed in",
+  ready: "Ready",
 };
+
+/**
+ * Off when `indexer_list` lacks it (not saved, or Config ignores it); else the first that holds: a refused sign-in,
+ * the Rate limit refusing calls, the Feed's failing cause or failed last poll, a Site session.
+ */
+export function indexerState(listed: ListedIndexer | undefined, feed: Feed | undefined): IndexerState {
+  if (!listed) return "off";
+  if (listed.sign_in_refused) return "sign_in_refused";
+  if (listed.refused_until) return "paused";
+  if (feed?.failing) return "failing";
+  if (feed?.polled_at && feed.error) return "down";
+  return listed.signed_in ? "signed_in" : "ready";
+}
+
+/** Bowerbird calls it: off, sign_in_refused and paused it does not. */
+export const indexerOn = (state: IndexerState) => !["off", "sign_in_refused", "paused"].includes(state);
 
 export const METADATA_SOURCE_LABEL: Record<MetadataSourceName, string> = {
   tmdb: "TMDB",

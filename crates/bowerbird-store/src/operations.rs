@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bowerbird_core::id::{ProfileId, RootId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
@@ -195,6 +197,9 @@ pub struct ProfileListOutput {
     pub profiles: Vec<ProfileSummary>,
     /// The caller's New Want Profile: what want_add uses when given none.
     pub new_want_profile_id: ProfileId,
+    /// Each Profile that is some user's New Want Profile, with their names (display name,
+    /// else email).
+    pub new_want_users: BTreeMap<ProfileId, Vec<String>>,
 }
 
 pub struct ProfileList {
@@ -209,7 +214,8 @@ impl Operation for ProfileList {
         with its Levels (best first) as written and what each comes to for a two-hour film, \
         and its choose_after_hours and tolerance_percent. A Config Profile replaces a built-in \
         one of the same id. new_want_profile_id is the one the caller's last want_add named \
-        while it exists, else 4k-preferred.";
+        while it exists, else 4k-preferred; new_want_users names, for each Profile, the users \
+        whose New Want Profile it is.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -220,15 +226,24 @@ impl Operation for ProfileList {
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
         let (new_want_profiles, profiles) = (self.new_want_profiles, self.profiles.clone());
-        let new_want_profile_id = self
+        let (new_want_profile_id, new_want_users) = self
             .store
             .call(move |connection| {
-                want::new_want_profile(connection, new_want_profiles, &profiles, &context.caller)
+                Ok((
+                    want::new_want_profile(
+                        connection,
+                        new_want_profiles,
+                        &profiles,
+                        &context.caller,
+                    )?,
+                    want::new_want_users(connection, new_want_profiles, &profiles)?,
+                ))
             })
             .await?;
         Ok(ProfileListOutput {
             profiles: ProfileSummary::all(&self.profiles),
             new_want_profile_id,
+            new_want_users,
         })
     }
 }

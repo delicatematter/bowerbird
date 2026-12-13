@@ -2310,6 +2310,14 @@ button.fold:hover {
   font-size: inherit;
 }
 
+.fold-summary {
+  min-width: 0;
+  color: var(--mute);
+  font: 400 13px var(--text);
+  text-align: left;
+  white-space: normal;
+}
+
 .panel-head > .muted {
   display: flex;
   flex-wrap: wrap;

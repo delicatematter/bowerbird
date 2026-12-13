@@ -10,10 +10,10 @@ use bowerbird_script::ScriptHost;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 
 use crate::indexer::Indexer;
-use crate::indexer_script::{IndexerScript, IndexerScripts};
+use crate::indexer_script::{IndexerScript, IndexerScripts, SignIn};
 use crate::recent_responses::RecentResponses;
-use crate::script_protocol::{ScriptIndexer, WithAccess};
-use crate::sign_in::SiteSessions;
+use crate::script_protocol::{ScriptIndexer, WithAccess, config_access};
+use crate::sign_in::{SiteSessions, Standing};
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
@@ -134,6 +134,30 @@ impl Indexers {
             OperationError::new(ErrorKind::InvalidInput, format!("Secret {name} is not set"))
                 .with_hint("secret_set sets it")
         })
+    }
+
+    /// Its Site session, read without calling the site. A refused form sign-in is held
+    /// unless a pasted cookie, the next Sign-in, takes over from a challenge.
+    pub(crate) fn standing(&self, id: &IndexerId, indexer: &Indexer) -> Standing {
+        let Some(script) = self.scripts.get(&indexer.script) else {
+            return Standing::NoSession;
+        };
+        let Some(values) = (indexer.access.iter())
+            .map(|(access, name)| Some((access.clone(), self.secrets.get(name)?)))
+            .collect::<Option<BTreeMap<String, Plaintext>>>()
+        else {
+            return Standing::NoSession;
+        };
+        match self.sessions.standing(id, &config_access(&script, &values)) {
+            Standing::Refused(refused)
+                if refused.challenge
+                    && (script.usable_sign_ins(|name| values.contains_key(name)))
+                        .contains(&SignIn::Cookie) =>
+            {
+                Standing::NoSession
+            }
+            standing => standing,
+        }
     }
 
     pub fn script_indexer(

@@ -120,6 +120,13 @@ pub fn refuse_held_in_full(connection: &Connection, new: &NewWant) -> Result<(),
 pub struct NewWantProfiles {
     pub get: fn(&Connection, &UserId) -> Result<Option<ProfileId>, StoreError>,
     pub set: fn(&Connection, &UserId, &ProfileId) -> Result<(), StoreError>,
+    pub every: fn(&Connection) -> Result<Vec<UserNewWantProfile>, StoreError>,
+}
+
+pub struct UserNewWantProfile {
+    /// Their name as the UI shows it.
+    pub user: String,
+    pub profile_id: Option<ProfileId>,
 }
 
 /// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
@@ -134,9 +141,30 @@ pub fn new_want_profile(
         Some(user) => (new_want_profiles.get)(connection, user)?,
         None => None,
     };
-    Ok(stored
+    Ok(in_force(stored, profiles))
+}
+
+/// A user's stored New Want Profile while it exists, else the default.
+fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
+    stored
         .filter(|id| profiles.get(id).is_ok())
-        .unwrap_or_else(bowerbird_rules::default_profile))
+        .unwrap_or_else(bowerbird_rules::default_profile)
+}
+
+/// Each Profile that is some user's New Want Profile, with their names.
+pub fn new_want_users(
+    connection: &Connection,
+    new_want_profiles: NewWantProfiles,
+    profiles: &Profiles,
+) -> Result<BTreeMap<ProfileId, Vec<String>>, StoreError> {
+    let mut users: BTreeMap<ProfileId, Vec<String>> = BTreeMap::new();
+    for user in (new_want_profiles.every)(connection)? {
+        (users
+            .entry(in_force(user.profile_id, profiles))
+            .or_default())
+        .push(user.user);
+    }
+    Ok(users)
 }
 
 /// The Root picked for the Title at want_add.

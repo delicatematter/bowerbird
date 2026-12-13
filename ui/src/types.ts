@@ -622,6 +622,18 @@ export type ListedIndexer = {
   quota?: QuotaToday | null;
   /** Its own, its script's, or `http.indexer_rate_limit`. */
   rate_limit: RateLimit;
+  /**
+   * Its Rate limit refuses every call until then: a pause after a 429 or a 503's
+   * Retry-After, or the day's quota spent.
+   */
+  refused_until?: string | null;
+  /**
+   * The site's refusal of its last form sign-in: no sign-in is tried again until its
+   * Access changes.
+   */
+  sign_in_refused?: string | null;
+  /** A form sign-in's Site session is held, made with its Access as it is now. */
+  signed_in: boolean;
 };
 
 /** What a new Indexer using the script starts from. */
@@ -2380,6 +2392,11 @@ export type ProfileCheckOutput = {
 export type ProfileListOutput = {
   /** The caller's New Want Profile: what want_add uses when given none. */
   new_want_profile_id: ProfileId;
+  /**
+   * Each Profile that is some user's New Want Profile, with their names (display name,
+   * else email).
+   */
+  new_want_users: Record<string, string[]>;
   /** By id. */
   profiles: ProfileSummary[];
 };

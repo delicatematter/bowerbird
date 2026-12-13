@@ -181,6 +181,30 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     assert_eq!(used_by["id"], "one", "{secrets}");
 }
 
+/// #552: an Indexer saved without its Secret is not in `indexer_list` (Settings reads it
+/// off); once the Secret is saved it is, with no session, refusal or pause (ready).
+#[tokio::test]
+async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let (indexer, secrets) = tracker_three();
+    let answer = call(&app, "settings_save", json!({"config": [indexer]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "indexer_list", json!({})).await;
+    assert_eq!(listed["indexers"], json!([]), "{listed}");
+
+    let answer = call(&app, "settings_save", json!({ "secrets": secrets })).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let listed = call(&app, "indexer_list", json!({})).await;
+    let ok = &listed["indexers"][0];
+    assert_eq!(ok["id"], "ok", "{listed}");
+    assert_eq!(ok["signed_in"], false, "{listed}");
+    assert!(
+        ok.get("sign_in_refused").is_none() && ok.get("refused_until").is_none(),
+        "{listed}"
+    );
+}
+
 /// #604: `secret_remove` refuses a Secret anything names, naming what; Bowerbird's own
 /// without a hint. One nothing names is removed.
 #[tokio::test]

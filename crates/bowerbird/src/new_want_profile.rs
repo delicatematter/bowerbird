@@ -147,3 +147,24 @@ async fn a_deleted_new_want_profile_falls_back_to_4k() {
         "4k-preferred"
     );
 }
+
+/// #554: profile_list names, for each Profile, the users whose New Want Profile it is; a
+/// user with none is on the default.
+#[tokio::test]
+async fn profile_list_names_each_profiles_new_want_users() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let ada = first_user(&app).await;
+    let carol = user(&app, &ada, "carol@example.com").await;
+    let users =
+        async || call(&app, &ada, "profile_list", json!({})).await["new_want_users"].clone();
+    assert_eq!(
+        users().await,
+        json!({"4k-preferred": ["ada", "carol@example.com"]})
+    );
+    add(&app, &carol, "Alien", Some("1080p")).await;
+    assert_eq!(
+        users().await,
+        json!({"1080p": ["carol@example.com"], "4k-preferred": ["ada"]})
+    );
+}

@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
-import type { LevelSummary, ProfileCheckOutput, ProfileListOutput, ProfileSummary } from "../types";
-import { gbRange, qualityLabel } from "../words";
+import type { ProfileCheckOutput, ProfileListOutput, ProfileSummary } from "../types";
+import { profileWords, qualityLabel } from "../words";
 import { ConfigKind, type Seed } from "./SettingsBlocks";
 
 /** Each Profile as fields, its Levels as rows. Saving a built-in one makes a Config Profile of its id. */
@@ -23,17 +23,20 @@ export function Profiles() {
         <ConfigKind
           kind="profile"
           seeds={loaded.value.profiles.filter((profile) => profile.origin === "builtin").map(seed)}
-          extra={(id) => {
+          summary={(id) => {
             const profile = loaded.value.profiles.find((p) => p.id === id);
+            const users = loaded.value.new_want_users[id];
+            // #655: how many Titles use it.
             return (
               profile && (
                 <>
-                  <p className="muted">{levelsLine(profile)}</p>
-                  <Check profile={profile.id} />
+                  {profileWords(profile)}
+                  {users && ` · New Wants: ${users.join(", ")}`}
                 </>
               )
             );
           }}
+          extra={(id) => loaded.value.profiles.some((p) => p.id === id) && <Check profile={id} />}
         />
       )}
     </section>
@@ -58,24 +61,6 @@ function seed(profile: ProfileSummary): Seed {
       })),
     },
   };
-}
-
-function perHourRange(level: LevelSummary): string {
-  return gbRange(level.min_gb_per_hour ?? null, level.max_gb_per_hour ?? null, " GB/h");
-}
-
-/** "2160p 16 GB/h · 1080p 5 GB/h": each Level's resolution and target, best first. */
-function levelsLine(profile: ProfileSummary): string {
-  return profile.levels
-    .map((level) => {
-      const size = level.two_hours.largest
-        ? "largest"
-        : level.target_gb_per_hour != null
-          ? `${level.target_gb_per_hour} GB/h`
-          : perHourRange(level);
-      return `${level.resolution === "any" ? "any resolution" : level.resolution} ${size}`;
-    })
-    .join(" · ");
 }
 
 function Check({ profile }: { profile: string }) {

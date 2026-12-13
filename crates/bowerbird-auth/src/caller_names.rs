@@ -21,12 +21,7 @@ pub fn names<'a>(
             continue;
         }
         let name = if let Ok(id) = by.parse::<UserId>() {
-            user::read(connection, &id)?.map(|user| {
-                match user.display_name.as_deref().map(str::trim) {
-                    Some(name) if !name.is_empty() => name.to_owned(),
-                    _ => user.email.to_string(),
-                }
-            })
+            user::read(connection, &id)?.map(|user| user.name())
         } else if let Ok(id) = by.parse::<TokenId>() {
             token::name(connection, &id)?
         } else {

@@ -33,6 +33,31 @@ impl SiteSessions {
         &self.links
     }
 
+    /// The Indexer's Site session as made with `access`. One made with another Access is
+    /// replaced on the next call, so it is none; so is one a sign-in under way holds.
+    pub(crate) fn standing(&self, indexer_id: &IndexerId, access: &Access) -> Standing {
+        let session = match self.sessions.lock() {
+            Ok(sessions) => sessions.get(indexer_id).cloned(),
+            Err(_) => None,
+        };
+        let Some(session) = session else {
+            return Standing::NoSession;
+        };
+        let Ok(session) = session.try_lock() else {
+            return Standing::NoSession;
+        };
+        if session.access.as_ref() != Some(access) {
+            return Standing::NoSession;
+        }
+        if !session.cookies.is_empty() {
+            return Standing::SignedIn;
+        }
+        match &session.refused {
+            Some(refused) => Standing::Refused(refused.clone()),
+            None => Standing::NoSession,
+        }
+    }
+
     /// Held across a sign-in, so a poll and a search racing sign in once.
     pub(crate) fn of(&self, indexer_id: &IndexerId) -> Arc<tokio::sync::Mutex<SiteSession>> {
         // A poisoned map is reset: losing it costs each Indexer one sign-in.
@@ -47,6 +72,14 @@ impl SiteSessions {
         };
         Arc::clone(sessions.entry(indexer_id.clone()).or_default())
     }
+}
+
+/// An Indexer's Site session as `indexer_list` reports it, read without calling the site.
+pub(crate) enum Standing {
+    NoSession,
+    /// A form sign-in's cookies are held.
+    SignedIn,
+    Refused(Refused),
 }
 
 #[derive(Default)]
