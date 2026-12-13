@@ -26,7 +26,7 @@ export function Profiles() {
                 <>
                   {profileWords(profile)}
                   {titles && ` · ${countOf(titles, "Title")}`}
-                  {users && ` · New Wants: ${users.join(", ")}`}
+                  {users && ` · new Wants for ${users.join(", ")}`}
                 </>
               )
             );

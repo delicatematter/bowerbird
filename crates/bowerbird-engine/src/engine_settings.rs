@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::Storage;
 use bowerbird_core::plugin::PlacementMethod;
+use bowerbird_core::{FilesystemPreset, Storage};
 use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,10 @@ impl Default for EngineSettings {
         Self {
             poll_interval_seconds: 30,
             workspace_dir: PathBuf::from("workspaces"),
-            workspace_storage: Storage::default(),
+            // Never probed: unset already meant zfs.
+            workspace_storage: Storage {
+                filesystem: Some(FilesystemPreset::Zfs),
+            },
             match_interval_minutes: 60,
             match_max_interval_minutes: 24 * 60,
             start_spacing_seconds: 60,
@@ -117,7 +120,6 @@ impl SettingsSection for EngineSettings {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::FilesystemPreset;
     use bowerbird_core::plugin::PlacementMethod::{BlockShare, Copy};
 
     use super::*;

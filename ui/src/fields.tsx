@@ -256,8 +256,8 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
   const name = label ?? lastKey(field.key);
   const described = field.description ? about : undefined;
   const read = access.read(field.key);
-  // A key left out holds its default, so the input shows that and not unset.
-  const fallback = (v: unknown) => (v === undefined && field.default != null ? field.default : v);
+  // A key left out, or a choice set to null, holds its default: the input shows that, not unset.
+  const fallback = (v: unknown) => ((v === undefined || (v === null && field.shape === "choice")) && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
   const lock = field.locked && !lockedAbove && <LockedPill why={field.locked} />;
@@ -273,8 +273,8 @@ export function FieldEditor({ field, access, label, lockedAbove }: { field: Fiel
         {changed && <ChangedMark />}
       </span>
       <div className="field-value">
-        {/* A locked value reads whole: an input would clip it. */}
-        {field.locked && lockedText(field, value) !== undefined ? (
+        {/* A locked value reads whole: an input would clip it. Unset, its own pill is all. */}
+        {lock && (value === null || value === undefined) ? null : field.locked && lockedText(field, value) !== undefined ? (
           <span className="locked-value">{lockedText(field, value)}</span>
         ) : (
           <Input
@@ -398,11 +398,11 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <HelpMark field={field} name={name} id={about} />
         </span>
         <div className="field-value">
-          {/* Locked shows one pill: the value is a plain word. */}
+          {/* Locked here shows only its pill; under a locked group, the plain word. */}
           {access.inForce?.(field) ??
-            (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
+            (field.locked ? !lock && <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {field.nullable && !field.locked && (
-            <button type="button" className="link" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
+            <button type="button" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
               Set
             </button>
           )}
@@ -421,7 +421,7 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <HelpMark field={field} name={name} id={about} />
         </span>
         {field.nullable && !field.locked && (
-          <button type="button" className="link" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => access.write(field.key, null)}>
+          <button type="button" aria-label={`Remove ${name}`} disabled={disabled} onClick={() => access.write(field.key, null)}>
             Remove
           </button>
         )}
@@ -513,7 +513,8 @@ function Input(props: {
     case "choice":
       return (
         <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
-          {(field.nullable || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
+          {/* With a default, unset is that default: one choice, not two. */}
+          {((field.nullable && field.default == null) || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
               {choiceWords(choice)}
@@ -648,7 +649,7 @@ function SecretInput(props: {
     <span className="secret">
       {pill}
       {isSet && !replacing && pending === undefined ? (
-        <button type="button" className="link" disabled={props.disabled} onClick={() => setReplacing(true)}>
+        <button type="button" disabled={props.disabled} onClick={() => setReplacing(true)}>
           Replace
         </button>
       ) : (
@@ -663,7 +664,7 @@ function SecretInput(props: {
         />
       )}
       {(named !== null || pending !== undefined) && props.field.nullable && (
-        <button type="button" className="link" disabled={props.disabled} onClick={remove}>
+        <button type="button" disabled={props.disabled} onClick={remove}>
           Remove
         </button>
       )}

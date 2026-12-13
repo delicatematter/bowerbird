@@ -169,7 +169,7 @@ export function ConfigKind(props: {
   };
   const add =
     kind !== LIBRARY ? (
-      <AddBox what={one} label={`New ${one} id`} placeholder="id" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
+      <AddBox what={one} label={`New ${one} name`} placeholder="Name" taken={ids} onAdd={(id) => draft.setItem(kind, id, blank(), undefined)} />
     ) : (
       ids.length === 0 && (
         <div className="toolbar add-item">
