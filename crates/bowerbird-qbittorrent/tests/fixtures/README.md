@@ -4,6 +4,8 @@ Every fixture here was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2
 
 `recorded-5.3.1/torrents_info_seeding.json` and `torrents_files.json`: a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0). `tracker` and `comment` are emptied and `magnet_uri` cut to its hash, since a private tracker's announce URL carries the account's passkey; every other value is as qBittorrent sent it.
 
+Every file is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1 <answer.json>...`.
+
 For #457, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.
 
 - `torrents_info_states.json`: one torrent per state reached without a peer, in the order `torrent.rs`'s test lists them. Data in place gives `checkingResumeData`, `checkingDL` then `stalledUP`; a recheck `checkingUP` (with `progress` 0); half the pieces in the incomplete folder `stalledDL` at 0.5 with `download_path` set; no data `stalledDL` at 0; a trackerless magnet `metaDL` (`size` 0, `total_size` -1); force start `forcedDL`, `forcedUP`, `forcedMetaDL`; stop `stoppedDL`, `stoppedUP`; queueing `queuedDL`, `queuedUP`; a move to another disk `moving`; a file that is a folder `error`; a file deleted before a restart `missingFiles`. Every `eta` is 8640000 and every `ratio` 0.

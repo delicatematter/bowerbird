@@ -598,6 +598,7 @@ dependencies = [
  "futures",
  "jiff",
  "metrics",
+ "regex",
  "reqwest",
  "schemars",
  "serde",

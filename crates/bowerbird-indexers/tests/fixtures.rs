@@ -6,10 +6,10 @@
 //! `login` fixture yields the next Site request of the sign-in, `null` once signed in.
 //! `BOWERBIRD_WRITE_FIXTURES=1` rewrites each `yields` from the script as it is.
 //!
-//! For a new site: call `indexer_response`, save `function` and `response` as a case, run
+//! For a new site: call `indexer_response`, save `function` and `response` as a case, put
+//! it through the Fixture scrubber (`examples/scrub.rs` in `bowerbird-http`), run
 //! `BOWERBIRD_WRITE_FIXTURES=1 cargo test -p bowerbird-indexers --test fixtures`, and read
-//! the `yields` it wrote. A real tracker's response is scrubbed first: every key,
-//! passkey, user name and account id it carries is replaced.
+//! the `yields` it wrote.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(
     clippy::disallowed_methods,
@@ -22,7 +22,6 @@ use bowerbird_core::Access;
 use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_indexers::{Contract, Hosts, IndexerScript, ListingPage, built_in};
 use bowerbird_script::{Script, ScriptHost, ScriptLimits};
-use regex::Regex;
 use serde_json::{Value, json};
 use url::Url;
 
@@ -89,22 +88,6 @@ fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) 
     json!({ "listings": page.listings, "next": page.next, "dropped": checked.dropped })
 }
 
-/// Tokens that look like a key: 16 or more letters, digits, `-` or `_`, with a letter and
-/// a digit. An info hash (40 hex digits) is not one.
-fn keys_in(text: &str) -> Vec<String> {
-    let token = Regex::new(r"[A-Za-z0-9_\-]{16,}").unwrap();
-    token
-        .find_iter(text)
-        .map(|found| found.as_str())
-        .filter(|token| {
-            token.bytes().any(|b| b.is_ascii_alphabetic())
-                && token.bytes().any(|b| b.is_ascii_digit())
-                && !(token.len() == 40 && token.bytes().all(|b| b.is_ascii_hexdigit()))
-        })
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Hosts of the response and its Listings' links that are not the script's own: a
 /// recording keeps whatever host it was made against, such as a mirror's.
 fn foreign_hosts(script: &IndexerScript, url: &Value, yields: &Value) -> Vec<String> {
@@ -143,9 +126,6 @@ fn every_built_in_script_yields_its_fixtures_listings() {
         for path in cases {
             let case = format!("{id}/{}", path.file_name().unwrap().to_string_lossy());
             let text = std::fs::read_to_string(&path).unwrap();
-            for key in keys_in(&text) {
-                failures.push(format!("{case}: holds what looks like a real key: {key}"));
-            }
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
             let got = yields(&host, id.as_str(), &script, &fixture);
             for found in foreign_hosts(&script, &fixture["response"]["url"], &got) {
@@ -164,15 +144,6 @@ fn every_built_in_script_yields_its_fixtures_listings() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn a_key_in_a_fixture_is_found_by_its_look() {
-    let text = r#"{"link": "http://site/dl/1?passkey=PLACEHOLDER",
-             "magnet": "magnet:?xt=urn:btih:2a58af6c349fb369fa5441618d12125cff47a7e2",
-             "name": "Dune.2021.1080p.BluRay.x264-PLUME",
-             "marker": "⟦access:passkey⟧", "at": "2026-12-12T18:07:27Z"}"#;
-    assert_eq!(keys_in(text), ["a3f9c2e81b7d4f6a9c0e2b5d8f1a4c7e"]);
 }
 
 #[test]

@@ -2,17 +2,16 @@
 //! run by hand. Bowerbird's own TMDB client makes every call, under its own rate limit,
 //! through a local proxy that writes each answer.
 //!
-//! Run from the repo root with the secrets only in the environment (`TMDB_TOKEN`, and
-//! `TMDB_API_KEY` for the second): never printed, put in arguments or written down.
+//! Run from the repo root with the token only in the environment (`TMDB_TOKEN`): never
+//! printed, put in arguments or written down.
 //!
 //! ```text
 //! cargo test -p bowerbird-tmdb --test record record -- --ignored --exact --nocapture
-//! cargo test -p bowerbird-tmdb --test record no_secret_in_the_fixtures -- --ignored --exact --nocapture
 //! ```
 //!
-//! The first rewrites every Fixture it records; Fixtures from calls dropped from `CALLS`
-//! stay until removed by hand. The second fails if either secret is in a Fixture and prints
-//! only a count. Tests that compare dates against "today" take the recording day,
+//! It rewrites every Fixture it records, through the Fixture scrubber
+//! (`bowerbird_http::testing::scrub`); Fixtures from calls dropped from `CALLS` stay until
+//! removed by hand. Tests that compare dates against "today" take the recording day,
 //! `RECORDED` in `recorded.rs`: bump it when recording again.
 #![allow(
     clippy::disallowed_methods,
@@ -38,6 +37,7 @@ use bowerbird_cache::Caches;
 use bowerbird_core::plugin::{MetadataSource, TitleQuery};
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::HttpClient;
+use bowerbird_http::testing::{rules_for, scrub};
 use bowerbird_tmdb::{Tmdb, TmdbSettings};
 use serde_json::Value;
 
@@ -189,37 +189,6 @@ async fn record() {
     eprintln!("recorded {total} bytes into {}", target.display());
 }
 
-/// Run with both secrets in the environment: fails if either is in a Fixture,
-/// and says only how many files hold one.
-#[test]
-#[ignore = "needs the TMDB secrets; see this file's module doc"]
-fn no_secret_in_the_fixtures() {
-    let secrets: Vec<String> = ["TMDB_TOKEN", "TMDB_API_KEY"]
-        .iter()
-        .map(|name| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set")))
-        .collect();
-    for (name, secret) in ["TMDB_TOKEN", "TMDB_API_KEY"].iter().zip(&secrets) {
-        assert!(secret.len() >= 16, "{name} is too short to look for");
-    }
-    let mut checked = 0;
-    let mut holding = 0;
-    for dir in [fixtures(), fixtures().join("..")] {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if !path.is_file() {
-                continue;
-            }
-            checked += 1;
-            let body = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
-            if secrets.iter().any(|secret| body.contains(secret.as_str())) {
-                holding += 1;
-            }
-        }
-    }
-    eprintln!("{holding} of {checked} Fixture files hold a secret");
-    assert_eq!(holding, 0, "a Fixture holds a secret");
-}
-
 struct Proxy {
     http: reqwest::Client,
     written: PathBuf,
@@ -259,42 +228,23 @@ async fn forward(
     axum::Json(body).into_response()
 }
 
-/// Fields the client never reads and that make up most of the bytes.
-const BULKY: &[&str] = &[
-    "crew",
-    "guest_stars",
-    "still_path",
-    "backdrop_path",
-    "logo_path",
-    "profile_path",
-    "vote_average",
-    "vote_count",
-    "popularity",
-    "production_code",
-    "created_by",
-    "spoken_languages",
-    "last_episode_to_air",
-    "next_episode_to_air",
-    "homepage",
-    "tagline",
-    "belongs_to_collection",
-    "genre_ids",
-    "show_id",
-    "_id",
-];
-
-/// Drops [`BULKY`] everywhere, and the overview of a season or episode, which the client
-/// never reads (a Title's own overview stays).
+/// The scrubbed answer, less the overview of a season or episode, which the client never
+/// reads (a Title's own overview stays).
 fn trim(value: Value) -> Value {
+    let rules = rules_for("crates/bowerbird-tmdb/tests/fixtures/recorded")
+        .expect("the TMDB folder is in SCRUB_RULES");
+    scrub(drop_part_overviews(value), rules)
+}
+
+fn drop_part_overviews(value: Value) -> Value {
     match value {
-        Value::Array(items) => Value::Array(items.into_iter().map(trim).collect()),
+        Value::Array(items) => Value::Array(items.into_iter().map(drop_part_overviews).collect()),
         Value::Object(map) => {
             let numbered = map.contains_key("season_number");
             Value::Object(
                 map.into_iter()
-                    .filter(|(key, _)| !BULKY.contains(&key.as_str()))
                     .filter(|(key, _)| !(numbered && key == "overview"))
-                    .map(|(key, value)| (key, trim(value)))
+                    .map(|(key, value)| (key, drop_part_overviews(value)))
                     .collect(),
             )
         }

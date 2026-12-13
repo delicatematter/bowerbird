@@ -71,7 +71,7 @@
 **Chose:** marking looks for each Access value as it is and percent-encoded once or twice (`⟦access:passkey:pct⟧`).
 **Over:** also base64, base64url, hex, SHA-1 and SHA-256 of every value of 8 or more characters (#385).
 **Because:** the recorded answers echo no key transformed, and each transform was one more marker form a stored link could carry.
-**Revisit if:** a site echoes a key transformed. The fixtures check (a token that looks like a key) is the net.
+**Revisit if:** a site echoes a key transformed. The Fixture key scan is the net.
 
 ### Every script has a Feed; the Indexer turns it off ([#748](https://github.com/delicatematter/bowerbird/issues/748))
 **Chose:** `feed_request` is required of every script; an Indexer's `feed: false` turns its Feed off. The `feed_poll` Schedule and the Indexer's Rate limit pace polls, with no interval per Indexer.
@@ -123,21 +123,25 @@
 **Revisit if:** the site takes an array or OR in `name`.
 
 ### Fixtures are Site responses with the Listings they yield
-**Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none, a different yield, or a token that looks like a key (16+ letters and digits, not a 40-digit info hash). How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
-**Over:** raw bodies beside hand-written expectations; checking keys by name.
-**Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand. A key can sit where no name gives it away (a path, a magnet's `tr=`), so the check goes by its look.
-**Revisit if:** a real site's ids look like keys; allow them by field, not by loosening the look.
+**Chose:** `scripts/<id>/fixtures/<case>.json` holds a Site response as `indexer_response` gives it and the Listings, `next` and drops (or typed failure) `parse` must yield; `tests/fixtures.rs` fails on a script with none or a different yield. How to add one: [`tests/fixtures.rs`](../../crates/bowerbird-indexers/tests/fixtures.rs).
+**Over:** raw bodies beside hand-written expectations.
+**Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand.
+
+### One scrubber and one key scan for every recorded Fixture ([#848](https://github.com/delicatematter/bowerbird/issues/848))
+**Chose:** `SCRUB_RULES` in `bowerbird_http::testing` names, per folder of recorded Fixtures, the fields kept and the fields and query parameters left `as_is`. `examples/scrub.rs` writes answers through it; a test holds every file there to what the scrubber leaves and to no key by its look: 16 or more letters and digits in a row with one of each, other than 40 hex digits (an info hash).
+**Over:** a scrubber and a scan per recording in a scratch folder; checking keys by name.
+**Because:** each recording (#508, #537, #538, #542) wrote its own, and a scan written each time can print the key it finds, so the scan says where and how long, never the value. A key can sit where no name gives it away (a path, a magnet's `tr=`, a cookie). `-` and `_` break a run, so an episode named `N2-O2-Ar-CO2-Ne-He-CH4` is no key, and a key of short dashed parts (a UUID) is not caught either.
+**Revisit if:** a source's key is short or dashed; a real site's id looks like a key: name it in `as_is`, never loosen the look.
 
 ### Fixtures from a real tracker: recorded once, scrubbed, or written by hand
-**Chose:** a fixture is either taken from `indexer_response` after one call a person chose, under the script's Rate limit, then scrubbed of every account value and labelled recorded with its date; or written by hand from the header's source and said so in the folder's README. `tests/fixtures.rs` holds every fixture's hosts to the script's `url` and `hosts`. Tests never call a real site.
+**Chose:** a fixture is either taken from `indexer_response` after one call a person chose, under the script's Rate limit, then put through the Fixture scrubber and labelled recorded with its date; or written by hand from the header's source and said so in the folder's README. `tests/fixtures.rs` holds every fixture's hosts to the script's `url` and `hosts`. Tests never call a real site.
 **Over:** recording fixtures in CI or in tests.
 **Because:** a tracker bans an account, not a test run, so every real call is one a person chose.
-**Revisit if:** a site's ids look like keys to the fixtures check.
 
 ### The last Site responses live in memory, for repair
 **Chose:** each script Indexer keeps its last 4 Site requests and responses, bodies cut at 256 KiB, read by `indexer_response`; `indexer_test` adds, per Listing, the fields read and for a dropped one its reason, field and value. A Listing page serde refuses, or one mostly dropped, fails naming the script, `parse`, the field and the value. `date` hands back text it cannot read, so the contract names it. A search Listing with such a date is dropped as `bad_published_at`, not kept undated.
 **Over:** storing responses; `date` returning `()`, which drops a Listing as `no_published_at` with no value to show.
-**Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, and what is kept also has every secret-named parameter (`passkey=`, `rsskey=`) redacted, since a page can carry a key no Access names. A key under any other name can still be there, so a fixture is still scrubbed by hand.
+**Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, and what is kept also has every secret-named parameter (`passkey=`, `rsskey=`) redacted, since a page can carry a key no Access names. A key under any other name can still be there, so a fixture still goes through the scrubber.
 **Revisit if:** repair needs a response from before a restart.
 
 ### One rule for when an Indexer is failing
