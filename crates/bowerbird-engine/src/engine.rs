@@ -927,7 +927,7 @@ impl Engine {
     /// and it is not tried again.
     async fn match_want(&self, want: Want, now: i64) -> Result<(), StoreError> {
         let source = self.inner.plugins.metadata_source.as_ref();
-        let found = bowerbird_metadata::find(source, &want.title).await;
+        let found = bowerbird_metadata::find(source, &want.title, &[]).await;
         let (want_id, title_id) = (want.id, want.title.id);
         let unmatched = match found {
             Ok(metadata) => {
@@ -1032,10 +1032,23 @@ impl Engine {
 
     /// The metadata source calls it took, and how matching went.
     async fn match_one_adopted(&self, title: Title, now: i64) -> (u32, Result<(), StoreError>) {
+        let on_disk = if title.kind.is_show() {
+            let id = title.id.clone();
+            let parts = self.inner.store.call(move |c| want::parts(c, &id)).await;
+            match parts {
+                // Specials are numbered too differently between sources to rule a show out.
+                Ok(parts) => (parts.iter())
+                    .filter_map(|p| Some((p.season.filter(|s| *s > 0)?, p.number?)))
+                    .collect(),
+                Err(error) => return (0, Err(error)),
+            }
+        } else {
+            Vec::new()
+        };
         let source = self.inner.plugins.metadata_source.as_ref();
         // Other callers' requests meanwhile count too: on the safe side.
         let before = source.requests_sent();
-        let found = bowerbird_metadata::find(source, &title).await;
+        let found = bowerbird_metadata::find(source, &title, &on_disk).await;
         let calls = source.requests_sent().saturating_sub(before);
         let calls = u32::try_from(calls).unwrap_or(u32::MAX);
         (calls, self.settle_adopted(title.id, found, now).await)

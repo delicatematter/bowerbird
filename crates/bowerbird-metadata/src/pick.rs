@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
@@ -9,31 +10,43 @@ use bowerbird_core::{ErrorKind, OperationError, Title};
 pub enum Pick<'a> {
     /// Exactly one result has the Want's name and, if it has one, its year.
     One(&'a TitleMetadata),
-    /// `count` do, and nothing narrows them: the Want needs a pick.
-    Several { count: usize, reason: String },
+    /// These do, in the source's order, and nothing narrows them: the Want needs a pick.
+    Several {
+        agree: Vec<&'a TitleMetadata>,
+        reason: String,
+    },
     /// None does; the reason says why.
     Nothing(String),
 }
 
-/// A wrong film is worse than asking, so only an unambiguous result is taken: name or
-/// original name equal as `comparable` sees it, year equal when the Want has one. The
-/// source's order never breaks a tie.
+/// A wrong Title is worse than asking, so only an unambiguous result is taken. A result's
+/// name agrees when, as `comparable` sees them, the Title's name equals its name, that
+/// name without a trailing year or country (Skyhook's "Copper Street (2009)", "The Depot
+/// (US)"), its original name or an alias. Its year must equal the Title's when the Title
+/// has one; only when no agreeing result has that year does one a year off count, as
+/// sources disagree on festival and release years. The source's order never breaks a tie.
 ///
 /// The original name counts because TMDB searches it too: asked for "La casa de papel",
 /// it answers Money Heist and another show named so, and the name alone would take the
 /// other one.
 pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
     let name = comparable(&title.name);
-    let agree: Vec<&TitleMetadata> = found
-        .iter()
-        .filter(|t| {
-            comparable(&t.name) == name
-                || t.original_name
-                    .as_deref()
-                    .is_some_and(|o| comparable(o) == name)
-        })
-        .filter(|t| title.year.is_none_or(|year| t.year == Some(year)))
-        .collect();
+    let named: Vec<&TitleMetadata> = found.iter().filter(|t| agrees(&name, t)).collect();
+    let years_off = |off: u16| -> Vec<&'a TitleMetadata> {
+        named
+            .iter()
+            .copied()
+            .filter(|t| match (title.year, t.year) {
+                (None, _) => true,
+                (Some(year), Some(theirs)) => year.abs_diff(theirs) == off,
+                (Some(_), None) => false,
+            })
+            .collect()
+    };
+    let mut agree = years_off(0);
+    if agree.is_empty() && title.year.is_some() {
+        agree = years_off(1);
+    }
     let fits = if title.year.is_some() {
         "this name and year"
     } else {
@@ -44,10 +57,61 @@ pub fn pick<'a>(title: &Title, found: &'a [TitleMetadata]) -> Pick<'a> {
         [] if found.is_empty() => Pick::Nothing("the metadata source found nothing".into()),
         [] => Pick::Nothing(format!("none of {} results has {fits}", found.len())),
         many => Pick::Several {
-            count: many.len(),
             reason: format!("{} results have {fits}", many.len()),
+            agree,
         },
     }
+}
+
+fn agrees(name: &str, result: &TitleMetadata) -> bool {
+    [Some(result.name.as_str()), without_suffix(&result.name)]
+        .into_iter()
+        .chain([result.original_name.as_deref()])
+        .flatten()
+        .chain(result.aliases.iter().map(String::as_str))
+        .any(|other| comparable(other) == name)
+}
+
+/// The name before a trailing " (2009)" or " (US)".
+fn without_suffix(name: &str) -> Option<&str> {
+    let (head, inside) = name.strip_suffix(')')?.rsplit_once(" (")?;
+    let year = inside.len() == 4 && inside.bytes().all(|b| b.is_ascii_digit());
+    let country = inside.len() == 2 && inside.bytes().all(|b| b.is_ascii_uppercase());
+    (year || country).then_some(head)
+}
+
+/// Most results [`find`] looks up to see which holds the episodes on disk.
+const MOST_LOOKED_UP: usize = 3;
+
+/// The one of `agree` whose episodes include every `(season, episode)` in `on_disk`,
+/// looked up one by one. `Ok(None)` when none or several do, or there are too many to
+/// look up. A result the source no longer knows does not fit.
+async fn only_fitting(
+    source: &dyn MetadataSource,
+    agree: &[&TitleMetadata],
+    on_disk: &[(u32, u32)],
+) -> Result<Option<TitleMetadata>, OperationError> {
+    if on_disk.is_empty() || agree.len() > MOST_LOOKED_UP {
+        return Ok(None);
+    }
+    let mut fitting = Vec::new();
+    for candidate in agree {
+        let show = match source.lookup(candidate.kind, &candidate.ids).await {
+            Ok(show) => show,
+            Err(error) if error.kind == ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let has: HashSet<(u32, u32)> = (show.parts.iter())
+            .filter_map(|part| Some((part.season?, part.number?)))
+            .collect();
+        if on_disk.iter().all(|episode| has.contains(episode)) {
+            fitting.push(show);
+        }
+    }
+    Ok(match <[TitleMetadata; 1]>::try_from(fitting) {
+        Ok([one]) => Some(one),
+        Err(_) => None,
+    })
 }
 
 /// Why [`find`] took nothing.
@@ -82,8 +146,14 @@ impl NoMatch {
 }
 
 /// The Title's metadata as the worker finds it unasked: its own ids looked up as they are,
-/// else the one search result [`pick`] takes.
-pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMetadata, NoMatch> {
+/// else the one search result [`pick`] takes. Of several that agree, the only one holding
+/// every `(season, episode)` in `on_disk` is the match; each is looked up, up to
+/// [`MOST_LOOKED_UP`].
+pub async fn find(
+    source: &dyn MetadataSource,
+    title: &Title,
+    on_disk: &[(u32, u32)],
+) -> Result<TitleMetadata, NoMatch> {
     let failed = |error: OperationError, candidates: Vec<TitleMetadata>| NoMatch {
         kind: error.kind,
         hint: error.hint.clone(),
@@ -117,14 +187,25 @@ pub async fn find(source: &dyn MetadataSource, title: &Title) -> Result<TitleMet
                 .await
                 .map_err(|e| failed(e, found))
         }
-        Pick::Several { reason, .. } => Err(NoMatch {
-            reason,
-            candidates: found,
-            needs_pick: true,
-            kind: ErrorKind::Conflict,
-            hint: None,
-            retry_after: None,
-        }),
+        Pick::Several { agree, reason } => {
+            let fitting = only_fitting(source, &agree, on_disk).await;
+            if let Some(show) = fitting.map_err(|e| failed(e, found.clone()))? {
+                return Ok(show);
+            }
+            // Agreeing results first, each group in the source's order: the stored list
+            // keeps only five.
+            let (first, rest): (Vec<&TitleMetadata>, Vec<_>) =
+                (found.iter()).partition(|t| agree.iter().any(|a| std::ptr::eq(*a, *t)));
+            let candidates = first.into_iter().chain(rest).cloned().collect();
+            Err(NoMatch {
+                reason,
+                candidates,
+                needs_pick: true,
+                kind: ErrorKind::Conflict,
+                hint: None,
+                retry_after: None,
+            })
+        }
         Pick::Nothing(reason) => Err(NoMatch {
             reason,
             candidates: found,
@@ -203,7 +284,7 @@ mod tests {
                 None,
                 &dunes,
                 Pick::Several {
-                    count: 2,
+                    agree: vec![&dunes[0], &dunes[1]],
                     reason: "2 results have this name".into(),
                 },
             ),
@@ -242,9 +323,229 @@ mod tests {
         assert!(
             matches!(
                 pick(&title("La casa de papel", None), &[heist, same_name]),
-                Pick::Several { count: 2, .. }
+                Pick::Several { agree, .. } if agree.len() == 2
             ),
             "one by its name, one by its original name"
+        );
+    }
+
+    fn several(pick: Pick<'_>) -> Vec<&str> {
+        match pick {
+            Pick::Several { agree, .. } => agree.iter().map(|t| t.name.as_str()).collect(),
+            other => panic!("expected Several, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_source_year_or_country_after_the_name_still_agrees() {
+        let streets = [
+            found("Copper Street (2009)", 2009, 1),
+            found("Copper Street", 1975, 2),
+        ];
+        assert_eq!(
+            pick(&title("Copper Street", Some(2009)), &streets),
+            Pick::One(&streets[0])
+        );
+        assert_eq!(
+            pick(&title("Copper Street", Some(1975)), &streets),
+            Pick::One(&streets[1])
+        );
+        // Taking the one without a suffix put a newer show's files on the older one.
+        assert_eq!(
+            several(pick(&title("Copper Street", None), &streets)),
+            ["Copper Street (2009)", "Copper Street"]
+        );
+        let lights = [found("Harbour Lights (US)", 2019, 3)];
+        assert_eq!(
+            pick(&title("Harbour Lights", Some(2019)), &lights),
+            Pick::One(&lights[0])
+        );
+        let not_a_suffix = [found("Harbour Lights (Uncut)", 2019, 4)];
+        assert!(matches!(
+            pick(&title("Harbour Lights", Some(2019)), &not_a_suffix),
+            Pick::Nothing(_)
+        ));
+    }
+
+    #[test]
+    fn an_alias_agrees_like_a_name() {
+        let mut lady = found("The Lake Lady", 2005, 5);
+        lady.aliases = vec!["Lady of the Lake".into()];
+        let lady = [lady];
+        assert_eq!(
+            pick(&title("Lady of the Lake", Some(2005)), &lady),
+            Pick::One(&lady[0])
+        );
+    }
+
+    #[test]
+    fn a_year_one_off_agrees_only_when_alone_and_nothing_has_the_year() {
+        let one = [found("Glass Harbour", 2015, 6)];
+        assert_eq!(
+            pick(&title("Glass Harbour", Some(2014)), &one),
+            Pick::One(&one[0])
+        );
+        let two = [
+            found("Glass Harbour", 2015, 6),
+            found("Glass Harbour", 2013, 7),
+        ];
+        assert_eq!(
+            several(pick(&title("Glass Harbour", Some(2014)), &two)),
+            ["Glass Harbour", "Glass Harbour"]
+        );
+        let exact = [
+            found("Glass Harbour", 2015, 6),
+            found("Glass Harbour", 2014, 8),
+        ];
+        assert_eq!(
+            pick(&title("Glass Harbour", Some(2014)), &exact),
+            Pick::One(&exact[1])
+        );
+        let two_off = [found("Glass Harbour", 2016, 9)];
+        assert!(matches!(
+            pick(&title("Glass Harbour", Some(2014)), &two_off),
+            Pick::Nothing(_)
+        ));
+    }
+
+    /// Searching answers every show, as Skyhook answers suffixed names; a lookup answers
+    /// by TheTVDB id and is counted.
+    #[derive(Default)]
+    struct Shows {
+        shows: Vec<TitleMetadata>,
+        /// TheTVDB ids searching answers but looking up does not: a stale id.
+        gone: Vec<u64>,
+        lookups: std::sync::atomic::AtomicU64,
+    }
+
+    impl MetadataSource for Shows {
+        fn search<'a>(
+            &'a self,
+            _: &'a TitleQuery,
+        ) -> futures::future::BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+            let found = (self.shows.iter())
+                .map(|show| TitleMetadata {
+                    parts: Vec::new(),
+                    ..show.clone()
+                })
+                .collect();
+            Box::pin(std::future::ready(Ok(found)))
+        }
+
+        fn lookup<'a>(
+            &'a self,
+            _: Kind,
+            ids: &'a ExternalIds,
+        ) -> futures::future::BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+            self.lookups
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let show = (self.shows.iter())
+                .filter(|s| !s.ids.tvdb_id.is_some_and(|id| self.gone.contains(&id)))
+                .find(|s| s.ids.tvdb_id == ids.tvdb_id);
+            let show = show
+                .cloned()
+                .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no such show"));
+            Box::pin(std::future::ready(show))
+        }
+
+        fn requests_sent(&self) -> u64 {
+            self.lookups.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    fn show(name: &str, year: u16, tvdb_id: u64, seasons: u32, episodes: u32) -> TitleMetadata {
+        let parts = (1..=seasons)
+            .flat_map(|season| (1..=episodes).map(move |number| (season, number)))
+            .map(|(season, number)| bowerbird_core::plugin::PartMetadata {
+                season: Some(season),
+                number: Some(number),
+                name: None,
+                release_dates: Default::default(),
+                running_minutes: None,
+                absolute: None,
+            })
+            .collect();
+        TitleMetadata {
+            kind: Kind::Show,
+            ids: ExternalIds {
+                tvdb_id: Some(tvdb_id),
+                ..ExternalIds::default()
+            },
+            parts,
+            ..found(name, year, tvdb_id)
+        }
+    }
+
+    fn show_title(name: &str, year: Option<u16>) -> Title {
+        Title {
+            kind: Kind::Show,
+            ..title(name, year)
+        }
+    }
+
+    #[tokio::test]
+    async fn of_two_shows_of_one_name_the_one_that_holds_the_files_matches() {
+        let source = Shows {
+            shows: vec![
+                show("Copper Street (2005)", 2005, 10, 13, 22),
+                show("Copper Street", 1963, 11, 2, 26),
+            ],
+            ..Shows::default()
+        };
+        let on_disk = [(1, 1), (7, 3), (13, 12)];
+        let matched = find(&source, &show_title("Copper Street", None), &on_disk).await;
+        assert_eq!(matched.map(|m| m.ids.tvdb_id).ok(), Some(Some(10)));
+        assert_eq!(source.requests_sent(), 2, "one lookup per show of the name");
+
+        // Both could hold season one's files: a question, never the older show.
+        let miss = find(&source, &show_title("Copper Street", None), &[(1, 1)]).await;
+        let miss = miss.err().map(|m| (m.needs_pick, m.candidates.len()));
+        assert_eq!(miss, Some((true, 2)));
+    }
+
+    #[tokio::test]
+    async fn a_show_the_source_no_longer_knows_does_not_hold_the_files() {
+        let source = Shows {
+            shows: vec![
+                show("Copper Street (2005)", 2005, 10, 13, 22),
+                show("Copper Street", 1963, 11, 2, 26),
+            ],
+            gone: vec![11],
+            ..Shows::default()
+        };
+        let matched = find(&source, &show_title("Copper Street", None), &[(1, 1)]).await;
+        assert_eq!(matched.map(|m| m.ids.tvdb_id).ok(), Some(Some(10)));
+    }
+
+    #[tokio::test]
+    async fn the_list_to_pick_from_puts_the_agreeing_results_first_in_the_source_order() {
+        let source = Shows {
+            shows: vec![
+                show("Copper Street Blues", 2001, 20, 1, 1),
+                show("Copper Street (2005)", 2005, 21, 1, 1),
+                show("Copper Streets", 2010, 22, 1, 1),
+                show("Copper Street", 1963, 23, 1, 1),
+            ],
+            ..Shows::default()
+        };
+        let miss = find(&source, &show_title("Copper Street", None), &[]).await;
+        let names: Vec<String> = (miss.err().into_iter())
+            .flat_map(|m| m.candidates)
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Copper Street (2005)",
+                "Copper Street",
+                "Copper Street Blues",
+                "Copper Streets"
+            ]
+        );
+        assert_eq!(
+            source.requests_sent(),
+            0,
+            "nothing on disk, nothing looked up"
         );
     }
 }

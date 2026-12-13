@@ -60,7 +60,7 @@ async fn a_film_matched_by_name_costs_one_request() {
         show_type: None,
         status: None,
     };
-    let matched = bowerbird_metadata::find(&running.radarr, &title)
+    let matched = bowerbird_metadata::find(&running.radarr, &title, &[])
         .await
         .unwrap();
     assert_eq!(running.radarr.requests_sent(), 1);

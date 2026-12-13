@@ -433,7 +433,7 @@ impl Operation for WantMatch {
         }
         let metadata = match picked(input.tmdb_id, input.tvdb_id, input.imdb_id) {
             Some(ids) => self.source.lookup(current.title.kind, &ids).await?,
-            None => match find(self.source.as_ref(), &current.title).await {
+            None => match find(self.source.as_ref(), &current.title, &[]).await {
                 Ok(metadata) => metadata,
                 Err(miss) => {
                     if miss.needs_pick {
@@ -579,7 +579,7 @@ impl TitleRefresh {
             .await?;
         let found = match picked_ids {
             Some(ids) => self.source.lookup(title.kind, &ids).await?,
-            None => match find(self.source.as_ref(), &title).await {
+            None => match find(self.source.as_ref(), &title, &[]).await {
                 Ok(found) => found,
                 Err(unmatched) => {
                     let (bus, id, miss, by) = (

@@ -18,6 +18,12 @@
 **Because:** a person should choose the film (#228); a wrong one costs a download nobody checked. Retrying an ambiguous name only asks the source the same question again. The original name counts because TMDB searches it too: asked for "La casa de papel" it answers Money Heist and a second show of that name, and the name alone took the second without asking (#116).
 **Revisit if:** many Wants sit in `needs_pick` with one obvious candidate.
 
+### A name agrees loosely; a show of the same name must hold the files
+**Chose:** a name agrees without its source's suffix or by alias, a year one off counts when none has the year, and of several agreeing shows `find` takes the only one holding every episode on disk.
+**Over:** taking the result without a suffix; the source's first result (the project's call, not ours); matching episode counts loosely.
+**Because:** the name without a suffix put a show's files on the many show of that name, and festival against release years left films unmatched (#1031, #1033). A wrong Title is worse than a question: two shows that could both hold the files stay a pick, listed agreeing first in the source's order.
+**Revisit if:** a source names shows with another suffix, or numbers episodes so differently that the right show is ruled out.
+
 ### Show and film tests run on answers recorded from TMDB
 **Chose:** about forty real calls, recorded through Bowerbird's own client and rate limit by an ignored test (`tests/record.rs`, which says how to run it), trimmed of fields the client never reads and stored compact (about 400 KB) in `crates/bowerbird-tmdb/tests/fixtures/recorded`. Each title is there for a shape: 38 seasons, specials, an anime, a daily show, a miniseries, no TVDB id, shared names, an accent, an ampersand. The film fixtures for Dune stay hand-written.
 **Over:** hand-written show answers, which had the wrong air dates (a day late), no specials and no announced-but-empty season; recording on every CI run.
