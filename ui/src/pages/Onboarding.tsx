@@ -151,6 +151,7 @@ function Paths({ onNext }: { onNext: () => void }) {
           className="sign-in-form"
           taken={Object.keys(paths)}
           held={Object.values(paths).flatMap((p) => (p.holds ? [p.holds] : []))}
+          tags={media_paths.value.tags}
           offerDefault={added.length > 0}
           refused={refused}
           disabled={busy}

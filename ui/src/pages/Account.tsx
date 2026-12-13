@@ -123,7 +123,6 @@ function Users({ user }: { user: User }) {
             <tr>
               <th>Email</th>
               <th>Name</th>
-              <th>Signs in</th>
               <th>Added</th>
               <th />
             </tr>
@@ -133,7 +132,6 @@ function Users({ user }: { user: User }) {
               <tr key={person.id}>
                 <td>{person.email}</td>
                 <td data-label="Name">{person.display_name ?? <span className="muted">–</span>}</td>
-                <td data-label="Signs in">{person.password ? "Password" : "SSO"}</td>
                 <td className="muted" data-label="Added">
                   {dateLabel(person.added_at)}
                 </td>

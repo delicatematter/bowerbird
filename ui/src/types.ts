@@ -2754,6 +2754,8 @@ export type MediaPathListOutput = {
   /** What the store holds in all the Media paths together. */
   held: MediaPathHeld;
   media_paths: Record<string, MediaPathStatus>;
+  /** Every Tag some Title shows: what a Media path could hold. */
+  tags: Tag[];
 };
 
 export type OnboardingGetOutput = {

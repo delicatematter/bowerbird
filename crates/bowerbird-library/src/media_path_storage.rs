@@ -12,6 +12,7 @@ use bowerbird_core::{
     Title, WarningKind, date,
 };
 use bowerbird_store::record::{decode, encode};
+use bowerbird_store::tag;
 use bowerbird_store::want::{self, ReadOnlyMediaPath, ReadOnlyMediaPathOf};
 use bowerbird_store::warning::{self, KeepReadOnly, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError};
@@ -266,6 +267,8 @@ pub struct MediaPathListOutput {
     pub default_media_path: Option<MediaPathId>,
     /// What the store holds in all the Media paths together.
     pub held: MediaPathHeld,
+    /// Every Tag some Title shows: what a Media path could hold.
+    pub tags: Vec<Tag>,
 }
 
 /// A Media path's last scan, whether or not it changed anything.
@@ -350,7 +353,8 @@ impl Operation for MediaPathList {
         bytes; the top-level `held` is all Media paths together, a Title in two counted once. \
         `free_bytes` and `total_bytes` are its filesystem's room left and size, read on each \
         call, absent when the folder cannot be read or does not answer in 2 s. `default_media_path` is the Media path a \
-        Title goes to when none holds its Tags. With no Library yet, there is no Media path.";
+        Title goes to when none holds its Tags. With no Library yet, there is no Media path. \
+        `tags` is every Tag some Title shows: what a Media path's `holds` could take.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = MediaPathListOutput;
@@ -361,10 +365,15 @@ impl Operation for MediaPathList {
         _: NoInput,
     ) -> Result<MediaPathListOutput, OperationError> {
         let Some(library) = self.placement.library() else {
+            let tags = self
+                .store
+                .call(|connection| tag::in_use(connection))
+                .await?;
             return Ok(MediaPathListOutput {
                 media_paths: BTreeMap::new(),
                 default_media_path: None,
                 held: MediaPathHeld::default(),
+                tags,
             });
         };
         let ids: Vec<MediaPathId> = library.media_paths.keys().cloned().collect();
@@ -377,6 +386,7 @@ impl Operation for MediaPathList {
                 mut by_media_path,
                 all,
             },
+            tags,
         ) = self
             .store
             .call(move |connection| {
@@ -387,7 +397,8 @@ impl Operation for MediaPathList {
                     .collect::<Result<Vec<_>, StoreError>>()?;
                 let scans = crate::gauges::last_scanned(connection, &scanned_library)?;
                 let refusals = scan_refusal::kept(connection, &scanned_library)?;
-                Ok((probes, scans, refusals, held))
+                let tags = tag::in_use(connection)?;
+                Ok((probes, scans, refusals, held, tags))
             })
             .await?;
         let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
@@ -437,6 +448,7 @@ impl Operation for MediaPathList {
             media_paths,
             default_media_path: Some(library.default_media_path),
             held: all,
+            tags,
         })
     }
 }

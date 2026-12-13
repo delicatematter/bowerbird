@@ -94,7 +94,8 @@ export function OnDisk() {
   const counts = [
     picks > 0 && `${picks} to pick`,
     notFound > 0 && `${notFound} not found`,
-    seen === "scanned" && `${files} not recognised`,
+    // None is said once, by the section's "All recognised".
+    seen === "scanned" && files > 0 && `${files} not recognised`,
   ].filter(Boolean);
   return (
     <section>

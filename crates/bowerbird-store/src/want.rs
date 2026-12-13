@@ -3873,6 +3873,30 @@ mod tests {
         .await;
     }
 
+    #[tokio::test]
+    async fn tags_in_use_skip_removed_ones() {
+        with_store(|connection| {
+            let bus = EventBus::default();
+            add(connection, &bus, input(), "local")?;
+            let title = add(connection, &bus, show(Scope::default()), "local")?
+                .title
+                .id;
+            let added = Tag::new("standup").unwrap();
+            let removed = Tag::new("dystopia").unwrap();
+            tag::set(connection, &title, &added, TagOrigin::Added)?;
+            tag::set(connection, &title, &removed, TagOrigin::Removed)?;
+            let in_use = tag::in_use(connection)?;
+            assert!(in_use.contains(&added));
+            assert!(!in_use.contains(&removed));
+            assert!(
+                in_use.windows(2).all(|pair| pair[0] < pair[1]),
+                "{in_use:?}"
+            );
+            Ok(())
+        })
+        .await;
+    }
+
     /// A Title is under the first Tag of `holds_order` it carries, so a `standup` special
     /// is not under `film`; a Tag no Title is first under is not claimed.
     #[tokio::test]

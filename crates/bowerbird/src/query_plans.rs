@@ -78,8 +78,10 @@ const LIVE_BYTES: Walk = walk_of("media_file", "AS bytes FROM media_file WHERE")
 const LAST_SCANS: Walk = walk_of("library_last_scan", "FROM library_last_scan");
 
 /// Live files counted and summed per Media path, and their Titles counted from the covering
-/// index, once per call; the last-scan and refusal tables hold a row per Media path.
+/// index, once per call; the last-scan and refusal tables hold a row per Media path. Tags
+/// live in each Title's body, so Holds' suggestions read every Title once.
 const ON_DISK: &[Walk] = &[
+    walk_of("title", "SELECT DISTINCT tag.key FROM title"),
     LIVE_BYTES,
     walk_of("media_file", "WITH held AS MATERIALIZED"),
     LAST_SCANS,

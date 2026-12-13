@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useId, useState, type KeyboardEve
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError, useLoad } from "./common";
 import { ProfileSelect } from "./profile-select";
+import { secretTyped, type SecretTyping } from "./secret-typed";
 import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
 import { at, withAt } from "./tree";
@@ -248,8 +249,8 @@ export type Access = {
   media_paths?: string[];
 };
 
-/** A Field and everything under it, labelled with its YAML key. */
-export function FieldEditor({ field, access, label }: { field: Field; access: Access; label?: string }) {
+/** A Field and everything under it, labelled with its YAML key. `lockedAbove`: its group says locked, so it does not. */
+export function FieldEditor({ field, access, label, lockedAbove }: { field: Field; access: Access; label?: string; lockedAbove?: boolean }) {
   const about = useId();
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? lastKey(field.key);
@@ -259,7 +260,8 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
   const fallback = (v: unknown) => (v === undefined && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
-  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} />;
+  const lock = field.locked && !lockedAbove && <LockedPill why={field.locked} />;
+  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} lock={lock} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const error = (changed ? invalid(field, value) : undefined) ?? access.errorOf(field.key);
@@ -271,28 +273,37 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
         {changed && <ChangedMark />}
       </span>
       <div className="field-value">
-        <Input
-          field={field}
-          value={value}
-          disabled={disabled}
-          label={field.key}
-          describedBy={described}
-          errorOf={access.errorOf}
-          media_paths={access.media_paths}
-          onChange={(v) => access.write(field.key, v)}
-        />
-        {simple(field) && (!field.required || field.default != null) && (
+        {/* A locked value reads whole: an input would clip it. */}
+        {field.locked && lockedText(field, value) !== undefined ? (
+          <span className="locked-value">{lockedText(field, value)}</span>
+        ) : (
+          <Input
+            field={field}
+            value={value}
+            disabled={disabled}
+            label={field.key}
+            describedBy={described}
+            errorOf={access.errorOf}
+            media_paths={access.media_paths}
+            onChange={(v) => access.write(field.key, v)}
+          />
+        )}
+        {simple(field) && !field.locked && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
-        {field.locked && (
-          <Tooltip text={field.locked} clear={CLEAR} focusable>
-            <span className="pill pill-off">locked</span>
-          </Tooltip>
-        )}
+        {lock}
         {access.note?.(field)}
         {error && <span className="field-error">{error}</span>}
       </div>
     </div>
+  );
+}
+
+function LockedPill({ why }: { why: string }) {
+  return (
+    <Tooltip text={why} clear={CLEAR} focusable>
+      <span className="pill pill-off">locked</span>
+    </Tooltip>
   );
 }
 
@@ -347,6 +358,15 @@ function shownValue(field: Field, value: unknown): string {
   return String(value);
 }
 
+/** A locked value as text, where it has one: a plain value, or a list of them. */
+function lockedText(field: Field, value: unknown): string | undefined {
+  if (simple(field)) return shownValue(field, value);
+  if (field.shape !== "list" || !field.item || !simple(field.item)) return undefined;
+  const items = Array.isArray(value) ? value : [];
+  const item = field.item;
+  return items.length === 0 ? "none" : items.map((entry) => shownValue(item, entry)).join(", ");
+}
+
 function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
   const fallback = props.field.default ?? null;
   const words = `Reset to: ${shownValue(props.field, fallback)}`;
@@ -365,15 +385,10 @@ function ResetButton(props: { field: Field; value: unknown; disabled: boolean; p
   );
 }
 
-function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string }) {
-  const { field, access, name, value, about } = props;
+function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string; lock: ReactNode }) {
+  const { field, access, name, value, about, lock } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
-  const locked = field.locked && (
-    <Tooltip text={field.locked} clear={CLEAR} focusable>
-      <span className="pill pill-off">locked</span>
-    </Tooltip>
-  );
   // Unset: one row like any key.
   if (unset) {
     return (
@@ -383,13 +398,15 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           <HelpMark field={field} name={name} id={about} />
         </span>
         <div className="field-value">
-          {access.inForce?.(field) ?? <span className="pill pill-off">Unset</span>}
+          {/* Locked shows one pill: the value is a plain word. */}
+          {access.inForce?.(field) ??
+            (field.locked ? <span className="locked-value">{unsetWord(field)}</span> : <span className="pill pill-off">Unset</span>)}
           {field.nullable && !field.locked && (
             <button type="button" className="link" aria-label={`Set ${name}`} disabled={disabled} onClick={() => access.write(field.key, defaults(field))}>
               Set
             </button>
           )}
-          {locked}
+          {lock}
         </div>
       </div>
     );
@@ -408,10 +425,10 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
             Remove
           </button>
         )}
-        {locked}
+        {lock}
       </legend>
       {field.fields.map((child) => (
-        <FieldEditor key={child.key} field={child} access={access} />
+        <FieldEditor key={child.key} field={child} access={access} lockedAbove={field.locked != null} />
       ))}
     </fieldset>
   );
@@ -606,23 +623,30 @@ function SecretInput(props: {
   const prefix = useContext(SecretPrefix);
   const list = useSecretList();
   const [replacing, setReplacing] = useState(false);
+  const [before, setBefore] = useState<SecretTyping["before"]>();
   const named = typeof props.value === "string" && props.value !== "" ? props.value : null;
   const name = named ?? secretName(prefix, props.label);
   const pending = draft.secrets[name];
   const isSet = named !== null && list.status === "ready" && list.value.secrets.some((entry) => entry.name === named && entry.set);
   const type = (text: string) => {
-    draft.setSecret(name, text === "" ? undefined : text);
-    if (named === null && text !== "") props.onChange(name);
+    // `before` counts only while this Draft holds the typed value: a save or Reset ends it.
+    const typed = secretTyped({ value: props.value, before: pending === undefined ? undefined : before }, secretName(prefix, props.label), text);
+    draft.setSecret(typed.name, typed.pending);
+    setBefore(typed.field.before);
+    if (!same(typed.field.value, props.value)) props.onChange(typed.field.value);
   };
   const remove = () => {
     draft.setSecret(name, undefined);
     if (named !== null) draft.forgetSecret(named);
     setReplacing(false);
+    setBefore(undefined);
     props.onChange(null);
   };
+  const pill = <span className={`pill ${isSet ? "pill-done" : "pill-off"}`}>{isSet ? "Set" : "Unset"}</span>;
+  if (props.field.locked) return pill;
   return (
     <span className="secret">
-      <span className={`pill ${isSet ? "pill-done" : "pill-off"}`}>{isSet ? "Set" : "Unset"}</span>
+      {pill}
       {isSet && !replacing && pending === undefined ? (
         <button type="button" className="link" disabled={props.disabled} onClick={() => setReplacing(true)}>
           Replace

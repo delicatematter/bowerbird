@@ -2594,6 +2594,12 @@ button.help-mark:focus-visible {
   min-width: 10rem;
 }
 
+.locked-value {
+  font-family: var(--mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .number input {
   width: 132px;
   font-family: var(--mono);

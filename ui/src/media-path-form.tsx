@@ -22,13 +22,15 @@ function placeOf(error: SaveFieldError, mediaPathId: string): string | undefined
 }
 
 /**
- * Path first, then a Name proposed from its folder. `held`: the Tags another Media path holds, left out of
- * Holds' suggestions. `refused`: the save's errors; those about no field here show under the form.
+ * Path first, then a Name proposed from its folder. Holds suggests `film`, `show` and `tags` (the Tags in
+ * use), less `held`: those another Media path holds. `refused`: the save's errors; those about no field
+ * here show under the form.
  */
 export function MediaPathForm(props: {
   className: string;
   taken: string[];
   held: string[];
+  tags: string[];
   offerDefault: boolean;
   refused: SaveFieldError[];
   disabled?: boolean;
@@ -78,8 +80,7 @@ export function MediaPathForm(props: {
         Holds
         <input list="holds-tags" value={holds} onChange={(e) => setHolds(e.target.value)} />
         <datalist id="holds-tags">
-          {/* #838: the Tags in use go here too. */}
-          {["film", "show"]
+          {[...new Set(["film", "show", ...props.tags])]
             .filter((tag) => !props.held.includes(tag))
             .map((tag) => (
               <option key={tag} value={tag} />

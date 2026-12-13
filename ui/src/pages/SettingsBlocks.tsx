@@ -406,6 +406,7 @@ export function MediaPaths() {
             className="media-path-form"
             taken={ids}
             held={held}
+            tags={loaded.value.tags}
             offerDefault={ids.length > 0}
             refused={[]}
             onAdd={setMediaPath}
