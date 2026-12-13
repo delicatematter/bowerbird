@@ -30,6 +30,7 @@ import {
   jobWord,
   partNumbers,
   scanWords,
+  shortTimeLabel,
   timeLabel,
   warningAnswerLabel,
   whenLabel,
@@ -375,6 +376,11 @@ function lead(by: string | null | undefined, verb: string, who: Who): ReactNode 
   );
 }
 
+// After a `change` ending in `choosing`.
+function chooseAt(at: string | null): ReactNode {
+  return at && <> at {shortTimeLabel(at, Date.now())}</>;
+}
+
 function describe(event: LoggedEvent, who: Who) {
   switch (event.name) {
     case "want_added":
@@ -392,6 +398,7 @@ function describe(event: LoggedEvent, who: Who) {
       return (
         <>
           {lead(event.by, "Changed the Want of", who)} <TitleName title={event.want.title} />: {event.change}
+          {chooseAt(event.choose_at)}
         </>
       );
     case "want_fulfilled":
@@ -403,6 +410,7 @@ function describe(event: LoggedEvent, who: Who) {
         <>
           {lead(event.by, "Updated", who)} <TitleName title={event.title} />
           {event.change && <>: {event.change}</>}
+          {chooseAt(event.choose_at)}
         </>
       );
     case "tag_added":

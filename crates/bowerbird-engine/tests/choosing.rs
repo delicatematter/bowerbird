@@ -342,6 +342,21 @@ impl Harness {
             .unwrap()
     }
 
+    /// When the last `want_changed` says a Job it judged again chooses.
+    async fn last_choose_at(&self) -> Option<String> {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.choose_at') FROM event
+                     WHERE name = 'want_changed' ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
     /// The Want as its page shows it.
     async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
@@ -670,9 +685,10 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
         let [after] = h.want().await.collecting.try_into().unwrap();
         assert!(after.on_target, "{way:?}: on q's target");
         assert_eq!(after.choose_at, date::timestamp(choose_at), "{way:?}");
+        assert_eq!(h.last_change().await, "profile p → q · choosing", "{way:?}");
         assert_eq!(
-            h.last_change().await,
-            format!("profile p → q · choosing at {}", date::timestamp(choose_at)),
+            h.last_choose_at().await,
+            Some(date::timestamp(choose_at)),
             "{way:?}"
         );
 

@@ -723,8 +723,13 @@ export type LoggedEvent = {
 } | {
   /** The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653. */
   by: string | null;
-  /** What changed and what it did, e.g. `profile 4k → hd · choosing at …`. */
+  /** What changed and what it did, e.g. `profile 4k → hd · choosing`. */
   change: string;
+  /**
+   * When a Job the change judged again chooses, the earliest if several; `change`
+   * then ends in `choosing`.
+   */
+  choose_at: string | null;
   name: "want_changed";
   want: Want;
 } | {
@@ -745,6 +750,8 @@ export type LoggedEvent = {
    * null when logged before #668.
    */
   change: string | null;
+  /** As `want_changed`'s. */
+  choose_at: string | null;
   name: "title_changed";
   title: Title;
 } | {

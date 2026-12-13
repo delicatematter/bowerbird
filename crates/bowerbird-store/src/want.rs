@@ -226,6 +226,7 @@ pub(crate) fn add_in(
             by,
             want,
             change: "asked again".into(),
+            choose_at: None,
         }
     };
     let mut logged = vec![event_log::append(transaction, &event)?];
@@ -439,6 +440,7 @@ pub fn mark_needs_pick(
             by: by.map(str::to_owned),
             want,
             change: "needs a pick".into(),
+            choose_at: None,
         },
     )?;
     transaction.commit()?;
@@ -857,6 +859,7 @@ pub fn match_adopted(
             by: by.map(str::to_owned),
             title: title.clone(),
             change: Some("matched".into()),
+            choose_at: None,
         },
     )?);
     transaction.commit()?;
@@ -887,6 +890,7 @@ pub fn mark_adopted_needs_pick_in(
             by: by.map(str::to_owned),
             title,
             change: Some("needs a pick".into()),
+            choose_at: None,
         },
     )?))
 }
@@ -973,6 +977,7 @@ pub fn give_adopted_profile(
                 by: None,
                 title,
                 change: Some(said),
+                choose_at: None,
             },
         )?);
     }

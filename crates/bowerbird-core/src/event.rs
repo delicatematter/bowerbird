@@ -45,8 +45,11 @@ pub enum Event {
         /// The Caller, as `Caller` displays; none when Bowerbird did it, or logged before #653.
         by: Option<String>,
         want: Want,
-        /// What changed and what it did, e.g. `profile 4k → hd · choosing at …`.
+        /// What changed and what it did, e.g. `profile 4k → hd · choosing`.
         change: String,
+        /// When a Job the change judged again chooses, the earliest if several; `change`
+        /// then ends in `choosing`.
+        choose_at: Option<String>,
     },
     /// The last Part the Want asked for is in the Library and the Want is gone. `parts`
     /// are what it got, as they are now.
@@ -70,6 +73,8 @@ pub enum Event {
         /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`. Absent or
         /// null when logged before #668.
         change: Option<String>,
+        /// As `want_changed`'s.
+        choose_at: Option<String>,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
     TagAdded {
@@ -505,6 +510,7 @@ mod tests {
             by: None,
             title: dune(),
             change: Some("matched".into()),
+            choose_at: None,
         });
         stored.as_object_mut().unwrap().remove("change");
         let event: Event = serde_json::from_value(stored).unwrap();

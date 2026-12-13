@@ -1458,6 +1458,7 @@ impl Engine {
                     0
                 };
                 let mut did = Vec::new();
+                let mut choose_at: Option<i64> = None;
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
                 for (running, _, transition) in rejudged {
@@ -1465,7 +1466,14 @@ impl Engine {
                     if !job::get(&transaction, &running.job.id)?.job.collecting() {
                         continue;
                     }
-                    did.push(rejudged_words(&transition));
+                    match &transition.collect {
+                        Some(collect) => {
+                            if choose_at.is_none_or(|at| collect.choose_at < at) {
+                                choose_at = Some(collect.choose_at);
+                            }
+                        }
+                        None => did.push(rejudged_words(&transition)),
+                    }
                     // A Decide transition places nothing, so retires no file.
                     let applied = job::apply(
                         &transaction,
@@ -1491,21 +1499,32 @@ impl Engine {
                     if downloading > 0 {
                         did.push(format!("{downloading} downloading, unchanged"));
                     }
+                    // Last: the page follows it with `choose_at` in the viewer's zone (#736).
+                    if choose_at.is_some() {
+                        did.push("choosing".into());
+                    }
                     if did.is_empty() {
                         did.push("nothing to do".into());
                     }
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                     format!("profile {from} → {to} · {}", did.join(" · "))
                 });
+                let choose_at = choose_at.map(date::timestamp);
                 let want = want::of_title(&transaction, &title_id)?;
                 let by = Some(by);
                 let event = match (said, settings) {
                     (Some(change), _) => Some(match want {
-                        Some(want) => Event::WantChanged { by, want, change },
+                        Some(want) => Event::WantChanged {
+                            by,
+                            want,
+                            change,
+                            choose_at,
+                        },
                         None => Event::TitleChanged {
                             by,
                             title: title.clone(),
                             change: Some(change),
+                            choose_at,
                         },
                     }),
                     // A change that changed nothing logs nothing.
@@ -1513,6 +1532,7 @@ impl Engine {
                         by,
                         title: title.clone(),
                         change: Some(change),
+                        choose_at: None,
                     }),
                 };
                 if let Some(event) = event {
@@ -4045,11 +4065,8 @@ fn stop_reason(held: &[Part]) -> Option<&'static str> {
         .then_some("no Part it holds is wanted any more")
 }
 
-/// What judging a collecting Job again did, for `want_changed`.
+/// What judging a collecting Job again did, for `want_changed`, when it stopped collecting.
 fn rejudged_words(transition: &Transition) -> String {
-    if let Some(collect) = &transition.collect {
-        return format!("choosing at {}", date::timestamp(collect.choose_at));
-    }
     match (transition.state, &transition.release) {
         (JobState::Running, Some(release)) => format!("taking {}", release.name),
         _ => "nothing collected fits".into(),
