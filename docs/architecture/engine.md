@@ -67,9 +67,9 @@
 **Revisit if:** people expect `want_add` to be the one way to ask for a Title, whatever it holds.
 
 ### A choice judged under an old Profile is dropped at the write
-**Chose:** the worker's Search or Decide write re-reads the Title's Profile and the Job's `choose_at` in its transaction; if either moved since it read them, nothing is written and the Job is advanced again from the top, searching again when it was searching (#397).
-**Over:** holding the store across the search; passing what was found into the second judging.
-**Because:** a search awaits Indexers and their Rate limits outside the store, and the store has one connection. A Profile change mid-search is rare, so a second search costs little, and every Indexer call still goes through its Rate limit.
+**Chose:** the worker's Search or Decide write re-reads the Title's Profile and the Job's `choose_at` in its transaction; if either moved since it read them, nothing is written and the Job is advanced again from the top, searching again when it was searching (#397). A Feed poll writing to a collecting Job and `title_set` judging one again make the same check, `title_set` comparing what the Job collected too; on a change, each judges again from a fresh read (#674).
+**Over:** holding the store across the search; passing what was found into the second judging; `title_set` replacing only what it read and keeping a Feed's later additions unjudged.
+**Because:** a search awaits Indexers and their Rate limits outside the store, and the store has one connection. A Profile change mid-search is rare, so a second search costs little, and every Indexer call still goes through its Rate limit. Judging collected or Feed Releases again asks no Indexer, and a kept addition the new Profile never judged could leave `choose_at` where the old one put it.
 **Revisit if:** Profile changes become frequent enough that the repeated searches show in an Indexer's budget.
 
 ### A Feed match is a Job that judges what the Feed offered

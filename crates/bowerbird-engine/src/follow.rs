@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_core::date;
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, IndexerProtocol};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{Event, Kind, Nudge, Part, Release, Title};
@@ -16,18 +16,19 @@ use crate::engine::failing_cause;
 use crate::engine::{Engine, decide_inputs, missing_or_wanting_better};
 use crate::feed::{self, Cursor, Feed, Read, Worked};
 use crate::indexer_settings::IndexerSettings;
-use crate::job::{self, CollectMode, JobRow, Ranking, StepOutcome};
+use crate::job::{self, CollectMode, Job, JobRow, Ranking, StepOutcome};
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
 /// better than.
+#[derive(Clone)]
 struct Target {
     profile_id: ProfileId,
     title: Title,
     parts: Vec<Part>,
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
-    /// The Job collecting for `wanted`: what the Feed brings joins its collection.
-    collecting: Option<JobId>,
+    /// The Job collecting for `wanted`, as read: what the Feed brings joins its collection.
+    collecting: Option<Job>,
 }
 
 /// What a Target's Profile accepted from a Feed.
@@ -267,54 +268,94 @@ impl Engine {
         }
         let mut matched = HashSet::new();
         for (index, releases) in found {
-            let target = &targets.targets[index];
-            let accepted = self.accepted(target, releases).await?;
+            let target = targets.targets[index].clone();
+            matched.extend(self.offer(target, releases, now).await?);
+        }
+        Ok(u32::try_from(matched.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Hands the Releases the Target's Profile accepts to its collecting Job, or starts a Job
+    /// with them; answers those that went to a Job. The collecting Job is written only while
+    /// its Title's Profile and its `choose_at` are as read: otherwise they are judged again
+    /// on a fresh read, so a Profile change that committed meanwhile governs (#674).
+    async fn offer(
+        &self,
+        mut target: Target,
+        releases: Vec<Release>,
+        now: i64,
+    ) -> Result<Vec<ReleaseId>, StoreError> {
+        loop {
             let Some(Accepted {
                 held,
                 judged,
                 choose_after,
-            }) = accepted
+            }) = self.accepted(&target, releases.clone()).await?
             else {
-                continue;
+                return Ok(Vec::new());
             };
             let ids: Vec<_> = judged.iter().map(|j| j.release.id.clone()).collect();
-            if let Some(job_id) = &target.collecting {
-                let published = |judged: &Judged| {
-                    (judged.release.published_at.as_deref())
-                        .and_then(date::seconds)
-                        .unwrap_or(now)
-                };
-                let ranking = Ranking {
-                    kind: target.title.kind,
-                    priorities: decide::priorities(self.inner.plugins.indexers.as_ref()),
-                };
-                let collect = decide::collect(
-                    &judged,
-                    published,
-                    choose_after,
-                    now,
-                    CollectMode::Add,
-                    ranking,
-                );
-                let (job_id, parts) = (job_id.clone(), target.wanted.clone());
-                self.inner
-                    .store
-                    .call(move |c| job::collect(c, &job_id, &parts, &collect))
-                    .await?;
-                tracing::info!(title_id = %target.title.id, title = %target.title.name,
-                    "a Feed offered something to a collecting Job");
-                matched.extend(ids);
-                continue;
-            }
-            let offered = judged.into_iter().map(|judged| judged.release).collect();
-            let start = vec![(target.title.id.clone(), held)];
-            if self.start_jobs(start, offered).await? > 0 {
+            let Some(job) = target.collecting.clone() else {
+                let offered = judged.into_iter().map(|judged| judged.release).collect();
+                let start = vec![(target.title.id.clone(), held)];
+                if self.start_jobs(start, offered).await? == 0 {
+                    return Ok(Vec::new());
+                }
                 tracing::info!(title_id = %target.title.id, title = %target.title.name,
                     "a Feed offered something wanted");
-                matched.extend(ids);
+                return Ok(ids);
+            };
+            let published = |judged: &Judged| {
+                (judged.release.published_at.as_deref())
+                    .and_then(date::seconds)
+                    .unwrap_or(now)
+            };
+            let ranking = Ranking {
+                kind: target.title.kind,
+                priorities: decide::priorities(self.inner.plugins.indexers.as_ref()),
+            };
+            let collect = decide::collect(
+                &judged,
+                published,
+                choose_after,
+                now,
+                CollectMode::Add,
+                ranking,
+            );
+            let (parts, profile_id) = (target.wanted.clone(), target.profile_id.clone());
+            let moved = self
+                .inner
+                .store
+                .call(move |c| {
+                    let transaction = c.transaction()?;
+                    if job::judged_stale(&transaction, &job, Some(&profile_id))? {
+                        let title = want::title(&transaction, &job.title_id)?;
+                        let parts = want::parts(&transaction, &job.title_id)?;
+                        return Ok(Some((title, parts, job::get(&transaction, &job.id)?.job)));
+                    }
+                    job::collect(&transaction, &job.id, &parts, &collect)?;
+                    transaction.commit()?;
+                    Ok(None)
+                })
+                .await?;
+            let Some((title, title_parts, latest)) = moved else {
+                tracing::info!(title_id = %target.title.id, title = %target.title.name,
+                    "a Feed offered something to a collecting Job");
+                return Ok(ids);
+            };
+            // A Job that chose meanwhile keeps its choice.
+            if !latest.collecting() {
+                return Ok(Vec::new());
             }
+            // A Title without a Profile wants nothing.
+            let Some(profile_id) = title.profile_id.clone() else {
+                return Ok(Vec::new());
+            };
+            tracing::info!(job_id = %latest.id, "the Job or its Title changed while judging; judging again");
+            target.profile_id = profile_id;
+            target.title = title;
+            target.parts = title_parts;
+            target.collecting = Some(latest);
         }
-        Ok(u32::try_from(matched.len()).unwrap_or(u32::MAX))
     }
 
     /// Decide over the Releases for the Target: the Parts the best holds and every
@@ -426,8 +467,8 @@ impl Engine {
                         profile_id,
                         parts: want::parts(c, &title.id)?,
                         title,
-                        wanted: row.job.part_ids,
-                        collecting: Some(row.job.id),
+                        wanted: row.job.part_ids.clone(),
+                        collecting: Some(row.job),
                     });
                 }
                 Ok(targets)

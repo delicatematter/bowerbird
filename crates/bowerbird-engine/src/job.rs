@@ -1,6 +1,6 @@
 //! Jobs and their step results, stored as records (`JobRecord`, `StepRecord`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -1227,6 +1227,18 @@ fn kept_for(connection: &Connection, parts: &[PartId]) -> Result<Vec<CollectedRe
     rows.iter()
         .map(|(id, body)| record::decode("collected_release", id, body))
         .collect()
+}
+
+/// The Releases the Parts collected, by id.
+pub(crate) fn collected_ids(
+    connection: &Connection,
+    parts: &[PartId],
+) -> Result<HashSet<ReleaseId>, StoreError> {
+    let kept = kept_for(connection, parts)?;
+    Ok(kept
+        .into_iter()
+        .map(|kept| kept.collected.release.id)
+        .collect())
 }
 
 /// What the Parts collected, each Release once with its first publish time, best first by

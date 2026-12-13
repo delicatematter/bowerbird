@@ -1072,13 +1072,48 @@ async fn want_search_for_a_title_searches_a_held_film_its_profile_wants_better_t
     assert_eq!(again["part_ids"], json!([]), "a running Job holds it");
 }
 
-/// The tracker, but its first search waits for `open`: the worker has read the Job and its
-/// Title and not yet written what it judged.
+/// The tracker, but once armed its next search waits for `open`: the worker has read the
+/// Job and its Title and not yet written what it judged. With `judging`, its next `priority`
+/// waits instead, blocking its thread: a Feed poll has read its Targets and not yet written.
 struct Paused {
     tracker: Arc<FakeFeed>,
+    judging: bool,
     armed: AtomicBool,
     entered: Notify,
     open: Notify,
+}
+
+impl Paused {
+    /// `h`'s Engine with the tracker paused, unarmed.
+    fn install(h: &mut Harness, judging: bool) -> Arc<Self> {
+        let paused = Arc::new(Self {
+            tracker: h.tracker.clone(),
+            judging,
+            armed: AtomicBool::new(false),
+            entered: Notify::new(),
+            open: Notify::new(),
+        });
+        h.engine = h.world.engine(
+            EngineSettings {
+                start_spacing_seconds: 0,
+                ..h.world.settings()
+            },
+            Plugins {
+                indexers: common::indexers(vec![("tracker", paused.clone())]),
+                profiles: common::profiles(h.profiles.clone()),
+                ..h.world.plugins()
+            },
+        );
+        paused
+    }
+
+    fn arm(&self) {
+        self.armed.store(true, Ordering::SeqCst);
+    }
+
+    fn pauses(&self, judging: bool) -> bool {
+        self.judging == judging && self.armed.swap(false, Ordering::SeqCst)
+    }
 }
 
 impl IndexerProtocol for Paused {
@@ -1087,7 +1122,7 @@ impl IndexerProtocol for Paused {
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
         async move {
-            if self.armed.swap(false, Ordering::SeqCst) {
+            if self.pauses(false) {
                 self.entered.notify_one();
                 self.open.notified().await;
             }
@@ -1097,15 +1132,19 @@ impl IndexerProtocol for Paused {
     }
 
     fn has_feed(&self) -> bool {
-        false
+        self.tracker.has_feed()
     }
 
     fn feed_interval_minutes(&self) -> Option<f64> {
-        None
+        self.tracker.feed_interval_minutes()
     }
 
     fn priority(&self) -> Option<u32> {
-        None
+        if self.pauses(true) {
+            self.entered.notify_one();
+            futures::executor::block_on(self.open.notified());
+        }
+        self.tracker.priority()
     }
 
     fn fetch_link<'a>(
@@ -1130,26 +1169,11 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
     let hd = json!([{"resolution": "1080p"}]);
     let profiles = json!({ "p": profile(hd, 0.0), "q": profile(json!([uhd()]), 0.0) });
     let mut h = Harness::with_profiles(Way::Search, profiles).await;
-    let paused = Arc::new(Paused {
-        tracker: h.tracker.clone(),
-        armed: AtomicBool::new(true),
-        entered: Notify::new(),
-        open: Notify::new(),
-    });
-    h.engine = h.world.engine(
-        EngineSettings {
-            start_spacing_seconds: 0,
-            ..h.world.settings()
-        },
-        Plugins {
-            indexers: common::indexers(vec![("tracker", paused.clone())]),
-            profiles: common::profiles(h.profiles.clone()),
-            ..h.world.plugins()
-        },
-    );
+    let paused = Paused::install(&mut h, false);
     let start = now();
     h.tracker.find(vec![offer("A", "1080p", 10, start - WEEK)]);
     h.engine.search_title(h.title_id.clone()).await.unwrap();
+    paused.arm();
 
     let engine = h.engine.clone();
     let worker = tokio::spawn(async move { engine.tick_at(start).await });
@@ -1161,4 +1185,45 @@ async fn a_profile_changed_mid_search_is_judged_again_before_anything_is_taken()
     assert_eq!(h.taken(), Vec::<String>::new(), "q refuses the 1080p");
     assert_eq!(h.jobs("failed").await, 1, "judged again under q");
     assert_eq!(h.tracker.searches(), 2, "searched again");
+}
+
+/// A Profile change that commits while a Feed poll judges under the old one: what the Feed
+/// brought the collecting Job is judged again under the new Profile, so the old
+/// `choose_after_hours` cannot pull the choice earlier (#674).
+/// `Paused` blocks the poll's worker thread, so the Profile change needs the second one:
+/// with one worker this test hangs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_changed_mid_feed_poll_judges_what_the_feed_brought_again() {
+    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(json!([uhd()]), 2.0) });
+    let mut h = Harness::with_profiles(Way::Feed, profiles).await;
+    let paused = Paused::install(&mut h, true);
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    assert_eq!(
+        h.choose_at().await,
+        Some(start + HOUR),
+        "collecting under p"
+    );
+
+    let later = start + 10 * MINUTE;
+    h.tracker.publish(vec![offer("B", "2160p", 40, later)]);
+    paused.arm();
+    let engine = h.engine.clone();
+    let poll = tokio::spawn(async move { engine.follow(later).await });
+    paused.entered.notified().await;
+    h.set_title_profile("q").await;
+    assert_eq!(
+        h.choose_at().await,
+        Some(start + 2 * HOUR),
+        "judged again under q"
+    );
+    paused.open.notify_one();
+    poll.await.unwrap();
+
+    assert_eq!(h.collected().await, 2, "B joins the collection");
+    assert_eq!(
+        h.choose_at().await,
+        Some(start + 2 * HOUR),
+        "q's choose_after_hours holds"
+    );
 }

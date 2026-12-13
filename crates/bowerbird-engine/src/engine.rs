@@ -1320,16 +1320,36 @@ impl Engine {
         if let Some(profile_id) = &change.profile_id {
             bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
+        loop {
+            let set = self.try_set_title(title_id.clone(), change.clone(), by.clone());
+            if let Some(title) = set.await? {
+                return Ok(title);
+            }
+            tracing::info!(%title_id, "the Job or its Title changed while judging; judging again");
+        }
+    }
+
+    /// [`Engine::set_title`], or `None` with nothing written when a collecting Job it judged
+    /// again changed before its write: a Feed collected for it, or its Profile moved (#674).
+    async fn try_set_title(
+        &self,
+        title_id: TitleId,
+        change: TitleChange,
+        by: String,
+    ) -> Result<Option<Title>, OperationError> {
         let now = date::now_seconds();
         let id = title_id.clone();
         let (before, parts, collecting) = self
             .inner
             .store
             .call(move |c| {
-                let collecting: Vec<JobRow> = job::collecting(c)?
-                    .into_iter()
-                    .filter(|row| row.job.title_id == id)
-                    .collect();
+                let mut collecting = Vec::new();
+                for row in job::collecting(c)? {
+                    if row.job.title_id == id {
+                        let seen = job::collected_ids(c, &row.job.part_ids)?;
+                        collecting.push((row, seen));
+                    }
+                }
                 Ok((want::title(c, &id)?, want::parts(c, &id)?, collecting))
             })
             .await?;
@@ -1341,7 +1361,7 @@ impl Engine {
         if let Some(profile_id) = &new_profile {
             let mut judging = before.clone();
             judging.profile_id = Some(profile_id.clone());
-            for running in collecting {
+            for (running, seen) in collecting {
                 let held: Vec<Part> = parts
                     .iter()
                     .filter(|part| running.job.part_ids.contains(&part.id))
@@ -1357,7 +1377,7 @@ impl Engine {
                         Judging::NewProfile,
                     )
                     .await;
-                rejudged.push((running, transition));
+                rejudged.push((running, seen, transition));
             }
         }
         let unsearched = if new_profile.is_none() {
@@ -1376,11 +1396,23 @@ impl Engine {
         let search = new_profile.is_some() && unsearched.is_none();
         let library = self.inner.placement.library();
         let profiles = self.inner.plugins.profiles.clone();
-        let (title, events, nudges) = self
+        let set = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
+                for (running, seen, _) in &rejudged {
+                    // One that chose meanwhile keeps its choice, below.
+                    if job::get(&transaction, &running.job.id)?.job.collecting()
+                        && (job::judged_stale(
+                            &transaction,
+                            &running.job,
+                            before.profile_id.as_ref(),
+                        )? || job::collected_ids(&transaction, &running.job.part_ids)? != *seen)
+                    {
+                        return Ok(None);
+                    }
+                }
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
                 // Counted before a Job judged again here moves on to Fetch: that one is taken.
                 let downloading = if new_profile.is_some() {
@@ -1397,10 +1429,9 @@ impl Engine {
                 let mut did = Vec::new();
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
-                for (running, transition) in rejudged {
+                for (running, _, transition) in rejudged {
                     // The worker may have chosen meanwhile; its choice stands.
-                    let latest = job::get(&transaction, &running.job.id)?;
-                    if !latest.job.collecting() || latest.job.choose_at != running.job.choose_at {
+                    if !job::get(&transaction, &running.job.id)?.job.collecting() {
                         continue;
                     }
                     did.push(rejudged_words(&transition));
@@ -1457,14 +1488,17 @@ impl Engine {
                     events.push(event_log::append(&transaction, &event)?);
                 }
                 transaction.commit()?;
-                Ok((title, events, nudges))
+                Ok(Some((title, events, nudges)))
             })
             .await?;
+        let Some((title, events, nudges)) = set else {
+            return Ok(None);
+        };
         for event in events {
             self.inner.bus.publish(event);
         }
         self.started(&nudges);
-        Ok(title)
+        Ok(Some(title))
     }
 
     /// [`Engine::set_title`] for the Want's Title. A fulfilled Want's page may still be open:
