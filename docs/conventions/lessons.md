@@ -39,3 +39,4 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A new index made the Title page's files walk every live file (#704): SQLite picks a new index wherever it fits, so a new index is checked like a new query.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it.
+- Inbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took three PRs and about 3,000 lines to delete (#748, #749, #750): build only what #159 or the issue asks for, against a real answer.
