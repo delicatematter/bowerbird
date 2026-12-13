@@ -1103,6 +1103,7 @@ mod tests {
                     tags: Vec::new(),
                     root_id: None,
                     min_resolution: None,
+                    sort: want::TitleSort::Name,
                     offset: 0,
                     limit: 10,
                 };

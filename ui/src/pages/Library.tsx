@@ -18,7 +18,7 @@ import {
 import { liveDownload, onChange, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
-import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSummary } from "../types";
+import type { Kind, Resolution, RootListOutput, TitleListOutput, TitleSort, TitleSummary } from "../types";
 import { useOnDiskWaiting } from "./OnDisk";
 import { ONBOARDING_PATH, loadOnboarding, onboardingChanged } from "./Onboarding";
 import { WarningLines } from "./Warnings";
@@ -40,8 +40,14 @@ const QUALITIES: { label: string; value: Resolution | "" }[] = [
   { label: "2160p", value: "2160p" },
 ];
 
-/** The Library's filters, as its address holds them (`/?kind=film&tag=documentary`). */
-type Filters = { name: string; kind: string; tags: string[]; root: string; quality: Resolution | "" };
+const SORTS: { label: string; value: TitleSort }[] = [
+  { label: "By name", value: "name" },
+  { label: "By year", value: "year" },
+  { label: "Recently added", value: "added" },
+];
+
+/** The Library's filters and sort, as its address holds them (`/?kind=film&sort=added`). */
+type Filters = { name: string; kind: string; tags: string[]; root: string; quality: Resolution | ""; sort: TitleSort };
 
 function filtersOf(query: URLSearchParams): Filters {
   const quality = query.get("quality") ?? "";
@@ -51,6 +57,7 @@ function filtersOf(query: URLSearchParams): Filters {
     tags: query.getAll("tag"),
     root: query.get("root") ?? "",
     quality: QUALITIES.some((q) => q.value === quality) ? (quality as Resolution | "") : "",
+    sort: SORTS.find((s) => s.value === query.get("sort"))?.value ?? "name",
   };
 }
 
@@ -61,6 +68,7 @@ function addressOf(filters: Filters): string {
   for (const tag of filters.tags) query.append("tag", tag);
   if (filters.root) query.set("root", filters.root);
   if (filters.quality) query.set("quality", filters.quality);
+  if (filters.sort !== "name") query.set("sort", filters.sort);
   const search = query.toString();
   return search ? `/?${search}` : "/";
 }
@@ -68,7 +76,8 @@ function addressOf(filters: Filters): string {
 /** As the server spells a Tag: lowercase, words joined by `-`. */
 const tagOf = (typed: string) => typed.trim().toLowerCase().replace(/\s+/g, "-");
 
-type Window = { titles: TitleSummary[]; total: number };
+/** `all`: the whole Library's count, read beside a filtered list. */
+type Window = { titles: TitleSummary[]; total: number; all?: number };
 
 // The Library is what is held (`title_list`'s default): a Want with nothing on disk is on
 // Wants only, and joins the grid when its first file is placed. The filters live in the
@@ -79,6 +88,7 @@ export function Library() {
   const { query } = useLocation();
   const filters = filtersOf(query);
   const address = addressOf(filters);
+  const filtered = Boolean(filters.name || filters.kind || filters.tags.length || filters.root || filters.quality);
   const setFilters = (next: Partial<Filters>) => redirect(addressOf({ ...filters, ...next }));
   const [typed, setTyped] = useState(filters.name);
   // The name this page last wrote: any other change to the address (Back, Clear) is typed over.
@@ -113,11 +123,13 @@ export function Library() {
 
   const page = (offset: number, limit: number) =>
     call<TitleListOutput>("title_list", {
+      held: true,
       kinds: KINDS.find((k) => k.value === filters.kind)?.kinds ?? [],
       name: filters.name || undefined,
       tags: filters.tags,
       root_id: filters.root || undefined,
       min_resolution: filters.quality || undefined,
+      sort: filters.sort,
       offset,
       limit,
     });
@@ -127,17 +139,20 @@ export function Library() {
     setList(next);
   };
 
-  // Re-reads every Title shown, from the top: a new film lands in its place by name, a
-  // card that changed updates where it is, and one that no longer matches leaves.
+  // Re-reads every Title shown, from the top: a new film lands in its place, a card that
+  // changed updates where it is, and one that no longer matches leaves.
   const reread = (started: number) => {
     const limit = Math.min(Math.max(shown.current, PAGE), MAX_PAGE);
-    return page(0, limit).then(
-      (fresh) => {
+    const every = filtered
+      ? call<TitleListOutput>("title_list", { held: true, limit: 1 }).then((library) => library.total)
+      : Promise.resolve(undefined);
+    return Promise.all([page(0, limit), every]).then(
+      ([fresh, all]) => {
         if (generation.current !== started) return;
         setList((before) => {
           // Keep what lies past MAX_PAGE; a short answer means the list ended, so no stale tail.
           const tail = fresh.items.length === limit ? (before?.titles ?? []).slice(limit) : [];
-          const next = { titles: [...fresh.items, ...tail], total: fresh.total };
+          const next = { titles: [...fresh.items, ...tail], total: fresh.total, all };
           remember(key, next);
           return next;
         });
@@ -184,7 +199,7 @@ export function Library() {
     page(list?.titles.length ?? 0, PAGE)
       .then((next) => {
         if (!current() || !list) return;
-        keep({ titles: [...list.titles, ...next.items], total: next.total });
+        keep({ ...list, titles: [...list.titles, ...next.items], total: next.total });
       })
       .catch((e: unknown) => current() && setError(toOperationError(e)))
       .finally(() => current() && setLoading(false));
@@ -193,12 +208,12 @@ export function Library() {
   const onboarding = useLoad("onboarding_get", loadOnboarding, onboardingChanged);
   const titles = list?.titles ?? [];
   const total = list?.total;
-  const filtered = address !== "/";
+  const all = list?.all;
   const noRoot = onboarding.status === "ready" && onboarding.value.roots === 0 && total === 0 && !filtered;
   const clear = () => {
     written.current = "";
     setTyped("");
-    redirect("/");
+    redirect(addressOf({ ...filtersOf(new URLSearchParams()), sort: filters.sort }));
   };
 
   return (
@@ -207,7 +222,7 @@ export function Library() {
         <h1>Library</h1>
         {total !== undefined && (
           <span className="count">
-            {countOf(total, "title")}
+            {filtered && all !== undefined ? `${total} of ${countOf(all, "title")}` : countOf(total, "title")}
           </span>
         )}
       </div>
@@ -219,6 +234,7 @@ export function Library() {
             <button
               key={option.label}
               className={option.value === filters.kind ? "on" : undefined}
+              aria-pressed={option.value === filters.kind}
               onClick={() => setFilters({ kind: option.value })}
             >
               {option.label}
@@ -244,6 +260,17 @@ export function Library() {
           onChange={(event) => setFilters({ quality: event.target.value as Resolution | "" })}
         >
           {QUALITIES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort"
+          value={filters.sort}
+          onChange={(event) => setFilters({ sort: event.target.value as TitleSort })}
+        >
+          {SORTS.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -402,6 +429,7 @@ function Card({ summary }: { summary: TitleSummary }) {
             <span className="card-note">{summary.parts_unreleased} not out yet</span>
           )}
           {base > 0 &&
+            (available < base || fetchingParts > 0) &&
             (frames ? (
               <Frames frames={frames} done={fetchingParts > 0 ? fetched / fetchingParts : undefined} />
             ) : (
@@ -422,7 +450,7 @@ const HELD_OF_FORMS = [
 
 /**
  * Held of total beside the state, in the longest form its line has room for, so the line never
- * wraps; with room for none, the bar alone carries it.
+ * wraps.
  */
 function HeldOf({ held, total }: { held: number; total: number }) {
   const [at, setAt] = useState(0);

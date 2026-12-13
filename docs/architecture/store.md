@@ -18,6 +18,12 @@
 **Because:** at the same size (#617) the gauges took 58 ms reading every Part's body, 32 with the indexes. Without `CROSS JOIN` SQLite drove from `media_file_live_root` and walked every live file for each Title: the Root filter took 72 s on main, 28 ms now.
 **Revisit if:** EXPLAIN QUERY PLAN shows a hot `part` query reading the body.
 
+### The Library's sorts use no index
+**Chose:** `title_list` sorts by `year` on `json_extract` like the name order, and by `added` on the Title's first media file id, which sorts by creation.
+**Over:** an expression index for the year; an `added_at` in the body; the Title's own id, which dates a wanted Title from its Want, not its first file.
+**Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time, so a stored time would be a second copy. The cost: a Title whose files all went and came back keeps its place by its first file.
+**Revisit if:** a first page passes 50 ms.
+
 ### A served type with computed fields has a Record beside it
 **Chose:** `TitleRecord` beside `Title`, `PartRecord` beside `Part`, `WantRecord` beside `Want`, `WarningRecord` beside `Warning`; served types are unchanged.
 **Over:** storing the served type.

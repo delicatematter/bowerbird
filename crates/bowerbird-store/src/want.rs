@@ -1783,8 +1783,41 @@ pub struct TitleFilter {
     pub root_id: Option<RootId>,
     /// Titles whose every live file is at least this resolution, and that have one.
     pub min_resolution: Option<Resolution>,
+    pub sort: TitleSort,
     pub offset: u32,
     pub limit: u32,
+}
+
+bowerbird_core::text_enum! {
+    /// The order `title_list` gives Titles in.
+    #[derive(Default)]
+    pub enum TitleSort ("title sort") {
+        /// By name, a leading The, A or An aside.
+        #[default]
+        Name = "name",
+        /// Newest year first; a Title with no year last.
+        Year = "year",
+        /// Newest first by when the Title's first file arrived; one with none last.
+        Added = "added",
+    }
+}
+
+impl TitleSort {
+    /// No index: store.md has the timings.
+    fn order_by(self) -> String {
+        match self {
+            Self::Name => format!("{SORT_NAME}, json_extract(title.body, '$.year'), title.id"),
+            Self::Year => format!(
+                "json_extract(title.body, '$.year') IS NULL, \
+                 json_extract(title.body, '$.year') DESC, {SORT_NAME}, title.id"
+            ),
+            // Not the Title's id: a wanted Title's dates from its Want, not its first file.
+            Self::Added => "(SELECT MIN(media_file.id) FROM part CROSS JOIN media_file
+                 ON media_file.part_id = part.id WHERE part.title_id = title.id) DESC, \
+                 title.id DESC"
+                .to_owned(),
+        }
+    }
 }
 
 /// A Title's Parts counted by the one rule `title_list`, `title_get` and each season on
@@ -1867,7 +1900,7 @@ const SORT_NAME: &str = "CASE
         ELSE json_extract(title.body, '$.name')
     END COLLATE NOCASE";
 
-/// One page of Titles by name, and how many match the filter in all.
+/// One page of Titles in the filter's order, and how many match the filter in all.
 pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleListPage, StoreError> {
     let kinds = if filter.kinds.is_empty() {
         None
@@ -1934,13 +1967,14 @@ pub fn titles(connection: &Connection, filter: &TitleFilter) -> Result<TitleList
         &filtered[..],
         |row| row.get(0),
     )?;
+    let order = filter.sort.order_by();
     let mut statement = connection.prepare(&format!(
         "SELECT title.id, title.body, {IN_LIBRARY}
          FROM (SELECT title.id AS page_id FROM title WHERE {condition}
-             ORDER BY {SORT_NAME}, json_extract(title.body, '$.year'), title.id
+             ORDER BY {order}
              LIMIT :limit OFFSET :offset) AS page
          JOIN title ON title.id = page.page_id
-         ORDER BY {SORT_NAME}, json_extract(title.body, '$.year'), title.id"
+         ORDER BY {order}"
     ))?;
     let paging: [(&str, &dyn ToSql); 2] = [(":limit", &filter.limit), (":offset", &filter.offset)];
     let params: Vec<(&str, &dyn ToSql)> = filtered.into_iter().chain(paging).collect();
@@ -4046,6 +4080,65 @@ mod tests {
             "% and _ match themselves"
         );
         assert_eq!(literal.titles.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn titles_sort_by_name_year_or_added() {
+        let sorted = with_store(|connection| {
+            // Titles made in `n` order; a file's `arrived` stands in for its id's time.
+            for (n, name, year, arrived) in [
+                (1, "The Birds", Some(1963), Some(2)),
+                (2, "Alien", Some(1979), Some(3)),
+                (3, "Cube", None, None),
+                (4, "Aliens", Some(1986), None),
+                (5, "Arrival", Some(1979), Some(1)),
+            ] {
+                let mut title = bare_title(format!("title_{n:017}"), Kind::Film, name);
+                title.year = year;
+                write_title(connection, &title)?;
+                let part = bare_part(format!("part_{n:017}"), format!("title_{n:017}"));
+                write_part(connection, &PartRecord::new(part))?;
+                if let Some(arrived) = arrived {
+                    connection.execute(
+                        "INSERT INTO media_file (id, part_id, root_id, path, body)
+                         VALUES (printf('media_file_%017d', ?1), printf('part_%017d', ?2),
+                             'r', ?2, '{}')",
+                        (arrived, n),
+                    )?;
+                }
+            }
+            let mut sorted = Vec::new();
+            for sort in [TitleSort::Name, TitleSort::Year, TitleSort::Added] {
+                let filter = TitleFilter {
+                    held: None,
+                    sort,
+                    // A page past the first, so the page is chosen in the same order.
+                    offset: 1,
+                    limit: 3,
+                    ..TitleFilter::default()
+                };
+                let page = titles(connection, &filter)?;
+                sorted.push(
+                    page.titles
+                        .into_iter()
+                        .map(|summary| summary.title.name)
+                        .collect::<Vec<_>>(),
+                );
+            }
+            Ok(sorted)
+        })
+        .await;
+        assert_eq!(sorted[0], ["Aliens", "Arrival", "The Birds"], "by name");
+        assert_eq!(
+            sorted[1],
+            ["Alien", "Arrival", "The Birds"],
+            "newest year first, a tie by name, no year last"
+        );
+        assert_eq!(
+            sorted[2],
+            ["The Birds", "Arrival", "Aliens"],
+            "latest first file first, whenever the Title was made; no file last"
+        );
     }
 
     #[test]

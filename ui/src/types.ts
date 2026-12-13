@@ -1960,6 +1960,9 @@ export type TitleMetadata = {
   year: number | null;
 };
 
+/** The order `title_list` gives Titles in. */
+export type TitleSort = "name" | "year" | "added";
+
 /** A Title with counts of its Parts and Wants, as `title_list` and `title_get` give it. */
 export type TitleSummary = {
   /** Its running Downloads, one each. */
@@ -3497,6 +3500,8 @@ export type TitleListInput = {
   offset?: number;
   /** Only Titles with a file on disk in this Root. */
   root_id?: RootId | null;
+  /** `name` (default), `year` (newest first) or `added` (latest first file first). */
+  sort?: TitleSort;
   /** Only Titles with every one of these Tags. */
   tags?: Tag[];
 };

@@ -10,7 +10,7 @@ use bowerbird_core::{
     RegistryError, Resolution, Tag, TagOrigin, Title,
 };
 use bowerbird_store::tag::{self, TitleTag};
-use bowerbird_store::want::{self, ReadOnlyRootOf, TitleFilter, TitleSummary};
+use bowerbird_store::want::{self, ReadOnlyRootOf, TitleFilter, TitleSort, TitleSummary};
 use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -97,6 +97,9 @@ pub struct TitleListInput {
     /// resolution is unknown is below every one.
     #[serde(default)]
     pub min_resolution: Option<Resolution>,
+    /// `name` (default), `year` (newest first) or `added` (latest first file first).
+    #[serde(default)]
+    pub sort: TitleSort,
     #[serde(default)]
     pub offset: Offset,
     #[serde(default)]
@@ -120,8 +123,8 @@ pub struct TitleList {
 
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
-    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, by name, a leading \"The\", \"A\" or \"An\" \
-        aside, or only those whose name contains `name`; `held: false` lists the Titles with \
+    const DESCRIPTION: &'static str = "List the Library's Titles, those with a file on disk, in `sort` order (by name by \
+        default, a leading \"The\", \"A\" or \"An\" aside), or only those whose name contains `name`; `held: false` lists the Titles with \
         nothing on disk instead (Wants nothing has arrived for), `held: null` both. `kinds`, \
         `tags`, `root_id` and `min_resolution` narrow it further, all together. Each comes \
         with how many of their Parts are out, how many of those are available, how \
@@ -143,6 +146,7 @@ impl Operation for TitleList {
             tags: input.tags,
             root_id: input.root_id,
             min_resolution: input.min_resolution,
+            sort: input.sort,
             offset: input.offset.get(),
             limit: input.limit.get(),
         };
