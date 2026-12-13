@@ -211,6 +211,8 @@ pub struct ProfileListOutput {
     /// Each Profile that is some user's New Want Profile, with their names (display name,
     /// else email).
     pub new_want_users: BTreeMap<ProfileId, Vec<String>>,
+    /// Titles (not removed) per Profile; a Profile no Title has is absent.
+    pub titles: BTreeMap<ProfileId, u32>,
 }
 
 pub struct ProfileList {
@@ -226,7 +228,7 @@ impl Operation for ProfileList {
         and its choose_after_hours and tolerance_percent. A Config Profile replaces a built-in \
         one of the same id. new_want_profile_id is the one the caller's last want_add named \
         while it exists, else 4k-preferred; new_want_users names, for each Profile, the users \
-        whose New Want Profile it is.";
+        whose New Want Profile it is; titles counts the Titles (not removed) that have it.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = ProfileListOutput;
@@ -237,7 +239,7 @@ impl Operation for ProfileList {
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
         let (new_want_profiles, profiles) = (self.new_want_profiles, self.profiles.clone());
-        let (new_want_profile_id, new_want_users) = self
+        let (new_want_profile_id, new_want_users, titles) = self
             .store
             .call(move |connection| {
                 Ok((
@@ -248,6 +250,7 @@ impl Operation for ProfileList {
                         &context.caller,
                     )?,
                     want::new_want_users(connection, new_want_profiles, &profiles)?,
+                    want::titles_by_profile(connection)?,
                 ))
             })
             .await?;
@@ -255,6 +258,7 @@ impl Operation for ProfileList {
             profiles: ProfileSummary::all(&self.profiles),
             new_want_profile_id,
             new_want_users,
+            titles,
         })
     }
 }

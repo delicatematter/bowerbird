@@ -2475,6 +2475,8 @@ export type ProfileListOutput = {
   new_want_users: Record<string, string[]>;
   /** By id. */
   profiles: ProfileSummary[];
+  /** Titles (not removed) per Profile; a Profile no Title has is absent. */
+  titles: Record<string, number>;
 };
 
 export type RefusalClearOutput = {

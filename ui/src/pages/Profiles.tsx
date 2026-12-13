@@ -2,15 +2,18 @@ import { useState, type FormEvent } from "react";
 import { call, type OperationError } from "../api";
 import { ErrorBox, Loading, toOperationError, useLoad } from "../common";
 import type { ProfileCheckOutput, ProfileListOutput, ProfileSummary } from "../types";
-import { profileWords, qualityLabel } from "../words";
+import { countOf, profileWords, qualityLabel } from "../words";
 import { ConfigKind, type Seed } from "./SettingsBlocks";
+
+/** What changes a Profile or which Titles have it. */
+const CHANGES = ["config_applied", "want_added", "want_changed", "title_changed", "title_removed"];
 
 /** Each Profile as fields, its Levels as rows. Saving a built-in one makes a Config Profile of its id. */
 export function Profiles() {
   const loaded = useLoad(
     "profile_list:full",
     () => call<ProfileListOutput>("profile_list"),
-    (change) => change.kind === "event" && change.event.name === "config_applied",
+    (change) => change.kind === "event" && CHANGES.includes(change.event.name),
   );
   return (
     <section>
@@ -26,11 +29,12 @@ export function Profiles() {
           summary={(id) => {
             const profile = loaded.value.profiles.find((p) => p.id === id);
             const users = loaded.value.new_want_users[id];
-            // #655: how many Titles use it.
+            const titles = loaded.value.titles[id];
             return (
               profile && (
                 <>
                   {profileWords(profile)}
+                  {titles && ` · ${countOf(titles, "Title")}`}
                   {users && ` · New Wants: ${users.join(", ")}`}
                 </>
               )

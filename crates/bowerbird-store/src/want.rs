@@ -1743,6 +1743,20 @@ pub fn known_titles(connection: &Connection) -> Result<Vec<KnownTitle>, StoreErr
     )
 }
 
+/// Titles (not removed) per Profile; a Profile no Title has is absent.
+pub fn titles_by_profile(connection: &Connection) -> Result<BTreeMap<ProfileId, u32>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT json_extract(body, '$.profile_id'), count(*) FROM title
+         WHERE json_extract(body, '$.removed_at') IS NULL
+           AND json_extract(body, '$.profile_id') IS NOT NULL
+         GROUP BY 1",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((ProfileId::new(row.get::<_, String>(0)?), row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// The Title [`ask_in`] with no `title_id` would ask for, removed ones included.
 pub fn find(
     connection: &Connection,

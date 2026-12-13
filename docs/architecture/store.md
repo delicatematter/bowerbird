@@ -24,6 +24,12 @@
 **Because:** at 5,000 Titles, 14,000 Parts and 11,000 files (release build, median of 9) a first page takes 16 ms by name, 16 by year and 19 by added; the filter, not the sort, is the cost. A file's id already is its arrival time, so a stored time would be a second copy. The cost: a Title whose files all went and came back keeps its place by its first file.
 **Revisit if:** a first page passes 50 ms.
 
+### Titles by Profile are counted from the body
+**Chose:** `want::titles_by_profile` groups `title` on `json_extract(body, '$.profile_id')` with no index.
+**Over:** an expression index on the Profile.
+**Because:** at 5,000 Titles of 1.7 KB bodies the count takes 7.5 ms, once per `profile_list`; an index would be written on every Title change to save that.
+**Revisit if:** `profile_list` is read on a hot path or the count passes 50 ms.
+
 ### A served type with computed fields has a Record beside it
 **Chose:** `TitleRecord` beside `Title`, `PartRecord` beside `Part`, `WantRecord` beside `Want`, `WarningRecord` beside `Warning`; served types are unchanged.
 **Over:** storing the served type.

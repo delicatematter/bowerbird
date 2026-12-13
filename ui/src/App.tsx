@@ -5,12 +5,11 @@ import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } fro
 import { startLive, useLiveDown } from "./live";
 import { Activity } from "./pages/Activity";
 import { Library } from "./pages/Library";
-import { useOnDiskWaiting } from "./pages/OnDisk";
 import { AUTHORIZE_PAGE, ChooseName, Consent, SETUP_PAGE, Setup, SignIn } from "./pages/SignIn";
 import { TitlePage, type LitTab } from "./pages/TitlePage";
 import { WantPage } from "./pages/WantPage";
 import { Wants } from "./pages/Wants";
-import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage } from "./pages/Settings";
+import { MOVED, RENAMED, SettingsLayout, SettingsSubpage, isSettingsPage, useWaiting } from "./pages/Settings";
 import { WarningPage } from "./pages/Warnings";
 import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar, focusSearch } from "./search";
@@ -148,20 +147,15 @@ function SignOut({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Settings, with how many files on disk wait for a person; the tip says which. */
+/** Settings, with how many things wait for a person there; it opens the first subpage that has one. */
 function SettingsLink({ className }: { className?: string }) {
-  const { files, picks, notFound } = useOnDiskWaiting();
-  const count = files + picks + notFound;
-  const words =
-    count > 0
-      ? "On disk: " +
-        [files > 0 && `${files} unrecognised`, picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`]
-          .filter(Boolean)
-          .join(", ")
-      : undefined;
+  const waiting = useWaiting();
+  const count = waiting.reduce((sum, w) => sum + w.count, 0);
+  const words = count > 0 ? waiting.flatMap((w) => w.words).join(", ") : undefined;
+  const first = waiting[0]?.page;
   return (
     <Tooltip text={words}>
-      <Link to="/settings" className={className}>
+      <Link to={first ? `/settings/${first}` : "/settings"} className={className}>
         Settings
         {words && (
           <span className="nav-count" aria-label={words}>

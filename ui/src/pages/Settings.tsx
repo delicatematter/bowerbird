@@ -10,12 +10,13 @@ import { ClientPill, Downloads } from "./Downloads";
 import { Indexers } from "./Indexers";
 import { OnDisk, useOnDiskWaiting } from "./OnDisk";
 import { Profiles } from "./Profiles";
-import { ConfigItems, Roots, SettingValues, useUnknownCount, type SettingsPage } from "./SettingsBlocks";
+import { ConfigItems, Roots, SettingValues, useUnknownPages, type SettingsPage } from "./SettingsBlocks";
 import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, warningsChanged } from "./Warnings";
 import { Tooltip } from "../tooltip";
+import { countOf } from "../words";
 
 type Entry = { page: SettingsPage; label: string };
 
@@ -68,16 +69,35 @@ export function useOpenWarnings(): { open: number; dismissed: number } {
   };
 }
 
-function Count({ page }: { page: SettingsPage }) {
+export type Waiting = { page: SettingsPage; count: number; words: string[] };
+
+/** What waits for a person, by subpage in side-list order; the header and the side list both read it. */
+export function useWaiting(): Waiting[] {
   const disk = useOnDiskWaiting();
   const warnings = useOpenWarnings();
-  const unknown = useUnknownCount(page);
-  const count = unknown + (page === "disk" ? disk.files + disk.picks + disk.notFound : page === "warnings" ? warnings.open : 0);
-  return count > 0 ? <span className="nav-count">{count}</span> : null;
+  const unknown = useUnknownPages();
+  return SETTINGS.flatMap(({ page }) => {
+    const keys = unknown.filter((home) => home === page).length;
+    const counts: [number, string][] = [];
+    if (page === "disk") {
+      counts.push([disk.files, `${disk.files} not recognised`], [disk.picks, `${disk.picks} to pick`]);
+      counts.push([disk.notFound, `${disk.notFound} not found`]);
+    }
+    if (page === "warnings") counts.push([warnings.open, countOf(warnings.open, "Warning")]);
+    counts.push([keys, countOf(keys, "unknown setting")]);
+    const shown = counts.filter(([n]) => n > 0);
+    const count = shown.reduce((sum, [n]) => sum + n, 0);
+    return count > 0 ? [{ page, count, words: shown.map(([, words]) => words) }] : [];
+  });
+}
+
+function Count({ count }: { count?: number }) {
+  return count ? <span className="nav-count">{count}</span> : null;
 }
 
 /** A side list of the subpages beside the one open; a list across the top on a narrow window. */
 export function SettingsLayout({ path, children }: { path: string; children: ReactNode }) {
+  const waiting = useWaiting();
   return (
     <div className="settings-layout">
       <nav className="settings-side" aria-label="Settings">
@@ -89,7 +109,7 @@ export function SettingsLayout({ path, children }: { path: string; children: Rea
               <li key={page}>
                 <Link to={to} className={on ? "on" : undefined}>
                   {label}
-                  <Count page={page} />
+                  <Count count={waiting.find((w) => w.page === page)?.count} />
                 </Link>
               </li>
             );

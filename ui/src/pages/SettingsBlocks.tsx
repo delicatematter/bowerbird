@@ -52,15 +52,17 @@ function homedOn(field: Field, page: SettingsPage): boolean {
 
 const useSettings = () => useLoad("settings_get", () => call<SettingsGetOutput>("settings_get", {}), saved);
 
-/** The keys of `unknown` homed on `page`; one under no page's prefix is Advanced's. */
+/** An unknown key under no page's prefix is Advanced's. */
+const unknownHome = (key: string): SettingsPage => homeOf(key) ?? "advanced";
+
 function unknownOn(unknown: Record<string, string>, page: SettingsPage): string[] {
-  return Object.keys(unknown).filter((key) => (homeOf(key) ?? "advanced") === page);
+  return Object.keys(unknown).filter((key) => unknownHome(key) === page);
 }
 
-/** How many keys this build does not know are homed on `page`. */
-export function useUnknownCount(page: SettingsPage): number {
+/** The page of each key this build does not know. */
+export function useUnknownPages(): SettingsPage[] {
   const loaded = useSettings();
-  return loaded.status === "ready" ? unknownOn(loaded.value.unknown, page).length : 0;
+  return loaded.status === "ready" ? Object.keys(loaded.value.unknown).map(unknownHome) : [];
 }
 
 /** Every setting homed on `page`, by section, as fields. */

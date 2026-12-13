@@ -168,3 +168,21 @@ async fn profile_list_names_each_profiles_new_want_users() {
         json!({"1080p": ["carol@example.com"], "4k-preferred": ["ada"]})
     );
 }
+
+/// #655: profile_list counts the Titles that have each Profile; a removed one is not counted.
+#[tokio::test]
+async fn profile_list_counts_each_profiles_titles() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let ada = first_user(&app).await;
+    let titles = async || call(&app, &ada, "profile_list", json!({})).await["titles"].clone();
+    assert_eq!(titles().await, json!({}));
+    add(&app, &ada, "Alien", Some("1080p")).await;
+    let brazil = add(&app, &ada, "Brazil", Some("1080p")).await;
+    add(&app, &ada, "Heat", Some("4k-preferred")).await;
+    assert_eq!(titles().await, json!({"1080p": 2, "4k-preferred": 1}));
+    call(&app, &ada, "want_cancel", json!({"want_id": brazil["id"]})).await;
+    let title_id = brazil["title"]["id"].clone();
+    call(&app, &ada, "title_remove", json!({"title_id": title_id})).await;
+    assert_eq!(titles().await, json!({"1080p": 1, "4k-preferred": 1}));
+}
