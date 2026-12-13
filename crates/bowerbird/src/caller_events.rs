@@ -136,7 +136,11 @@ async fn each_write_names_its_caller_by_session_and_by_token() {
             assert_eq!(logged_by, &by, "{show}: {name}");
         }
         if caller == &session {
-            assert_eq!(callers[caller.to_string()], "ada", "{callers}");
+            assert_eq!(
+                callers[caller.to_string()],
+                json!({"name": "ada", "removed": false}),
+                "{callers}"
+            );
         }
     }
 }

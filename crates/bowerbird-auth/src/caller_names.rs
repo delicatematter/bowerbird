@@ -5,25 +5,56 @@ use std::collections::BTreeMap;
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
+use schemars::JsonSchema;
+use serde::Serialize;
 
 use crate::{token, user};
 
+/// A Caller's name, and whether it is removed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct CallerName {
+    pub name: String,
+    pub removed: bool,
+}
+
+impl CallerName {
+    fn live(name: String) -> Self {
+        Self {
+            name,
+            removed: false,
+        }
+    }
+
+    fn removed(name: String) -> Self {
+        Self {
+            name,
+            removed: true,
+        }
+    }
+}
+
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
-/// their email; a Token's name. Other Callers (`local`, `webhook <name>`) already
-/// read as names, and a User or Token since removed has none, so neither is listed.
+/// their email; a Token's name, which one whose record is gone keeps from its
+/// `token_added` and `token_revoked` Events. Other Callers (`local`, `webhook <name>`)
+/// already read as names. Unlisted: a removed User (#725), and a Token revoked before #714
+/// logged those Events. One read per distinct id, not per Event.
 pub fn names<'a>(
     connection: &Connection,
     bys: impl IntoIterator<Item = &'a str>,
-) -> Result<BTreeMap<String, String>, StoreError> {
+) -> Result<BTreeMap<String, CallerName>, StoreError> {
     let mut names = BTreeMap::new();
     for by in bys {
         if names.contains_key(by) {
             continue;
         }
         let name = if let Ok(id) = by.parse::<UserId>() {
-            user::read(connection, &id)?.map(|user| user.name())
+            // #725: a removed User's name, from the Event its removal logs, goes here.
+            user::read(connection, &id)?.map(|user| CallerName::live(user.name()))
         } else if let Ok(id) = by.parse::<TokenId>() {
-            token::name(connection, &id)?
+            match token::name(connection, &id)? {
+                Some(name) => Some(CallerName::live(name)),
+                None => token::logged_name(connection, &id)?.map(CallerName::removed),
+            }
         } else {
             None
         };
@@ -85,17 +116,22 @@ mod tests {
                     "webhook radarr",
                 ];
                 let names = names(connection, bys).unwrap();
-                assert_eq!(names.get(ada.as_str()).map(String::as_str), Some("Ada"));
                 assert_eq!(
-                    names.get(bob.as_str()).map(String::as_str),
+                    names.get(ada.as_str()).map(|caller| caller.name.as_str()),
+                    Some("Ada")
+                );
+                assert_eq!(
+                    names.get(bob.as_str()).map(|caller| caller.name.as_str()),
                     Some("bob@example.com")
                 );
                 assert_eq!(
-                    names.get(blank.as_str()).map(String::as_str),
+                    names.get(blank.as_str()).map(|caller| caller.name.as_str()),
                     Some("cy@example.com")
                 );
                 assert_eq!(
-                    names.get(agent_id.as_str()).map(String::as_str),
+                    names
+                        .get(agent_id.as_str())
+                        .map(|caller| caller.name.as_str()),
                     Some("claude")
                 );
                 assert_eq!(names.len(), 4, "removed ids and plain Callers: {names:?}");

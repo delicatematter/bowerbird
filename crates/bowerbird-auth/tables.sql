@@ -18,3 +18,9 @@ CREATE TABLE IF NOT EXISTS token (
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
+
+-- A removed Token's name, from its own Events (`token::logged_name`); without it, the read
+-- walks the whole log. A query uses it only if it spells the expression and the WHERE the same.
+-- Here, not in the store's tables.sql, because only auth reads it; the store's run first.
+CREATE INDEX IF NOT EXISTS event_token_id ON event (json_extract(payload, '$.token_id'))
+WHERE name IN ('token_added', 'token_revoked');

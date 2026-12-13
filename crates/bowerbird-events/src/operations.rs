@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bowerbird_auth::caller_names;
+use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::{
     CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Registry,
@@ -39,8 +39,8 @@ pub struct EventListOutput {
     #[serde(flatten)]
     pub page: Page<LoggedEvent>,
     /// The name of each User and Token an Event's `by` holds: a User's display name, else
-    /// their email; a Token's name. A removed one is absent.
-    pub callers: BTreeMap<String, String>,
+    /// their email; a Token's name, kept once it is revoked. A removed User is absent (#725).
+    pub callers: BTreeMap<String, CallerName>,
 }
 
 pub struct EventList {

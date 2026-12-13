@@ -62,6 +62,12 @@ export type CacheUsage = {
   ttl_seconds: number;
 };
 
+/** A Caller's name, and whether it is removed. */
+export type CallerName = {
+  name: string;
+  removed: boolean;
+};
+
 /** One item to create, replace or delete. */
 export type Change = {
   id: ConfigItemId;
@@ -2362,9 +2368,9 @@ export type DownloadListOutput = {
 export type EventListOutput = {
   /**
    * The name of each User and Token an Event's `by` holds: a User's display name, else
-   * their email; a Token's name. A removed one is absent.
+   * their email; a Token's name, kept once it is revoked. A removed User is absent (#725).
    */
-  callers: Record<string, string>;
+  callers: Record<string, CallerName>;
   items: LoggedEvent[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;

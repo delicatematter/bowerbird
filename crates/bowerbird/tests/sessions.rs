@@ -371,6 +371,46 @@ async fn a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke() {
     bowerbird.assert_nowhere(&session, &[&token]).await;
 }
 
+/// #713: Activity names a revoked Token's earlier Events by its name, not its id.
+#[tokio::test]
+async fn a_revoked_tokens_events_keep_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let bowerbird = Bowerbird::start(dir.path()).await;
+    let session = bowerbird.session("/auth/setup", "first horse").await;
+    let token = mcp_login(&bowerbird, &session).await;
+    let set = json!({"name": "spare.agent", "value": "x"});
+    let (status, body) = bowerbird
+        .post("/api/v1/operations/secret_set", Some(&token), set)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, body) = bowerbird
+        .post("/api/v1/operations/token_list", Some(&session), json!({}))
+        .await;
+    let id = serde_json::from_str::<Value>(&body).unwrap()["tokens"][0]["id"].clone();
+    let (status, body) = bowerbird
+        .post(
+            "/api/v1/operations/token_remove",
+            Some(&session),
+            json!({"token_id": id}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let list = json!({"name": "secret_saved"});
+    let (status, body) = bowerbird
+        .post("/api/v1/operations/event_list", Some(&session), list)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(listed["items"][0]["by"], id, "{body}");
+    let by = id.as_str().unwrap();
+    assert_eq!(
+        listed["callers"][by],
+        json!({"name": "agent", "removed": true}),
+        "{body}"
+    );
+}
+
 #[tokio::test]
 async fn a_user_and_a_token_read_back_the_same_after_a_restart() {
     let dir = tempfile::tempdir().unwrap();

@@ -99,6 +99,18 @@ pub fn name(connection: &Connection, id: &TokenId) -> Result<Option<String>, Sto
         .transpose()
 }
 
+const LOGGED_NAME: &str = "SELECT json_extract(payload, '$.token') FROM event
+    WHERE name IN ('token_added', 'token_revoked') AND json_extract(payload, '$.token_id') = ?1
+    ORDER BY seq DESC LIMIT 1";
+
+/// The name the newest `token_added` or `token_revoked` Event gave the Token: what is left of
+/// it once its record is gone.
+pub fn logged_name(connection: &Connection, id: &TokenId) -> Result<Option<String>, StoreError> {
+    Ok(connection
+        .query_row(LOGGED_NAME, [id], |row| row.get(0))
+        .optional()?)
+}
+
 /// Records the Token `claims` describe and logs `token_added`, naming the User who allowed
 /// it; forgets those expired by `claims.iat`.
 pub fn add(
@@ -184,4 +196,33 @@ pub fn live(connection: &Connection, claims: &TokenClaims) -> Result<bool, Store
         (&claims.jti, &claims.sub),
         |row| row.get(0),
     )?)
+}
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_store::Store;
+
+    use super::*;
+    use crate::TABLES;
+
+    /// A full scan would walk the whole log for each revoked Token an Activity page names.
+    #[tokio::test]
+    async fn a_removed_tokens_name_is_searched_through_its_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().join("test.db"), &[TABLES]);
+        let plan: Vec<String> = store
+            .call(|connection| {
+                let mut statement =
+                    connection.prepare(&format!("EXPLAIN QUERY PLAN {LOGGED_NAME}"))?;
+                let rows = statement.query_map([""], |row| row.get(3))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.starts_with("SEARCH event USING INDEX event_token_id")),
+            "{plan:?}"
+        );
+    }
 }

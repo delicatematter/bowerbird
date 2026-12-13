@@ -84,13 +84,20 @@ export function Activity() {
   const events = [...arrived.filter((event) => !known.has(event.id)), ...fetched];
   const who = (by: string | null | undefined): ReactNode => {
     if (!by) return BOWERBIRD;
-    const name = logged.value.callers[by];
-    return name ? (
-      <Tooltip text={by} focusable>
-        {name}
-      </Tooltip>
-    ) : (
-      by
+    const caller = logged.value.callers[by];
+    if (!caller) return by;
+    return (
+      <>
+        <Tooltip text={by} focusable>
+          {caller.name}
+        </Tooltip>
+        {caller.removed && (
+          <>
+            {" "}
+            <span className="pill pill-trouble">removed</span>
+          </>
+        )}
+      </>
     );
   };
 

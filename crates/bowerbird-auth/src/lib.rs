@@ -18,7 +18,7 @@ mod value;
 pub use auth::{Auth, AuthError, TABLES};
 pub use auth_settings::{AuthSettings, OidcSettings};
 pub use bowerbird_core::id::TokenId;
-pub use caller_names::names as caller_names;
+pub use caller_names::{CallerName, names as caller_names};
 pub use mcp_login::MCP_PATH;
 pub use operations::register;
 pub use routes::{
