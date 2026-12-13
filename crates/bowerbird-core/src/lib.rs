@@ -41,7 +41,7 @@ pub use library::{Library, MediaPath, NamingScheme, NamingToken};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut};
 pub use operation::{
     CallContext, Caller, ErrorKind, NoInput, Operation, OperationError, OperationSpec, Registry,
-    RegistryError,
+    RegistryError, Reply,
 };
 pub use page::{Limit, Offset, Page};
 pub use parsed_release::{

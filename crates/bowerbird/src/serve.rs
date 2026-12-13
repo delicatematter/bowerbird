@@ -619,6 +619,59 @@ mod tests {
         );
     }
 
+    /// #863: a save that refused a value is an MCP error result, and a method other than
+    /// POST or GET on an operation says operations take POST.
+    #[tokio::test]
+    async fn a_refused_save_is_an_mcp_error_and_another_method_says_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir).await;
+        let session = session_of(&router, "ada@example.com").await;
+        let token = token_of(&router, &session).await;
+        let served = bowerbird_mcp::SERVED.to_string();
+        let save = |values: serde_json::Value| {
+            let call = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "settings_save", "arguments": {"values": values}, "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": served,
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                }},
+            });
+            Request::post("/mcp")
+                .header(header::HOST, "localhost")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .header("mcp-protocol-version", served.as_str())
+                .header("mcp-method", "tools/call")
+                .header("mcp-name", "settings_save")
+                .body(Body::from(call.to_string()))
+                .unwrap()
+        };
+        let (status, body) = send(&router, save(json!({"library.media_paths": {}}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["result"]["isError"], true, "{body}");
+        let answer: serde_json::Value =
+            serde_json::from_str(body["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            answer["errors"][0]["message"],
+            "no such setting: library is a Config item, sent whole in config (config_schema \
+             describes it)",
+            "{body}"
+        );
+        let (_, body) = send(&router, save(json!({"engine.max_failures": 4}))).await;
+        assert!(body.contains(r#""isError":false"#), "{body}");
+
+        let put = Request::put(format!("{}/title_list", bowerbird_rest::OPERATIONS_PATH))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let (status, body) = send(&router, put).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{body}");
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"]["message"], "operations take POST", "{body}");
+    }
+
     #[tokio::test]
     async fn mcp_serves_one_revision_and_names_it_to_others() {
         let dir = tempfile::tempdir().unwrap();

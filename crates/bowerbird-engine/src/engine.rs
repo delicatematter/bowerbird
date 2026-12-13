@@ -1472,7 +1472,10 @@ impl Engine {
     }
 
     /// Why a search for the Title would start nothing, if it would not.
-    async fn not_searched(&self, title_id: &TitleId) -> Result<Option<NotSearched>, StoreError> {
+    pub(crate) async fn not_searched(
+        &self,
+        title_id: &TitleId,
+    ) -> Result<Option<NotSearched>, StoreError> {
         if (self.inner.plugins.indexers)().is_empty() {
             return Ok(Some(NotSearched::NoIndexer));
         }
@@ -4333,11 +4336,13 @@ fn wants_better(
 }
 
 /// How the Part's Profile judges its file on disk.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct HeldJudgement {
     /// The Level it meets, 0 the best; `None` when it meets none.
     pub level: Option<usize>,
     pub wants_better: bool,
+    /// That it meets no Level and is kept, and why.
+    pub kept: Option<String>,
 }
 
 /// [`wants_better`] with the Level the file meets: the one judgement the comb and
@@ -4355,12 +4360,17 @@ pub(crate) fn judge_held(
     let Some((profile, file)) = profile.as_ref().zip(file) else {
         return Ok(HeldJudgement::default());
     };
+    let wants_better = profile.wants_better(&file.quality, file.measured);
+    let (level, kept) = match profile.fit(&file.quality, file.measured) {
+        Ok(fit) => (Some(fit.level), None),
+        // A cam meets no Level either, but is replaced.
+        Err(_) if wants_better => (None, None),
+        Err(unmet) => (None, Some(profile.unmet_words(unmet, file.measured))),
+    };
     Ok(HeldJudgement {
-        level: profile
-            .fit(&file.quality, file.measured)
-            .ok()
-            .map(|fit| fit.level),
-        wants_better: profile.wants_better(&file.quality, file.measured),
+        level,
+        wants_better,
+        kept,
     })
 }
 

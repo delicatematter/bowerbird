@@ -201,7 +201,7 @@ async fn a_refused_value_says_what_its_field_takes() {
             ("engine.max_failures", "a whole number, at least 0"),
             ("engine.place_unchecked", "on or off"),
             ("wants.ask_after_days", "a whole number, at least 0"),
-            ("max_gone_percent", "a whole number from 0 to 255"),
+            ("max_gone_percent", "a whole number from 0 to 100"),
             (
                 "media_paths.movies.storage.filesystem",
                 "one of btrfs, xfs, zfs, plain"
@@ -362,7 +362,7 @@ async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     .await;
     assert_eq!(
         answer["errors"],
-        json!([{"kind": null, "id": null, "field": "session-signing-key", "message": "Secret session-signing-key is used by session"}]),
+        json!([{"kind": null, "id": null, "field": "session-signing-key", "message": "session-signing-key is Bowerbird's own Secret: it is never set"}]),
         "{answer}"
     );
     let (kind, message, hint) = refused("indexer.ok.access.password").await;

@@ -28,6 +28,7 @@ pub struct Library {
     /// The most of a Media path's media files one Library scan may find missing from disk before it stops
     /// and asks to confirm they are gone.
     #[serde(default = "default_max_gone_percent")]
+    #[schemars(range(max = 100))]
     pub max_gone_percent: u8,
     /// Whether a Library scan adopts files it does not know. Off: they are listed as unmatched, and
     /// only a scan asked to adopt them does.
@@ -142,9 +143,6 @@ impl ConfigKind for Library {
                 "adopted_follow",
                 "following fetches new episodes, which needs adopted_profile",
             ));
-        }
-        if self.max_gone_percent > 100 {
-            errors.push(ValidationError::new("max_gone_percent", "must be 0 to 100"));
         }
         let naming = &self.naming;
         // An episode file without its number would overwrite the season's other episodes.

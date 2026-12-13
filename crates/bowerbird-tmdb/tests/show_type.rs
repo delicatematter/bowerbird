@@ -45,7 +45,6 @@ async fn surface() -> Surface {
         &bowerbird_library::media_path_storage::read_only_media_path_of(
             bowerbird_library::MediaPathChooser::new(libraries.clone()),
         ),
-        &bowerbird_library::media_path_storage::keep_read_only(),
         &(Arc::new(Default::default) as bowerbird_store::want::IndexerPrioritiesOf),
         bowerbird_auth::NEW_WANT_PROFILES,
         &bowerbird_store::testing::no_profile_change(),
@@ -169,4 +168,67 @@ async fn a_scripted_show_has_no_type_tag() {
         assert!(!has_tag(tags, tag), "{tag} in {tags}");
     }
     assert_eq!(severance["suggested_kind"], Value::Null);
+}
+
+/// #868: `title_lookup` takes title_search's ids as want_add does, as well as flat.
+#[tokio::test]
+async fn title_lookup_takes_ids_as_want_add_does() {
+    let bowerbird = surface().await;
+    let flat = bowerbird.lookup(987108).await;
+    let nested = bowerbird
+        .call(
+            "title_lookup",
+            json!({"kind": "show", "ids": {"tmdb_id": 987108}}),
+        )
+        .await;
+    assert_eq!(nested["title"]["name"], "Chernobyl", "{nested}");
+    assert_eq!(nested, flat);
+}
+
+/// #868: `title_refresh` reads nested ids as it reads flat ones; on a Title already matched
+/// both are refused the same way.
+#[tokio::test]
+async fn title_refresh_takes_ids_as_want_add_does() {
+    let bowerbird = surface().await;
+    let matched = bowerbird.matched("Chernobyl", 987108).await;
+    let title_id = &matched["want"]["title"]["id"];
+    let context = CallContext {
+        caller: Caller::User(bowerbird_core::id::UserId::generate()),
+    };
+    for args in [
+        json!({"title_id": title_id, "tmdb_id": 987108}),
+        json!({"title_id": title_id, "ids": {"tmdb_id": 987108}}),
+    ] {
+        let error = bowerbird
+            .registry
+            .call(context.clone(), "title_refresh", args)
+            .await
+            .unwrap_err();
+        assert!(error.message.contains("this is not one"), "{error}");
+    }
+}
+
+/// #863: without a key, the hint names what to save, for an agent that cannot see the page.
+#[tokio::test]
+async fn no_key_names_the_settings_to_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
+    let tmdb = Tmdb::new(
+        TmdbSettings::default(),
+        HttpClient::new().unwrap(),
+        &Caches::new(dir.path().join("cache")),
+        secrets,
+    )
+    .unwrap();
+    let query = bowerbird_core::plugin::TitleQuery {
+        kind: bowerbird_core::Kind::Film,
+        name: "Heat".into(),
+        year: None,
+    };
+    let error = tmdb.search(&query).await.unwrap_err();
+    let hint = error.hint.unwrap_or_default();
+    assert!(
+        hint.contains("tmdb.api_key") && hint.contains("radarr_metadata"),
+        "{hint}"
+    );
 }

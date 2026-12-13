@@ -7,7 +7,7 @@ use crate::parsed_release::{Resolution, Source};
 use crate::text_enum;
 
 /// What we look for: Levels best first, and how long to collect releases before choosing.
-/// No id field: as a Config item its id is the file name. See docs/architecture/choosing.md.
+/// No id field: as a Config item its id is the file name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {

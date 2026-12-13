@@ -13,6 +13,9 @@ use tokio::sync::watch;
 use crate::field::{Field, Shape, fields_of};
 use crate::settings::{Effective, SettingsError};
 
+/// The refusal of a key no setting has.
+pub const NO_SUCH_SETTING: &str = "no such setting";
+
 /// The settings this process runs with, and those the file holds since its last save: what
 /// the next start reads.
 pub struct SavedSettings {
@@ -145,7 +148,7 @@ impl SavedSettings {
         }
         for key in &keys {
             if find(&all, key).is_none() {
-                errors.push(ValidationError::new(key, "no such setting"));
+                errors.push(ValidationError::new(key, NO_SUCH_SETTING));
                 continue;
             }
             // A key above a locked one would replace it with its parent.

@@ -37,7 +37,7 @@
 **Revisit if:** rmcp's helpers start doing something our schemas need.
 
 ### MCP: unknown tool is a protocol error, failures are tool results
-**Chose:** an unknown tool returns JSON-RPC `-32602`; an `internal` failure returns a JSON-RPC internal error; every other `OperationError` returns `isError: true` with the error as its JSON text.
+**Chose:** an unknown tool returns JSON-RPC `-32602`; an `internal` failure returns a JSON-RPC internal error; every other `OperationError` returns `isError: true` with the error as its JSON text, and so does an answer its operation calls refused (`Operation::refused`: a `settings_save` that wrote nothing).
 **Over:** everything as `isError` results.
 **Because:** the model reads tool results and can react to bad input or a missing Want; it cannot fix our bugs.
 **Revisit if:** a client needs to tell bad input apart from a failed call without parsing results.
@@ -60,7 +60,7 @@
 **Revisit if:** a search operation gains free text that is not a Title's name.
 
 ### `want_add` answers before the match
-**Chose:** `want_add` stores the Want and answers with the Title as given; the worker's match fills year, ids and Parts seconds later (`want_matched`), and the description says so.
+**Chose:** `want_add` stores the Want and answers with the Title as given; the worker's match fills year, ids and Parts in turn, one Want a minute (`want_matched`), and the description says so.
 **Over:** looking the Title up inside `want_add` when the caller gives an id.
 **Because:** the store crate does not reach the metadata source, and a call that waits on TMDB fails when TMDB does. The UI already follows `want_add` with `want_match` when it has a `tmdb_id`.
 **Revisit if:** agents keep reading the answer as final.
@@ -78,7 +78,7 @@
 **Revisit if:** Activity's ended Jobs skip or repeat often enough to notice.
 
 ### A write answers what it did
-**Chose:** `title_set`, `want_set` and `warning_answer` answer the record beside what followed: the Event's `change` words, the Jobs started, a reason word when nothing was searched (`not_searched`), the Want a `file_gone` answer made.
+**Chose:** `title_set`, `want_set` and `warning_answer` answer the record beside what followed: the Event's `change` words, the Jobs started, a reason word when nothing was searched (`not_searched`), the Want a `file_gone` answer made and the search it started.
 **Over:** the bare record, with the outcome only in the Event log.
 **Because:** an agent branched on what its own call did by reading `event_list` (#783). Reusing the Event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome grows past what its Event says.

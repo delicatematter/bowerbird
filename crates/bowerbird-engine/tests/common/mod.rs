@@ -149,7 +149,6 @@ impl World {
             profiles,
             self.placement.config(),
             &media_path_storage::read_only_media_path_of(self.placement.clone()),
-            &media_path_storage::keep_read_only(),
             &(Arc::new(Default::default) as want::IndexerPrioritiesOf),
             bowerbird_auth::NEW_WANT_PROFILES,
             set_profile_of,

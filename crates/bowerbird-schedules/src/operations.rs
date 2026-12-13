@@ -73,7 +73,8 @@ impl Operation for ScheduleSet {
     const DESCRIPTION: &'static str = "Switch a Schedule on or off, or retime it: turned on \
         or retimed, it next runs one `when` from now. Takes effect at once, without a restart. \
         Fields left out stay as they are, and so does a Schedule given what it has: `changed` \
-        false, its next run as it was. schedule_run runs one now.";
+        false, its next run as it was. schedule_run runs one now. `schedule_id` takes its \
+        name, e.g. `missing_search`, or its id.";
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;
 
@@ -101,7 +102,8 @@ impl Operation for ScheduleRunNow {
     const NAME: &'static str = "schedule_run";
     const DESCRIPTION: &'static str = "Run a Schedule now, on or off, and answer with the run \
         once it ends: what it did, or why it failed. Its next run stays as it was. Refused \
-        while the Schedule runs: two runs never overlap.";
+        while the Schedule runs: two runs never overlap. `schedule_id` takes its name or its \
+        id.";
     type Input = ScheduleIdInput;
     type Output = ScheduleRun;
 

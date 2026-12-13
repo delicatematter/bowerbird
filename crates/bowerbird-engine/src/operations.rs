@@ -2,17 +2,17 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
+    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId, WarningId,
 };
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, Offset, Operation, OperationError,
     Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, SeedRule, Tag,
-    Title, Want, WantState, Warning, WarningKind, date,
+    Title, Want, WantState, Warning, WarningAnswer, WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
-use bowerbird_library::media_path_storage::read_only_media_path_of;
+use bowerbird_library::media_path_storage::{self, read_only_media_path_of};
 use bowerbird_rules::Profiles;
 use bowerbird_store::want::{
     PartCounts, ReadOnlyMediaPathOf, TitleFilter, TitleSort, TitleSummary, WantedPart,
@@ -43,6 +43,9 @@ pub fn register(
             engine: engine.clone(),
         })?
         .register(TitleSet {
+            engine: engine.clone(),
+        })?
+        .register(WarningAnswerOp {
             engine: engine.clone(),
         })?
         .register(TitleList {
@@ -607,6 +610,90 @@ impl WantSearch {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct WarningAnswerInput {
+    pub warning_id: WarningId,
+    /// One of the Warning's `answers`.
+    pub answer: WarningAnswer,
+    /// For `want` on a Title with no Profile yet, such as one only a scan adopted.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WarningAnswerOutput {
+    #[serde(flatten)]
+    pub answered: warning::Answered,
+    /// `want` on a `file_gone`: the Jobs started for its Parts.
+    pub jobs: Vec<Job>,
+    /// `want` on a `file_gone` that searched nothing: why.
+    pub not_searched: Option<NotSearched>,
+}
+
+pub struct WarningAnswerOp {
+    engine: Engine,
+}
+
+impl Operation for WarningAnswerOp {
+    const NAME: &'static str = "warning_answer";
+    const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
+        it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
+        wants the Parts again in the Media path their files were in and searches for them now, \
+        and is refused (a conflict, as want_add's) while that Media path is read-only. Answers \
+        the Warning as it was, the `want_id` its Parts are now under, `title_removed` for a \
+        `remove` that took the Title out of the Library, and for `want` on a `file_gone` the \
+        Jobs started, or `not_searched` (`no_indexer`, `not_placeable`) when none was.";
+    type Input = WarningAnswerInput;
+    type Output = WarningAnswerOutput;
+
+    async fn call(
+        &self,
+        context: CallContext,
+        input: WarningAnswerInput,
+    ) -> Result<WarningAnswerOutput, OperationError> {
+        let inner = &self.engine.inner;
+        if let Some(profile_id) = &input.profile_id {
+            bowerbird_store::check_profile(&inner.plugins.profiles, profile_id)?;
+        }
+        let bus = inner.bus.clone();
+        let by = context.caller.to_string();
+        let read_only_media_path_of = read_only_media_path_of(inner.placement.clone());
+        let answer = input.answer;
+        let answered = inner
+            .store
+            .call(move |connection| {
+                warning::answer(
+                    connection,
+                    &bus,
+                    &input.warning_id,
+                    input.answer,
+                    input.profile_id,
+                    &read_only_media_path_of,
+                    &media_path_storage::keep_read_only(),
+                    &by,
+                )
+            })
+            .await?;
+        let wanted = match (&answered.warning.title, answered.warning.kind, answer) {
+            (Some(title), WarningKind::FileGone, WarningAnswer::Want) => Some(title.id.clone()),
+            _ => None,
+        };
+        let (jobs, not_searched) = match wanted {
+            None => (Vec::new(), None),
+            Some(title_id) => match self.engine.not_searched(&title_id).await? {
+                Some(why) => (Vec::new(), Some(why)),
+                None => (self.engine.search_title(title_id).await?, None),
+            },
+        };
+        Ok(WarningAnswerOutput {
+            answered,
+            jobs,
+            not_searched,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TitleSetInput {
     pub title_id: TitleId,
     /// The Profile upgrades and new episodes are looked for with.
@@ -917,6 +1004,8 @@ pub struct TitleFile {
     pub level: Option<u32>,
     /// The Profile still looks for better than it: the comb searches for an upgrade.
     pub wants_better: bool,
+    /// Set when it meets no Level of the Profile, which keeps it, never replaced: says why.
+    pub kept: Option<String>,
 }
 
 pub struct TitleGet {
@@ -939,7 +1028,7 @@ impl Operation for TitleGet {
         (`unchecked`: `disc`, `container`, `cannot_open`, `unreadable`) \
         and how the Title's Profile \
         judges it: the `level` it meets and `wants_better`, true when an upgrade is searched \
-        for; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
+        for, or `kept`, why it meets no Level and so is never replaced; `upgrading` as in title_list, and per served Part in `upgrades` (the Part and the \
         running Job upgrading it).";
     const READ_ONLY: bool = true;
     type Input = TitleGetInput;
@@ -1064,13 +1153,14 @@ fn judged(
     Ok(files
         .into_iter()
         .map(|file| {
-            let judgement = judgements.get(&file.part_id).copied().unwrap_or_default();
+            let judgement = judgements.get(&file.part_id).cloned().unwrap_or_default();
             TitleFile {
                 file,
                 level: judgement
                     .level
                     .map(|level| u32::try_from(level + 1).unwrap_or(u32::MAX)),
                 wants_better: judgement.wants_better,
+                kept: judgement.kept,
             }
         })
         .collect())

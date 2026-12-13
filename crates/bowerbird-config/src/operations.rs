@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_settings::{Field, SavedSettings};
+use bowerbird_settings::{Field, NO_SUCH_SETTING, SavedSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -194,11 +194,25 @@ fn foreign_setting_secret((field, name): &(String, SecretName)) -> Option<SaveFi
 
 pub struct SettingsSave(Uses);
 
+/// `no such setting` on a key under a Config kind, such as `library.media_paths`, says
+/// where it goes instead.
+fn config_item_words(config: &Config, key: &str, message: String) -> String {
+    let kind = key.split('.').next().unwrap_or(key);
+    if message != NO_SUCH_SETTING || config.schema(kind).is_err() {
+        return message;
+    }
+    format!("{message}: {kind} is a Config item, sent whole in config (config_schema describes it)")
+}
+
 impl Operation for SettingsSave {
     const NAME: &'static str = "settings_save";
-    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers empty lists, logs nothing and starts no restart.";
+    const DESCRIPTION: &'static str = "The one write for settings, Config items and Secrets, all or nothing, every refused value by its key. `values` and `reset` change settings (settings_get describes each key); they are written to settings.yaml in the state folder, under the environment (a key an environment variable sets is locked), and a running `serve` restarts itself to apply them (`restarting`). `config` creates, replaces or deletes whole Config items (config_schema describes each kind, config_list holds the items to edit); they apply at once; a new or moved Media path's folder must exist and be readable. `secrets` sets Secrets by name, encrypted into the secrets folder and in force at once; a setting or Config field then names the Secret, never its value: a Config item only one under `<kind>.<id>.`, a setting only one under its section (`qbittorrent.`). secret_list lists Secrets, secret_remove removes one; Bowerbird's own Secrets are never set. A key no field names is refused. The answer lists only what changed: a save that changes nothing answers empty lists, logs nothing and starts no restart. A save that refused anything wrote nothing and is an error result over MCP, with every refusal in `errors`.";
     type Input = SettingsSaveInput;
     type Output = SettingsSaveOutput;
+
+    fn refused(output: &SettingsSaveOutput) -> bool {
+        !output.errors.is_empty()
+    }
 
     async fn call(
         &self,
@@ -230,10 +244,10 @@ impl Operation for SettingsSave {
                 }
                 Err(refused) => {
                     errors.extend(refused.into_iter().map(|error| SaveFieldError {
+                        message: config_item_words(config, &error.field, error.message),
                         kind: None,
                         id: None,
                         field: error.field,
-                        message: error.message,
                     }));
                     None
                 }
@@ -257,9 +271,8 @@ impl Operation for SettingsSave {
             .filter(|(field, _)| view.is_locked(field))
             .collect();
         for (name, value) in &input.secrets {
-            // The wording secret_remove refuses it with.
             let message = match own.iter().find(|(own, _)| own == name) {
-                Some((_, by)) => format!("Secret {name} is used by {by}"),
+                Some(_) => format!("{name} is Bowerbird's own Secret: it is never set"),
                 None => match locked_names.iter().find(|(_, locked)| locked == name) {
                     Some((field, _)) => {
                         format!("Secret {name} is used by settings {field}, which is locked")

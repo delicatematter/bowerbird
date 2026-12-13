@@ -160,8 +160,8 @@ impl Operation for TitleSearch {
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows by `name` \
         and `year` if known. Same-named results differ in year, original_name and overview. \
         Pass the chosen one's ids (tmdb_id, or tvdb_id for a show the source knows only by \
-        it) to title_lookup and to want_add. `known` means it is a Title Bowerbird has, \
-        `held` that it is in the Library. `local: true` asks only what Bowerbird already \
+        it) to title_lookup and to want_add. `known` is set when it is a Title Bowerbird \
+        has, and its `held` when it is in the Library. `local: true` asks only what Bowerbird already \
         knows, at once: its Titles and recent search answers.";
     const READ_ONLY: bool = true;
     type Input = TitleSearchInput;
@@ -249,6 +249,10 @@ pub struct TitleLookupInput {
     /// With the `tt` prefix.
     #[serde(default)]
     pub imdb_id: Option<String>,
+    /// The same three ids as one object, as title_search answers them and want_add takes
+    /// them; an id also given on its own wins.
+    #[serde(default)]
+    pub ids: ExternalIds,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -279,7 +283,8 @@ impl Operation for TitleLookup {
     const DESCRIPTION: &'static str = "Fetch one film or show from the metadata source, \
         storing nothing: its episodes and release dates, the Tags the Classifier gives it, \
         the Media path its files would go to and those want_add may be given instead, and a \
-        Kind its show type suggests. The preview before want_add.";
+        Kind its show type suggests. The preview before want_add. Takes title_search's ids \
+        flat (`tmdb_id`) or as want_add does (`ids: {tmdb_id}`).";
     const READ_ONLY: bool = true;
     type Input = TitleLookupInput;
     type Output = TitleLookupOutput;
@@ -289,7 +294,12 @@ impl Operation for TitleLookup {
         _: CallContext,
         input: TitleLookupInput,
     ) -> Result<TitleLookupOutput, OperationError> {
-        let ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id).ok_or_else(|| {
+        let ids = picked(
+            input.tmdb_id.or(input.ids.tmdb_id),
+            input.tvdb_id.or(input.ids.tvdb_id),
+            input.imdb_id.or(input.ids.imdb_id),
+        )
+        .ok_or_else(|| {
             OperationError::new(ErrorKind::InvalidInput, "pass tmdb_id, tvdb_id or imdb_id")
         })?;
         let title = self.source.lookup(input.kind, &ids).await?;
@@ -470,6 +480,10 @@ pub struct TitleRefreshInput {
     /// Instead of tmdb_id, with the `tt` prefix.
     #[serde(default)]
     pub imdb_id: Option<String>,
+    /// The same three ids as one object, as title_search answers them and want_add takes
+    /// them; an id also given on its own wins.
+    #[serde(default)]
+    pub ids: ExternalIds,
 }
 
 #[derive(Debug, Default, Serialize, JsonSchema)]
@@ -515,7 +529,11 @@ impl Operation for TitleRefresh {
         context: CallContext,
         input: TitleRefreshInput,
     ) -> Result<TitleRefreshOutput, OperationError> {
-        let picked_ids = picked(input.tmdb_id, input.tvdb_id, input.imdb_id);
+        let picked_ids = picked(
+            input.tmdb_id.or(input.ids.tmdb_id),
+            input.tvdb_id.or(input.ids.tvdb_id),
+            input.imdb_id.or(input.ids.imdb_id),
+        );
         if let Some(title_id) = &input.title_id {
             let id = title_id.clone();
             let adopted = self

@@ -2295,6 +2295,24 @@ mod tests {
         );
     }
 
+    /// #868: one new show is one Title created, not one per episode.
+    #[tokio::test]
+    async fn a_new_shows_title_is_created_by_its_first_episode_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let media_path = dir.path().join("shows");
+        for episode in ["S01E01", "S01E02", "S01E03E04"] {
+            touch(
+                &media_path,
+                &format!("Fargo/Season 01/Fargo.{episode}.720p.mkv"),
+                900,
+            );
+        }
+        let store = bowerbird_store::testing::store(&dir);
+        let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
+        let created: Vec<bool> = adoption.adopted.iter().map(|a| a.title_created).collect();
+        assert_eq!(created, [true, false, false, false]);
+    }
+
     /// Says what a test's files carry inside them, by file name.
     struct Tagged(BTreeMap<&'static str, Container>);
 

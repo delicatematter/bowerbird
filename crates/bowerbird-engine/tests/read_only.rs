@@ -513,17 +513,27 @@ async fn a_gone_file_is_wanted_again_in_its_own_root_and_never_a_read_only_one()
     let world = World::with_media_paths(|dir| {
         vec![("films", dir.join("films")), ("extra", dir.join("extra"))]
     });
-    let registry = world.registry(&hd());
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed);
+    let mut registry = world.registry(&hd());
+    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
     probed(&world, "films", true).await;
 
     let (die_hard, asked) = gone_from(&world, "Die Hard", "extra").await;
-    call(
+    let answered = call(
         &registry,
         "warning_answer",
         json!({"warning_id": asked, "answer": "want"}),
     )
     .await
     .unwrap();
+    // #868: the answer says the search it started.
+    assert_eq!(answered["not_searched"], Value::Null, "{answered:#}");
+    assert_eq!(
+        answered["jobs"][0]["title_id"],
+        json!(die_hard),
+        "{answered:#}"
+    );
     let wants = call(&registry, "want_list", json!({})).await.unwrap();
     assert_eq!(wants["items"][0]["title"]["id"], json!(die_hard));
     assert_ne!(wants["items"][0]["state"], "read_only", "{wants:#}");

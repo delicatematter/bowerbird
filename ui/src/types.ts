@@ -6,7 +6,10 @@ export type Adopted = {
   media_file_id: MediaFileId;
   part_id: PartId;
   path: LibraryPath;
-  /** No Title matched the name and year, so the scan created one. */
+  /**
+   * No Title matched the name and year, so one was created: true on the first adopted
+   * of a new Title only.
+   */
   title_created: boolean;
   title_id: TitleId;
   /** The Title's name, which may differ from the file's when its ids matched a Title. */
@@ -1402,7 +1405,7 @@ export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
- * No id field: as a Config item its id is the file name. See docs/architecture/choosing.md.
+ * No id field: as a Config item its id is the file name.
  */
 export type Profile = {
   /**
@@ -2143,6 +2146,8 @@ export type TitleFile = {
   bytes: number;
   height?: number | null;
   id: MediaFileId;
+  /** Set when it meets no Level of the Profile, which keeps it, never replaced: says why. */
+  kept: string | null;
   /**
    * The Level of the Title's Profile its Part's file meets, 1 the best; null without a
    * Profile, or when it meets none, which is never replaced.
@@ -3332,6 +3337,10 @@ export type WantSetOutput = {
 };
 
 export type WarningAnswerOutput = {
+  /** `want` on a `file_gone`: the Jobs started for its Parts. */
+  jobs: Job[];
+  /** `want` on a `file_gone` that searched nothing: why. */
+  not_searched: NotSearched | null;
   /**
    * `remove` on a `file_gone` took the Title out of the Library; false when other files of
    * it on disk kept it there.
@@ -3859,6 +3868,11 @@ export type TitleListInput = {
 };
 
 export type TitleLookupInput = {
+  /**
+   * The same three ids as one object, as title_search answers them and want_add takes
+   * them; an id also given on its own wins.
+   */
+  ids?: ExternalIdsInput;
   /** With the `tt` prefix. */
   imdb_id?: string | null;
   kind: Kind;
@@ -3869,6 +3883,11 @@ export type TitleLookupInput = {
 };
 
 export type TitleRefreshInput = {
+  /**
+   * The same three ids as one object, as title_search answers them and want_add takes
+   * them; an id also given on its own wins.
+   */
+  ids?: ExternalIdsInput;
   /** Instead of tmdb_id, with the `tt` prefix. */
   imdb_id?: string | null;
   /**

@@ -25,6 +25,10 @@ pub struct Tmdb {
     secrets: Secrets,
 }
 
+const NO_KEY_HINT: &str = "settings_save a Secret holding the key in `secrets` and name it \
+    in `tmdb.api_key`, or set `metadata.films: radarr_metadata` and `metadata.shows: skyhook`, \
+    which need no key";
+
 impl Tmdb {
     pub fn new(
         settings: TmdbSettings,
@@ -171,12 +175,12 @@ impl Tmdb {
         let Some(name) = &self.api_key else {
             return Err(
                 OperationError::new(ErrorKind::Unavailable, "no TMDB API key is set")
-                    .with_hint("set it on Settings > Metadata"),
+                    .with_hint(NO_KEY_HINT),
             );
         };
         self.secrets.get(name).ok_or_else(|| {
             OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
-                .with_hint("set it on Settings > Metadata")
+                .with_hint(format!("settings_save sets it in `secrets` as {name}"))
         })
     }
 

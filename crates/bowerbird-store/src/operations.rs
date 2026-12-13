@@ -4,8 +4,7 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     Offset, Operation, OperationError, Page, Part, PartActivity, PartChange, Registry,
-    RegistryError, Scope, Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind,
-    date,
+    RegistryError, Scope, Want, WantDetail, Warning, WarningDetail, WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -27,7 +26,6 @@ pub fn register(
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     read_only_media_path_of: &want::ReadOnlyMediaPathOf,
-    keep_read_only: &warning::KeepReadOnly,
     priorities_of: &want::IndexerPrioritiesOf,
     new_want_profiles: want::NewWantProfiles,
     set_profile_of: &want::SetProfileOf,
@@ -74,13 +72,6 @@ pub fn register(
         .register(WarningDismiss {
             store: store.clone(),
             bus: bus.clone(),
-        })?
-        .register(WarningAnswerOp {
-            store: store.clone(),
-            bus: bus.clone(),
-            profiles: profiles.clone(),
-            read_only_media_path_of: read_only_media_path_of.clone(),
-            keep_read_only: keep_read_only.clone(),
         })?;
     Ok(())
 }
@@ -135,6 +126,7 @@ pub struct WantAdd {
     set_profile_of: want::SetProfileOf,
 }
 
+// #883: when the match is due goes in the answer.
 impl Operation for WantAdd {
     const NAME: &'static str = "want_add";
     const DESCRIPTION: &'static str = "Ask for a Title. The Want lasts until everything it \
@@ -148,7 +140,8 @@ impl Operation for WantAdd {
         path is read-only (a conflict naming it and the next step). A Title holding \
         everything asked for, under another Profile, is a conflict: title_set changes its \
         Profile. It answers at once: a Title not matched yet carries only what was given, and \
-        gets its year, ids and Parts with want_matched seconds later.";
+        gets its year, ids and Parts with want_matched when the worker matches it, one Want a \
+        minute, so Wants added together wait their turn. want_match matches one now.";
     type Input = WantAddInput;
     type Output = WantAddOutput;
 
@@ -853,66 +846,6 @@ impl Operation for WarningDismiss {
         Ok(self
             .store
             .call(move |connection| warning::dismiss(connection, &bus, &input.warning_id, &by))
-            .await?)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WarningAnswerInput {
-    pub warning_id: WarningId,
-    /// One of the Warning's `answers`.
-    pub answer: WarningAnswer,
-    /// For `want` on a Title with no Profile yet, such as one only a scan adopted.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
-}
-
-pub struct WarningAnswerOp {
-    store: Store,
-    bus: EventBus,
-    profiles: Profiles,
-    read_only_media_path_of: want::ReadOnlyMediaPathOf,
-    keep_read_only: warning::KeepReadOnly,
-}
-
-impl Operation for WarningAnswerOp {
-    const NAME: &'static str = "warning_answer";
-    const DESCRIPTION: &'static str = "Answer a Warning with one of its `answers`, which closes \
-        it. `want` on a Title with no Profile yet needs profile_id. `want` on a `file_gone` \
-        wants the Parts again in the Media path their files were in, and is refused (a conflict, as \
-        want_add's) while that Media path is read-only. Answers the Warning as it was, the \
-        `want_id` its Parts are now under, and `title_removed` for a `remove` that took the \
-        Title out of the Library.";
-    type Input = WarningAnswerInput;
-    type Output = warning::Answered;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: WarningAnswerInput,
-    ) -> Result<warning::Answered, OperationError> {
-        if let Some(profile_id) = &input.profile_id {
-            check_profile(&self.profiles, profile_id)?;
-        }
-        let bus = self.bus.clone();
-        let by = context.caller.to_string();
-        let read_only_media_path_of = self.read_only_media_path_of.clone();
-        let keep_read_only = self.keep_read_only.clone();
-        Ok(self
-            .store
-            .call(move |connection| {
-                warning::answer(
-                    connection,
-                    &bus,
-                    &input.warning_id,
-                    input.answer,
-                    input.profile_id,
-                    &read_only_media_path_of,
-                    &keep_read_only,
-                    &by,
-                )
-            })
             .await?)
     }
 }

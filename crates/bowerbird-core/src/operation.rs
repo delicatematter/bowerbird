@@ -134,6 +134,59 @@ pub trait Operation: Send + Sync + 'static {
         context: CallContext,
         input: Self::Input,
     ) -> impl Future<Output = Result<Self::Output, OperationError>> + Send;
+
+    /// An answer that refused the call though it is not an [`OperationError`], such as a
+    /// save listing every refused value: MCP marks it `isError`.
+    fn refused(_output: &Self::Output) -> bool {
+        false
+    }
+}
+
+/// An operation's output, and whether it refused the call ([`Operation::refused`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub output: Value,
+    pub refused: bool,
+}
+
+/// An input that does not deserialize, by its field's path, in words rather than Rust
+/// type names.
+fn input_error(error: serde_path_to_error::Error<serde_json::Error>) -> OperationError {
+    let path = error.path().to_string();
+    let message = plain_types(&error.into_inner().to_string());
+    let message = if path == "." {
+        message
+    } else {
+        format!("{path}: {message}")
+    };
+    OperationError::new(ErrorKind::InvalidInput, message)
+}
+
+/// serde's `expected u32` and the like, as a client reads it. Keep the words in step with
+/// bowerbird-settings' `Field::wording`, which core cannot use: serde's message names only
+/// the Rust type, never the schema's range.
+fn plain_types(message: &str) -> String {
+    const WORDS: [(&str, &str); 12] = [
+        ("u8", "a whole number from 0 to 255"),
+        ("u16", "a whole number, at least 0"),
+        ("u32", "a whole number, at least 0"),
+        ("u64", "a whole number, at least 0"),
+        ("usize", "a whole number, at least 0"),
+        ("i8", "a whole number"),
+        ("i16", "a whole number"),
+        ("i32", "a whole number"),
+        ("i64", "a whole number"),
+        ("isize", "a whole number"),
+        ("f32", "a number"),
+        ("f64", "a number"),
+    ];
+    let Some((before, expected)) = message.rsplit_once("expected ") else {
+        return message.to_owned();
+    };
+    match WORDS.iter().find(|(rust, _)| *rust == expected) {
+        Some((_, words)) => format!("{before}expected {words}"),
+        None => message.to_owned(),
+    }
 }
 
 /// Input of an operation that takes no arguments; unknown fields are rejected.
@@ -142,7 +195,7 @@ pub trait Operation: Send + Sync + 'static {
 pub struct NoInput {}
 
 type Handler = Arc<
-    dyn Fn(CallContext, Value) -> BoxFuture<'static, Result<Value, OperationError>> + Send + Sync,
+    dyn Fn(CallContext, Value) -> BoxFuture<'static, Result<Reply, OperationError>> + Send + Sync,
 >;
 
 /// A registered operation with its types erased: what the surfaces see.
@@ -189,11 +242,13 @@ impl Registry {
         let handler: Handler = Arc::new(move |context, args| {
             let operation = Arc::clone(&operation);
             Box::pin(async move {
-                let input: O::Input = serde_json::from_value(args)
-                    .map_err(|e| OperationError::new(ErrorKind::InvalidInput, e.to_string()))?;
+                let input: O::Input =
+                    serde_path_to_error::deserialize(args).map_err(input_error)?;
                 let output = operation.call(context, input).await?;
-                serde_json::to_value(output)
-                    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))
+                let refused = O::refused(&output);
+                let output = serde_json::to_value(output)
+                    .map_err(|e| OperationError::new(ErrorKind::Internal, e.to_string()))?;
+                Ok(Reply { output, refused })
             })
         });
         self.operations.insert(
@@ -218,13 +273,24 @@ impl Registry {
         self.operations.values()
     }
 
-    /// The single dispatch path for every surface. `null` arguments mean none.
+    /// [`Registry::reply`]'s output alone, for a surface that renders a refusal like any
+    /// answer.
     pub async fn call(
         &self,
         context: CallContext,
         name: &str,
         args: Value,
     ) -> Result<Value, OperationError> {
+        Ok(self.reply(context, name, args).await?.output)
+    }
+
+    /// The single dispatch path for every surface. `null` arguments mean none.
+    pub async fn reply(
+        &self,
+        context: CallContext,
+        name: &str,
+        args: Value,
+    ) -> Result<Reply, OperationError> {
         let Some(spec) = self.get(name) else {
             return Err(OperationError::new(
                 ErrorKind::NotFound,
@@ -259,7 +325,7 @@ impl Registry {
 // Measured here, once, so every surface is counted alike. Labels are the registered name
 // and the error kind only: both bounded sets. Durations go in one histogram: one per
 // operation would be 15 series each, for a number nobody alerts on.
-fn record(operation: &'static str, result: &Result<Value, OperationError>, elapsed: Duration) {
+fn record(operation: &'static str, result: &Result<Reply, OperationError>, elapsed: Duration) {
     let outcome = match result {
         Ok(_) => "ok",
         Err(error) => error.kind.as_str(),
@@ -444,6 +510,90 @@ mod tests {
             ),
             ErrorKind::InvalidInput
         );
+    }
+
+    /// #863: an agent reads the field and what it takes, never a Rust type.
+    #[tokio::test]
+    async fn an_input_error_names_its_field_in_words() {
+        #[derive(Deserialize, JsonSchema)]
+        struct PageInput {
+            #[allow(dead_code, reason = "only deserialized")]
+            page: Inner,
+        }
+        #[derive(Deserialize, JsonSchema)]
+        struct Inner {
+            #[allow(dead_code, reason = "only deserialized")]
+            limit: u32,
+        }
+        struct Paged;
+        impl Operation for Paged {
+            const NAME: &'static str = "paged";
+            const DESCRIPTION: &'static str = "";
+            type Input = PageInput;
+            type Output = NoOutput;
+            async fn call(&self, _: CallContext, _: PageInput) -> Result<NoOutput, OperationError> {
+                Ok(NoOutput {})
+            }
+        }
+        #[derive(Serialize, JsonSchema)]
+        struct NoOutput {}
+        let mut registry = registry();
+        registry.register(Paged).unwrap();
+        let message = |args| {
+            let registry = registry.clone();
+            async move {
+                registry
+                    .call(signed_in(), "paged", args)
+                    .await
+                    .unwrap_err()
+                    .message
+            }
+        };
+        assert_eq!(
+            message(json!({"page": {"limit": "ten"}})).await,
+            r#"page.limit: invalid type: string "ten", expected a whole number, at least 0"#
+        );
+        assert_eq!(
+            message(json!({"page": {"limit": -1}})).await,
+            "page.limit: invalid value: integer `-1`, expected a whole number, at least 0"
+        );
+        assert_eq!(message(json!({})).await, "missing field `page`");
+    }
+
+    /// #863: a refusal in an answer reaches the surface as one.
+    #[tokio::test]
+    async fn an_answer_the_operation_calls_refused_says_so() {
+        struct Save;
+        impl Operation for Save {
+            const NAME: &'static str = "save";
+            const DESCRIPTION: &'static str = "";
+            type Input = EchoInput;
+            type Output = EchoOutput;
+            async fn call(
+                &self,
+                _: CallContext,
+                i: EchoInput,
+            ) -> Result<EchoOutput, OperationError> {
+                Ok(EchoOutput { word: i.word })
+            }
+            fn refused(output: &EchoOutput) -> bool {
+                output.word == "no"
+            }
+        }
+        let mut registry = registry();
+        registry.register(Save).unwrap();
+        let refused = |word: &'static str| {
+            let registry = registry.clone();
+            async move {
+                registry
+                    .reply(signed_in(), "save", json!({ "word": word }))
+                    .await
+                    .unwrap()
+                    .refused
+            }
+        };
+        assert!(refused("no").await);
+        assert!(!refused("yes").await);
     }
 
     #[test]

@@ -312,7 +312,6 @@ impl Harness {
             &common::profiles(self.profiles.clone()),
             self.placement.config(),
             &bowerbird_library::media_path_storage::read_only_media_path_of(self.placement.clone()),
-            &bowerbird_library::media_path_storage::keep_read_only(),
             &bowerbird_engine::indexer_priorities_of(self.indexers.clone()),
             bowerbird_auth::NEW_WANT_PROFILES,
             &bowerbird_store::testing::no_profile_change(),
@@ -1173,6 +1172,28 @@ async fn title_get_says_whether_the_profile_wants_better_than_the_held_file() {
     let never = json!({ "title_id": h.title_id, "never_upgrade": true });
     h.call("title_set", never).await.unwrap();
     assert_eq!(judged().await, (Value::Null, json!(false)), "no Profile");
+}
+
+/// #868: a held file that meets no Level says why it is kept, not only `level: null`.
+#[tokio::test]
+async fn title_get_says_why_a_file_meeting_no_level_is_kept() {
+    let profiles = json!({
+        "p": profile(json!([{"resolution": "720p"}]), 1.0),
+        "s": profile(json!([{"resolution": "1080p"}]), 1.0),
+    });
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    h.held_720p(4).await;
+    let file = || async {
+        let got = h
+            .call("title_get", json!({ "title_id": h.title_id }))
+            .await
+            .unwrap();
+        let file = &got["media_files"][0];
+        (file["level"].clone(), file["kept"].clone())
+    };
+    assert_eq!(file().await, (json!(1), Value::Null), "p: met");
+    h.set_title_profile("s").await;
+    assert_eq!(file().await, (Value::Null, json!("no level for 720p")));
 }
 
 /// The Title page reads a held film's upgrade from `title_get` (#664): collecting, then

@@ -101,7 +101,8 @@ pub struct Adopted {
     /// The Title's name, which may differ from the file's when its ids matched a Title.
     pub title_name: String,
     pub part_id: PartId,
-    /// No Title matched the name and year, so the scan created one.
+    /// No Title matched the name and year, so one was created: true on the first adopted
+    /// of a new Title only.
     pub title_created: bool,
 }
 
@@ -185,13 +186,13 @@ pub fn adopt(
                 title_id: title_id.clone(),
                 title_name: title_name.clone(),
                 part_id: part_id.clone(),
-                title_created,
+                title_created: title_created && index == 0,
             });
         }
     }
     for show in shows {
         // Looked up at the first new episode: a rescan finds every file known.
-        let mut title: Option<(TitleId, String, bool)> = None;
+        let mut title: Option<(TitleId, String)> = None;
         let mut removed = false;
         for episode in show.episodes {
             if removed {
@@ -213,8 +214,8 @@ pub fn adopt(
                 adoption.leave(episode.path, Unmatchable::AutoAdoptOff);
                 continue;
             }
-            let (title_id, title_name, title_created) = match &title {
-                Some(known) => known.clone(),
+            let (title_id, title_name, mut title_created) = match &title {
+                Some((id, name)) => (id.clone(), name.clone(), false),
                 None => {
                     let found = match folder_title(connection, media_path_id, &show.folder)? {
                         Some(id) => Some((id, false)),
@@ -231,9 +232,9 @@ pub fn adopt(
                         removed = true;
                         continue;
                     };
-                    let found = (id.clone(), want::title(connection, &id)?.name, created);
-                    title = Some(found.clone());
-                    found
+                    let name = want::title(connection, &id)?.name;
+                    title = Some((id.clone(), name.clone()));
+                    (id, name, created)
                 }
             };
             for numbering in &episode.parts {
@@ -259,7 +260,7 @@ pub fn adopt(
                     title_id: title_id.clone(),
                     title_name: title_name.clone(),
                     part_id,
-                    title_created,
+                    title_created: std::mem::take(&mut title_created),
                 });
             }
         }

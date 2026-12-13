@@ -189,7 +189,7 @@ impl Operation for LibraryAdopt {
                         input.path
                     )));
                 }
-                let Some((title_id, title_created)) = want::picked_title(
+                let Some((title_id, mut title_created)) = want::picked_title(
                     &transaction,
                     input.kind,
                     input.name.trim(),
@@ -234,7 +234,7 @@ impl Operation for LibraryAdopt {
                         title_id: title_id.clone(),
                         title_name: title.name.clone(),
                         part_id,
-                        title_created,
+                        title_created: std::mem::take(&mut title_created),
                     });
                 }
                 settle(&transaction, media_path_id, &input.path)?;

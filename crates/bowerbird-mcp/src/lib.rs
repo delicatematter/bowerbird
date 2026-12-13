@@ -145,10 +145,10 @@ impl ServerHandler for McpServer {
         let args = request.arguments.map_or(Value::Null, Value::Object);
         let result = match self
             .registry
-            .call(CallContext { caller }, &request.name, args)
+            .reply(CallContext { caller }, &request.name, args)
             .await
         {
-            Ok(output) => answer(&output, false),
+            Ok(reply) => answer(&reply.output, reply.refused),
             Err(error) if error.kind == ErrorKind::Internal => {
                 return Err(ErrorData::internal_error(error.message, None));
             }

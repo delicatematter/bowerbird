@@ -21,7 +21,7 @@ pub fn router(registry: Arc<Registry>) -> Router {
         .route(OPERATIONS_PATH, get(list))
         .route(
             &format!("{OPERATIONS_PATH}/{{name}}"),
-            post(call).get(describe),
+            post(call).get(describe).fallback(other_method),
         )
         // Otherwise the UI fallback answers 200 with its HTML shell, and a client or probe
         // with a wrong path never notices.
@@ -32,6 +32,18 @@ pub fn router(registry: Arc<Registry>) -> Router {
 
 async fn not_found(uri: Uri) -> ApiError {
     OperationError::new(ErrorKind::NotFound, format!("no API route {}", uri.path())).into()
+}
+
+// axum's own 405 has an empty body, which tells a client nothing.
+async fn other_method() -> Response {
+    let error = OperationError::new(ErrorKind::InvalidInput, "operations take POST")
+        .with_hint("POST a JSON object of the operation's input; GET describes the operation");
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "GET, POST")],
+        Json(json!({ "error": error })),
+    )
+        .into_response()
 }
 
 /// Without output schemas, as MCP's `tools/list`: they were most of its bytes (#859).
