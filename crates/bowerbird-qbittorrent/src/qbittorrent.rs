@@ -6,7 +6,7 @@ use bowerbird_core::plugin::{
     RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
-use bowerbird_http::{HttpClient, HttpError};
+use bowerbird_http::{HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, read_body};
 use bowerbird_secrets::{Plaintext, Secrets};
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -127,7 +127,10 @@ impl Qbittorrent {
         match response.status() {
             StatusCode::UNAUTHORIZED => return Err(LoginRefusal::Credentials),
             StatusCode::FORBIDDEN => {
-                let said = response.text().await.unwrap_or_default();
+                let said = read_body(response, MAX_BODY_BYTES)
+                    .await
+                    .unwrap_or_default();
+                let said = String::from_utf8_lossy(&said);
                 return Err(LoginRefusal::Banned(said.trim().to_owned()));
             }
             _ => {}
@@ -298,8 +301,8 @@ impl Qbittorrent {
             false
         } else {
             let response = self.check(response)?;
-            let body = response.text().await.map_err(HttpError::from)?;
-            added_by(&body)?
+            let body = read_body(response, MAX_BODY_BYTES).await?;
+            added_by(&String::from_utf8_lossy(&body))?
         };
         if added {
             self.until_listed(&id).await?;
@@ -495,7 +498,7 @@ fn content_path(root: &Path, name: &str) -> Result<PathBuf, OperationError> {
 }
 
 async fn parse<T: DeserializeOwned>(response: Response) -> Result<T, OperationError> {
-    let body = response.bytes().await.map_err(HttpError::from)?;
+    let body = read_body(response, MAX_LIST_BYTES).await?;
     serde_json::from_slice(&body).map_err(|error| {
         OperationError::new(
             ErrorKind::Unavailable,

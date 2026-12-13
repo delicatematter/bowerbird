@@ -36,6 +36,8 @@ pub enum HttpError {
     Status { host: String, status: StatusCode },
     #[error(transparent)]
     RateLimited(#[from] RateLimitError),
+    #[error("{host} answered more than {} KiB", .limit / 1024)]
+    TooLarge { host: String, limit: usize },
 }
 
 impl HttpError {
@@ -50,7 +52,7 @@ impl HttpError {
     /// What to check, guessed from the cause.
     pub fn hint(&self) -> Option<String> {
         match self {
-            HttpError::Build(_) => None,
+            HttpError::Build(_) | HttpError::TooLarge { .. } => None,
             HttpError::RateLimited(RateLimitError::QueueTooLong { .. }) => Some(
                 "too many calls at once: raise its rate_limit, or ask for less at a time"
                     .to_owned(),
@@ -128,9 +130,10 @@ impl From<HttpError> for OperationError {
     fn from(error: HttpError) -> Self {
         let kind = match error {
             HttpError::Build(_) => ErrorKind::Internal,
-            HttpError::Request { .. } | HttpError::Status { .. } | HttpError::RateLimited(_) => {
-                ErrorKind::Unavailable
-            }
+            HttpError::Request { .. }
+            | HttpError::Status { .. }
+            | HttpError::RateLimited(_)
+            | HttpError::TooLarge { .. } => ErrorKind::Unavailable,
         };
         let mut operation_error = OperationError::new(kind, error.to_string());
         operation_error.retry_after = match &error {
@@ -157,6 +160,36 @@ impl From<reqwest::Error> for HttpError {
             error: error.without_url(),
         }
     }
+}
+
+/// Far past any real answer about one Title, short of filling memory: reqwest would
+/// inflate a gzip bomb whole.
+pub const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+/// For a whole library or download list: Radarr's films run to a few KiB each, and a
+/// large library must still import.
+pub const MAX_LIST_BYTES: usize = 256 * 1024 * 1024;
+
+/// The body, decompressed, refused once it passes `limit` bytes.
+pub async fn read_body(mut response: Response, limit: usize) -> Result<Vec<u8>, HttpError> {
+    let host = authority(response.url());
+    let mut bytes = Vec::new();
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(error) => {
+                return Err(HttpError::Request {
+                    host,
+                    error: error.without_url(),
+                });
+            }
+        };
+        if bytes.len() + chunk.len() > limit {
+            return Err(HttpError::TooLarge { host, limit });
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 /// `host:port`, never the userinfo, path or query.
@@ -464,21 +497,18 @@ impl HttpClient {
 
 /// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
 /// Indexer cannot fill memory.
-async fn read_torrent(mut response: Response) -> Result<FetchedLink, OperationError> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
-        if bytes.len() + chunk.len() > MAX_TORRENT_BYTES {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "the Release link gave more than {} MiB, too much for a torrent file",
-                    MAX_TORRENT_BYTES / 1024 / 1024
-                ),
-            ));
-        }
-        bytes.extend_from_slice(&chunk);
+async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError> {
+    match read_body(response, MAX_TORRENT_BYTES).await {
+        Ok(bytes) => Ok(FetchedLink::Torrent(TorrentFile(bytes))),
+        Err(HttpError::TooLarge { .. }) => Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "the Release link gave more than {} MiB, too much for a torrent file",
+                MAX_TORRENT_BYTES / 1024 / 1024
+            ),
+        )),
+        Err(error) => Err(error.into()),
     }
-    Ok(FetchedLink::Torrent(TorrentFile(bytes)))
 }
 
 /// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
@@ -541,6 +571,29 @@ mod tests {
         let hint = error.hint.unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{hint}");
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
+    }
+
+    /// A few hundred bytes on the wire that inflate past the cap.
+    #[tokio::test]
+    async fn a_body_is_capped_after_it_inflates() {
+        use std::io::Write as _;
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        gzip.write_all(&[b'['; 1024 * 1024]).unwrap();
+        let wire = gzip.finish().unwrap();
+        assert!(wire.len() < 8 * 1024);
+        let app = Router::new().route(
+            "/",
+            get(move || async move { ([(axum::http::header::CONTENT_ENCODING, "gzip")], wire) }),
+        );
+        let base = serve(app).await;
+        let client = HttpClient::new().unwrap();
+        let get = || client.send(client.request(Method::GET, &base));
+        let error = read_body(get().await.unwrap(), 64 * 1024)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, HttpError::TooLarge { limit, .. } if limit == 64 * 1024));
+        let whole = read_body(get().await.unwrap(), 2 * 1024 * 1024).await;
+        assert_eq!(whole.unwrap().len(), 1024 * 1024);
     }
 
     async fn serve(app: Router) -> String {

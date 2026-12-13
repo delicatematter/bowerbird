@@ -218,7 +218,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, with secrets as markers and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read: save it as a fixture to repair or test a script.";
+    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, with the Indexer's values as markers, any other secret-named parameter (`passkey=`) REDACTED and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read, but for the redactions: save it as a fixture to repair or test a script, after scrubbing any key under another name.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;

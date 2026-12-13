@@ -2,7 +2,7 @@
 //! with.
 
 use axum::body::Bytes;
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::handler::Handler;
 use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::{Method, StatusCode};
@@ -78,6 +78,8 @@ pub fn router(auth: Auth) -> Router {
             json_post(consent, r#"{"request", "allow"}"#),
         )
         .route(mcp_login::TOKEN_PATH, post(token))
+        // Anyone may post here, and each sign-in waits its turn to hash holding its body.
+        .layer(DefaultBodyLimit::max(ANONYMOUS_BODY_BYTES))
         .with_state(auth)
 }
 
@@ -150,6 +152,9 @@ pub fn page_takes_get(path: &str) -> Response {
         .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
     response
 }
+
+/// Every form here is an email, a password or an OAuth request of a few hundred bytes.
+const ANONYMOUS_BODY_BYTES: usize = 16 * 1024;
 
 /// Puts the [`Caller`] in the request extensions: a bearer Session or Token signs in.
 /// Without one, or with one that fails, the request is refused.
@@ -696,6 +701,16 @@ mod tests {
 
     async fn status(app: &Router, session: &str) -> StatusCode {
         send(app, "GET", "/api/x", Some(session), None).await.status
+    }
+
+    #[tokio::test]
+    async fn an_oversized_sign_in_is_refused_unread() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, app, _) = ada(&dir).await;
+        let huge = json!({"email": ADA, "password": "x".repeat(ANONYMOUS_BODY_BYTES)});
+        let refused = send(&app, "POST", SIGN_IN_PATH, None, Some(huge)).await;
+        assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE);
+        sign_in(&app).await;
     }
 
     #[tokio::test]

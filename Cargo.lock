@@ -594,6 +594,7 @@ dependencies = [
  "axum",
  "bowerbird-cache",
  "bowerbird-core",
+ "flate2",
  "futures",
  "jiff",
  "metrics",

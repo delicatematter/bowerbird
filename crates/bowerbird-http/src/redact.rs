@@ -35,7 +35,8 @@ pub fn redact_error(error: OperationError, access: &Access) -> OperationError {
     }
 }
 
-fn redact_names(text: &str) -> String {
+/// `text` with the value of every secret parameter replaced by [`REDACTED`].
+pub fn redact_names(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((at, equals)) = next_equals(rest) {
@@ -75,19 +76,21 @@ fn redact_names(text: &str) -> String {
     out
 }
 
-/// Where the next `=` or `%3D` starts, and its length.
+/// Where the next `=` or `%3D` starts, and its length. One pass up to the match: this
+/// runs over whole response bodies, so a rescan per `=` would be quadratic.
 fn next_equals(text: &str) -> Option<(usize, usize)> {
-    let plain = text.find('=');
-    let encoded = text
-        .as_bytes()
-        .windows(3)
-        .position(|w| w[0] == b'%' && w[1] == b'3' && w[2].eq_ignore_ascii_case(&b'd'));
-    match (plain, encoded) {
-        (Some(p), Some(e)) if e < p => Some((e, 3)),
-        (Some(p), _) => Some((p, 1)),
-        (None, Some(e)) => Some((e, 3)),
-        (None, None) => None,
-    }
+    let bytes = text.as_bytes();
+    bytes.iter().enumerate().find_map(|(i, &b)| match b {
+        b'=' => Some((i, 1)),
+        b'%' if bytes.get(i + 1) == Some(&b'3')
+            && bytes
+                .get(i + 2)
+                .is_some_and(|d| d.eq_ignore_ascii_case(&b'd')) =>
+        {
+            Some((i, 3))
+        }
+        _ => None,
+    })
 }
 
 fn is_secret_param(name: &str) -> bool {
@@ -135,6 +138,15 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(redact(text, &Access::default()), expected, "{text}");
         }
+    }
+
+    #[test]
+    fn a_large_body_full_of_parameters_redacts_in_one_pass() {
+        let body = r#"<a href="t.php?id=1&amp;cat=2">x</a> %3D "#.repeat(100_000) + "passkey=p";
+        let started = std::time::Instant::now();
+        let redacted = redact(&body, &Access::default());
+        assert!(redacted.ends_with("passkey=REDACTED"));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]

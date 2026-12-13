@@ -27,6 +27,9 @@ use tokio::sync::watch;
 use crate::secret_fields::secret_fields;
 
 const EXTENSION: &str = "yaml";
+/// Why a field naming no set Secret is refused. It never repeats the name: many keys fit
+/// a name's pattern, and this is most likely the Secret's value typed where its name goes.
+pub(crate) const UNSET_SECRET: &str = "Secret is not set";
 
 pub use bowerbird_core::KindReceiver;
 
@@ -331,10 +334,12 @@ impl Config {
 
     /// Validates `changes` against the files and answers what a save would write, and
     /// every error; writes nothing. A key no field names is an error here, where a load
-    /// leaves it out. Blocks on file I/O.
+    /// leaves it out; so is a field newly naming a Secret that is neither set nor among
+    /// `setting`, the names the same save sets. Blocks on file I/O.
     pub(crate) fn check(
         &self,
         changes: Vec<Change>,
+        setting: &BTreeSet<SecretName>,
     ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
         let mut writes = Vec::new();
         let mut errors = Vec::new();
@@ -391,8 +396,26 @@ impl Config {
                 }
             }
             if let Some(item) = &change.item {
+                let named_before = before
+                    .as_ref()
+                    .map(|before| any.secret_fields(before))
+                    .unwrap_or_default();
+                let unset: BTreeSet<String> = (any.secret_fields(item).into_iter())
+                    .filter(|(field, name)| {
+                        !named_before.contains(&(field.clone(), name.clone()))
+                            && !setting.contains(name)
+                            && !self.secrets.is_set(name)
+                    })
+                    .map(|(field, _)| field)
+                    .collect();
+                // An unset name is most likely a value, which any other refusal would echo.
                 for invalid in any.check_save(&change.id, item, before.as_ref()) {
-                    errors.push(error(&invalid.field, invalid.message));
+                    if !unset.contains(&invalid.field) {
+                        errors.push(error(&invalid.field, invalid.message));
+                    }
+                }
+                for field in &unset {
+                    errors.push(error(field, UNSET_SECRET.to_owned()));
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
                     errors.push(error(
@@ -454,7 +477,7 @@ impl Config {
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
-        let (writes, errors) = self.check(changes)?;
+        let (writes, errors) = self.check(changes, &secrets.keys().cloned().collect())?;
         if !errors.is_empty() {
             return Err(ConfigError::Invalid(errors));
         }
@@ -979,7 +1002,7 @@ mod tests {
     }
 
     fn errors(config: &Config, changes: Vec<Change>) -> Vec<(String, String)> {
-        let (_, errors) = config.check(changes).unwrap();
+        let (_, errors) = config.check(changes, &BTreeSet::new()).unwrap();
         errors
             .into_iter()
             .map(|e| (e.id.to_string(), e.field))
@@ -1133,6 +1156,36 @@ mod tests {
         );
     }
 
+    /// A TMDB v3 key fits a Secret name's pattern: typed into the name field, it would be
+    /// saved in plain text and shown back.
+    #[test]
+    fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
+        let dir = TempDir::new().unwrap();
+        let (config, _) = config(&dir);
+        let typed = "0123456789abcdef0123456789abcdef";
+        let item = json!({"path": "/f", "key": typed});
+        let (_, refused) = config
+            .check(vec![change("films", Some(item))], &BTreeSet::new())
+            .unwrap();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].field, "key");
+        assert!(
+            !refused[0].message.contains(typed),
+            "{}",
+            refused[0].message
+        );
+        assert!(!file(&dir, "films").exists());
+
+        // Set by the same save, it saves; an unset name the file already holds stays.
+        let named = json!({"path": "/f", "key": "library.films.key"});
+        let setting = BTreeSet::from([SecretName::try_new("library.films.key").unwrap()]);
+        let changes = vec![change("films", Some(named))];
+        assert_eq!(config.check(changes, &setting).unwrap().1, []);
+        write(&dir, "shows", "path: /s\nkey: library.shows.key\n");
+        let moved = json!({"path": "/s2", "key": "library.shows.key"});
+        assert_eq!(errors(&config, vec![change("shows", Some(moved))]), []);
+    }
+
     #[tokio::test]
     async fn an_item_naming_an_unset_secret_waits_for_it() {
         let dir = TempDir::new().unwrap();
@@ -1263,7 +1316,7 @@ mod tests {
                 item: Some(item.clone()),
             }]
         };
-        let (_, refused) = config.check(changes("films")).unwrap();
+        let (_, refused) = config.check(changes("films"), &BTreeSet::new()).unwrap();
         assert_eq!(
             refused
                 .iter()
@@ -1271,7 +1324,13 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["there is one Library and its id is `library`; write this item as `library`"]
         );
-        assert_eq!(config.check(changes("library")).unwrap().1, []);
+        assert_eq!(
+            config
+                .check(changes("library"), &BTreeSet::new())
+                .unwrap()
+                .1,
+            []
+        );
     }
 
     /// #652, #746: a key no field names, as after an upgrade removed or renamed one, is

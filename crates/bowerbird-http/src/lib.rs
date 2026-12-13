@@ -9,12 +9,15 @@ pub mod testing;
 
 use std::sync::{Mutex, MutexGuard};
 
-pub use http_client::{HttpClient, HttpError, Turn, USER_AGENT, client_builder};
+pub use http_client::{
+    HttpClient, HttpError, MAX_BODY_BYTES, MAX_LIST_BYTES, Turn, USER_AGENT, client_builder,
+    read_body,
+};
 pub use metadata_client::{MetadataClient, SourceKey};
 pub use rate_limiter::{
     Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState, RateLimitStore,
 };
-pub use redact::{redact, redact_error};
+pub use redact::{redact, redact_error, redact_names};
 
 /// Locks `mutex`, emptying it if a panic poisoned it. For the limiters' timestamps
 /// alone: forgetting them at worst lets one burst through, and nothing is read from

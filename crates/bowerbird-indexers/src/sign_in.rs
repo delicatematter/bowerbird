@@ -234,8 +234,17 @@ impl SiteSession {
 
 /// Cookies by name. Domain, path and expiry are left to the site: every request goes to
 /// the Indexer's Hosts, and an expired session shows as the script's `signed_out`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Jar(BTreeMap<String, String>);
+
+/// Names only: a value is the Site session.
+impl std::fmt::Debug for Jar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Jar")
+            .field(&self.0.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
 
 impl Jar {
     /// `a=1; b=2`, as a browser's Cookie header and a pasted cookie read.
@@ -324,6 +333,7 @@ mod tests {
             jar.cookies().collect::<Vec<_>>(),
             [("sid", "0123456789abcdef")]
         );
+        assert_eq!(format!("{jar:?}"), r#"Jar(["lang", "sid"])"#);
     }
 
     #[test]

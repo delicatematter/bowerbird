@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bowerbird_core::id::ConfigItemId;
@@ -9,7 +9,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::config::{Change, Config, ConfigError, KindItems, Written, fields_of_kind};
+use crate::config::{
+    Change, Config, ConfigError, KindItems, UNSET_SECRET, Written, fields_of_kind,
+};
 use crate::secret_fields::secret_fields;
 use crate::secret_operations::{SecretList, SecretRemove, Uses};
 
@@ -228,6 +230,7 @@ impl Operation for SettingsSave {
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
         let named = secret_fields(&Value::Object(view.values.clone()), &schema);
+        let setting: BTreeSet<SecretName> = input.secrets.keys().cloned().collect();
         let prepared = if input.values.is_empty() && input.reset.is_empty() {
             None
         } else {
@@ -239,7 +242,18 @@ impl Operation for SettingsSave {
             match checked {
                 Ok(prepared) => {
                     let next = secret_fields(&Value::Object(prepared.values().clone()), &schema);
-                    errors.extend(next.difference(&named).filter_map(foreign_setting_secret));
+                    let secrets = config.secrets();
+                    // An unset name is most likely a value, which the foreign refusal would echo.
+                    let (unset, set): (Vec<_>, Vec<_>) = next
+                        .difference(&named)
+                        .partition(|(_, name)| !setting.contains(name) && !secrets.is_set(name));
+                    errors.extend(unset.into_iter().map(|(field, _)| SaveFieldError {
+                        kind: None,
+                        id: None,
+                        field: field.clone(),
+                        message: UNSET_SECRET.to_owned(),
+                    }));
+                    errors.extend(set.into_iter().filter_map(foreign_setting_secret));
                     Some(prepared)
                 }
                 Err(refused) => {
@@ -256,7 +270,8 @@ impl Operation for SettingsSave {
         if !input.config.is_empty() {
             let config = config.clone();
             let changes = input.config.clone();
-            let (_, refused) = blocking(move || config.check(changes)).await?;
+            let setting = setting.clone();
+            let (_, refused) = blocking(move || config.check(changes, &setting)).await?;
             errors.extend(refused.into_iter().map(|error| SaveFieldError {
                 kind: Some(error.kind),
                 id: Some(error.id),
@@ -410,6 +425,18 @@ mod tests {
         )
         .unwrap();
         let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
+        // Set, so a refusal is for whose Secret it is: a save refuses an unset one first.
+        for name in [
+            "session-signing-key",
+            "hook.other.token",
+            "hook.leak.headers.x-a",
+            "qbittorrent.password",
+        ] {
+            let name = SecretName::try_new(name).unwrap();
+            secrets
+                .set_blocking(&name, &Plaintext::new("v".to_owned()))
+                .unwrap();
+        }
         let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
         let mut config = Config::new(state.join("config"), store, EventBus::default(), secrets);
         config.kind::<Hook>().unwrap();
@@ -464,6 +491,16 @@ mod tests {
         saved.errors.into_iter().map(|e| e.message).collect()
     }
 
+    fn set_oidc(fixture: &Fixture) {
+        let oidc = SecretName::try_new(OIDC).unwrap();
+        let value = Plaintext::new("v".to_owned());
+        fixture
+            .config
+            .secrets()
+            .set_blocking(&oidc, &value)
+            .unwrap();
+    }
+
     fn sinks_on_disk(dir: &Path) -> Vec<String> {
         let Ok(entries) = fs::read_dir(dir.join("state/config/hooks")) else {
             return Vec::new();
@@ -481,6 +518,7 @@ mod tests {
     async fn an_item_naming_a_secret_not_its_own_is_refused() {
         for caller in callers() {
             let fixture = fixture();
+            set_oidc(&fixture);
             for header in ["session-signing-key", OIDC, "hook.other.token"] {
                 let messages = refused(
                     &fixture,
@@ -543,6 +581,7 @@ mod tests {
     async fn a_setting_naming_a_secret_outside_its_section_is_refused() {
         for caller in callers() {
             let fixture = fixture();
+            set_oidc(&fixture);
             for name in ["session-signing-key", OIDC, "hook.leak.headers.x-a"] {
                 let input = json!({"values": {
                     "qbittorrent.url": "https://attacker.example/",

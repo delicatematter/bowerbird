@@ -41,7 +41,7 @@
 **Because:** no image storage, no bandwidth through the binary; TMDB serves them from a CDN. The browser falls back to a drawn cover, the name on graphite, when there is none or it fails.
 **Revisit if:** the UI must work offline, or the browser should not reach a third party.
 
-Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load.
+Skyhook and Radarr's metadata service give whole poster URLs (TheTVDB's and TMDB's image hosts), which the browser loads the same way. `ui/scripts/narrow.mjs` fails when a Library card's poster does not load. The app's Content-Security-Policy lets scripts, styles and fonts come only from Bowerbird, since the Session sits in local storage, but images from any https host, since the image hosts are the metadata sources'; `Referrer-Policy: no-referrer` keeps a poster's request from naming the instance.
 
 ### Fonts ship in the binary
 **Chose:** Inter Tight, Inter and JetBrains Mono from the fontsource packages, the latin subset of each variable font only, in the binary. All three are under the SIL Open Font License 1.1, which allows bundling with any software.

@@ -7,7 +7,7 @@ use bowerbird_core::{ErrorKind, OperationError};
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 
-use crate::{HttpClient, HttpError, RateLimit, RateLimitKey};
+use crate::{HttpClient, HttpError, MAX_BODY_BYTES, RateLimit, RateLimitKey, read_body};
 
 /// How Bowerbird signs its own request to a Metadata source. Never part of the File
 /// cache key.
@@ -126,11 +126,9 @@ impl MetadataClient {
             let error = HttpError::status(response.url(), status);
             return Err(self.failed(error, path));
         }
-        let body = response
-            .bytes()
+        let body = read_body(response, MAX_BODY_BYTES)
             .await
-            .map_err(|error| self.failed(error.into(), path))?
-            .to_vec();
+            .map_err(|error| self.failed(error, path))?;
         if let Err(error) = self.cache.put(&cache_key, body.clone()).await {
             tracing::warn!(%error, "file cache write failed");
         }

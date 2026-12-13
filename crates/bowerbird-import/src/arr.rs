@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartNumber};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, RateLimitKey, read_body};
 use futures::{Stream, StreamExt};
 use reqwest::{Method, StatusCode, Url};
 use schemars::JsonSchema;
@@ -188,12 +188,9 @@ impl Arr {
         if !status.is_success() {
             return Err(self.error(HttpError::status(response.url(), status)));
         }
-        let body = response.bytes().await.map_err(|error| {
-            self.error(HttpError::Request {
-                host: self.source.display_name().to_owned(),
-                error: error.without_url(),
-            })
-        })?;
+        let body = read_body(response, MAX_LIST_BYTES)
+            .await
+            .map_err(|error| self.error(error))?;
         serde_json::from_slice(&body).map_err(|error| self.unreadable(&error))
     }
 

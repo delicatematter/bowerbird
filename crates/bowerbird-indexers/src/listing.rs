@@ -3,7 +3,9 @@
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
-use bowerbird_core::{Access, DownloadLink, ExternalIds, InfoHash, Release, SeedRule};
+use bowerbird_core::{
+    Access, DownloadLink, ExternalIds, InfoHash, Release, SecretMarker, SeedRule,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -247,6 +249,24 @@ impl Contract<'_> {
         checked
     }
 
+    /// A magnet is never fetched, so no host check meets it, but its markers are filled
+    /// before the download client announces it. A marker may sit only in a `tr=` tracker
+    /// on the Hosts: anywhere else it would hand the value to whoever the page named.
+    fn magnet_keeps_markers_home(&self, link: &str) -> bool {
+        let link = self.access.mark(link);
+        let (head, query) = link.split_once('?').unwrap_or((&link, ""));
+        let marked = |text: &str| SecretMarker::names_in(text).next().is_some();
+        !marked(head)
+            && query.split('&').filter(|pair| marked(pair)).all(|pair| {
+                let filled = self.access.fill_text(pair).unwrap_or_default();
+                url::form_urlencoded::parse(filled.as_bytes())
+                    .next()
+                    .is_some_and(|(name, tracker)| {
+                        name == "tr" && Url::parse(&tracker).is_ok_and(|url| self.hosts.allow(&url))
+                    })
+            })
+    }
+
     fn release(&self, listing: Listing) -> Result<Release, ListingDrop> {
         let marked = |text: &str| Some(self.access.mark(text));
         let name = listing
@@ -263,14 +283,14 @@ impl Contract<'_> {
             .get(..7)
             .is_some_and(|scheme| scheme.eq_ignore_ascii_case("magnet:"));
         // The host checked is the filled one's, which the fetch will reach.
-        if !magnet
-            && !self
-                .access
-                .fill_text(&link)
-                .ok()
+        let allowed = if magnet {
+            self.magnet_keeps_markers_home(&link)
+        } else {
+            (self.access.fill_text(&link).ok())
                 .and_then(|filled| Url::parse(&filled).ok())
                 .is_some_and(|url| self.hosts.allow(&url))
-        {
+        };
+        if !allowed {
             return Err(ListingDrop::new(DropReason::BadLink, "link", marked(&link)));
         }
         let published_at = match listing.published_at {

@@ -832,3 +832,33 @@ fn a_link_off_the_hosts_is_dropped() {
     assert_eq!(checked.releases.len(), 1);
     assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 1)]));
 }
+
+/// A magnet's markers are filled before qBittorrent announces it, so one may only go to a
+/// tracker on the Hosts.
+#[test]
+fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
+    let indexer = IndexerId::new("x");
+    let hosts = Hosts::new(["tracker.example".to_owned()]);
+    let access = Access::default().with("passkey", "pk-123");
+    let contract = Contract {
+        indexer_id: &indexer,
+        access: &access,
+        hosts: &hosts,
+        feed: false,
+    };
+    let magnet = |rest: &str| Listing {
+        name: Some("A".to_owned()),
+        link: Some(format!("magnet:?xt=urn:btih:0001{rest}")),
+        ..Listing::default()
+    };
+    let checked = contract.check(vec![
+        magnet(""),
+        magnet("&tr=https%3A%2F%2Ftracker.example%2F⟦access:passkey⟧%2Fannounce"),
+        magnet("&tr=https://tracker.example/pk-123/announce&tr=udp://open.example:80"),
+        magnet("&tr=https://evil.example/⟦access:passkey⟧/announce"),
+        magnet("&tr=https://tracker.example/announce&dn=⟦access:passkey⟧"),
+        magnet("&tr=https%3A%2F%2Fevil.example%2Fpk-123"),
+    ]);
+    assert_eq!(checked.releases.len(), 3, "{:?}", checked.listings);
+    assert_eq!(checked.dropped, BTreeMap::from([(DropReason::BadLink, 3)]));
+}

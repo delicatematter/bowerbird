@@ -9,7 +9,7 @@ use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery,
 };
 use bowerbird_core::{Access, ErrorKind, Kind, OperationError, Release, SecretMarker};
-use bowerbird_http::{HttpClient, HttpError, RateLimitKey};
+use bowerbird_http::{HttpClient, HttpError, RateLimitKey, read_body};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
 use futures::FutureExt as _;
@@ -399,7 +399,7 @@ impl ScriptIndexer {
         }
         let body = read_body(response, self.host.limits().max_string_size)
             .await
-            .map_err(SendFailed::sent)?;
+            .map_err(|error| SendFailed::sent(error.into()))?;
         let body = String::from_utf8_lossy(&body);
         let texts = [url.as_str(), &body]
             .into_iter()
@@ -825,24 +825,6 @@ fn challenged(message: &str) -> OperationError {
 /// The typed failure a script threw, by name.
 fn thrown(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("failure")?.as_str()
-}
-
-/// The body, refused past `limit` bytes so a site cannot fill memory.
-async fn read_body(
-    mut response: reqwest::Response,
-    limit: usize,
-) -> Result<Vec<u8>, OperationError> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(HttpError::from)? {
-        if bytes.len() + chunk.len() > limit {
-            return Err(OperationError::new(
-                ErrorKind::Unavailable,
-                format!("the site's answer is larger than {} KiB", limit / 1024),
-            ));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 /// Every string in `value` with its markers filled.

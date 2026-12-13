@@ -12,6 +12,9 @@ struct Asset {
 static ASSETS: &[Asset] = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 const INDEX: &str = "index.html";
+/// The Session sits in local storage, so only the app's own scripts may run. Posters come
+/// from the metadata sources' https image hosts; the stylesheet's icons are `data:` SVGs.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
 /// First path segments the server owns and does not answer whole; the app never claims
 /// them. `/api` and `/mcp` answer every path under them, so none reaches here. Keep in
 /// step with `bowerbird_auth::AUTH_PATH`; `.well-known` holds MCP login's metadata.
@@ -41,6 +44,15 @@ pub async fn serve(uri: Uri) -> Response {
                     ),
                     // No page is framed, so MCP login's Allow cannot be clickjacked.
                     (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+                    ),
+                    // A poster's request would otherwise name this instance to its host.
+                    (
+                        header::REFERRER_POLICY,
+                        HeaderValue::from_static("no-referrer"),
+                    ),
                 ],
                 asset.body,
             )

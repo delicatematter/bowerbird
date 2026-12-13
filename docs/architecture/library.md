@@ -60,6 +60,12 @@
 **Because:** files Bowerbird places sit beside files Radarr placed, and the Parser reads both back to the same Quality on a rescan.
 **Revisit if:** the Parser stops reading these names.
 
+### A long title is cut, not the name around it
+**Chose:** `{title}` renders at most 140 bytes and `{edition}` 30, each cut on a character boundary; year, quality, episode and extension stay whole.
+**Over:** cutting the whole name to fit, or refusing to place.
+**Because:** a file name holds 255 bytes and the placing name adds about 33, so a long or non-Latin title made Place fail; the quality tag is what the Parser reads back on a rescan.
+**Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.
+
 ### A scan is one Event per Media path, with counts
 **Chose:** one `library_scanned` per Media path scanned that changed something (adopted, gone, profiled, or a different unmatched list) or is the Media path's first, carrying the Media path id and counts, appended in the adoption's transaction; no progress reporting.
 **Over:** a `part_available` per adopted file, or progress Events during the walk; an Event for every scan.

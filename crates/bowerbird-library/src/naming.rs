@@ -74,7 +74,9 @@ fn render(
     for segment in segments {
         match segment {
             Segment::Text(literal) => text.push_str(literal),
-            Segment::Token(NamingToken::Title) => text.push_str(&safe(&title.name)),
+            Segment::Token(NamingToken::Title) => {
+                text.push_str(clip(&safe(&title.name), TITLE_BYTES));
+            }
             Segment::Token(NamingToken::Year) => {
                 if let Some(year) = title.year {
                     text.push_str(&year.to_string());
@@ -87,7 +89,7 @@ fn render(
             }
             Segment::Token(NamingToken::Edition) => {
                 if let Some(edition) = &parsed.edition {
-                    text.push_str(&safe(edition));
+                    text.push_str(clip(&safe(edition), EDITION_BYTES));
                 }
             }
             Segment::Token(NamingToken::Season) => {
@@ -149,6 +151,21 @@ fn safe(name: &str) -> String {
     mapped.collect()
 }
 
+/// A file name holds 255 bytes, and the placing name adds about 33 to the placed one
+/// (`DestinationPath::placing_path`). Capping the free text leaves room for the year,
+/// quality, episode and extension of any default-shaped template.
+const TITLE_BYTES: usize = 140;
+const EDITION_BYTES: usize = 30;
+
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn clip(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// Drops brackets a missing value left empty, then doubled spaces and edge spaces and
 /// dots: `Film () []` becomes `Film`.
 fn tidy(text: &str) -> String {
@@ -163,7 +180,7 @@ fn tidy(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{PartId, TitleId};
-    use bowerbird_core::plugin::{Parser, ReleaseDates};
+    use bowerbird_core::plugin::{DestinationPath, Parser, ReleaseDates};
     use bowerbird_core::{ExternalIds, Kind, PartState};
     use bowerbird_parser::{FilmParser, ShowParser};
 
@@ -261,6 +278,34 @@ mod tests {
             )
             .unwrap();
             assert_eq!(path.as_str(), expected, "{release}");
+        }
+    }
+
+    /// The placing name is the longest the placer writes; past 255 bytes Place fails.
+    #[test]
+    fn a_long_title_is_cut_keeping_quality_and_extension() {
+        let parsed = FilmParser.parse("Long.2021.1080p.BluRay.x264-GROUP");
+        let job = bowerbird_core::id::JobId::generate();
+        for name in ["N".repeat(300), "Ü".repeat(150), "日本".repeat(60)] {
+            let path = placed_path(
+                &NamingScheme::default(),
+                &title(&name, Some(2021)),
+                &part(None, None),
+                &parsed,
+                "mkv",
+                None,
+            )
+            .unwrap();
+            assert!(
+                path.as_str().ends_with(" (2021) [Bluray-1080p].mkv"),
+                "{path}"
+            );
+            let placing = DestinationPath::new(path.as_str())
+                .placing_path(&job)
+                .unwrap();
+            for component in placing.components() {
+                assert!(component.as_os_str().len() <= 255, "{placing:?}");
+            }
         }
     }
 

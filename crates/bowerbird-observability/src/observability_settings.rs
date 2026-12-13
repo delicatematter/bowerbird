@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 pub struct ObservabilitySettings {
     /// Which log lines Bowerbird writes, as `tracing` filter directives: `info`, or
-    /// `info,bowerbird_rest=debug` for more from one part.
+    /// `info,bowerbird_rest=debug` for more from one part. `rmcp` stays at `warn`.
     pub log_level: String,
     /// The Secret holding where to send errors in Sentry: the project's DSN, which holds its
     /// key. Read at start. Unset: nothing is sent.

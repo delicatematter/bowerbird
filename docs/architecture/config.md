@@ -44,9 +44,9 @@
 **Revisit if:** operators keep commenting Config files by hand.
 
 ### An item names its Secrets
-**Chose:** a secret field holds a Secret's name; Config finds them from the kind's schema (`$ref` to `SecretName`). An item naming a Secret that is not set loads as `ignored`, `Secret <name> is not set`; a save does not refuse it. A set or delete republishes every kind.
-**Over:** the value in the item, withheld from answers.
-**Because:** no file or Event can then hold a value, and an Indexer added before its key waits for it rather than failing the save ([secrets.md](secrets.md)).
+**Chose:** a secret field holds a Secret's name; Config finds them from the kind's schema (`$ref` to `SecretName`). An item naming a Secret that is not set loads as `ignored`, `Secret <name> is not set`. A save refuses a field, in an item or in settings, that newly names a Secret neither set nor set by the same save, without repeating the name; one already named stays. A set or delete republishes every kind.
+**Over:** the value in the item, withheld from answers; letting a save name a Secret set later.
+**Because:** no file or Event can then hold a value ([secrets.md](secrets.md)). Many keys fit a name's pattern (a TMDB v3 key is 32 hex characters), so a name no Secret answers to is most likely the value typed in the wrong field, and saving it would put it in plain text in the file and every answer.
 
 ### Disk is the truth; receivers refresh on a save
 **Chose:** `config_list` and a save's check read the files every time; receivers get new items only after a save or a restart.

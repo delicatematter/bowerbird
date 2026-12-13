@@ -264,20 +264,49 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     assert_eq!(view["values"]["downloads"]["give_up_after_minutes"], 90.0);
 }
 
+/// Config written by hand, as a save refuses one naming an unset Secret.
+fn hand_written(dir: &Path, folder: &str, id: &str, text: &str) {
+    let folder = dir.join("state/config").join(folder);
+    std::fs::create_dir_all(&folder).expect("config folder");
+    std::fs::write(folder.join(format!("{id}.yaml")), text).expect("config file");
+}
+
+/// A Secret's value typed where its name goes, which a TMDB v3 key fits, is refused in a
+/// Config item and in settings alike, and the answer does not carry it.
+#[tokio::test]
+async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
+    const VALUE: &str = "0123456789abcdef0123456789abcdef";
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let indexer = json!({"kind": "indexer", "id": "one", "item": {
+        "script": "tracker_one",
+        "url": "http://127.0.0.1:1/",
+        "access": {"api_key": VALUE},
+    }});
+    let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
+    let answer = call(&app, "settings_save", typed).await;
+    let fields: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
+        .filter_map(|error| error["field"].as_str())
+        .collect();
+    assert_eq!(fields, ["tmdb.api_key", "access.api_key"], "{answer}");
+    assert!(!answer.to_string().contains(VALUE), "echoed: {answer}");
+    let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
+    assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
+}
+
 /// An Indexer naming a Secret not yet set is ignored; the Secret set in a later save is in
 /// force at once, and no answer carries its value.
 #[tokio::test]
 async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     const VALUE: &str = "dummy-k3y-536";
     let dir = tempfile::tempdir().expect("temp dir");
+    hand_written(
+        dir.path(),
+        "indexers",
+        "one",
+        "script: tracker_one\nurl: http://127.0.0.1:1/\naccess:\n  api_key: indexer.one.access.api_key\n",
+    );
     let app = start(dir.path());
-    let indexer = json!({"kind": "indexer", "id": "one", "item": {
-        "script": "tracker_one",
-        "url": "http://127.0.0.1:1/",
-        "access": {"api_key": "indexer.one.access.api_key"},
-    }});
-    let answer = call(&app, "settings_save", json!({"config": [indexer]})).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
     let listed = call(&app, "config_list", json!({"kind": "indexer"})).await;
     let errors = &listed["kinds"][0]["items"][0]["errors"];
     assert!(errors.to_string().contains("is not set"), "{listed}");
@@ -299,15 +328,19 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     assert_eq!(used_by["id"], "one", "{secrets}");
 }
 
-/// #552: an Indexer saved without its Secret is not in `indexer_list` (Settings reads it
-/// off); once the Secret is saved it is, with no session, refusal or pause (ready).
+/// #552: an Indexer without its Secret is not in `indexer_list` (Settings reads it off);
+/// once the Secret is saved it is, with no session, refusal or pause (ready).
 #[tokio::test]
 async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
     let dir = tempfile::tempdir().expect("temp dir");
+    hand_written(
+        dir.path(),
+        "indexers",
+        "ok",
+        "script: tracker_three\nurl: http://127.0.0.1:1/\naccess:\n  username: indexer.ok.access.username\n  password: indexer.ok.access.password\n",
+    );
     let app = start(dir.path());
-    let (indexer, secrets) = tracker_three();
-    let answer = call(&app, "settings_save", json!({"config": [indexer]})).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let (_, secrets) = tracker_three();
     let listed = call(&app, "indexer_list", json!({})).await;
     assert_eq!(listed["indexers"], json!([]), "{listed}");
 

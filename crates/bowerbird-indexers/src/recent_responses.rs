@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
+use bowerbird_http::redact_names;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -53,6 +54,13 @@ impl RecentResponses {
             }
             response.body.truncate(end);
         }
+        // Marking hid only the values Bowerbird was given; a page can carry a key no
+        // Access names, such as an RSS passkey.
+        response.url = redact_names(&response.url);
+        response.body = redact_names(&response.body);
+        for value in response.headers.values_mut() {
+            *value = redact_names(value);
+        }
         let kept = RecentResponse {
             function: function.to_owned(),
             at: date::timestamp(date::now_seconds()),
@@ -80,5 +88,35 @@ impl RecentResponses {
                     .map(|recent| recent.iter().cloned().collect())
             })
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_key_bowerbird_was_never_given_is_not_kept() {
+        let responses = RecentResponses::default();
+        let indexer = IndexerId::new("tracker");
+        let request: SiteRequest =
+            serde_json::from_value(json!({"url": "https://t/browse"})).unwrap();
+        let response = SiteResponse {
+            status: 200,
+            url: "https://t/browse?rsskey=r55".to_owned(),
+            headers: [("location".to_owned(), "/rss?passkey=p1".to_owned())].into(),
+            body: r#"<a href="rss.php?passkey=0123abcd&amp;cat=1">RSS</a>"#.to_owned(),
+            state: None,
+        };
+        responses.keep(&indexer, "feed_request", &request, &response);
+        let kept = &responses.of(&indexer)[0].response;
+        assert_eq!(kept.url, "https://t/browse?rsskey=REDACTED");
+        assert_eq!(kept.headers["location"], "/rss?passkey=REDACTED");
+        assert_eq!(
+            kept.body,
+            r#"<a href="rss.php?passkey=REDACTED&amp;cat=1">RSS</a>"#
+        );
     }
 }

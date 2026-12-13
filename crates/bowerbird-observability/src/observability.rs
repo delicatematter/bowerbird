@@ -129,6 +129,9 @@ impl Observability {
             .then(|| ErrorLayer::new().with_filter(LevelFilter::ERROR));
         tracing_subscriber::registry()
             .with(filter)
+            .with(filter::filter_fn(|metadata| {
+                logged(metadata.target(), metadata.level())
+            }))
             .with(text_layer)
             .with(json_layer)
             .with(breadcrumb_layer)
@@ -154,6 +157,13 @@ impl Observability {
     pub fn router(&self, set_gauges: SetGauges) -> Router {
         metrics_router(self.metrics.clone(), set_gauges, GAUGES_EVERY)
     }
+}
+
+/// rmcp logs whole MCP requests below warn, `settings_save`'s Secrets included, and any
+/// caller can save `log_level`: no filter may raise it.
+fn logged(target: &str, level: &Level) -> bool {
+    let rmcp = target == "rmcp" || target.starts_with("rmcp::");
+    !rmcp || *level <= Level::WARN
 }
 
 /// The last read of the gauges, rendered.
@@ -251,6 +261,15 @@ mod tests {
     use tower::ServiceExt as _;
 
     use super::*;
+
+    #[test]
+    fn rmcp_never_logs_below_warn() {
+        assert!(!logged("rmcp", &Level::INFO));
+        assert!(!logged("rmcp::service", &Level::TRACE));
+        assert!(logged("rmcp::service", &Level::WARN));
+        assert!(logged("rmcpx", &Level::TRACE), "another crate");
+        assert!(logged("bowerbird_rest", &Level::TRACE));
+    }
 
     async fn scrape(router: &Router) -> String {
         let request = axum::http::Request::get("/metrics")
