@@ -1,5 +1,5 @@
 //! A Download followed from add to completion against a fake qBittorrent that serves the
-//! hand-written answers in `tests/fixtures/written-5.0` and enforces its session cookie.
+//! answers in `tests/fixtures` (README there) and enforces its session cookie.
 //! It answers login and add as 5.0 and 5.1 do, or as 5.2 on do.
 #![allow(
     clippy::unwrap_used,
@@ -65,9 +65,10 @@ struct Fake {
 
 type Shared = Arc<Mutex<Fake>>;
 
-fn fixture(name: &str) -> String {
+/// `path` under `tests/fixtures`, e.g. `written-5.0/torrents_info_downloading.json`.
+fn fixture(path: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/tests/fixtures/written-5.0/{name}",
+        "{}/tests/fixtures/{path}",
         env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap()
@@ -159,7 +160,7 @@ async fn info(
         return "[]".into_response();
     }
     if let Some(category) = fake.held_in {
-        return fixture("torrents_info_downloading.json")
+        return fixture("written-5.0/torrents_info_downloading.json")
             .replace(
                 r#""category": "bowerbird""#,
                 &format!(r#""category": "{category}""#),
@@ -167,8 +168,9 @@ async fn info(
             .into_response();
     }
     match fake.completed {
-        true => fixture("torrents_info_completed.json"),
-        false => fixture("torrents_info_downloading.json"),
+        true => fixture("recorded-5.3.1/torrents_info_seeding.json")
+            .replace("<info hash>", HASH),
+        false => fixture("written-5.0/torrents_info_downloading.json"),
     }
     .into_response()
 }
@@ -177,7 +179,7 @@ async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     if !signed_in(&fake, &headers) {
         return forbidden();
     }
-    fixture("torrents_files.json").into_response()
+    fixture("recorded-5.3.1/torrents_files.json").into_response()
 }
 
 async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) -> Response {
@@ -213,7 +215,10 @@ async fn start_with(
     let settings: QbittorrentSettings = serde_json::from_value(json!({
         "url": format!("{url}/"),
         "login": {"username": "admin", "password": "qbittorrent.password"},
-        "path_mappings": [{"client": "/downloads", "local": "/data/torrents"}],
+        "path_mappings": [
+            {"client": "/downloads", "local": "/data/torrents"},
+            {"client": "/library/downloads", "local": "/data/torrents/bowerbird"},
+        ],
     }))
     .unwrap();
     let http = HttpClient::new(&HttpSettings {
@@ -287,20 +292,19 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     let status = download_client.status(&id).await.unwrap();
     assert_eq!(status.state, DownloadState::Completed, "{answers:?}");
     assert_eq!(status.seconds_left, None, "8640000 is no estimate");
-    let root = Path::new("/data/torrents/bowerbird/Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP");
+    let name = "Paper.Harbor.S01E01.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-RAWR.mkv";
     let paths: Vec<PathBuf> = status.files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(
         paths,
-        [
-            root.join("Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP.mkv"),
-            root.join("Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP.nfo"),
-        ],
-        "mapped to Bowerbird's paths"
+        [Path::new("/data/torrents/bowerbird").join(name)],
+        "mapped to Bowerbird's paths: {answers:?}"
     );
     assert_eq!(
-        status.files[0].bytes, 1_499_000_000,
+        status.files[0].bytes, 4_260_770_186,
         "the size qBittorrent reports"
     );
+    assert_eq!(status.bytes_done, Some(4_260_770_186), "nothing left");
+    assert_eq!(status.ratio, Some(0.0), "nothing uploaded yet");
     assert_eq!(
         fake.lock().unwrap().logins,
         2,

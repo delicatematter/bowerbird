@@ -264,6 +264,18 @@ impl Harness {
             .await
             .unwrap()
     }
+
+    /// The Want's `searched_at`, as `want_get` gives it.
+    async fn searched_at(&self) -> Option<String> {
+        let mut want = self.want().await;
+        self.store
+            .call(move |c| {
+                want::with_searched_at(c, &mut want)?;
+                Ok(want.searched_at)
+            })
+            .await
+            .unwrap()
+    }
 }
 
 fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Value) -> Engine {
@@ -578,6 +590,26 @@ async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
         h.tick(choose_at).await;
         assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
     }
+}
+
+/// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
+/// the Want's last search stays the real one (#527).
+#[tokio::test]
+async fn judging_what_was_collected_is_not_a_search() {
+    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": lean() });
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    let start = now();
+    h.at(start, vec![offer("A", "2160p", 30, start)]).await;
+    let searched = Some(date::timestamp(start));
+    assert_eq!(h.searched_at().await, searched);
+
+    h.set_profile("q").await;
+    assert_eq!(h.searched_at().await, searched, "a new Profile");
+    let choose_at = start + 30 * MINUTE;
+    h.tick(choose_at).await;
+    assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"]);
+    assert_eq!(h.searched_at().await, searched, "choosing at choose_at");
+    assert_eq!(h.tracker.searches(), 1);
 }
 
 /// A missing film is searched again at once under the new Profile, which takes what the

@@ -465,8 +465,10 @@ pub(crate) fn apply_in(
         .map(serde_json::to_string)
         .transpose()?;
     let ended = transition.state != JobState::Running;
-    let searched = matches!(job.stage, Stage::Search | Stage::Decide)
-        && transition.state != JobState::Cancelled;
+    let searched = transition
+        .steps
+        .iter()
+        .any(|step| matches!(step.detail.as_deref(), Some(StepDetail::Searched { .. })));
     let fruitless = transition.state == JobState::Failed
         && job.release_id.is_none()
         && transition.release.is_none()
