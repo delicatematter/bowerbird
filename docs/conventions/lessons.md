@@ -5,8 +5,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 ## Stored state
 
 - A field added to a stored record without a default stopped every older row decoding (#685, #682): `Option` or `#[serde(default)]` ([rust.md](rust.md#stored-records)), with a test on a body lacking the key. A strict contract type merged into a stored one brought `deny_unknown_fields` into the store (#869): the contract keeps its own type. Installed stores are kept, so "rebuild the store" is never the fix.
-- Making `title_changed.change` required broke `event_list` on a kept store (#711): an Event's fields, and those of the served structs it embeds, are stored fields too.
-- #685 passed CI because `kept_state` held no row of that kind (#697): a new stored kind gets its own decode test.
+- Making `title_changed.change` required broke `event_list` on a kept store (#711), and #685 passed CI because `kept_state` held no row of that kind (#697): an Event's fields, and those of the served structs it embeds, are stored fields too, and a new stored kind gets its own decode test.
 - A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.
 - Ten captures of `kept_state` are about 3 MB of main's 5.4 MB history (#721): screenshots go on a `pr-assets/*` branch or stay in scratch; re-capture `kept_state` only at a planned reset and keep it small.
 
@@ -32,6 +31,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - Tracker Two's unasked gzip read as signed out (#602), Tracker One's empty 200 as no results (#477): compare with what the site documents and record the real answer as a fixture first.
 - A retried sign-in can lock a private tracker account (#599): once a request carrying the Access has left, the attempt is spent.
 - A passkey in a path slipped past a redactor that knew parameter names (#328): redact by the Access's values.
+- reqwest sent `X-Api-Key` on across a redirect to another host (#855), and `matroska` allocated from sizes in the file, so 30 bytes aborted the process (#853): check what a crate does with hostile input before it sees an outside answer or file.
 - An unknown Config key stopped `serve` or silently dropped its item (#568, #652): drop the key, never the item, and log it by name.
 
 ## Size and process
