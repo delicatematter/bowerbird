@@ -1307,6 +1307,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
     for JobRow {
         job,
         release,
+        replaced,
         replaced_files,
         ..
     } in rows
@@ -1322,7 +1323,19 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
             indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
             release_bytes: release.as_ref().and_then(|release| release.bytes),
             release_quality: release.map(|release| parser.parse(&release.name).quality),
-            replaced: replaced_files,
+            replaced: if replaced_files.is_empty() {
+                // A Job recorded before #893: its rows, none taken over.
+                media_file::of_ids(connection, &replaced)?
+                    .into_iter()
+                    .map(|file| ReplacedFile {
+                        path: file.path.as_str().into(),
+                        quality: file.quality,
+                        bytes: file.bytes,
+                    })
+                    .collect()
+            } else {
+                replaced_files
+            },
             refusals: job::refusals(connection, &job.id)?,
             needs_help: job::left_needs_help(connection, &job.id)?,
             last_step: job::last_step(connection, &job.id)?,

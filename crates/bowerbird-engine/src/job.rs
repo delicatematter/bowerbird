@@ -130,7 +130,8 @@ pub(crate) struct JobRecord {
     /// The media files its placements replaced: what an upgrade took the place of.
     pub replaced: Vec<MediaFileId>,
     /// `replaced` as each file was before: a placement under the old file's name rewrites
-    /// its row (#893).
+    /// its row (#893). Empty in a record from before, whose History reads `replaced`'s rows.
+    #[serde(default)]
     pub replaced_files: Vec<ReplacedFile>,
 }
 
@@ -156,6 +157,7 @@ impl JobRecord {
             release: self.release,
             offered: self.offered,
             take: self.take,
+            replaced: self.replaced,
             replaced_files: self.replaced_files,
         }
     }
@@ -351,6 +353,8 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     /// The one Release a person asked for by name.
     pub take: Option<String>,
+    /// The media files its placements replaced.
+    pub replaced: Vec<MediaFileId>,
     pub replaced_files: Vec<ReplacedFile>,
 }
 
@@ -1569,6 +1573,25 @@ mod tests {
         let parts = [vec![part_id.clone()]];
         let jobs = start(c, &title_id, &parts, &[release("Dune.Offered")], None)?;
         Ok((jobs[0].id.clone(), part_id))
+    }
+
+    /// A Job recorded before #893 has no `replaced_files` and still reads.
+    #[tokio::test]
+    async fn an_older_job_record_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let record = store
+            .call(|c| {
+                let (id, _) = started(c)?;
+                c.execute(
+                    "UPDATE job SET body = json_remove(body, '$.replaced_files') WHERE id = ?1",
+                    [&id],
+                )?;
+                read(c, &id)
+            })
+            .await
+            .unwrap();
+        assert!(record.replaced_files.is_empty());
     }
 
     #[tokio::test]
