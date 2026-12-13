@@ -1,5 +1,6 @@
 //! What the engine asks the download client, and how often: one request per tick for
-//! every running Download, one list call per seeding sweep.
+//! every running Download, one more every 2 s while a page is open, one list call per
+//! seeding sweep.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -9,11 +10,14 @@ mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::fake::FakeIndexerProtocol;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadFile, DownloadState};
-use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, date};
+use bowerbird_core::plugin::{
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadProgress, DownloadState,
+};
+use bowerbird_core::{DownloadLink, ExternalIds, Nudge, PartState, Release, date};
 use bowerbird_engine::{DownloadSettings, Engine, Plugins};
 use bowerbird_store::WantSettings;
 use bowerbird_store::want;
@@ -173,4 +177,117 @@ async fn the_seeding_sweep_reads_every_ratio_in_one_call_every_ten_minutes() {
         [id(0)],
         "only the one past its ratio"
     );
+}
+
+/// Moves the paused clock on in steps, letting the Live read run at each.
+async fn pass(span: Duration) {
+    let step = Duration::from_millis(100);
+    let mut passed = Duration::ZERO;
+    while passed < span {
+        tokio::time::advance(step).await;
+        tokio::task::yield_now().await;
+        passed += step;
+    }
+}
+
+/// Rows the store's connection has changed, and the newest Event.
+async fn writes(world: &World) -> (u64, Option<String>) {
+    world
+        .store
+        .call(|c| {
+            let last = bowerbird_store::event_log::last_id(c)?;
+            Ok((c.total_changes(), last.map(|id| id.as_str().to_owned())))
+        })
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_is_open() {
+    let (world, engine, _) = downloading(2, DownloadSettings::default()).await;
+    let figures = |bytes_done| DownloadFigures {
+        bytes: Some(100),
+        bytes_done: Some(bytes_done),
+        ..DownloadFigures::default()
+    };
+    for n in 0..2 {
+        world
+            .client
+            .set_status(&id(n), DownloadState::Downloading, 0.1, figures(10));
+    }
+    engine.tick_at(common::now()).await.unwrap();
+    let mut nudges = world.bus.subscribe_nudges();
+    tokio::time::pause();
+    let reader = engine.clone();
+    let reading = tokio::spawn(async move { reader.read_live_progress().await });
+
+    let before = world.client.downloads_calls();
+    pass(Duration::from_secs(60)).await;
+    assert_eq!(world.client.downloads_calls(), before, "no page open");
+
+    let open = world.bus.open_live_stream();
+    let stored = writes(&world).await;
+    for step in 1..=4u32 {
+        world.client.set_status(
+            &id(0),
+            DownloadState::Downloading,
+            0.1 * step as f32,
+            figures(10 * u64::from(step)),
+        );
+        pass(Duration::from_secs(2)).await;
+    }
+    pass(Duration::from_secs(1)).await;
+    assert_eq!(
+        world.client.downloads_calls(),
+        before + 5,
+        "at 0, 2, 4, 6 and 8 s"
+    );
+    assert_eq!(writes(&world).await, stored, "nothing stored, no Event");
+    let mut batches = Vec::new();
+    while let Ok(nudge) = nudges.try_recv() {
+        if let Nudge::Downloads { downloads } = nudge {
+            batches.push(downloads);
+        }
+    }
+    assert_eq!(batches.len(), 5, "one Nudge per read");
+    assert!(
+        batches.iter().all(|batch| batch.len() == 2),
+        "every Download in each"
+    );
+    let progress = |batch: &[DownloadProgress]| {
+        batch
+            .iter()
+            .find(|download| download.client_download_id == id(0))
+            .map(|download| download.figures.bytes_done)
+    };
+    assert_eq!(progress(&batches[0]), Some(Some(10)));
+    assert_eq!(progress(&batches[4]), Some(Some(40)));
+
+    drop(open);
+    let closed = world.client.downloads_calls();
+    pass(Duration::from_secs(60)).await;
+    assert_eq!(world.client.downloads_calls(), closed, "the page closed");
+    reading.abort();
+}
+
+#[tokio::test]
+async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
+    let world = World::new();
+    let engine = Engine::new(
+        world.settings(),
+        DownloadSettings::default(),
+        WantSettings::default(),
+        world.indexer_settings.clone(),
+        world.store.clone(),
+        world.bus.clone(),
+        world.plugins(),
+        world.placement.clone(),
+    );
+    tokio::time::pause();
+    let reader = engine.clone();
+    let reading = tokio::spawn(async move { reader.read_live_progress().await });
+    let _open = world.bus.open_live_stream();
+    pass(Duration::from_secs(60)).await;
+    assert_eq!(world.client.downloads_calls(), 0);
+    reading.abort();
 }

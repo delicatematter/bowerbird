@@ -10,6 +10,7 @@ mod follow;
 mod gauges;
 mod indexer_settings;
 mod job;
+mod live_progress;
 mod match_attempt;
 mod operations;
 mod pacing;

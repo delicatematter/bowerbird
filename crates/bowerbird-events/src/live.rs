@@ -121,6 +121,8 @@ async fn run(
     sender: mpsc::Sender<SseEvent>,
     _permit: OwnedSemaphorePermit,
 ) {
+    // While any is open, the engine reads running Downloads every few seconds.
+    let _open = live.bus.open_live_stream();
     let mut events = live.bus.subscribe();
     let mut nudges = live.bus.subscribe_nudges();
     let mut closed = live.closed.subscribe();

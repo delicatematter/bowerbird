@@ -186,6 +186,12 @@
 **Because:** each request waits on the per-host gap: two per Download made a tick of 50 Downloads take 50 s. A Download missing from the answer is gone, as a `not_found` was; an error in the answer applies to every Job it covers, as it would have to each call.
 **Revisit if:** a client cannot read many Downloads in one call.
 
+### Open pages read running Downloads every 2 s, apart from the tick
+**Chose:** a task of its own reads every Download a Job has in Fetch with one `downloads` call every 2 s while a Live stream is open, and sends one `downloads` Nudge for all of them. It stores nothing and logs no Event; the tick keeps the stored copy, the stall clock and every move. Its ids come from memory the tick fills; it waits on the stream count and that map, never polling either.
+**Over:** a shorter poll interval; a Nudge per Download.
+**Because:** a page wants the client's figures as fresh as the client has them (it refreshes about every 1.5 s), but only someone watching does: with no page open, nothing leaves at that rate. A shorter tick would write the Parts and run every Job each time. A stream queues 32 messages and drops Nudges past that, so 50 Downloads as 50 Nudges would lose most.
+**Revisit if:** another client charges per request, or the open stream stops meaning someone is watching (a stream is open while any tab is, hidden ones too).
+
 ### Keep a placed Download by default
 **Chose:** a placed Download stays in the client to seed (`downloads.after_placing: keep`); `remove`, `remove_at_ratio` or `remove_after_days` take it and its files out, checked at every poll. Ratios are read with one `list` call of the client's category every 10 minutes; one missing from it is no longer Bowerbird's and stops seeding.
 **Over:** removing at once, or a ratio limit by default.

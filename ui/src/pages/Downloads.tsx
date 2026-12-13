@@ -1,6 +1,7 @@
 // Settings > Downloads: whether the download client answers, and what Bowerbird holds in it.
 import { call } from "../api";
 import { Empty, ErrorBox, Loading, useLoad } from "../common";
+import { liveSummary, rereadsDownloadList, useNow } from "../live";
 import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, sizeLabel, timeLabel } from "../words";
@@ -11,7 +12,7 @@ function useDownloads() {
   return useLoad(
     "download_list",
     () => call<DownloadListOutput>("download_list"),
-    (change) => change.kind === "nudge" || change.kind === "event",
+    rereadsDownloadList,
   );
 }
 
@@ -25,9 +26,12 @@ export function ClientPill() {
 
 export function Downloads() {
   const loaded = useDownloads();
+  // Each second, to draw the stream's newest figures.
+  useNow();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { client, error, downloads } = loaded.value;
+  const { client, error } = loaded.value;
+  const downloads = loaded.value.downloads.map(liveSummary);
   if (error) return <Empty title={error} />;
   if (client !== "ready") return null;
   if (downloads.length === 0) return <Empty title="No downloads" />;

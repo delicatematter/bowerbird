@@ -31,6 +31,7 @@ bowerbird-store = { workspace = true, features = ["testing"] }
 futures.workspace = true
 metrics-exporter-prometheus.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

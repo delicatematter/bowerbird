@@ -16,7 +16,7 @@ import {
   useLoad,
   useRoots,
 } from "../common";
-import { liveDownload, onChange, useNow } from "../live";
+import { liveDownload, onChange, rereadsLibrary, useNow } from "../live";
 import type { OperationError } from "../api";
 import { Link, redirect, useLocation } from "../router";
 import type { Kind, Resolution, TitleListOutput, TitleSort, TitleSummary } from "../types";
@@ -183,16 +183,9 @@ export function Library() {
     void reread(started).finally(() => generation.current === started && setLoading(false));
     const again = rereader(() => void reread(generation.current));
     const off = onChange((change) => {
-      if (change.kind === "nudge" && change.nudge.name === "feed") return;
-      // The cards draw a known Download's progress from the stream themselves.
-      if (change.kind === "nudge" && change.nudge.name === "download") {
-        const id = change.nudge.download.client_download_id;
-        const known = remembered<Window>(key)?.titles.some((t) => t.downloads.some((d) => d.client_download_id === id));
-        if (known) return;
-      }
-      if (change.kind === "event" && ["config_applied", "feed_gap", "warning_raised"].includes(change.event.name)) {
-        return;
-      }
+      const shown = (id: string) =>
+        !!remembered<Window>(key)?.titles.some((t) => t.downloads.some((d) => d.client_download_id === id));
+      if (!rereadsLibrary(change, shown)) return;
       again.soon(change.kind === "nudge" ? 1000 : undefined);
     });
     return () => {

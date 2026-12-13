@@ -35,7 +35,7 @@ pub mod words;
 pub use access::{Access, FilledLink, SecretMarker, percent_encode_marked};
 pub use config::{ConfigAction, ConfigChange, ConfigKind, KindReceiver, ValidationError};
 pub use event::Event;
-pub use event_bus::{EventBus, LoggedEvent, Nudge};
+pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use language::Language;
 pub use library::{Library, NamingScheme, NamingToken, Root};
 pub use missed::{BestMissed, MissCause, Missed, RuledOut};

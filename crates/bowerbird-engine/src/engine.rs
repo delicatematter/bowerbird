@@ -30,7 +30,7 @@ use bowerbird_store::want::{self, TitleChange, WantedPart};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, watch};
 
 use crate::decide::{self, Held, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -41,6 +41,7 @@ use crate::job::{
     self, CollectMode, Job, JobRow, JobState, NewStepResult, Ranking, Stage, StepDetail,
     StepOutcome, Transition,
 };
+use crate::live_progress::Fetching;
 use crate::match_attempt;
 use crate::pacing::{self, CallBudget, Comb, LastRefresh, Pacer, Searched};
 use crate::placing;
@@ -94,6 +95,8 @@ pub(crate) struct Inner {
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// What the Live read asks the client for; the tick fills it.
+    pub(crate) fetching: watch::Sender<Fetching>,
     /// The media paths whose free space a scrape is reading now.
     pub(crate) statting: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
     /// When the seeding sweep last read ratios from the client, Unix seconds.
@@ -263,6 +266,7 @@ impl Engine {
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
+                fetching: watch::Sender::default(),
                 statting: Arc::default(),
                 ratios_read_at: Mutex::default(),
                 settings,
@@ -323,6 +327,8 @@ impl Engine {
                 }
             }
         });
+        let live = self.clone();
+        tokio::spawn(async move { live.read_live_progress().await });
         let engine = self.clone();
         tokio::spawn(async move {
             engine.remove_placing_leftovers().await;
@@ -623,11 +629,20 @@ impl Engine {
         let Some(client) = &self.inner.plugins.download_client else {
             return Polled::default();
         };
-        let ids: Vec<ClientDownloadId> = running
+        let fetching: Fetching = running
             .iter()
             .filter(|row| row.job.stage == Stage::Fetch)
-            .filter_map(|row| row.job.client_download_id.clone())
+            .filter_map(|row| {
+                let id = row.job.client_download_id.clone()?;
+                Some((id, row.job.part_ids.clone()))
+            })
             .collect();
+        let ids: Vec<ClientDownloadId> = fetching.keys().cloned().collect();
+        self.inner.fetching.send_if_modified(|was| {
+            let changed = *was != fetching;
+            *was = fetching;
+            changed
+        });
         if ids.is_empty() {
             return Polled::default();
         }
@@ -2424,10 +2439,18 @@ impl Engine {
                     .await;
             }
         };
-        if matches!(
+        let running = matches!(
             status.state,
             DownloadState::Queued | DownloadState::Downloading | DownloadState::Paused
-        ) {
+        );
+        self.inner.fetching.send_if_modified(|fetching| {
+            if running {
+                fetching.insert(id.clone(), job.part_ids.clone()) != Some(job.part_ids.clone())
+            } else {
+                fetching.remove(id).is_some()
+            }
+        });
+        if running {
             let progress =
                 DownloadProgress::new(job.part_ids.clone(), &status, date::timestamp(now));
             let download = progress.clone();

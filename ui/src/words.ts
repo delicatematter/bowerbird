@@ -649,6 +649,35 @@ export function durationLabel(seconds: number): string {
 
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
 
+/** A Download's bar, as the client reported it; each figure the client did not give is left out. Compact keeps
+ * percent, speeds and time left. */
+export function downloadWords(download: DownloadProgress, compact = false): string[] {
+  const d = download;
+  if (d.state === "queued") return [DOWNLOAD_STATE_LABEL.queued];
+  const downloading = d.state === "downloading";
+  const words = [
+    downloading ? percent(d.progress) : DOWNLOAD_STATE_LABEL[d.state],
+    downloading && d.bytes_per_second != null ? `↓ ${sizeLabel(d.bytes_per_second)}/s` : null,
+    downloading && d.upload_bytes_per_second != null ? `↑ ${sizeLabel(d.upload_bytes_per_second)}/s` : null,
+    downloading && d.seconds_left != null ? `${durationLabel(d.seconds_left)} left` : null,
+  ];
+  if (!compact) {
+    words.push(
+      downloading && d.seeders != null ? countOf(d.seeders, "seeder") : null,
+      downloading && d.leechers != null ? countOf(d.leechers, "leecher") : null,
+      d.bytes && d.bytes_done != null ? `${sizeLabel(d.bytes_done, d.bytes)} of ${sizeLabel(d.bytes)}` : d.bytes ? sizeLabel(d.bytes) : null,
+      d.reported_state,
+    );
+  }
+  return words.filter((word): word is string => !!word);
+}
+
+/** A report's age to the second for its first minute, then as `agoLabel`. */
+export function reportAgeLabel(rfc3339: string, now: number): string {
+  const seconds = Math.floor((now - new Date(rfc3339).getTime()) / 1000);
+  return seconds >= 0 && seconds < 60 ? `${seconds} s ago` : agoLabel(rfc3339, now);
+}
+
 /** How far several Downloads are together, weighted by size when the client gives every size. */
 function downloadsFraction(downloads: DownloadProgress[]): number {
   if (downloads.length === 0) return 0;

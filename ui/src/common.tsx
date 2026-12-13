@@ -19,9 +19,8 @@ import {
   partWord,
   WANT_STATE_LABEL,
   agoLabel,
-  durationLabel,
-  percent,
-  sizeLabel,
+  downloadWords,
+  reportAgeLabel,
   timeLabel,
   tone,
 } from "./words";
@@ -206,22 +205,13 @@ export function Ago({ at, focusable = true }: { at: string; focusable?: boolean 
   );
 }
 
-/** A running Download as the client last reported it, and when; or that it is queued. */
+/** A running Download as the client last reported it, and how long ago; or that it is queued. */
 export function DownloadBar(props: { download: DownloadProgress; compact?: boolean }) {
   const { compact } = props;
   // Ticks each second, which also picks up the stream's newest copy.
-  useNow();
+  const now = useNow();
   const download = liveDownload(props.download);
   const queued = download.state === "queued";
-  const downloading = download.state === "downloading";
-  const words = queued
-    ? [DOWNLOAD_STATE_LABEL.queued]
-    : [
-        downloading ? percent(download.progress) : DOWNLOAD_STATE_LABEL[download.state],
-        downloading && download.bytes_per_second ? `${sizeLabel(download.bytes_per_second)}/s` : undefined,
-        downloading && download.seconds_left != null ? `${durationLabel(download.seconds_left)} left` : undefined,
-        !compact && download.bytes ? sizeLabel(download.bytes) : undefined,
-      ];
   return (
     <div className={compact ? "download compact" : "download"}>
       <div
@@ -237,7 +227,10 @@ export function DownloadBar(props: { download: DownloadProgress; compact?: boole
         />
       </div>
       <span className="download-words">
-        {words.filter(Boolean).join(" · ")} · <Ago at={download.reported_at} />
+        {downloadWords(download, compact).join(" · ")} ·{" "}
+        <Tooltip text={timeLabel(download.reported_at)}>
+          <time dateTime={download.reported_at}>{reportAgeLabel(download.reported_at, now)}</time>
+        </Tooltip>
       </span>
       {!compact && download.message && <span className="muted"> {download.message}</span>}
     </div>

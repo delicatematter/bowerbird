@@ -1,6 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
+use std::sync::Arc;
+
+use tokio::sync::{broadcast, watch};
 
 use crate::event::Event;
 use crate::id::{ConfigItemId, EventId, IndexerId, JobId, RootId, ScheduleId, TitleId};
@@ -21,8 +23,12 @@ pub struct LoggedEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum Nudge {
-    /// A running Download's progress, as Fetch just stored it.
+    /// A running Download's progress, as Fetch just stored it. A page not showing it yet
+    /// re-reads.
     Download { download: Box<DownloadProgress> },
+    /// Every running Download's progress as the client just reported it, every 2 s while a
+    /// Live stream is open. Not stored: pages only show it.
+    Downloads { downloads: Vec<DownloadProgress> },
     /// A Job started or moved; only some moves write an Event.
     Job { job_id: JobId },
     /// An Indexer's Feed was read, or its link failure cleared.
@@ -57,6 +63,8 @@ const NUDGE_CAPACITY: usize = 64;
 pub struct EventBus {
     sender: broadcast::Sender<LoggedEvent>,
     nudges: broadcast::Sender<Nudge>,
+    /// How many Live streams are open.
+    live_streams: Arc<watch::Sender<usize>>,
 }
 
 impl Default for EventBus {
@@ -64,6 +72,7 @@ impl Default for EventBus {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
             nudges: broadcast::Sender::new(NUDGE_CAPACITY),
+            live_streams: Arc::new(watch::Sender::new(0)),
         }
     }
 }
@@ -85,6 +94,27 @@ impl EventBus {
 
     pub fn subscribe_nudges(&self) -> broadcast::Receiver<Nudge> {
         self.nudges.subscribe()
+    }
+
+    /// Counts a Live stream open until the guard drops.
+    pub fn open_live_stream(&self) -> LiveStreamOpen {
+        self.live_streams.send_modify(|open| *open += 1);
+        LiveStreamOpen(Arc::clone(&self.live_streams))
+    }
+
+    /// How many Live streams are open, waking on each change.
+    pub fn live_streams(&self) -> watch::Receiver<usize> {
+        self.live_streams.subscribe()
+    }
+}
+
+/// A Live stream open; see [`EventBus::open_live_stream`].
+#[derive(Debug)]
+pub struct LiveStreamOpen(Arc<watch::Sender<usize>>);
+
+impl Drop for LiveStreamOpen {
+    fn drop(&mut self) {
+        self.0.send_modify(|open| *open = open.saturating_sub(1));
     }
 }
 

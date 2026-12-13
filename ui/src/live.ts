@@ -4,13 +4,13 @@
 import { useEffect, useState } from "react";
 import { SESSION_KEY, sessionEnded, sessionValue } from "./api";
 import { Hub, type HubMessage, type LiveMessage, type TabMessage } from "./live-hub";
-import type { DownloadProgress, LoggedEvent } from "./types";
+import { keepDownloads } from "./live-downloads";
+import type { LoggedEvent } from "./types";
 
 export type { LiveMessage } from "./live-hub";
+export { liveDownload, liveSummary, rereadsDownloadList, rereadsLibrary } from "./live-downloads";
 
 const listeners = new Set<(change: LiveMessage) => void>();
-// Newest progress per Download, newer than any page's copy while the stream is up.
-const downloads = new Map<string, DownloadProgress>();
 
 export function onChange(listener: (change: LiveMessage) => void): () => void {
   listeners.add(listener);
@@ -18,16 +18,8 @@ export function onChange(listener: (change: LiveMessage) => void): () => void {
 }
 
 export function emit(change: LiveMessage) {
-  if (change.kind === "reload") downloads.clear();
-  if (change.kind === "nudge" && change.nudge.name === "download") {
-    downloads.set(change.nudge.download.client_download_id, change.nudge.download);
-  }
+  keepDownloads(change);
   for (const listener of listeners) listener(change);
-}
-
-/** The stream's copy of a Download when it has one. */
-export function liveDownload(download: DownloadProgress): DownloadProgress {
-  return downloads.get(download.client_download_id) ?? download;
 }
 
 let downSince: number | null = null;

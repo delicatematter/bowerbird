@@ -3985,6 +3985,9 @@ export type Nudge = {
   download: DownloadProgress;
   name: "download";
 } | {
+  downloads: DownloadProgress[];
+  name: "downloads";
+} | {
   job_id: JobId;
   name: "job";
 } | {
