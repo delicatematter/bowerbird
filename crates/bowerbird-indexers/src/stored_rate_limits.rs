@@ -101,28 +101,12 @@ mod tests {
     use bowerbird_http::{
         HttpClient, HttpError, HttpSettings, RateLimit, RateLimitError, RateLimitKey,
     };
-    use bowerbird_store::testing;
     use reqwest::Method;
 
     use super::*;
 
     fn store(dir: &tempfile::TempDir) -> Store {
         Store::new(dir.path().join("bowerbird.db"), &[TABLES])
-    }
-
-    /// store.md, "Every kind's older rows are read in their own area".
-    #[tokio::test]
-    async fn reads_every_rate_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::kept_state_all(&dir).await.unwrap();
-        store
-            .call(|c| {
-                testing::read_each(c, "indexer_rate_limit", "indexer_id", |id| {
-                    read(c, &IndexerId::new(id))
-                })
-            })
-            .await
-            .unwrap();
     }
 
     fn client(store: Store, key: &RateLimitKey) -> HttpClient {

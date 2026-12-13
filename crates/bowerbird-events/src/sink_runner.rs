@@ -248,26 +248,8 @@ async fn deliver(sink: &Poster, event: &LoggedEvent) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::ConfigItemId;
-    use bowerbird_store::testing;
 
     use super::*;
-
-    /// store.md, "Every kind's older rows are read in their own area". `sink_list`'s read is the only
-    /// one that takes a stored kind; `read` takes a running Sink's.
-    #[tokio::test]
-    async fn reads_every_sink_cursor() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::kept_state_all(&dir).await.unwrap();
-        let (read, rows) = store
-            .call(|c| {
-                let rows: u32 =
-                    c.query_row("SELECT count(*) FROM sink_cursor", [], |row| row.get(0))?;
-                Ok((all(c)?.len(), rows as usize))
-            })
-            .await
-            .unwrap();
-        assert_eq!(read, rows, "sink_list");
-    }
 
     #[tokio::test]
     async fn a_sink_cursor_survives_a_restart() {

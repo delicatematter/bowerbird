@@ -327,34 +327,7 @@ pub fn any(connection: &Connection) -> Result<bool, StoreError> {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_store::testing;
-
     use super::*;
-    use crate::token;
-
-    /// store.md, "Every kind's older rows are read in their own area".
-    #[tokio::test]
-    async fn reads_every_auth_row() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::kept_state_all(&dir).await.unwrap();
-        store
-            .call(|c| {
-                let users = testing::read_each(c, "user", "id", |id| {
-                    let id: UserId = id.parse().unwrap();
-                    read(c, &id)?;
-                    by_id(c, &id)
-                })?;
-                assert_eq!(list(c)?.len(), users.len(), "user_list");
-                new_want_profiles(c)?;
-                let tokens = testing::read_each(c, "token", "id", |id| {
-                    token::name(c, &id.parse().unwrap())
-                })?;
-                assert_eq!(token::list(c, 0)?.len(), tokens.len(), "token_list");
-                Ok(())
-            })
-            .await
-            .unwrap();
-    }
 
     #[test]
     fn emails_are_trimmed_lowercased_and_checked_loosely() {

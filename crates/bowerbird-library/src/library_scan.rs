@@ -1601,33 +1601,7 @@ mod tests {
 
     use std::sync::Mutex;
 
-    use bowerbird_store::testing;
-
     use super::*;
-
-    /// store.md, "Every kind's older rows are read in their own area".
-    #[tokio::test]
-    async fn reads_every_unmatched_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::kept_state_all(&dir).await.unwrap();
-        let (read, page) = store
-            .call(|c| {
-                let read = testing::read_each(c, "library_unmatched", "root_id", |id| {
-                    listed_unmatched(c, &RootId::new(id))
-                })?;
-                let input = LibraryUnmatchedInput {
-                    root_id: None,
-                    reasons: Vec::new(),
-                    under: None,
-                    offset: Offset::default(),
-                    limit: Limit::default(),
-                };
-                Ok((read.len(), unmatched_page(c, &input)?.page.total))
-            })
-            .await
-            .unwrap();
-        assert_eq!(page as usize, read, "library_unmatched");
-    }
 
     fn touch(root: &Path, path: &str, bytes: u64) {
         let path = root.join(path);

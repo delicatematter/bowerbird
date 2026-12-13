@@ -7,9 +7,10 @@ use std::path::Path;
 use bowerbird_core::id::{EventId, IndexerId};
 #[cfg(test)]
 use bowerbird_core::{Event, date};
+#[cfg(test)]
 use rusqlite::Connection;
 
-use crate::{OpenError, Store, StoreError, Tables};
+use crate::{Store, Tables};
 
 /// One area's tables, by crate.
 macro_rules! area {
@@ -35,48 +36,6 @@ pub const OTHERS: &[Tables] = &[
 /// `bowerbird.db` in `dir`.
 pub fn store(dir: impl AsRef<Path>) -> Store {
     Store::new(dir.as_ref().join("bowerbird.db"), OTHERS)
-}
-
-/// A store bfe6efea wrote with rows of every table it had: `kept_state_all/README.md`.
-pub const KEPT_STATE_ALL: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../bowerbird/tests/fixtures/kept_state_all/bowerbird.db"
-);
-
-/// Tables made after bfe6efea, with the PR that added each: the fixture has none of them.
-pub const AFTER_KEPT_STATE_ALL: &[(&str, &str)] = &[
-    ("library_last_scan", "#670"),
-    ("library_scan_refusal", "#682"),
-    ("indexer_sign_in_hold", "#706"),
-];
-
-/// A copy of [`KEPT_STATE_ALL`] in `dir`, opened: the open-time check of its tables passed.
-pub async fn kept_state_all(dir: impl AsRef<Path>) -> Result<Store, StoreError> {
-    let path = dir.as_ref().join("bowerbird.db");
-    std::fs::read(KEPT_STATE_ALL)
-        .and_then(|bytes| std::fs::write(&path, bytes))
-        .map_err(|source| StoreError::Open {
-            path,
-            source: OpenError::Io(source),
-        })?;
-    let store = store(dir);
-    store.check().await?;
-    Ok(store)
-}
-
-/// `read`, a kind's own read function, of every key of `table`: it names the table and key
-/// of a body it cannot read.
-pub fn read_each<T>(
-    connection: &Connection,
-    table: &str,
-    key: &str,
-    read: impl FnMut(String) -> Result<T, StoreError>,
-) -> Result<Vec<T>, StoreError> {
-    let keys = connection
-        .prepare(&format!("SELECT {key} FROM {table} ORDER BY {key}"))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    keys.into_iter().map(read).collect()
 }
 
 #[cfg(test)]

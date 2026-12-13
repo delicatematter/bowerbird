@@ -6,7 +6,7 @@ The Root paths name `/tmp/bowerbird-kept-state`, which only exists during a capt
 
 Frozen at #649. A failing `kept_state` test means the reader is wrong, not the fixture: fix it by the reader rules ([rust.md](../../../../../docs/conventions/rust.md#stored-records)).
 
-From the repo root (needs `curl` and `jq`):
+The one stored-state fixture, re-captured only at a planned reset ([store.md](../../../../../docs/architecture/store.md)). From the repo root (needs `curl` and `jq`):
 
 ```sh
 cargo build -p bowerbird && sh crates/bowerbird/tests/fixtures/kept_state/capture.sh target/debug/bowerbird

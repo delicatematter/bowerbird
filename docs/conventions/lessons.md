@@ -8,7 +8,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - Making `title_changed.change` required broke `event_list` on a kept store (#711): an Event's fields, and those of the served structs it embeds, are stored fields too.
 - #685 passed CI because `kept_state` held no row of that kind (#697): a new stored kind gets its own decode test.
 - A `tables.sql` edited in place failed every Job insert on a kept store (#580): follow [store.md](../architecture/store.md), which only adds.
-- Ten captures of `kept_state` are about 3 MB of main's 5.4 MB history (#721): screenshots go on a `pr-assets/*` branch or stay in scratch; capture a binary fixture once and keep it small.
+- Ten captures of `kept_state` are about 3 MB of main's 5.4 MB history (#721): screenshots go on a `pr-assets/*` branch or stay in scratch; re-capture `kept_state` only at a planned reset and keep it small.
 
 ## Races and invariants
 
