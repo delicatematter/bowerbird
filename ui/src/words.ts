@@ -575,23 +575,27 @@ function leadWords(quality: Quality): string | undefined {
  * Why the last look took nothing, as the engine's `missed_words` writes it: "No release fits
  * 4k-bluray · closest Blu-ray 2160p remux 32.9 GB/h, max 28.0 GB/h".
  */
-export function missedWords(missed: Missed): string {
-  const { releases, asked, unsearched, causes, best, profile_id } = missed;
+/** Why a search found nothing, without the closest release or the unsearched Indexers. */
+export function missedLead(missed: Missed): string {
+  const { releases, asked, unsearched, causes, profile_id } = missed;
   const holding = causes.filter((cause) => cause.ruled_out !== "parts");
+  if (asked === 0) return "No Indexer";
+  if (releases === 0 && asked === unsearched.length) return `Not searched: ${unsearched.join(", ")}`;
+  if (releases === 0) return "Nothing on offer";
+  if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") return "Only season packs, 1 episode missing";
+  if (causes.length === 1 && causes[0]?.ruled_out === "no_level") return `No release fits ${profile_id}`;
+  return causes
+    .map((cause) => {
+      const why = cause.ruled_out === "rules" && cause.rule ? RULE_WORDS[cause.rule] : undefined;
+      return `${cause.releases} ${why ?? RULED_OUT_WORDS[cause.ruled_out]}`;
+    })
+    .join(", ");
+}
+
+export function missedWords(missed: Missed): string {
+  const { releases, asked, unsearched, best } = missed;
   const noneAnswered = releases === 0 && asked === unsearched.length;
-  let words: string;
-  if (asked === 0) words = "No Indexer";
-  else if (noneAnswered) words = `Not searched: ${unsearched.join(", ")}`;
-  else if (releases === 0) words = "Nothing on offer";
-  else if (holding.length === 1 && holding[0]?.ruled_out === "one_missing") words = "Only season packs, 1 episode missing";
-  else if (causes.length === 1 && causes[0]?.ruled_out === "no_level") words = `No release fits ${profile_id}`;
-  else
-    words = causes
-      .map((cause) => {
-        const why = cause.ruled_out === "rules" && cause.rule ? RULE_WORDS[cause.rule] : undefined;
-        return `${cause.releases} ${why ?? RULED_OUT_WORDS[cause.ruled_out]}`;
-      })
-      .join(", ");
+  let words = missedLead(missed);
   if (best) words += ` · closest ${qualityLead(best.quality)}${best.lacked ? ` ${best.lacked}` : ""}`;
   if (unsearched.length > 0 && !noneAnswered) words += ` · not searched: ${unsearched.join(", ")}`;
   return words;

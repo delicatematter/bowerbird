@@ -3,8 +3,8 @@ import { Ago, DownloadBar, Empty, ErrorBox, KindTag, Loading, Pager, WantPill, u
 import { useEffect, useRef, useState } from "react";
 import { Link, redirect, useLocation } from "../router";
 import { SearchLink } from "../search";
-import type { DownloadProgress, JobListOutput, Want, WantListOutput } from "../types";
-import { countsWords, isShow } from "../words";
+import type { DownloadProgress, IndexerListOutput, JobListOutput, WantDetail, WantListOutput } from "../types";
+import { countsWords, isShow, missedLead } from "../words";
 
 /** The queue: what is pending or on its way. A Want opens its own page; the Library is only what is held. */
 const PAGE = 50;
@@ -33,9 +33,10 @@ export function Wants() {
   const loaded = useLoad(
     `wants:${name}:${page}`,
     async () => {
-      const [{ items: wants, total }, { items: jobs }] = await Promise.all([
+      const [{ items: wants, total }, { items: jobs }, { indexers }] = await Promise.all([
         call<WantListOutput>("want_list", { name: name || undefined, offset: page * PAGE, limit: PAGE }),
         call<JobListOutput>("job_list", { state: "running", limit: MAX_PAGE }),
+        call<IndexerListOutput>("indexer_list"),
       ]);
       const downloads = new Map<string, DownloadProgress[]>();
       for (const job of jobs) {
@@ -43,10 +44,10 @@ export function Wants() {
           downloads.set(job.want_id, [...(downloads.get(job.want_id) ?? []), job.download]);
         }
       }
-      return { wants, total, downloads };
+      return { wants, total, downloads, hasIndexers: indexers.length > 0 };
     },
     (change, { downloads }) => {
-      if (change.kind === "event") return change.event.name !== "config_applied" && change.event.name !== "feed_gap";
+      if (change.kind === "event") return change.event.name !== "feed_gap";
       if (change.kind !== "nudge") return false;
       if (change.nudge.name === "job") return true;
       // A Download not shown yet; a shown one moves by itself.
@@ -94,14 +95,18 @@ export function Wants() {
               <tr>
                 <th>Name</th>
                 <th>State</th>
-                <th>Progress</th>
                 <th>Profile</th>
                 <th>Added</th>
               </tr>
             </thead>
             <tbody>
               {loaded.value.wants.map((want) => (
-                <WantRow key={want.id} want={want} downloads={loaded.value.downloads.get(want.id) ?? []} />
+                <WantRow
+                  key={want.id}
+                  want={want}
+                  downloads={loaded.value.downloads.get(want.id) ?? []}
+                  hasIndexers={loaded.value.hasIndexers}
+                />
               ))}
             </tbody>
           </table>
@@ -111,7 +116,7 @@ export function Wants() {
   );
 }
 
-function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[] }) {
+function WantRow({ want, downloads, hasIndexers }: { want: WantDetail; downloads: DownloadProgress[]; hasIndexers: boolean }) {
   const { title, progress } = want;
   // The pill already says Queued; a show's many season Downloads would crowd the row, so one bar.
   const moving = downloads.filter((download) => download.state !== "queued").slice(0, 1);
@@ -125,15 +130,18 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
         </span>
       </td>
       <td className="state" data-label="State">
-        <WantPill state={want.state} />
-      </td>
-      <td className="progress" data-label="Progress">
-        {moving.map((download) => (
-          <DownloadBar key={download.client_download_id} download={download} compact />
-        ))}
-        {isShow(title.kind) && want.matched && progress.parts > 0 && (
-          <span className="cell-note">{countsWords({ parts: progress.parts, available: progress.available })}</span>
-        )}
+        <div className="state-lines">
+          <span>
+            <WantPill state={want.state} />
+            <MissingReason want={want} hasIndexers={hasIndexers} />
+          </span>
+          {moving.map((download) => (
+            <DownloadBar key={download.client_download_id} download={download} compact />
+          ))}
+          {isShow(title.kind) && want.matched && progress.parts > 0 && (
+            <span className="cell-note">{countsWords({ parts: progress.parts, available: progress.available })}</span>
+          )}
+        </div>
       </td>
       <td className="profile" data-label="Profile">
         {want.title.profile_id}
@@ -143,4 +151,19 @@ function WantRow({ want, downloads }: { want: Want; downloads: DownloadProgress[
       </td>
     </tr>
   );
+}
+
+/** The Want page's reason for Missing, lead words only: the page holds the rest. */
+function MissingReason({ want, hasIndexers }: { want: WantDetail; hasIndexers: boolean }) {
+  if (want.state !== "missing" || !want.matched) return null;
+  if (!hasIndexers) {
+    return (
+      <>
+        {" · "}
+        <Link to="/settings/indexers">No Indexer</Link>
+      </>
+    );
+  }
+  const last = want.missed[0];
+  return last ? <> · {missedLead(last)}</> : null;
 }

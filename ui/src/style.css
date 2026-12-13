@@ -1853,11 +1853,13 @@ tr.arrived {
   white-space: nowrap;
 }
 
-.wants .progress {
-  width: 40%;
+.wants .state-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.wants .progress .download {
+.wants .state-lines .download {
   min-width: 16rem;
 }
 
@@ -2873,19 +2875,12 @@ button.help-mark:focus-visible {
     margin-left: auto;
   }
 
-  .wants td.progress {
-    display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    width: auto;
-  }
-
-  .wants td.progress > * {
-    grid-column: 2;
-  }
-
-  .wants .progress .download {
-    min-width: 0;
+  .wants .state-lines {
     flex: 1;
+  }
+
+  .wants .state-lines .download {
+    min-width: 0;
   }
 
   .disk-roots li {
