@@ -1,5 +1,7 @@
 # Secrets
 
+How [invariant 6](../../INVARIANTS.md), no plaintext secrets, holds.
+
 What this protects: a copy of the secrets folder, a backup, a screenshot, a log or an answer never shows a value. What it does not: anyone who has the key, or who can read Bowerbird's memory, reads every value.
 
 The deployer's key options:
