@@ -19,6 +19,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 - A Media path's last scan lived in statics, so a restart showed an older one (#682): what a page shows after a restart lives in the store.
 - Splitting `send_limited` left a public half that skipped the limit (#696): let the type carry the proof.
 - A wall-clock read where the caller passed `now` turned main red (#510): use the `now` you were handed, in every helper too.
+- A refused setting or Config value came back in `config_list`, `settings_get` and log lines, and it was a key typed into the wrong field (#933, #934, #935): an error names the field and why, never the value.
 
 ## One place
 
@@ -36,8 +37,7 @@ What has bitten us, one line each, and what to do instead. Lessons, not rules: n
 
 ## Size and process
 
-- A Media path filter fine on the sample took 72 s at 5,000 Titles (#649): a page's queries go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table.
-- A new index made the Title page's files walk every live file (#704): SQLite picks a new index wherever it fits, so a new index is checked like a new query.
+- A Media path filter fine on the sample took 72 s at 5,000 Titles (#649), and a new index made the Title page's files walk every live file (#704): a page's queries and every new index go in [`query_plans.rs`](../../crates/bowerbird/src/query_plans.rs), which fails a plan that walks a growing table.
 - Two green pull requests can make main red together: rebase onto current main and run the full gate on the exact tree you push before merging.
 - A check nobody had seen fail reported wrong (#659, #697): show a new check failing on its fault before trusting it.
 - Inbound and outbound Webhooks, Profile `except`, MPEG-TS parsers and script helpers no script called took four PRs and about 3,500 lines to delete (#748, #749, #750, #915): build only what #159 or the issue asks for, against a real answer.
