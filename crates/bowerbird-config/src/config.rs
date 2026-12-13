@@ -26,7 +26,7 @@ use tokio::sync::watch;
 use crate::diff::{FieldDiff, diff};
 use crate::secret_fields::secret_fields;
 use crate::text_diff::text_diff;
-use crate::unknown_fields::strip_unknown;
+use crate::unknown_fields::{UnknownKey, strip_unknown};
 
 const EXTENSION: &str = "yaml";
 
@@ -399,19 +399,23 @@ impl Config {
                 for invalid in any.check(&change.id, item) {
                     plan.errors.push(error(&invalid.field, invalid.message));
                 }
-                // One the file already has is kept; a new one is a typo. #692: a key whose
-                // list item moved counts as new.
-                let kept = match &before {
+                // One the file already has is kept, wherever its list item moved; a new one
+                // is a typo.
+                let kept: BTreeSet<String> = match &before {
                     Some(File {
                         content: Ok(content),
                         ..
-                    }) => any.unknown(content),
-                    _ => Vec::new(),
+                    }) => any
+                        .unknown(content)
+                        .into_iter()
+                        .map(|unknown| unknown.unindexed)
+                        .collect(),
+                    _ => BTreeSet::new(),
                 };
-                for key in any.unknown(item) {
-                    if !kept.contains(&key) {
+                for unknown in any.unknown(item) {
+                    if !kept.contains(&unknown.unindexed) {
                         plan.errors.push(error(
-                            &key,
+                            &unknown.key,
                             "no such field; config_schema has the kind's fields".to_owned(),
                         ));
                     }
@@ -652,7 +656,7 @@ trait AnyKind: Send + Sync {
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
     /// The keys of `item` no field names, which parsing leaves out.
-    fn unknown(&self, item: &Value) -> Vec<String>;
+    fn unknown(&self, item: &Value) -> Vec<UnknownKey>;
     fn publish(&self, files: &[(ConfigItemId, File)]);
 }
 
@@ -744,7 +748,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         secret_fields(item, &self.schema)
     }
 
-    fn unknown(&self, item: &Value) -> Vec<String> {
+    fn unknown(&self, item: &Value) -> Vec<UnknownKey> {
         strip_unknown(&mut item.clone(), &self.schema)
     }
 
@@ -761,11 +765,11 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             match parsed {
                 Ok(item) => {
                     if let Ok(content) = &file.content {
-                        for key in self.unknown(content) {
+                        for unknown in self.unknown(content) {
                             tracing::warn!(
                                 kind = K::KEY,
                                 id = id.as_str(),
-                                field = key,
+                                field = unknown.key,
                                 "no such field; left out"
                             );
                         }
@@ -793,7 +797,11 @@ fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
     match file.content {
         Ok(content) => Item {
             errors: any.check_loaded(&id, &content),
-            unknown: any.unknown(&content),
+            unknown: any
+                .unknown(&content)
+                .into_iter()
+                .map(|unknown| unknown.key)
+                .collect(),
             id,
             item: Some(content),
             text: file.text,
@@ -1344,6 +1352,56 @@ mod tests {
         assert_eq!(
             fs::read_to_string(file(&dir, "films")).unwrap(),
             "path: /pool/films\n"
+        );
+    }
+
+    /// #692: a kept key moves with its Level; the plan matches it without the index.
+    #[tokio::test]
+    async fn a_kept_unknown_key_survives_its_list_item_moving() {
+        use bowerbird_core::profile::Profile;
+
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config/profiles/films.yaml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "levels:\n- resolution: 2160p\n- resolution: 1080p\n  old_size: 4\n",
+        )
+        .unwrap();
+        let mut config = new_config(&dir);
+        let _profiles = config.kind::<Profile>().unwrap();
+        let profile = |item: Value| Change {
+            kind: "profile".into(),
+            id: ConfigItemId::try_new("films").unwrap(),
+            item: Some(item),
+        };
+        let refused = |item: Value| -> Vec<String> {
+            let plan = config.plan(vec![profile(item)]).unwrap();
+            plan.errors.into_iter().map(|e| e.field).collect()
+        };
+        let reordered = json!({"levels": [
+            {"resolution": "1080p", "old_size": 4},
+            {"resolution": "2160p"},
+        ]});
+        assert_eq!(refused(reordered.clone()), Vec::<String>::new());
+        assert_eq!(
+            refused(json!({"levels": [
+                {"resolution": "1080p", "old_size": 4},
+                {"resolution": "2160p", "old_sise": 4},
+            ]})),
+            ["levels.1.old_sise"]
+        );
+        apply(&config, vec![profile(reordered)]).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "levels:\n- old_size: 4\n  resolution: 1080p\n- resolution: 2160p\n"
+        );
+        let removed = json!({"levels": [{"resolution": "2160p"}]});
+        assert_eq!(refused(removed.clone()), Vec::<String>::new());
+        apply(&config, vec![profile(removed)]).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "levels:\n- resolution: 2160p\n"
         );
     }
 
