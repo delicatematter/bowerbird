@@ -52,18 +52,6 @@ export type BestMissed = {
   ruled_out: RuledOut;
 };
 
-export type BuiltInScript = {
-  /** Of `yaml`. */
-  bytes: number;
-  id: IndexerScriptId;
-  name: string | null;
-  /**
-   * As shipped, an `indexer_script` Config item; only for the one asked for in
-   * `built_in`.
-   */
-  yaml?: string | null;
-};
-
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -1808,6 +1796,18 @@ export type ScriptCheckCall = {
   input: unknown;
 };
 
+export type ScriptContractBuiltIn = {
+  /** Of `yaml`. */
+  bytes: number;
+  id: IndexerScriptId;
+  name: string | null;
+  /**
+   * As shipped, an `indexer_script` Config item; only for the one asked for in
+   * `built_in`.
+   */
+  yaml?: string | null;
+};
+
 export type ScriptContractFailure = {
   name: string;
   /** What Bowerbird does on it. */
@@ -2772,7 +2772,7 @@ export type IndexerResponseOutput = {
 
 export type IndexerScriptContractOutput = {
   /** The scripts Bowerbird ships, as worked examples. */
-  built_in: BuiltInScript[];
+  built_in: ScriptContractBuiltIn[];
   /**
    * What a script throws to say why a page or sign-in failed, e.g.
    * `throw changed("no torrent table")`.

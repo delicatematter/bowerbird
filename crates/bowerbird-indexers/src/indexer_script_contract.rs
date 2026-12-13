@@ -39,7 +39,7 @@ pub struct IndexerScriptContractOutput {
     /// `source` defining the functions.
     pub header: Value,
     /// The scripts Bowerbird ships, as worked examples.
-    pub built_in: Vec<BuiltInScript>,
+    pub built_in: Vec<ScriptContractBuiltIn>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -103,7 +103,7 @@ pub struct ScriptContractLimits {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct BuiltInScript {
+pub struct ScriptContractBuiltIn {
     pub id: IndexerScriptId,
     pub name: Option<String>,
     /// Of `yaml`.
@@ -192,7 +192,9 @@ impl IndexerScriptContract {
     }
 }
 
-fn built_in_scripts(asked: Option<&IndexerScriptId>) -> Result<Vec<BuiltInScript>, OperationError> {
+fn built_in_scripts(
+    asked: Option<&IndexerScriptId>,
+) -> Result<Vec<ScriptContractBuiltIn>, OperationError> {
     if let Some(id) = asked
         && !BUILT_IN
             .iter()
@@ -205,7 +207,7 @@ fn built_in_scripts(asked: Option<&IndexerScriptId>) -> Result<Vec<BuiltInScript
         );
     }
     let built_in = crate::indexer_script::built_in();
-    let scripts = BUILT_IN.iter().map(|&(id, yaml)| BuiltInScript {
+    let scripts = BUILT_IN.iter().map(|&(id, yaml)| ScriptContractBuiltIn {
         id: IndexerScriptId::new(id),
         name: (built_in.get(&IndexerScriptId::new(id))).and_then(|script| script.name.clone()),
         bytes: yaml.len(),

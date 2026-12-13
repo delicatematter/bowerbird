@@ -27,9 +27,9 @@ pub use indexer_script::{
     validate_indexer_script,
 };
 pub use indexer_script_contract::{
-    BuiltInScript, IndexerScriptContract, IndexerScriptContractInput, IndexerScriptContractOutput,
-    ScriptContractFailure, ScriptContractFunction, ScriptContractHostFunction,
-    ScriptContractLimits,
+    IndexerScriptContract, IndexerScriptContractInput, IndexerScriptContractOutput,
+    ScriptContractBuiltIn, ScriptContractFailure, ScriptContractFunction,
+    ScriptContractHostFunction, ScriptContractLimits,
 };
 pub use indexers::Indexers;
 pub use listing::{

@@ -232,7 +232,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
 | Indexer script | `IndexerScript`, `IndexerScriptId`, `ScriptIndexer` | `indexer_script`, `script` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config. Bowerbird sends every request. |
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
-| Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
+| Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits`, `ScriptContractBuiltIn` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
 | Tracker | | | Settings > Indexers' word for a named Indexer script no Indexer uses yet. |
 | Sign-in | `SignIn` | `sign_in`, `cookie`, `form` | How an Indexer script's site knows who is asking. Not a Sign-in method. |
 | Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧` | The cookies a form Sign-in got, kept in memory per Indexer. Not a Session. |
