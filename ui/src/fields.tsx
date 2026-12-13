@@ -8,7 +8,7 @@ import { setLeaveGuard } from "./router";
 import { Tooltip } from "./tooltip";
 import { at, withAt } from "./tree";
 import type { Field, SaveFieldError, SecretListOutput, SettingsGetOutput, SettingsSaveOutput } from "./types";
-import { groupWords, sizeLabel } from "./words";
+import { choiceWords, groupWords, sizeLabel } from "./words";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -337,6 +337,7 @@ const unsetWord = (field: Field) => (field.key === "storage.filesystem" ? "Probe
 function shownValue(field: Field, value: unknown): string {
   if (value === null || value === undefined) return unsetWord(field);
   if (field.shape === "switch") return value === true ? "on" : "off";
+  if (field.shape === "choice" && typeof value === "string") return choiceWords(value);
   if (typeof value === "number") {
     const unit = unitOf(field.key);
     if (unit === "bytes") return sizeLabel(value);
@@ -498,7 +499,7 @@ function Input(props: {
           {(field.nullable || typeof value !== "string") && <option value="">{unsetWord(field)}</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
-              {choice}
+              {choiceWords(choice)}
             </option>
           ))}
         </select>

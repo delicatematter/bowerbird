@@ -3,7 +3,7 @@ import { call } from "../api";
 import { ErrorBox, Loading, useAction, useLoad } from "../common";
 import { type LiveMessage, useNow } from "../live";
 import type { Schedule, ScheduleListOutput, TimeUnit, When } from "../types";
-import { shortTimeLabel, timeLabel } from "../words";
+import { SCHEDULE_WORDS, shortTimeLabel, timeLabel } from "../words";
 import { Tooltip } from "../tooltip";
 
 export const schedulesChanged = (change: LiveMessage) =>
@@ -60,13 +60,13 @@ function Row({ schedule }: { schedule: Schedule }) {
     <tr data-schedule={schedule.name}>
       <td>
         <Tooltip text={schedule.description} clear="tr" focusable>
-          <code>{schedule.name}</code>
+          <span>{SCHEDULE_WORDS[schedule.name]}</span>
         </Tooltip>
       </td>
       <td>
         <input
           type="checkbox"
-          aria-label={`${schedule.name} on`}
+          aria-label={`${SCHEDULE_WORDS[schedule.name]} on`}
           checked={schedule.on}
           onChange={(event) => change({ on: event.target.checked })}
         />

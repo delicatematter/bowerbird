@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Feed, LevelSummary, ListedIndexer, Title, TitleFile } from "../src/types.ts";
 import {
+  choiceWords,
+  CLIENT_STATE_WORDS,
   configItemWords,
   containerLabel,
   countsWords,
@@ -10,6 +12,7 @@ import {
   headerLabels,
   inClientWords,
   indexerState,
+  INDEXER_STATE_WORDS,
   levelWords,
   newestFirst,
   partWord,
@@ -228,4 +231,17 @@ test("a settings group reads as page words, never a key (#842)", () => {
   assert.equal(groupWords("tmdb.rate_limit"), "Rate limit");
   assert.equal(groupWords("qbittorrent"), "qBittorrent");
   assert.equal(groupWords("engine.workspace_storage"), "Workspace storage");
+  assert.equal(groupWords("tmdb"), "TMDB");
+});
+
+test("a choice reads as words, never its stored value (#872)", () => {
+  assert.equal(choiceWords("radarr_metadata"), "Radarr's metadata service");
+  assert.equal(choiceWords("keep"), "Keep");
+  assert.equal(choiceWords("sd"), "SD");
+  assert.equal(choiceWords("daily_show"), "Daily show");
+});
+
+test("an Indexer not set up or not answering reads as the download client does (#887)", () => {
+  assert.equal(INDEXER_STATE_WORDS.off, CLIENT_STATE_WORDS.off);
+  assert.equal(INDEXER_STATE_WORDS.down, CLIENT_STATE_WORDS.down);
 });

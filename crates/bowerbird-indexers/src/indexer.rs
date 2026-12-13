@@ -29,7 +29,8 @@ pub struct Indexer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
     /// Whether Bowerbird polls this Indexer's Feed of newest Releases and judges each new one. Off,
-    /// for one whose Feed is no use, the `missing_search` Schedule searches it instead.
+    /// for one whose Feed is no use, the Missing search Schedule searches it instead.
+    // Page copy (served as the field's tooltip), so the Schedule's words, not `missing_search`.
     #[serde(default = "default_feed")]
     pub feed: bool,
     /// Among Releases equal on everything else down to seeders, Bowerbird takes the one from the

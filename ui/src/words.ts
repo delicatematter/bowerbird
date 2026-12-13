@@ -26,6 +26,7 @@ import type {
   ProfileSummary,
   Quality,
   Revision,
+  ScheduleName,
   SeedRule,
   TitleFile,
   TitleSeason,
@@ -488,16 +489,34 @@ export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
   copy: "Copy",
 };
 
-const GROUP_NAMES: Record<string, string> = { auth: "Sign-in", oidc: "OIDC", qbittorrent: "qBittorrent", tmdb: "TMDB" };
+const CHOICE_NAMES: Record<string, string> = {
+  auth: "Sign-in",
+  oidc: "OIDC",
+  qbittorrent: "qBittorrent",
+  sd: "SD",
+  xfs: "XFS",
+  zfs: "ZFS",
+  ...KIND_LABEL,
+};
 
-/** A settings group's key as a heading: `rate_limit` reads "Rate limit". */
-export function groupWords(key: string): string {
-  const last = key.slice(key.lastIndexOf(".") + 1);
-  const named = GROUP_NAMES[last];
-  if (named) return named;
-  const words = last.replaceAll("_", " ");
+/** A settings group's name or a choice's value in words: `radarr_metadata` reads "Radarr's metadata service". */
+export function choiceWords(value: string): string {
+  if (Object.hasOwn(CHOICE_NAMES, value)) return CHOICE_NAMES[value];
+  if (Object.hasOwn(METADATA_SOURCE_LABEL, value)) return METADATA_SOURCE_LABEL[value as keyof typeof METADATA_SOURCE_LABEL];
+  const words = value.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** A settings group's key as a heading: `tmdb.rate_limit` reads "Rate limit". */
+export const groupWords = (key: string) => choiceWords(key.slice(key.lastIndexOf(".") + 1));
+
+export const SCHEDULE_WORDS: Record<ScheduleName, string> = {
+  feed_poll: "Feed poll",
+  missing_search: "Missing search",
+  library_scan: "Library scan",
+  title_refresh: "Title refresh",
+  retention: "Retention",
+};
 
 /** The vocabulary's names, plural. */
 export const CONFIG_KIND_LABEL: Record<string, string> = {
@@ -651,12 +670,13 @@ export const BOWERBIRD = "Bowerbird";
 
 export type IndexerState = "off" | "sign_in_held" | "paused" | "failing" | "down" | "signed_in" | "ready";
 
+/** `off` and `down` say what `CLIENT_STATE_WORDS` says. */
 export const INDEXER_STATE_WORDS: Record<IndexerState, string> = {
-  off: "Off",
+  off: "Not set up",
   sign_in_held: "Sign-in held",
   paused: "Paused",
   failing: "Failing",
-  down: "Down",
+  down: "Not answering",
   signed_in: "Signed in",
   ready: "Ready",
 };
