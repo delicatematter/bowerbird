@@ -62,6 +62,7 @@ import {
 import { ProfileSetting } from "../profile-select";
 import { type Frame, framesOf } from "../frames";
 import { AttemptPick, picksChanged } from "./OnDisk";
+import { Tooltip } from "../tooltip";
 
 /** Whether a change from the Live stream touches this Title: an Event naming it, its metadata read again, a Job
  * moving, or a Download for its Parts that the page does not show yet. */
@@ -735,8 +736,10 @@ function Season(props: {
                     <InClient download={download} />
                   ) : files.length > 0 ? (
                     files.map((file) => (
-                      <span key={file.id} className="file" title={file.path}>
-                        {fileLabel(file)}
+                      <span key={file.id} className="file">
+                        <Tooltip text={file.path} focusable>
+                          {fileLabel(file)}
+                        </Tooltip>
                         {file.unchecked && " · unchecked"}
                       </span>
                     ))

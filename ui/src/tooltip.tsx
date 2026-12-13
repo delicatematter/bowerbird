@@ -1,5 +1,5 @@
 // The one tooltip: text beside a control on hover, keyboard focus or a tap; Escape hides it.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const GAP = 6;
@@ -10,9 +10,13 @@ const LINGER_MS = 120;
 /**
  * Shows `text` next to `children`, above or below the nearest `clear` ancestor (a form row) so it
  * never covers the field it is about, and inside the window. With `id`, the tip is that element
- * and a field names it in `aria-describedby`; without, the control already says it.
+ * and a field names it in `aria-describedby`; without, the control already says it. `focusable`
+ * makes an anchor that is no control (a pill, a time) take focus, described by its tip, where the
+ * tip is the only place a fact shows; never combined with `id`. No `text`, no tip.
  */
-export function Tooltip(props: { text: ReactNode; id?: string; clear?: string; children: ReactNode }) {
+export function Tooltip(props: { text?: ReactNode; id?: string; clear?: string; focusable?: boolean; children: ReactNode }) {
+  const own = useId();
+  const tipId = props.id ?? (props.focusable ? own : undefined);
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const linger = useRef<number | undefined>(undefined);
@@ -81,6 +85,8 @@ export function Tooltip(props: { text: ReactNode; id?: string; clear?: string; c
     <span
       ref={anchor}
       className="tip-anchor"
+      tabIndex={props.focusable ? 0 : undefined}
+      aria-describedby={props.focusable ? tipId : undefined}
       onMouseEnter={show}
       onMouseLeave={hide}
       onFocus={show}
@@ -92,11 +98,11 @@ export function Tooltip(props: { text: ReactNode; id?: string; clear?: string; c
       {createPortal(
         <span
           ref={tip}
-          id={props.id}
+          id={tipId}
           role="tooltip"
-          aria-hidden={props.id ? undefined : true}
+          aria-hidden={tipId ? undefined : true}
           className="tooltip"
-          hidden={!open}
+          hidden={!open || !props.text}
           style={style}
           onMouseEnter={show}
           onMouseLeave={hide}

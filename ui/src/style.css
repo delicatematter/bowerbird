@@ -2363,6 +2363,11 @@ button.help-mark:focus-visible {
   color: var(--ink);
 }
 
+/* A header link keeps the nav's full height inside its anchor. */
+.site-header nav > .tip-anchor {
+  display: flex;
+}
+
 /* A disabled control takes no pointer events, so hover reaches its anchor instead. */
 .tip-anchor > button:disabled {
   pointer-events: none;
@@ -2940,7 +2945,7 @@ button.help-mark:focus-visible {
     white-space: normal;
   }
 
-  .warning-line .dismiss {
+  .warning-line .tip-anchor:has(> .dismiss) {
     margin-left: auto;
   }
 

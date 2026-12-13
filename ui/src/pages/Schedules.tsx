@@ -4,6 +4,7 @@ import { Ago, ErrorBox, Loading, useAction, useLoad } from "../common";
 import type { LiveMessage } from "../live";
 import type { Schedule, ScheduleListOutput, TimeUnit, When } from "../types";
 import { timeLabel } from "../words";
+import { Tooltip } from "../tooltip";
 
 export const schedulesChanged = (change: LiveMessage) =>
   (change.kind === "event" && ["schedule_ran", "schedule_changed"].includes(change.event.name)) ||
@@ -53,8 +54,10 @@ function Row({ schedule }: { schedule: Schedule }) {
     set.run(() => call("schedule_set", { schedule_id: schedule.id, ...input }));
   return (
     <tr data-schedule={schedule.name}>
-      <td title={schedule.description}>
-        <code>{schedule.name}</code>
+      <td>
+        <Tooltip text={schedule.description} clear="tr" focusable>
+          <code>{schedule.name}</code>
+        </Tooltip>
       </td>
       <td>
         <input

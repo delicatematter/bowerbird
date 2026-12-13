@@ -15,6 +15,7 @@ import { Schedules } from "./Schedules";
 import { Secrets } from "./Secrets";
 import { IMPORT_STEP_PATH, ONBOARDING_PATH } from "./Onboarding";
 import { Warnings, warningsChanged } from "./Warnings";
+import { Tooltip } from "../tooltip";
 
 type Entry = { page: SettingsPage; label: string };
 
@@ -110,7 +111,15 @@ function Build() {
       <dt>Version</dt>
       <dd>{version}</dd>
       <dt>Commit</dt>
-      <dd>{commit === "unknown" ? <span className="muted">unknown</span> : <code title={commit}>{commit.slice(0, 8)}</code>}</dd>
+      <dd>
+        {commit === "unknown" ? (
+          <span className="muted">unknown</span>
+        ) : (
+          <Tooltip text={commit} focusable>
+            <code>{commit.slice(0, 8)}</code>
+          </Tooltip>
+        )}
+      </dd>
     </dl>
   );
 }

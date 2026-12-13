@@ -26,6 +26,7 @@ import {
   timeLabel,
   tone,
 } from "./words";
+import { Tooltip } from "./tooltip";
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -196,12 +197,13 @@ export function useAction() {
 }
 
 /** "12 s ago", ticking; the full time on hover. */
-export function Ago({ at }: { at: string }) {
+/** `focusable={false}` inside a control, which already takes focus. */
+export function Ago({ at, focusable = true }: { at: string; focusable?: boolean }) {
   const now = useNow();
   return (
-    <time dateTime={at} title={timeLabel(at)}>
-      {agoLabel(at, now)}
-    </time>
+    <Tooltip text={timeLabel(at)} focusable={focusable}>
+      <time dateTime={at}>{agoLabel(at, now)}</time>
+    </Tooltip>
   );
 }
 

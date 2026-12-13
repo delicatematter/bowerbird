@@ -244,9 +244,9 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
         {field.locked && (
-          <span className="pill pill-off" title={field.locked}>
-            locked
-          </span>
+          <Tooltip text={field.locked} clear={CLEAR} focusable>
+            <span className="pill pill-off">locked</span>
+          </Tooltip>
         )}
         {access.note?.(field)}
         {error && <span className="field-error">{error}</span>}
@@ -257,14 +257,16 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
 
 function ChangedMark() {
   return (
-    <span className="changed-mark" title="changed">
-      ●<span className="visually-hidden"> changed</span>
-    </span>
+    <Tooltip text="changed" clear={CLEAR}>
+      <span className="changed-mark">
+        ●<span className="visually-hidden"> changed</span>
+      </span>
+    </Tooltip>
   );
 }
 
 /** What a tooltip must not cover: its field's row, legend or column head. */
-const CLEAR = ".field, legend, th";
+export const CLEAR = ".field, legend, th";
 
 /** A small question mark after a key's name; its tooltip is the field's description. */
 function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
@@ -340,9 +342,9 @@ function Group(props: { field: Field; access: Access; name: string; value: unkno
           </button>
         )}
         {field.locked && (
-          <span className="pill pill-off" title={field.locked}>
-            locked
-          </span>
+          <Tooltip text={field.locked} clear={CLEAR} focusable>
+            <span className="pill pill-off">locked</span>
+          </Tooltip>
         )}
       </legend>
       {unset ? (
@@ -743,8 +745,10 @@ function AddButton(props: { label: string; disabled: boolean; onAdd: () => void 
 function RemoveButton(props: { label: string; disabled: boolean; onRemove: () => void }) {
   const id = useId();
   return (
-    <button type="button" id={id} className="remove" aria-label={`Remove ${props.label}`} title="Remove" disabled={props.disabled} onClick={props.onRemove}>
-      ×
-    </button>
+    <Tooltip text="Remove" clear={CLEAR}>
+      <button type="button" id={id} className="remove" aria-label={`Remove ${props.label}`} disabled={props.disabled} onClick={props.onRemove}>
+        ×
+      </button>
+    </Tooltip>
   );
 }

@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { call } from "../api";
 import { Ago, Empty, ErrorBox, Loading, rootReadOnly, useLoad } from "../common";
-import { FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
+import { CLEAR, FieldEditor, SecretNamesUnder, at, defaults, useDraft, withAt, type Access } from "../fields";
 import type { LiveMessage } from "../live";
 import HOMES from "../settings-homes.json";
 import { ScanState, useScanning } from "./OnDisk";
@@ -17,6 +17,7 @@ import type {
   SettingsGetOutput,
 } from "../types";
 import { CONFIG_KIND_LABEL, PLACEMENT_METHOD_WORDS } from "../words";
+import { Tooltip } from "../tooltip";
 
 export type SettingsPage = keyof typeof HOMES;
 
@@ -72,15 +73,7 @@ function Values({ page }: { page: SettingsPage }) {
     pinned: (key) => !!origins[key]?.startsWith("saved ") && !(key in draft.settings),
     errorOf: (key) => draft.errors.find((error) => error.kind == null && error.field === key)?.message,
     shows: (field) => homedOn(field, page),
-    note: (field) => (
-      <>
-        {origins[field.key] && (
-          <span className="muted setting-origin" title={origins[field.key]}>
-            {origins[field.key].replace(/\S*\/(?=[^/\s]+$)/, "")}
-          </span>
-        )}
-      </>
-    ),
+    note: (field) => <Origin origin={origins[field.key]} />,
   };
   const sections = fields.filter((section) => homedOn(section, page));
   return (
@@ -384,5 +377,18 @@ function RootPanel({ id, root, scanning }: { id: string; root: RootStatus; scann
         </dd>
       </dl>
     </div>
+  );
+}
+
+/** Where a setting's value comes from, its file by name; the full path in a tooltip. */
+function Origin({ origin }: { origin: string | undefined }) {
+  if (!origin) return null;
+  const short = origin.replace(/\S*\/(?=[^/\s]+$)/, "");
+  const shown = <span className="muted setting-origin">{short}</span>;
+  if (short === origin) return shown;
+  return (
+    <Tooltip text={origin} clear={CLEAR} focusable>
+      {shown}
+    </Tooltip>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { SESSION_KEY, SIGNED_OUT } from "./api";
 import { session, signOut, type SessionState } from "./auth";
 import { Empty, ErrorBox, Loading, forgetLoaded, toOperationError, useLoad } from "./common";
@@ -16,6 +16,7 @@ import { Link, navigate, redirect, useLocation } from "./router";
 import { SearchBar, focusSearch } from "./search";
 import { ONBOARDING_PATH, Onboarding, loadOnboarding, onboardingChanged } from "./pages/Onboarding";
 import type { User } from "./types";
+import { Tooltip } from "./tooltip";
 
 /** Setup, sign-in or the display-name prompt until someone is signed in with a name. */
 export function App() {
@@ -90,10 +91,7 @@ function Shell({ user, onChanged }: { user: User; onChanged: () => void }) {
           <Link to="/activity" className={on("/activity")}>
             Activity
           </Link>
-          <Link to="/settings" className={on("/settings")}>
-            Settings
-            <OnDiskCount />
-          </Link>
+          <SettingsLink className={on("/settings")} />
         </nav>
         <SearchBar />
         <span className="account">
@@ -130,6 +128,7 @@ function movedTo(path: string): string | undefined {
 
 function SignOut({ onDone }: { onDone: () => void }) {
   const [failed, setFailed] = useState<string>();
+  const tip = useId();
   const run = () =>
     signOut().then(
       () => {
@@ -139,31 +138,39 @@ function SignOut({ onDone }: { onDone: () => void }) {
       },
       (e: unknown) => setFailed(toOperationError(e).message),
     );
+  // Always wrapped: the click that fails has opened the tip, so the error shows when it lands.
   return (
-    <button type="button" onClick={run} title={failed}>
-      Sign out
-    </button>
+    <Tooltip text={failed} id={tip}>
+      <button type="button" onClick={run} aria-describedby={failed ? tip : undefined}>
+        Sign out
+      </button>
+    </Tooltip>
   );
 }
 
-/** How many wait for a person; nothing when none does. */
-function Waiting({ count, words }: { count: number; words: string }) {
-  if (count === 0) return null;
-  return (
-    <span className="nav-count" aria-label={words} title={words}>
-      {count}
-    </span>
-  );
-}
-
-function OnDiskCount() {
+/** Settings, with how many files on disk wait for a person; the tip says which. */
+function SettingsLink({ className }: { className?: string }) {
   const { files, picks, notFound } = useOnDiskWaiting();
-  const words = [
-    files > 0 && `${files} unrecognised`,
-    picks > 0 && `${picks} to pick`,
-    notFound > 0 && `${notFound} not found`,
-  ].filter(Boolean);
-  return <Waiting count={files + picks + notFound} words={`On disk: ${words.join(", ")}`} />;
+  const count = files + picks + notFound;
+  const words =
+    count > 0
+      ? "On disk: " +
+        [files > 0 && `${files} unrecognised`, picks > 0 && `${picks} to pick`, notFound > 0 && `${notFound} not found`]
+          .filter(Boolean)
+          .join(", ")
+      : undefined;
+  return (
+    <Tooltip text={words}>
+      <Link to="/settings" className={className}>
+        Settings
+        {words && (
+          <span className="nav-count" aria-label={words}>
+            {count}
+          </span>
+        )}
+      </Link>
+    </Tooltip>
+  );
 }
 
 function Page(props: {

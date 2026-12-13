@@ -70,7 +70,7 @@ The project (#369): pages read like a control panel, not a narrator. A page show
 **Revisit if:** a key needs an input its shape does not give (a duration typed as `1h`); then a shape, not a page.
 
 ### A key explains itself behind a question mark
-**Chose:** a Field's `description` is its doc comment in the Rust settings or Config type, shown in a tooltip from a small question mark after the key's name; the reset control's tooltip names the default as the input shows it ("Reset to: 10 per minute"). One `Tooltip` (`ui/src/tooltip.tsx`), placed above or below the field's row; the rest of the UI's `title` hover text moves onto it in #563.
+**Chose:** a Field's `description` is its doc comment in the Rust settings or Config type, shown in a tooltip from a small question mark after the key's name; the reset control's tooltip names the default as the input shows it ("Reset to: 10 per minute"). One `Tooltip` (`ui/src/tooltip.tsx`), placed above or below the field's row. It is the UI's only hover text (#563): no `title` attribute; an anchor that is no control (a pill, a `<time>`) takes focus where its tip is the only place a fact shows.
 **Over:** a hint line under each field; a strings file in the UI; the browser's `title`.
 **Because:** the project (#544): the page stays free of explanation, which lives only in the tooltip. The doc comment is the one text, so agents read the same words in the schema; `described.rs` fails on a key without one. `title` shows nothing on keyboard focus or touch and may cover the field.
 

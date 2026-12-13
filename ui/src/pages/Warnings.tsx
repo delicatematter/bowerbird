@@ -25,6 +25,7 @@ import {
   partNumbers,
   warningAnswerLabel,
 } from "../words";
+import { Tooltip } from "../tooltip";
 
 export const warningsChanged = (change: LiveMessage) =>
   change.kind === "event" && change.event.name.startsWith("warning_");
@@ -302,15 +303,16 @@ export function WarningLines() {
             <Ago at={warning.raised_at} />
           </span>
           <WarningAnswers warning={warning} />
-          <button
-            type="button"
-            className="link dismiss"
-            aria-label={`Dismiss ${aboutWords(warning)} ${WARNING_KIND_LABEL[warning.kind]}`}
-            title="Dismiss"
-            onClick={() => dismiss(warning)}
-          >
-            ×
-          </button>
+          <Tooltip text="Dismiss">
+            <button
+              type="button"
+              className="link dismiss"
+              aria-label={`Dismiss ${aboutWords(warning)} ${WARNING_KIND_LABEL[warning.kind]}`}
+              onClick={() => dismiss(warning)}
+            >
+              ×
+            </button>
+          </Tooltip>
         </li>
       ))}
       {more > 0 && (

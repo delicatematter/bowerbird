@@ -32,6 +32,7 @@ import {
   warningAnswerLabel,
   whenLabel,
 } from "../words";
+import { Tooltip } from "../tooltip";
 
 const RECENT = 40;
 
@@ -82,7 +83,13 @@ export function Activity() {
   const who = (by: string | null | undefined): ReactNode => {
     if (!by) return BOWERBIRD;
     const name = logged.value.callers[by];
-    return name ? <span title={by}>{name}</span> : by;
+    return name ? (
+      <Tooltip text={by} focusable>
+        {name}
+      </Tooltip>
+    ) : (
+      by
+    );
   };
 
   return (
@@ -187,7 +194,7 @@ function JobRow({ job }: { job: JobSummary }) {
           {job.release_name && <code className="release muted">{job.release_name}</code>}
         </span>
         <span className="muted job-when">
-          <Ago at={job.updated_at} />
+          <Ago at={job.updated_at} focusable={false} />
         </span>
       </button>
       {job.state === "running" && job.download && !queued && (

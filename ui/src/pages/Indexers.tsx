@@ -5,6 +5,7 @@ import type { LiveMessage } from "../live";
 import type { ConfigListOutput, Feed, FeedListOutput, Field, IndexerListOutput, ListedScript, RateLimit } from "../types";
 import { INDEXER_STATE_WORDS, type IndexerState } from "../words";
 import { ConfigKind, SettingValues } from "./SettingsBlocks";
+import { Tooltip } from "../tooltip";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
@@ -99,9 +100,12 @@ const PILL: Record<IndexerState, string> = { ready: "pill-done", down: "pill-wai
 function StatePill({ feed }: { feed: Feed | undefined }) {
   const state = stateOf(feed);
   if (state === undefined) return null;
+  const pill = <span className={`pill ${PILL[state]}`}>{INDEXER_STATE_WORDS[state]}</span>;
+  const why = feed?.failing || feed?.error;
+  if (!why) return pill;
   return (
-    <span className={`pill ${PILL[state]}`} title={feed?.failing ?? feed?.error ?? undefined}>
-      {INDEXER_STATE_WORDS[state]}
-    </span>
+    <Tooltip text={why} focusable>
+      {pill}
+    </Tooltip>
   );
 }
