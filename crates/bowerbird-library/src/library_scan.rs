@@ -19,9 +19,9 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::episode_matcher::EpisodeMatcher;
+use crate::episode_matcher;
 use crate::film_matcher::{
-    FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
+    self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
 };
 use crate::gauges::{self, Scanned};
 use crate::media_file::{
@@ -384,7 +384,7 @@ impl LibraryScan {
         // so the walk tells film folders from show folders itself.
         let walk_root = root.clone();
         let (mut walked, missing) = tokio::task::spawn_blocking(move || {
-            let walked = walk(&walk_root, Kind::ALL)?;
+            let walked = walk(&walk_root)?;
             Ok::<_, WalkError>((walked, missing_from_disk(&walk_root, recorded)))
         })
         .await
@@ -479,9 +479,7 @@ impl LibraryScan {
             let container = recognise::read(reader, root, &unplaced.path).await;
             let clues = recognise::clues(container.as_ref(), root, &unplaced.path).await;
             let identified = (clues != Default::default())
-                .then(|| {
-                    FilmMatcher.identify_with(unplaced.folder.as_deref(), &unplaced.file, &clues)
-                })
+                .then(|| film_matcher::identify(unplaced.folder.as_deref(), &unplaced.file, &clues))
                 .and_then(Result::ok);
             match identified {
                 Some(mut film) => {
@@ -831,7 +829,7 @@ fn record_scan(
     let mut logged = warn_gone(&transaction, lost)?;
     logged.extend(close_back(&transaction)?);
     logged.extend(scan_refusal::close(&transaction, root_id)?);
-    let profiled_count = u32::try_from(profiled.len()).unwrap_or(u32::MAX);
+    let profiled_count = count(profiled.len());
     logged.extend(profiled);
     let listed_before = listed_unmatched(&transaction, root_id)?;
     transaction.execute(
@@ -1045,17 +1043,6 @@ struct WalkError {
     source: io::Error,
 }
 
-impl From<WalkError> for OperationError {
-    fn from(error: WalkError) -> Self {
-        let kind = match error.source.kind() {
-            io::ErrorKind::NotFound => ErrorKind::NotFound,
-            _ => ErrorKind::Unavailable,
-        };
-        OperationError::new(kind, error.to_string())
-            .with_hint("check the Library's path exists and the process may read it")
-    }
-}
-
 #[derive(Debug, Default)]
 struct Walked {
     films: Vec<FoundFilm>,
@@ -1104,7 +1091,7 @@ impl Walked {
             None => file.to_owned(),
         };
         let path = LibraryPath::new(path);
-        match FilmMatcher.identify(folder, file) {
+        match film_matcher::identify(folder, file, &Clues::default()) {
             Ok(film) => self.films.push(FoundFilm {
                 path,
                 bytes,
@@ -1188,13 +1175,11 @@ fn season_folder(name: &str) -> Option<u32> {
     found["season"].parse().ok()
 }
 
-/// One level of film or show folders under the root, plus films loose at the root. The
-/// Kinds decide: with films and shows both, a folder holding a season folder or
-/// a file named like an episode is a show's. A film folder's subfolders hold extras, as
-/// do a show folder's other than its season folders, so they are not entered.
-fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
-    let films = kinds.contains(&Kind::Film);
-    let shows: Vec<Kind> = kinds.iter().copied().filter(|k| k.is_show()).collect();
+/// One level of film or show folders under the root, plus films loose at the root. A
+/// folder holding a season folder or a file named like an episode is a show's. A film
+/// folder's subfolders hold extras, as do a show folder's other than its season folders,
+/// so they are not entered.
+fn walk(root: &Path) -> Result<Walked, WalkError> {
     let top = entries(root).map_err(|source| WalkError {
         path: root.to_owned(),
         source,
@@ -1213,13 +1198,13 @@ fn walk(root: &Path, kinds: &[Kind]) -> Result<Walked, WalkError> {
                 walked.unmatched(name, Unmatchable::Unreadable);
                 continue;
             };
-            if !shows.is_empty() && (!films || looks_like_show(&inside)) {
-                show_folder(root, name, inside, &shows, &mut walked);
+            if looks_like_show(&inside) {
+                show_folder(root, name, inside, &mut walked);
             } else {
                 film_folder(name, inside, &mut walked);
             }
-        } else if is_video(Path::new(name)) {
-            if !films || (!shows.is_empty() && EPISODE_MARK.is_match(name)) {
+        } else if is_main_video(Path::new(name)) {
+            if EPISODE_MARK.is_match(name) {
                 walked.unmatched(name, Unmatchable::NoShowFolder);
                 continue;
             }
@@ -1237,7 +1222,7 @@ fn looks_like_show(inside: &[Entry]) -> bool {
         if entry.is_dir {
             season_folder(name).is_some()
         } else {
-            is_video(Path::new(name)) && EPISODE_MARK.is_match(name)
+            is_main_video(Path::new(name)) && EPISODE_MARK.is_match(name)
         }
     })
 }
@@ -1257,7 +1242,7 @@ fn film_folder(name: &str, entries: Vec<Entry>, walked: &mut Walked) {
         .into_iter()
         .filter(|entry| {
             let path = Path::new(&entry.name);
-            !entry.is_dir && is_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
+            !entry.is_dir && is_main_video(path) && !entry.name.to_str().is_some_and(is_disc_file)
         })
         .collect();
     // Largest first: that one is the film, or the set it is a piece of; any other is a
@@ -1424,7 +1409,7 @@ struct EpisodeFile {
 
 /// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
 /// in season folders or loose in the show's.
-fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walked: &mut Walked) {
+fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, walked: &mut Walked) {
     let mut files = Vec::new();
     let mut add = |folder: &str, entry: Entry, season, walked: &mut Walked| {
         let Some(file) = entry.name.to_str() else {
@@ -1432,7 +1417,7 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walk
             walked.unmatched(path, Unmatchable::NotUtf8);
             return;
         };
-        if entry.is_dir || !is_video(Path::new(file)) {
+        if entry.is_dir || !is_main_video(Path::new(file)) {
             return;
         }
         files.push(EpisodeFile {
@@ -1464,13 +1449,13 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walk
         walked.unmatched(name, Unmatchable::NoVideo);
         return;
     }
-    let kind = show_kind(shows, &files);
+    let kind = show_kind(&files);
     // Largest first: of two files for one episode, the larger is the episode.
     files.sort_by_key(|file| std::cmp::Reverse(file.bytes));
     let mut taken = HashSet::new();
     let mut episodes = Vec::new();
     for file in files {
-        match EpisodeMatcher.identify(kind, file.season, &file.parsed) {
+        match episode_matcher::identify(kind, file.season, &file.parsed) {
             Ok(mut parts) => {
                 // A multi-episode file still holds the episodes no larger file took.
                 parts.retain(|part| !taken.contains(part));
@@ -1507,25 +1492,17 @@ fn show_folder(root: &Path, name: &str, inside: Vec<Entry>, shows: &[Kind], walk
     });
 }
 
-/// Which show Kind a new Title gets: the only one, else what the names say. A
-/// wrong guess costs little: the Want and the match set the Kind.
-fn show_kind(shows: &[Kind], files: &[EpisodeFile]) -> Kind {
-    let holds = |kind| shows.contains(&kind);
-    let numbered = |file: &&EpisodeFile| !file.parsed.numbers.is_empty();
-    if let [only] = shows {
-        return *only;
-    }
-    let mut unnumbered = files.iter().filter(|file| !numbered(file));
-    if holds(Kind::DailyShow) && unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
+/// Which show Kind a new Title gets, from what the names say. A wrong guess costs
+/// little: the Want and the match set the Kind.
+fn show_kind(files: &[EpisodeFile]) -> Kind {
+    let mut unnumbered = files.iter().filter(|file| file.parsed.numbers.is_empty());
+    if unnumbered.clone().any(|f| f.parsed.air_date.is_some()) {
         return Kind::DailyShow;
     }
-    if holds(Kind::Anime) && unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
+    if unnumbered.any(|f| !f.parsed.absolute_numbers.is_empty()) {
         return Kind::Anime;
     }
-    if holds(Kind::Show) {
-        return Kind::Show;
-    }
-    shows.first().copied().unwrap_or(Kind::Show)
+    Kind::Show
 }
 
 struct Entry {
@@ -1580,16 +1557,7 @@ mod tests {
     }
 
     async fn scan(store: &Store, bus: &EventBus, root: &Path) -> (Adoption, Vec<Unmatched>) {
-        scan_with(store, bus, root, Kind::ALL, true).await
-    }
-
-    async fn scan_kinds(
-        store: &Store,
-        bus: &EventBus,
-        root: &Path,
-        kinds: &[Kind],
-    ) -> (Adoption, Vec<Unmatched>) {
-        scan_with(store, bus, root, kinds, true).await
+        scan_with(store, bus, root, true).await
     }
 
     /// A scan without looking inside files: what the names place, and no guard.
@@ -1597,10 +1565,9 @@ mod tests {
         store: &Store,
         bus: &EventBus,
         root: &Path,
-        kinds: &[Kind],
         auto_import: bool,
     ) -> (Adoption, Vec<Unmatched>) {
-        let mut walked = walk(root, kinds).unwrap();
+        let mut walked = walk(root).unwrap();
         walked.settle_sets(&HashMap::new());
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
@@ -1656,7 +1623,7 @@ mod tests {
             .call(move |connection| media_file::live_paths(connection, &id))
             .await
             .unwrap();
-        let walked = walk(&root, Kind::ALL).unwrap();
+        let walked = walk(&root).unwrap();
 
         touch(&root, new, 2000);
         let part = part_id.clone();
@@ -2107,10 +2074,10 @@ mod tests {
         touch(&root, heat, 2000);
         touch(&root, episode, 900);
         fs::remove_file(root.join(dune)).unwrap();
-        scan_with(&store, &bus, &root, Kind::ALL, false).await;
+        scan_with(&store, &bus, &root, false).await;
         touch(&root, dune, 2000);
 
-        let (off, unmatched) = scan_with(&store, &bus, &root, Kind::ALL, false).await;
+        let (off, unmatched) = scan_with(&store, &bus, &root, false).await;
         let adopted: Vec<&str> = off.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(adopted, [dune], "a known file coming back is not an import");
         let listed: Vec<(&str, Unmatchable)> = unmatched
@@ -2960,7 +2927,7 @@ mod tests {
         touch(dir.path(), "Empty (2020)/Season 01/notes.nfo", 1);
         touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 100);
 
-        let walked = walk(dir.path(), Kind::ALL).unwrap();
+        let walked = walk(dir.path()).unwrap();
         for (path, expected) in &cases {
             let found = walked.shows.iter().find_map(|show| {
                 let episode = show.episodes.iter().find(|e| e.path.as_str() == *path)?;
@@ -3056,8 +3023,7 @@ mod tests {
         );
         let store = bowerbird_store::testing::store(&dir);
         let bus = EventBus::default();
-        let shows = [Kind::Show, Kind::DailyShow, Kind::Anime];
-        let (adoption, unmatched) = scan_kinds(&store, &bus, &root, &shows).await;
+        let (adoption, unmatched) = scan(&store, &bus, &root).await;
         assert_eq!(unmatched, []);
         assert_eq!(
             adoption.adopted.len(),
@@ -3236,7 +3202,7 @@ mod tests {
         );
 
         // A rescan finds every file known and adds no Part.
-        let (again, _) = scan_kinds(&store, &bus, &root, &shows).await;
+        let (again, _) = scan(&store, &bus, &root).await;
         assert_eq!((again.adopted.len(), again.known), (0, 4));
         let count = store
             .call(|connection| {
@@ -3254,7 +3220,7 @@ mod tests {
             "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv",
             100,
         );
-        let (late, _) = scan_kinds(&store, &bus, &root, &shows).await;
+        let (late, _) = scan(&store, &bus, &root).await;
         let [new] = late.adopted.as_slice() else {
             panic!("{:?}", late.adopted);
         };

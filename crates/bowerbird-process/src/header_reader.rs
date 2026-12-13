@@ -177,12 +177,7 @@ fn matroska_tags(tags: &[matroska::Tag], container: &mut Container) {
                 container.year = year(value);
             }
             "IMDB" if container.ids.imdb_id.is_none() => {
-                let id = value.trim();
-                if id.strip_prefix("tt").is_some_and(|digits| {
-                    (7..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
-                }) {
-                    container.ids.imdb_id = Some(id.to_owned());
-                }
+                container.ids.imdb_id = bowerbird_core::title::imdb_id(value);
             }
             // `movie/603` as the spec writes it, or a bare number.
             "TMDB" if container.ids.tmdb_id.is_none() => {

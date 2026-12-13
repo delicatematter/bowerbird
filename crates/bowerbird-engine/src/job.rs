@@ -339,26 +339,22 @@ pub(crate) struct Ranking {
 }
 
 impl Ranking {
-    /// Decide's `Rank` without the Parts rung, which only Decide counts: collected Releases
-    /// are kept per Part.
     pub(crate) fn rank(&self, kept: &Collected) -> Rank {
         let release = &kept.release;
-        Rank {
-            parts: 0,
-            fit: Some(Fit {
-                level: kept.level,
-                on_target: kept.on_target,
-                distance: kept.distance,
-                bytes_per_hour: kept.bytes_per_hour,
-            }),
-            revision: bowerbird_parser::for_kind(self.kind)
-                .parse(&release.name)
-                .revision
-                .version,
-            seeders: release.seeders,
-            indexer_priority: self.priorities.get(&release.indexer_id).copied(),
-            release_id: release.id.clone(),
-        }
+        let fit = Fit {
+            level: kept.level,
+            on_target: kept.on_target,
+            distance: kept.distance,
+            bytes_per_hour: kept.bytes_per_hour,
+        };
+        Rank::collected(
+            self.kind,
+            &release.name,
+            fit,
+            release.seeders,
+            self.priorities.get(&release.indexer_id).copied(),
+            release.id.clone(),
+        )
     }
 }
 

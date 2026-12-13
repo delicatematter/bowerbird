@@ -531,7 +531,6 @@ pub fn with_collecting(
             .collect::<Result<Vec<_>, _>>()?;
         want.collecting.clear();
         for (job_id, choose_at) in found {
-            let parser = bowerbird_parser::for_kind(want.want.title.kind);
             let mut ranked = kept
                 .query_map([&job_id], |row| {
                     let indexers: Option<String> = row.get(1)?;
@@ -549,22 +548,22 @@ pub fn with_collecting(
                     let level: i64 = row.get(3)?;
                     let on_target: bool = row.get(4)?;
                     let distance: Option<i64> = row.get(8)?;
-                    // The page leaves out Parts and Indexer priority, which lives in Config.
-                    let rank = Rank {
-                        parts: 0,
-                        fit: Some(Fit {
-                            level: usize::try_from(level).unwrap_or(usize::MAX),
-                            on_target,
-                            distance: distance.and_then(|d| u64::try_from(d).ok()),
-                            bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
-                        }),
-                        revision: parser.parse(&name).revision.version,
-                        seeders: row
-                            .get::<_, Option<i64>>(9)?
-                            .and_then(|s| u32::try_from(s).ok()),
-                        indexer_priority: None,
-                        release_id: row.get(10)?,
+                    let fit = Fit {
+                        level: usize::try_from(level).unwrap_or(usize::MAX),
+                        on_target,
+                        distance: distance.and_then(|d| u64::try_from(d).ok()),
+                        bytes_per_hour: bytes_per_hour.and_then(|b| u64::try_from(b).ok()),
                     };
+                    let seeders: Option<i64> = row.get(9)?;
+                    // #707: Indexer priority lives in Config, out of the store's reach.
+                    let rank = Rank::collected(
+                        want.want.title.kind,
+                        &name,
+                        fit,
+                        seeders.and_then(|s| u32::try_from(s).ok()),
+                        None,
+                        row.get(10)?,
+                    );
                     let release = CollectedRelease {
                         name,
                         indexers: indexers

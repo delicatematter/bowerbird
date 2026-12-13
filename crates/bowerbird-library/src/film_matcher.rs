@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher, Parser};
-use bowerbird_core::{ExternalIds, ParsedRelease, Part, Title, text_enum};
+use bowerbird_core::plugin::{DownloadFile, FileMatch, Parser};
+use bowerbird_core::{ExternalIds, ParsedRelease, Part, text_enum};
 use bowerbird_parser::FilmParser;
 use regex::Regex;
 
@@ -100,82 +100,51 @@ pub struct Identified {
     pub parsed: ParsedRelease,
 }
 
-/// Matches film files: the largest video that is not a sample or an extra is the film.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FilmMatcher;
-
-impl FilmMatcher {
-    /// Names the film in `file`, which sits in `folder` unless it is loose at the
-    /// Library's root. The folder decides the title and year, as Radarr chose it; the file
-    /// only when the folder does not say.
-    pub fn identify(&self, folder: Option<&str>, file: &str) -> Result<Identified, Unmatchable> {
-        let parsed = FilmParser.parse(file);
-        let from_file = parsed.title().map(|name| (name.to_owned(), parsed.year));
-        let from_folder = folder.and_then(|folder| {
-            if let Some((name, year)) = named_folder(folder) {
-                return Some((name, Some(year)));
-            }
-            let parsed = FilmParser.parse(folder);
-            parsed.title().map(|name| (name.to_owned(), parsed.year))
-        });
-        let (name, year) = match (from_folder, from_file) {
-            (Some((name, Some(year))), _) => (name, Some(year)),
-            (Some((name, None)), Some((_, year))) => (name, year),
-            (None, Some(from_file)) => from_file,
-            (Some(from_folder), None) => from_folder,
-            (None, None) => return Err(Unmatchable::NoTitle),
-        };
-        if name.trim().is_empty() {
-            return Err(Unmatchable::NoTitle);
-        }
-        let year = year.ok_or(Unmatchable::NoYear)?;
-        Ok(Identified { name, year, parsed })
+/// Names the film in `file`, which sits in `folder` unless it is loose at the Library's
+/// root. The folder decides the title and year, as Radarr chose it; the file only when
+/// the folder does not say.
+///
+/// Clues read from the file (`Clues::default()` before any are): a written title and year
+/// win, since they come as a pair; what is missing comes from the names. A written year
+/// alone places nothing: a phone stamps one on every home video.
+pub fn identify(
+    folder: Option<&str>,
+    file: &str,
+    clues: &Clues,
+) -> Result<Identified, Unmatchable> {
+    let written = clues.title.as_deref().map(written_title);
+    let has_name = written.as_ref().is_some_and(|(name, _)| !name.is_empty());
+    let clues = &Clues {
+        title: written.as_ref().map(|(name, _)| name.clone()),
+        year: clues
+            .year
+            .or(written.and_then(|(_, year)| year))
+            .filter(|_| has_name || !clues.ids.is_empty()),
+        ids: clues.ids.clone(),
+    };
+    let parsed = FilmParser.parse(file);
+    let named = folder.and_then(named_folder);
+    let folder_parsed = folder.map(|folder| FilmParser.parse(folder));
+    let name_title = named
+        .as_ref()
+        .map(|(name, _)| name.clone())
+        .or_else(|| folder_parsed.as_ref()?.title().map(str::to_owned))
+        .or_else(|| parsed.title().map(str::to_owned));
+    let name_year = named
+        .as_ref()
+        .map(|(_, year)| *year)
+        .or(folder_parsed.as_ref().and_then(|p| p.year))
+        .or(parsed.year);
+    let (name, year) = match (&clues.title, name_title) {
+        (Some(title), _) => (title.clone(), clues.year.or(name_year)),
+        (None, Some(name)) => (name, name_year.or(clues.year)),
+        (None, None) => return Err(Unmatchable::NoTitle),
+    };
+    if name.trim().is_empty() {
+        return Err(Unmatchable::NoTitle);
     }
-
-    /// For a file the names could not place: a written title and year win, since they
-    /// come as a pair; what is missing comes from the names. Still `no_title` or `no_year`
-    /// when neither has it. A written year alone places nothing: a phone stamps one on
-    /// every home video.
-    pub fn identify_with(
-        &self,
-        folder: Option<&str>,
-        file: &str,
-        clues: &Clues,
-    ) -> Result<Identified, Unmatchable> {
-        let written = clues.title.as_deref().map(written_title);
-        let has_name = written.as_ref().is_some_and(|(name, _)| !name.is_empty());
-        let clues = &Clues {
-            title: written.as_ref().map(|(name, _)| name.clone()),
-            year: clues
-                .year
-                .or(written.and_then(|(_, year)| year))
-                .filter(|_| has_name || !clues.ids.is_empty()),
-            ids: clues.ids.clone(),
-        };
-        let parsed = FilmParser.parse(file);
-        let named = folder.and_then(named_folder);
-        let folder_parsed = folder.map(|folder| FilmParser.parse(folder));
-        let name_title = named
-            .as_ref()
-            .map(|(name, _)| name.clone())
-            .or_else(|| folder_parsed.as_ref()?.title().map(str::to_owned))
-            .or_else(|| parsed.title().map(str::to_owned));
-        let name_year = named
-            .as_ref()
-            .map(|(_, year)| *year)
-            .or(folder_parsed.as_ref().and_then(|p| p.year))
-            .or(parsed.year);
-        let (name, year) = match (&clues.title, name_title) {
-            (Some(title), _) => (title.clone(), clues.year.or(name_year)),
-            (None, Some(name)) => (name, name_year.or(clues.year)),
-            (None, None) => return Err(Unmatchable::NoTitle),
-        };
-        if name.trim().is_empty() {
-            return Err(Unmatchable::NoTitle);
-        }
-        let year = year.ok_or(Unmatchable::NoYear)?;
-        Ok(Identified { name, year, parsed })
-    }
+    let year = year.ok_or(Unmatchable::NoYear)?;
+    Ok(Identified { name, year, parsed })
 }
 
 /// A container title is often the release name (`Die.Hard.1988.1080p.BluRay-GRP`). Only a
@@ -197,7 +166,7 @@ fn written_title(title: &str) -> (String, Option<u16>) {
 }
 
 /// A video that is not a sample or another extra (`-trailer`, `-featurette`, …).
-pub fn is_video(path: &Path) -> bool {
+pub fn is_main_video(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str());
     let video =
         extension.is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()));
@@ -236,21 +205,20 @@ fn is_extra(path: &Path) -> bool {
     EXTRA_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix)) || is_sample(path)
 }
 
-impl Matcher for FilmMatcher {
-    fn match_files(&self, _: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
-        let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
-            return Vec::new();
-        };
-        let films = files.iter().filter(|file| is_video(&file.path));
-        let largest = films.max_by_key(|file| file.bytes);
-        largest
-            .map(|file| FileMatch {
-                path: file.path.clone(),
-                part_id: part.id.clone(),
-            })
-            .into_iter()
-            .collect()
-    }
+/// A film's one Part gets the largest video that is not a sample or an extra.
+pub(crate) fn match_files(parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+    let Some(part) = parts.iter().find(|part| part.season.is_none()) else {
+        return Vec::new();
+    };
+    let films = files.iter().filter(|file| is_main_video(&file.path));
+    let largest = films.max_by_key(|file| file.bytes);
+    largest
+        .map(|file| FileMatch {
+            path: file.path.clone(),
+            part_id: part.id.clone(),
+        })
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]
@@ -259,7 +227,7 @@ mod tests {
 
     use bowerbird_core::id::{PartId, TitleId};
     use bowerbird_core::plugin::ReleaseDates;
-    use bowerbird_core::{ExternalIds, Kind, PartState, Resolution, Source};
+    use bowerbird_core::{ExternalIds, PartState, Resolution, Source};
 
     use super::*;
 
@@ -380,7 +348,7 @@ mod tests {
             ),
         ];
         for &(folder, file, name, year, source, resolution) in cases {
-            let identified = FilmMatcher.identify(folder, file).unwrap();
+            let identified = identify(folder, file, &Clues::default()).unwrap();
             assert_eq!(identified.name, name, "{file}");
             assert_eq!(identified.year, year, "{file}");
             assert_eq!(identified.parsed.quality.source, source, "{file}");
@@ -391,11 +359,11 @@ mod tests {
     #[test]
     fn reports_what_it_cannot_identify() {
         assert_eq!(
-            FilmMatcher.identify(Some("Heat"), "Heat.mkv"),
+            identify(Some("Heat"), "Heat.mkv", &Clues::default()),
             Err(Unmatchable::NoYear)
         );
         assert_eq!(
-            FilmMatcher.identify(None, "movie.mkv"),
+            identify(None, "movie.mkv", &Clues::default()),
             Err(Unmatchable::NoYear)
         );
     }
@@ -417,32 +385,16 @@ mod tests {
         ] {
             assert!(!is_extra(Path::new(film)), "{film}");
         }
-        assert!(is_video(Path::new("a.MKV")), "case");
-        assert!(!is_video(Path::new("a.nfo")), "nfo");
-        assert!(!is_video(Path::new("a.srt")), "srt");
+        assert!(is_main_video(Path::new("a.MKV")), "case");
+        assert!(!is_main_video(Path::new("a.nfo")), "nfo");
+        assert!(!is_main_video(Path::new("a.srt")), "srt");
     }
 
     #[test]
     fn the_largest_film_file_is_the_part() {
-        let title = Title {
-            id: TitleId::generate(),
-            kind: Kind::Film,
-            name: "Dune".into(),
-            year: Some(2021),
-            ids: ExternalIds::default(),
-            poster: None,
-            aliases: Vec::new(),
-            profile_id: None,
-            never_upgrade: false,
-            follow: false,
-            removed: false,
-            needs_pick: false,
-            tags: Vec::new(),
-            show_type: None,
-        };
         let part = Part {
             id: PartId::generate(),
-            title_id: title.id.clone(),
+            title_id: TitleId::generate(),
             state: PartState::Downloading,
             season: None,
             number: None,
@@ -460,7 +412,7 @@ mod tests {
             file("/dl/Dune/Dune.2021.nfo", 9_000_000_000_000),
             file("/dl/Dune/extra.mkv", 1_000_000),
         ];
-        let matches = FilmMatcher.match_files(&title, std::slice::from_ref(&part), &files);
+        let matches = match_files(std::slice::from_ref(&part), &files);
         assert_eq!(
             matches,
             vec![FileMatch {
@@ -471,7 +423,7 @@ mod tests {
 
         // A disc image is the film.
         let iso = [file("/dl/Dune/Dune.2021.iso", 40_000_000_000)];
-        let matches = FilmMatcher.match_files(&title, &[part], &iso);
+        let matches = match_files(&[part], &iso);
         assert_eq!(matches[0].path, PathBuf::from("/dl/Dune/Dune.2021.iso"));
     }
 
@@ -592,9 +544,7 @@ mod tests {
                     ..Default::default()
                 },
             };
-            let identified = FilmMatcher
-                .identify_with(folder, file, &clues)
-                .map(|film| (film.name, film.year));
+            let identified = identify(folder, file, &clues).map(|film| (film.name, film.year));
             let expected = expected.map(|(name, year)| (name.to_owned(), year));
             assert_eq!(identified, expected, "{folder:?} {file} {clues:?}");
         }

@@ -5,7 +5,7 @@
 use std::cmp::{Ordering, Reverse};
 
 use bowerbird_core::id::ReleaseId;
-use bowerbird_core::text_enum;
+use bowerbird_core::{Kind, text_enum};
 
 use crate::compiled_profile::Fit;
 
@@ -53,6 +53,29 @@ pub struct Rank {
 }
 
 impl Rank {
+    /// A Release a collecting Job kept, named `name`. Kept per Part, so the Parts rung
+    /// ties at 0.
+    pub fn collected(
+        kind: Kind,
+        name: &str,
+        fit: Fit,
+        seeders: Option<u32>,
+        indexer_priority: Option<u32>,
+        release_id: ReleaseId,
+    ) -> Rank {
+        Rank {
+            parts: 0,
+            fit: Some(fit),
+            revision: bowerbird_parser::for_kind(kind)
+                .parse(name)
+                .revision
+                .version,
+            seeders,
+            indexer_priority,
+            release_id,
+        }
+    }
+
     /// The first rung on which `self` and `other` differ.
     pub fn decided_by(&self, other: &Rank) -> DecidedBy {
         self.first_difference(other)

@@ -81,7 +81,8 @@ fn archive(path: &Path) -> Option<Archive> {
 /// A member worth extracting: a video, or an archive to open in turn.
 fn wanted(name: &str) -> bool {
     let path = Path::new(name);
-    bowerbird_library::is_video(path) || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
+    bowerbird_library::is_main_video(path)
+        || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
 /// The outer `Err` is the Workspace's fault (I/O, space); the inner `Err` is why the
@@ -140,9 +141,7 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
                 Err(reason) => return Ok(Err(format!("{name}: {reason}"))),
             },
             Some(Archive::SevenZip) => {
-                return Ok(Err(format!(
-                    "{name}: 7z archives are not unpacked; no video release needs them"
-                )));
+                return Ok(Err(format!("{name}: 7z archive, not unpacked")));
             }
             None => continue,
         };
@@ -154,9 +153,7 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
     if sets.is_empty()
         && let Some(name) = later_volume
     {
-        return Ok(Err(format!(
-            "{name}: the first volume of the set is missing"
-        )));
+        return Ok(Err(format!("{name}: first volume missing")));
     }
     let needed: u64 = sets
         .iter()
@@ -524,7 +521,7 @@ mod tests {
             (
                 "the first volume missing",
                 no_first,
-                Err("film.r00: the first volume of the set is missing".to_owned()),
+                Err("film.r00: first volume missing".to_owned()),
             ),
             (
                 "damaged",
@@ -537,9 +534,7 @@ mod tests {
             (
                 "7z",
                 vec![("film.7z".to_owned(), b"7z".to_vec())],
-                Err(
-                    "film.7z: 7z archives are not unpacked; no video release needs them".to_owned(),
-                ),
+                Err("film.7z: 7z archive, not unpacked".to_owned()),
             ),
         ];
         for (name, download, want) in cases {

@@ -754,6 +754,55 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
     }
 }
 
+/// Decide choosing at once, the Job choosing what it collected and the Want page's order
+/// agree where a PROPER and then seeders break the tie (#678).
+#[tokio::test]
+async fn decide_the_job_and_the_want_page_rank_alike() {
+    let named = |group: &str, proper: bool, seeders: u32| {
+        let mut release = offer(group, "1080p", 10, now());
+        if proper {
+            release.name = release.name.replace("BluRay", "PROPER.BluRay");
+            release.id = ReleaseId::of(&release.indexer_id, &release.name);
+        }
+        release.seeders = Some(seeders);
+        release
+    };
+    let few = named("F", false, 5);
+    let many = named("M", false, 150);
+    let proper = named("P", true, 5);
+    let order = [&proper.name, &many.name, &few.name];
+    let releases = vec![few.clone(), many.clone(), proper.clone()];
+    for way in [Way::Feed, Way::Search] {
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 1.0)).await;
+        let start = now();
+        h.at(start, releases.clone()).await;
+        let [collecting] = h.want().await.collecting.try_into().unwrap();
+        let shown: Vec<&String> = collecting.collected.iter().map(|r| &r.name).collect();
+        assert_eq!(shown, order, "the Want page, {way:?}");
+        h.tick(start + HOUR).await;
+        assert_eq!(
+            h.taken(),
+            std::slice::from_ref(&proper.name),
+            "the Job, {way:?}"
+        );
+
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 0.0)).await;
+        h.at(now(), releases.clone()).await;
+        assert_eq!(
+            h.taken(),
+            std::slice::from_ref(&proper.name),
+            "Decide, {way:?}"
+        );
+        let h = Harness::new(way, profile(json!([{"resolution": "any"}]), 0.0)).await;
+        h.at(now(), vec![few.clone(), many.clone()]).await;
+        assert_eq!(
+            h.taken(),
+            std::slice::from_ref(&many.name),
+            "Decide on seeders, {way:?}"
+        );
+    }
+}
+
 /// Past 100 collected for a Part, what is kept is what the Job ranks best: the last to
 /// appear stays when it has more seeders (#384).
 #[tokio::test]

@@ -278,10 +278,6 @@ impl Placement {
             .map_err(|_| PlacementError::Panicked)?
     }
 
-    pub fn place_blocking(&self) -> Result<Placed, PlacementError> {
-        self.place_with(write_temp, rename_noreplace, None)
-    }
-
     /// `attempt` writes the source to a fresh temporary path by one method; `rename`
     /// names it without replacing, or says the filesystem cannot.
     fn place_with(
@@ -721,7 +717,8 @@ mod tests {
     fn rejects_bad_input() {
         let dir = Dir::new();
         assert!(matches!(
-            dir.placement(&[]).place_blocking(),
+            dir.placement(&[])
+                .place_with(write_temp, rename_noreplace, None),
             Err(PlacementError::NoMethods)
         ));
         let directory = Placement {
@@ -731,7 +728,7 @@ mod tests {
             methods: vec![PlacementMethod::Copy],
         };
         assert!(matches!(
-            directory.place_blocking(),
+            directory.place_with(write_temp, rename_noreplace, None),
             Err(PlacementError::NotAFile(_))
         ));
     }
@@ -741,14 +738,14 @@ mod tests {
         let dir = Dir::new();
         let placed = dir
             .placement(&[PlacementMethod::Hardlink])
-            .place_blocking()
+            .place_with(write_temp, rename_noreplace, None)
             .unwrap();
         assert_eq!(placed.method, PlacementMethod::Hardlink);
         let inode = |name| fs::metadata(dir.path(name)).unwrap().ino();
         assert_eq!(inode("source"), inode("library/film.mkv"));
         // The same inode already there is placed, and the placing link is not stranded.
         dir.placement(&[PlacementMethod::Hardlink])
-            .place_blocking()
+            .place_with(write_temp, rename_noreplace, None)
             .unwrap();
         assert_eq!(dir.library(), ["film.mkv"]);
     }
@@ -761,7 +758,9 @@ mod tests {
             let dir = Dir::new();
             fs::create_dir(dir.path("library")).unwrap();
             fs::write(dir.path("library/film.mkv"), b"a person's").unwrap();
-            let result = dir.placement(&[method]).place_blocking();
+            let result = dir
+                .placement(&[method])
+                .place_with(write_temp, rename_noreplace, None);
             assert!(
                 matches!(result, Err(PlacementError::Taken(_))),
                 "{result:?}"
@@ -858,7 +857,7 @@ mod tests {
         let dir = Dir::new();
         let placed = dir
             .placement(&[PlacementMethod::Copy])
-            .place_blocking()
+            .place_with(write_temp, rename_noreplace, None)
             .unwrap();
         assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, 4));
         fs::write(dir.path("library/film.mkv"), b"edited").unwrap();
@@ -880,7 +879,7 @@ mod tests {
 
         let placed = dir
             .placement(&[PlacementMethod::Copy])
-            .place_blocking()
+            .place_with(write_temp, rename_noreplace, None)
             .unwrap();
         assert_eq!((placed.method, placed.bytes), (PlacementMethod::Copy, LEN));
         let film = dir.path("library/film.mkv");
@@ -916,7 +915,9 @@ mod tests {
         for name in &theirs {
             fs::write(dir.path(&format!("library/{name}")), name).unwrap();
         }
-        placement.place_blocking().unwrap();
+        placement
+            .place_with(write_temp, rename_noreplace, None)
+            .unwrap();
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
         let mut kept: Vec<String> = theirs.to_vec();
         kept.push("film.mkv".to_owned());

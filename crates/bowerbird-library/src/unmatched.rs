@@ -5,19 +5,17 @@ use std::collections::HashSet;
 use std::path::{Component, Path};
 
 use bowerbird_core::id::{MediaFileId, PartId, RootId};
-use bowerbird_core::plugin::Parser;
 use bowerbird_core::{
     CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Operation,
     OperationError, PartNumber, PartState, Title,
 };
-use bowerbird_parser::{FilmParser, ShowParser};
 use bowerbird_store::{Store, StoreError, event_log, want};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::episode_matcher::EpisodeMatcher;
-use crate::film_matcher::is_video;
+use crate::episode_matcher;
+use crate::film_matcher::is_main_video;
 use crate::library_scan::{no_library, no_root};
 use crate::media_file::{self, Adopted, LibraryPath, NewMediaFile};
 use crate::root_choice::RootChooser;
@@ -146,7 +144,7 @@ impl Operation for LibraryAdopt {
                 OperationError::new(ErrorKind::NotFound, format!("{}: {e}", input.path))
                     .with_hint("scan the Root again; the file may have moved")
             })?;
-        if !bytes.is_file() || !is_video(Path::new(input.path.as_str())) {
+        if !bytes.is_file() || !is_main_video(Path::new(input.path.as_str())) {
             return Err(OperationError::new(
                 ErrorKind::InvalidInput,
                 format!("{} is not a video file", input.path),
@@ -161,23 +159,20 @@ impl Operation for LibraryAdopt {
             .next()
             .unwrap_or_default()
             .to_owned();
-        let (parsed, numbering) = if input.kind.is_show() {
-            let parsed = ShowParser.parse(&file_name);
-            let numbering = match input.episode {
+        let parsed = bowerbird_parser::for_kind(input.kind).parse(&file_name);
+        let numbering = if input.kind.is_show() {
+            match input.episode {
                 Some(at) => vec![FileNumbering::Numbered(at)],
-                None => EpisodeMatcher
-                    .identify(input.kind, None, &parsed)
-                    .map_err(|_| {
-                        OperationError::new(
-                            ErrorKind::InvalidInput,
-                            format!("{file_name} names no episode"),
-                        )
-                        .with_hint("pass episode: {season, number}")
-                    })?,
-            };
-            (parsed, numbering)
+                None => episode_matcher::identify(input.kind, None, &parsed).map_err(|_| {
+                    OperationError::new(
+                        ErrorKind::InvalidInput,
+                        format!("{file_name} names no episode"),
+                    )
+                    .with_hint("pass episode: {season, number}")
+                })?,
+            }
         } else {
-            (FilmParser.parse(&file_name), Vec::new())
+            Vec::new()
         };
         let by = context.caller.to_string();
         let bus = self.bus.clone();
@@ -271,11 +266,7 @@ pub fn adopt_known(
         return Ok(None);
     }
     let file_name = path.as_str().rsplit('/').next().unwrap_or_default();
-    let parsed = if kind.is_show() {
-        ShowParser.parse(file_name)
-    } else {
-        FilmParser.parse(file_name)
-    };
+    let parsed = bowerbird_parser::for_kind(kind).parse(file_name);
     let mut recorded = Vec::new();
     for part_id in part_ids {
         want::set_part_state(connection, part_id, PartState::Available)?;

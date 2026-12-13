@@ -18,8 +18,7 @@ mod scan_refusal;
 mod unmatched;
 
 pub use bowerbird_store::want::TitleSummary;
-pub use episode_matcher::{EpisodeMatcher, KindMatcher};
-pub use film_matcher::{Clues, FilmMatcher, Identified, Unmatchable, is_sample, is_video};
+pub use film_matcher::{Unmatchable, is_main_video, is_sample};
 pub use library_scan::{
     FEATURE_LENGTH, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryUnmatched,
     LibraryUnmatchedInput, LibraryUnmatchedOutput, RootScan, RootUnmatched, Unmatched,
@@ -35,3 +34,21 @@ pub use scan_refusal::{ScanRefusal, ScanRefusalCause};
 pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
 };
+
+use bowerbird_core::plugin::{DownloadFile, FileMatch, Matcher};
+use bowerbird_core::{Kind, Part, Title};
+
+/// The Matcher: a film's files by `film_matcher`, every show Kind's by `episode_matcher`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KindMatcher;
+
+impl Matcher for KindMatcher {
+    fn match_files(&self, title: &Title, parts: &[Part], files: &[DownloadFile]) -> Vec<FileMatch> {
+        match title.kind {
+            Kind::Film => film_matcher::match_files(parts, files),
+            Kind::Show | Kind::DailyShow | Kind::Anime => {
+                episode_matcher::match_files(parts, files)
+            }
+        }
+    }
+}

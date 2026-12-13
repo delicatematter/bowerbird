@@ -39,6 +39,7 @@ pub struct ScanRefusal {
     pub reason: String,
     /// What to do about it.
     pub hint: String,
+    // #708: these three are zero on the other causes; they belong inside those two.
     /// Media files missing from disk, for `too_many_gone` and `empty`.
     pub gone: u32,
     /// Media files recorded in the Root, for `too_many_gone` and `empty`.
@@ -156,10 +157,7 @@ pub(crate) fn refused(
     for open in open {
         logged.push(warning::close(&transaction, &open.id)?);
     }
-    let message = format!(
-        "{root_id}: the scan was refused and changed nothing. {}; {}.",
-        refusal.reason, refusal.hint
-    );
+    let message = format!("{root_id}: {}", says(refusal));
     logged.push(warning::raise(
         &transaction,
         &NewWarning {

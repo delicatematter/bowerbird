@@ -3617,10 +3617,7 @@ impl Engine {
                 .filter_map(|entry| entry.ok())
                 .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
                 .filter_map(|entry| entry.file_name().into_string().ok())
-                .filter(|name| {
-                    let path = Path::new(name);
-                    bowerbird_library::is_video(path) && !bowerbird_library::is_sample(path)
-                })
+                .filter(|name| bowerbird_library::is_main_video(Path::new(name)))
                 .collect::<Vec<String>>()
         })
         .await
