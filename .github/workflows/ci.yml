@@ -27,13 +27,13 @@ env:
 jobs:
   check:
     name: fmt, deny, clippy, test, static link
-    runs-on: server
+    runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     # ARC kubernetes mode requires a job container. This one is the CI image;
     # ci-image.yml builds it, and the PR that changes its inputs pins the new tag@digest
     # here and in image.yml (docs/architecture/ci.md).
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:0bfe1ff2dc2ae65e@sha256:17f3811599407a4a9ef6cdae32cc0ee07826a111d65f8d4972943b24f0921044
+      image: ghcr.io/delicatematter/bowerbird-ci:63e91b65bcfd4304@sha256:ff023cf4f6752b105bcab43ccc76c8b40aefbf9e4017616829c5e3d5e65311e6
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: every job runs on server
+      - name: every job runs on the self-hosted runner
         run: .github/check-runs-on.sh
 
       # The UI builds first: bowerbird-ui embeds ui/dist at compile time.

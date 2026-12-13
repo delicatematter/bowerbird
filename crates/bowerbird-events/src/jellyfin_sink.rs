@@ -549,6 +549,6 @@ mod tests {
         );
         assert_eq!(map("/pool/films"), Path::new("/media/movies"));
         // A prefix by characters but not by components is not a match.
-        assert_eq!(map("/tankard/x"), Path::new("/tankard/x"));
+        assert_eq!(map("/poolside/x"), Path::new("/poolside/x"));
     }
 }

@@ -14,7 +14,7 @@ Only a human adds, changes or removes a rule here. An agent that thinks a rule i
 1. **One binary, no linked libc.** Bowerbird ships as a single statically linked executable with no runtime dependencies. A `settings.yaml`, environment variables or flags are all it needs to run.
 2. **The design guides; it does not bind.** Issue #1 and the architecture notes are ideas and a place for agents to find alignment, not a spec. Do what is practical and makes sense, above all for anything not built yet. No agent should be cornered by them.
 3. **Every change is a pull request.**
-4. **CI runs on server** (`runs-on: server`).
+4. **CI runs on the project's self-hosted runner** (`runs-on: ${{ vars.CI_RUNNER }}`), never a GitHub-hosted one.
 5. **Agents write the code.** Pull requests and commits come only from `claude-dovys`. Humans open issues and comment.
 
 ## Approach

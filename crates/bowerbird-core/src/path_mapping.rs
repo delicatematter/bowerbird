@@ -26,6 +26,6 @@ mod tests {
             Some("/data/films/a.mkv")
         );
         assert_eq!(map("/pool").as_deref(), Some("/data"));
-        assert_eq!(map("/tankard/x"), None);
+        assert_eq!(map("/poolside/x"), None);
     }
 }

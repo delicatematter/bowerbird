@@ -250,7 +250,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Refuse | `Processed::Refused`, engine `refused` | `rejected` | Give up on a Release the client would not add, or a downloaded one that cannot give its Parts what it claimed (encrypted, damaged, a sample, meeting no Level of the Profile once Verify reads its resolution and running time, or Unchecked while `engine.place_unchecked` is off). The step result says why, and it becomes a Refusal. |
 | Fake | `Fake<Trait>`, e.g. `FakePlacer` | | An in-memory plugin for tests, in `bowerbird_core::fake` behind the `fake` feature. |
 | Wait | | | How a test waits: for a condition it checks again and again up to a deadline, never for a length of time. On timeout it says what it waited for and the state it last saw. `source_rules.rs` fails on a `sleep(` anywhere in test code. |
-| Local run | | `local/` | Bowerbird built from this checkout beside the qBittorrent image server runs, started by hand to check what CI does not (#456). |
+| Local run | | `local/` | Bowerbird built from this checkout beside a real qBittorrent image, started by hand to check what CI does not (#456). |
 
 ## Crossing the plugin points
 

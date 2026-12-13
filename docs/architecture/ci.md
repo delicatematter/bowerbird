@@ -1,10 +1,10 @@
 # CI
 
-### Every job runs on server
-**Chose:** `runs-on: server` for every job, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but the literal `server` fails, including lists, matrices, expressions and reusable-workflow jobs.
-**Over:** GitHub-hosted runners for anything.
-**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. server's pool runs two jobs at a time, so a new job costs everyone queue time.
-**Revisit if:** a job needs something server cannot give (another OS or arch); widen the script on purpose.
+### Every job runs on the self-hosted runner
+**Chose:** `runs-on: ${{ vars.CI_RUNNER }}` for every job, its label kept in a repository variable, enforced by `.github/check-runs-on.sh` as ci.yml's first step. It is line-based and fails closed: anything but exactly that expression fails, including literal labels, lists, matrices, other expressions and reusable-workflow jobs.
+**Over:** GitHub-hosted runners for anything; the label written in each workflow.
+**Because:** every agent shares one GitHub account; hosted minutes and rate limits would block CI. The self-hosted runner runs two jobs at a time, so a new job costs everyone queue time.
+**Revisit if:** a job needs something the self-hosted runner cannot give (another OS or arch); widen the script on purpose.
 
 ### CI builds everything for musl
 **Chose:** one CI job with `CARGO_BUILD_TARGET=x86_64-unknown-linux-musl` for clippy, tests and the static-link check.
@@ -16,8 +16,8 @@
 **Chose:** `ghcr.io/delicatematter/bowerbird-ci`, the actions runner image plus the C toolchain, Node, pnpm, the pinned Rust toolchain, cargo-deny and crane, built by `ci-image.yml` from `.github/ci-image/install.sh`. ci.yml and image.yml pin it by tag and digest.
 **Over:** installing each tool in every run (~30 s, from nodejs.org, the npm registry, apt mirrors, rustup and GitHub releases).
 **Because:** a run should not depend on five hosts being up and not rate limiting us. The base stays the runner image so ARC's kubernetes-mode hooks can drive it. The image is built without Docker: `install.sh` runs in the base image and every file it adds becomes one layer.
-**Still from the network:** the image itself (cached on server after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
-**Revisit if:** server runs a registry mirror or a crate cache; then point the job at it.
+**Still from the network:** the image itself (cached on the self-hosted runner after the first pull), crates from crates.io, npm packages, the advisory database cargo-deny fetches.
+**Revisit if:** the self-hosted runner gets a registry mirror or a crate cache; then point the job at it.
 
 ### Rebuilding the image is part of the PR that changes it
 **Chose:** the PR that changes the image's inputs builds it and pins the new `tag@digest` by hand; a stale pin fails CI.
@@ -28,14 +28,14 @@
 ### A published tag is not rebuilt
 **Chose:** ci-image.yml asks ghcr.io whether the tag exists and, if so, prints its digest and stops. `workflow_dispatch` always rebuilds.
 **Over:** rebuilding on every push to a PR that touches the inputs.
-**Because:** a rebuild holds one of server's runner slots for ~4 minutes and moves the tag off the digest the PR already pinned. The base image has no crane, so the check is curl against the registry's token endpoint.
+**Because:** a rebuild holds one of the self-hosted runner's slots for ~4 minutes and moves the tag off the digest the PR already pinned. The base image has no crane, so the check is curl against the registry's token endpoint.
 **Revisit if:** the build becomes reproducible, so a rebuild yields the same digest.
 
 ### GitHub's cache for Rust builds, one entry per job
 **Chose:** Swatinem/rust-cache, saved only on main, and `prune-caches.sh` deleting all but the newest entry per job before each main run.
 **Over:** no cache, or rust-cache's default of a new entry per Cargo.lock that GitHub keeps until the 10 GiB limit evicts it (we sat at 9 GiB).
-**Because:** measured on server: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
-**Revisit if:** server gets a persistent target dir or sccache; then drop GitHub's cache.
+**Because:** measured on the self-hosted runner: restoring takes ~40 s and saves ~125 s of compiling (clippy, test and the debug build: 100 s warm, 227 s cold). Entries are ~1 GiB (ci) and ~0.6 GiB (image), so pruning holds usage under 4 GiB.
+**Revisit if:** the self-hosted runner gets a persistent target dir or sccache; then drop GitHub's cache.
 
 ### Images are assembled in a registry inside the job
 **Chose:** `crane registry serve` inside the job; images are built there and only copied to ghcr.io, never read back.

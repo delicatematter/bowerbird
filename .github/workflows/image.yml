@@ -25,14 +25,14 @@ env:
 jobs:
   image:
     name: static binary and image
-    runs-on: server
+    runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     # Same CI image as ci.yml, pinned to the same tag@digest. No Docker daemon, so
     # crane assembles and pushes the image.
     container:
-      image: ghcr.io/delicatematter/bowerbird-ci:0bfe1ff2dc2ae65e@sha256:17f3811599407a4a9ef6cdae32cc0ee07826a111d65f8d4972943b24f0921044
+      image: ghcr.io/delicatematter/bowerbird-ci:63e91b65bcfd4304@sha256:ff023cf4f6752b105bcab43ccc76c8b40aefbf9e4017616829c5e3d5e65311e6
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

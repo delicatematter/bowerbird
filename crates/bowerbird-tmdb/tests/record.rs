@@ -2,12 +2,12 @@
 //! run by hand. Bowerbird's own TMDB client makes every call, under its own rate limit,
 //! through a local proxy that writes each answer.
 //!
-//! Run from the repo root with the secrets only in the environment: never printed, put in
-//! arguments or written down. For example:
+//! Run from the repo root with the secrets only in the environment (`TMDB_TOKEN`, and
+//! `TMDB_API_KEY` for the second): never printed, put in arguments or written down.
 //!
 //! ```text
-//! TMDB_TOKEN=... cargo test -p bowerbird-tmdb --test record record -- --ignored --exact --nocapture
-//! withsecret.sh -e TMDB_TOKEN tmdb-api read-access-token -e TMDB_API_KEY tmdb-api api-key -- cargo test -p bowerbird-tmdb --test record no_secret_in_the_fixtures -- --ignored --exact --nocapture
+//! cargo test -p bowerbird-tmdb --test record record -- --ignored --exact --nocapture
+//! cargo test -p bowerbird-tmdb --test record no_secret_in_the_fixtures -- --ignored --exact --nocapture
 //! ```
 //!
 //! The first rewrites every Fixture it records; Fixtures from calls dropped from `CALLS`
@@ -192,8 +192,8 @@ async fn record() {
     eprintln!("recorded {total} bytes into {}", target.display());
 }
 
-/// Run under `withsecret.sh` with both secrets in the environment: fails if either is in a
-/// Fixture, and says only how many files hold one.
+/// Run with both secrets in the environment: fails if either is in a Fixture,
+/// and says only how many files hold one.
 #[test]
 #[ignore = "needs the TMDB secrets; see this file's module doc"]
 fn no_secret_in_the_fixtures() {

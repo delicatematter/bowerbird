@@ -1211,7 +1211,7 @@ mod tests {
         write(
             &dir,
             "films",
-            "# Films on pool.\n\npath: /media/films # old\n",
+            "# Films on the pool.\n\npath: /media/films # old\n",
         );
         let changes = vec![change("films", Some(json!({"path": "/pool/films"})))];
         let plan = config.plan(changes.clone()).unwrap();
@@ -1219,7 +1219,7 @@ mod tests {
         apply(&config, changes).await.unwrap();
         assert_eq!(
             fs::read_to_string(file(&dir, "films")).unwrap(),
-            "# Films on pool.\n\npath: /pool/films\n"
+            "# Films on the pool.\n\npath: /pool/films\n"
         );
         let plan = config
             .plan(vec![change("films", Some(json!({"path": "/x"})))])

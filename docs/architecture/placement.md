@@ -34,7 +34,7 @@
 **Chose:** in every preset that shares blocks, the sharing method comes before `hardlink`, then `copy`.
 **Over:** hardlink first, as Sonarr and Radarr do.
 **Because:** a hardlinked Library file is the seeding file: a Processor or a tag edit changes both. A block-shared copy is independent and costs no space on ZFS.
-**Revisit if:** block sharing turns out slow or unreliable on server's pools.
+**Revisit if:** block sharing turns out slow or unreliable on ZFS.
 
 ### Report the method tried, not proof of sharing
 **Chose:** `block_share` means `copy_file_range` succeeded.
