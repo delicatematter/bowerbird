@@ -1,0 +1,15 @@
+[
+  {
+    "availability": -1,
+    "index": 0,
+    "is_seed": true,
+    "name": "Night.of.the.Living.Dead.1968.1080p.BluRay.x264-EXAMPLE.mkv",
+    "piece_range": [
+      0,
+      499
+    ],
+    "priority": 1,
+    "progress": 1,
+    "size": 4194304000
+  }
+]

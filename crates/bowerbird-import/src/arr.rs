@@ -416,4 +416,225 @@ struct EpisodeFile {
     path: Option<String>,
 }
 
-/// Over hand-written Sonarr and Radarr answers.
+/// Over hand-written Sonarr and Radarr answers (`tests/fixtures/hand-written/README.md`).
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use bowerbird_core::{Scope, Selection};
+
+    use bowerbird_core::id::MediaPathId;
+
+    use super::*;
+    use crate::root_folder::RootFolders;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse as _;
+    use bowerbird_http::testing::{Answer, Call, replay};
+
+    /// `/<source>/api/v3/<endpoint>` is `<source>/<endpoint>.json`, and `?seriesId=N` is
+    /// `<source>/<endpoint>_N.json`.
+    fn answer(call: &Call) -> Answer {
+        let segments: Vec<&str> = call.path.split('/').collect();
+        let ["", source, "api", "v3", endpoint] = segments.as_slice() else {
+            return Answer::Made(StatusCode::NOT_FOUND.into_response());
+        };
+        let name = match call.query.get("seriesId") {
+            Some(id) => format!("{source}/{endpoint}_{id}.json"),
+            None => format!("{source}/{endpoint}.json"),
+        };
+        Answer::Recorded(name, StatusCode::OK)
+    }
+
+    async fn arr(source: ImportSource) -> Arr {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hand-written");
+        let url = format!("{}/{}", replay(dir, answer).await.unwrap(), source.as_str());
+        let http = HttpClient::new().unwrap();
+        let key = RateLimitKey::Import(source.display_name());
+        http.set_rate_limit(&key, Some(crate::operations::RATE_LIMIT));
+        let api_key = ApiKey("hand-written".into());
+        Arr::new(source, ArrAccess { url, api_key }, http).unwrap()
+    }
+
+    fn count<T>(items: &[T], f: impl Fn(&T) -> bool) -> usize {
+        items.iter().filter(|item| f(item)).count()
+    }
+
+    #[tokio::test]
+    async fn radarr_films_read_with_their_files_and_gaps() {
+        let radarr = arr(ImportSource::Radarr).await;
+        let listed = radarr.list().await.unwrap();
+        assert_eq!(listed.len(), 16);
+        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        assert_eq!(count(&films, |f| f.monitored && !f.has_file), 3, "wanted");
+        assert_eq!(count(&films, |f| f.files.len() == 1), 11);
+        assert_eq!(count(&films, |f| f.has_file != (f.files.len() == 1)), 0);
+        assert_eq!(count(&films, |f| f.year.is_none()), 3, "year 0 is unknown");
+        assert_eq!(
+            count(&films, |f| f.ids.imdb_id.is_none()),
+            2,
+            "no imdbId, or \"\""
+        );
+        assert_eq!(count(&films, |f| f.ids.tmdb_id.is_none()), 0);
+        assert_eq!(count(&films, |f| !f.tags.is_empty()), 0, "no tags in use");
+        let files: Vec<&SourceFile> = films.iter().flat_map(|f| &f.files).collect();
+        let under = |media_path: &str| count(&files, |f| f.path.starts_with(media_path));
+        assert_eq!(
+            [
+                under("/movies"),
+                under("/standup"),
+                under("/animation"),
+                under("/documentaries")
+            ],
+            [5, 3, 2, 1]
+        );
+    }
+
+    /// The fixture has no `rootFolderPath`, which Radarr sends on every film; each film
+    /// with a file gets back the folder its file lies in, and the rest none.
+    #[tokio::test]
+    async fn radarr_root_folders_are_counted_and_matched_to_media_paths() {
+        let radarr = arr(ImportSource::Radarr).await;
+        let mut listed = radarr.list().await.unwrap();
+        for movie in &mut listed.films {
+            let path = movie
+                .movie_file
+                .as_ref()
+                .and_then(|file| file.path.as_ref());
+            let folder = path.and_then(|path| path.split('/').nth(1));
+            movie.root_folder_path = folder.map(|folder| format!("/{folder}/"));
+        }
+        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        let library = crate::root_folder::tests::library();
+        let mapped = crate::root_folder::tests::given(&[("/standup", "comedy")]);
+        let folders = RootFolders::of(Some(&library), mapped, "radarr_root_folders").unwrap();
+        let found = folders.found(films.iter().filter_map(|f| f.root_folder.as_deref()));
+        let found: Vec<(&str, u32, Option<&str>)> = found
+            .iter()
+            .map(|f| {
+                (
+                    f.path.as_str(),
+                    f.titles,
+                    f.media_path_id.as_ref().map(MediaPathId::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("/animation/", 2, None),
+                ("/documentaries/", 1, None),
+                ("/movies/", 5, Some("movies")),
+                ("/standup/", 3, Some("comedy")),
+            ],
+            "the input's Media path over the one at /standup; no Media path at /animation or /documentaries"
+        );
+    }
+
+    #[tokio::test]
+    async fn every_sonarr_series_reads() {
+        let sonarr = arr(ImportSource::Sonarr).await;
+        let listed = sonarr.list().await.unwrap();
+        assert_eq!(listed.len(), 8);
+        let shows: Vec<SourceItem> = listed
+            .series
+            .into_iter()
+            .map(|one| show(one, Vec::new(), Vec::new(), Vec::new()))
+            .collect();
+        assert_eq!(count(&shows, |s| s.kind != Kind::Show), 0, "all standard");
+        assert_eq!(count(&shows, |s| s.ids.tvdb_id.is_none()), 0);
+        assert_eq!(count(&shows, |s| s.ids.tmdb_id.is_none()), 1, "tmdbId 0");
+        assert_eq!(count(&shows, |s| s.ids.imdb_id.is_none()), 1, "no imdbId");
+        assert_eq!(count(&shows, |s| s.monitored), 5);
+        let cartoons = shows.iter().find(|s| s.name == "Example Cartoons").unwrap();
+        assert!(
+            !cartoons.show.as_ref().unwrap().follow,
+            "monitorNewItems none"
+        );
+    }
+
+    /// The five shows with their episodes and files.
+    async fn shows_with_episodes() -> HashMap<u64, SourceItem> {
+        let sonarr = arr(ImportSource::Sonarr).await;
+        let listed = sonarr.list().await.unwrap();
+        let tags = Arc::new(listed.tags);
+        let mut shows = HashMap::new();
+        for one in listed.series {
+            if [30, 89, 189, 224, 238].contains(&one.id) {
+                let id = one.id;
+                shows.insert(id, sonarr.show(one, Arc::clone(&tags)).await.unwrap());
+            }
+        }
+        shows
+    }
+
+    fn chosen(seasons: &[u32]) -> Scope {
+        Scope {
+            selection: Selection::Chosen {
+                seasons: seasons.iter().copied().collect(),
+                parts: BTreeSet::new(),
+            },
+            future: true,
+            specials: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn shows_map_to_scopes_and_files() {
+        let shows = shows_with_episodes().await;
+        let monitoring = |id| shows[&id].show.clone().unwrap();
+
+        // Paper Town: season 2 monitored with none of its episodes, season 3 whole.
+        let paper_town = monitoring(30);
+        assert_eq!(paper_town.scope(&BTreeSet::new()), chosen(&[3]));
+        assert!(paper_town.wanted_parts().is_empty());
+        assert_eq!(shows[&30].files.len(), 10);
+
+        // Quiet Office: season 2 monitored but none of its episodes, none held; season 3
+        // not aired; an episode of a season 4 the series does not list.
+        let quiet_office = monitoring(89);
+        assert_eq!(quiet_office.scope(&BTreeSet::new()), chosen(&[3]));
+        assert!(quiet_office.wanted_parts().is_empty());
+
+        // The Nightly Example: 5 of season 2's 8 episodes, chosen one by one.
+        let nightly = monitoring(189).scope(&BTreeSet::new());
+        let Selection::Chosen { seasons, parts } = &nightly.selection else {
+            panic!("{nightly:?}");
+        };
+        assert!(seasons.is_empty());
+        assert_eq!(parts.len(), 5);
+        assert!(parts.iter().all(|part| part.season == 2));
+
+        // Example Panel Show: every season but the specials, four episodes missing.
+        let lie = monitoring(238);
+        let all = Scope {
+            selection: Selection::All,
+            future: true,
+            specials: false,
+        };
+        assert_eq!(lie.scope(&BTreeSet::new()), all);
+        let missing: Vec<u32> = lie.wanted_parts().iter().map(|p| p.season).collect();
+        assert_eq!(missing, [2, 3, 3, 4]);
+        assert_eq!(shows[&238].files.len(), 13);
+        // Its files outside every Media path: only those four are asked for.
+        let files = shows[&238].files.iter();
+        let outside = files.flat_map(|f| f.episodes.iter().copied()).collect();
+        let Selection::Chosen { seasons, parts } = lie.scope(&outside).selection else {
+            panic!("chosen by episode");
+        };
+        assert!(seasons.is_empty());
+        assert_eq!(parts, lie.wanted_parts());
+
+        // Flatmates: not monitored; two files each hold two episodes.
+        let flatmates = &shows[&224];
+        assert!(!flatmates.monitored);
+        assert_eq!(flatmates.files.len(), 7);
+        assert_eq!(count(&flatmates.files, |f| f.episodes.len() == 2), 2);
+    }
+
+    #[test]
+    fn an_api_key_never_prints() {
+        let key: ApiKey = serde_json::from_str(r#""s3cret""#).unwrap();
+        assert!(!format!("{key:?}").contains("s3cret"));
+    }
+}

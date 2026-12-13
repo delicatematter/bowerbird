@@ -1,0 +1,13 @@
+[
+{"seasonNumber": 0, "episodeNumber": 1, "monitored": false, "hasFile": true, "episodeFileId": 1001},
+{"seasonNumber": 1, "episodeNumber": 1, "monitored": false, "hasFile": true, "episodeFileId": 1002},
+{"seasonNumber": 1, "episodeNumber": 2, "monitored": false, "hasFile": true, "episodeFileId": 1003},
+{"seasonNumber": 1, "episodeNumber": 3, "monitored": false, "hasFile": true, "episodeFileId": 1004},
+{"seasonNumber": 1, "episodeNumber": 4, "monitored": false, "hasFile": true, "episodeFileId": 1005},
+{"seasonNumber": 2, "episodeNumber": 1, "monitored": false, "hasFile": true, "episodeFileId": 1006},
+{"seasonNumber": 2, "episodeNumber": 2, "monitored": false, "hasFile": true, "episodeFileId": 1007},
+{"seasonNumber": 2, "episodeNumber": 3, "monitored": false, "hasFile": false, "episodeFileId": 0},
+{"seasonNumber": 3, "episodeNumber": 1, "monitored": true, "hasFile": true, "episodeFileId": 1008},
+{"seasonNumber": 3, "episodeNumber": 2, "monitored": true, "hasFile": true, "episodeFileId": 1009},
+{"seasonNumber": 3, "episodeNumber": 3, "monitored": true, "hasFile": true, "episodeFileId": 1010}
+]

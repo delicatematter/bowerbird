@@ -1,0 +1,10 @@
+# Hand-written Sonarr and Radarr answers
+
+Written by hand in the shape of Sonarr 4's and Radarr 7's v3 API, keeping only the fields import reads. Titles are public-domain films or invented; every id is invented.
+
+| File | Call | Awkward cases |
+| --- | --- | --- |
+| `<source>/tag.json` | `/api/v3/tag` | `[]`: no tags in use |
+| `radarr/movie.json` | `/api/v3/movie` | 16 films under four root folders; one title in two years; 3 with year 0; one without `imdbId`, one with `""`; no `movieFile` key without a file |
+| `sonarr/series.json` | `/api/v3/series` | 8 shows, all `standard`; one `tmdbId: 0` with seasons numbered by year and `monitorNewItems: none`; one without `imdbId` |
+| `sonarr/episode_<id>.json`, `episodefile_<id>.json` | `?seriesId=<id>` | 30 a monitored season with no episode monitored; 89 the same with none held, a season not aired yet and an episode of a season the series does not list; 189 episodes chosen one by one; 238 specials, four missing; 224 unmonitored, two-episode files |

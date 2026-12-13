@@ -1,10 +1,10 @@
 # qBittorrent answers
 
-Every fixture here was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), the image `local/` pins.
+Every fixture under `recorded-5.3.1/` was recorded from the real qBittorrent v5.3.1 (Web API 2.16.2), the image `local/` pins.
 
-`recorded-5.3.1/torrents_info_seeding.json` and `torrents_files.json`: a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0). `tracker` and `comment` are emptied and `magnet_uri` cut to its hash, since a private tracker's announce URL carries the account's passkey; every other value is as qBittorrent sent it.
+`hand-written/torrents_info_seeding.json` and `torrents_files.json`: a finished single-file private torrent while it seeds (`stalledUP`, `eta` 8640000, `ratio` 0), in the shape 5.3.1 sends with `tracker` and `comment` empty. Name, hash and sizes are invented; the rest is #527's values.
 
-Every file is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1 <answer.json>...`.
+Every file in `recorded-5.3.1/` is as the Fixture scrubber leaves it; a new answer goes through it: `cargo run -p bowerbird-http --features testing --example scrub -- crates/bowerbird-qbittorrent/tests/fixtures/recorded-5.3.1 <answer.json>...`.
 
 For #457, from a qBittorrent of its own with DHT, PeX and LSD off and tiny trackerless torrents of random bytes, so it talked to nobody. Nothing is edited: they hold no tracker, password or cookie.
 

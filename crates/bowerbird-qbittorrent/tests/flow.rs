@@ -170,8 +170,7 @@ async fn info(
         return downloading(category).into_response();
     }
     match fake.completed {
-        true => fixture("recorded-5.3.1/torrents_info_seeding.json")
-            .replace("<info hash>", HASH),
+        true => fixture("hand-written/torrents_info_seeding.json"),
         false => downloading("bowerbird"),
     }
     .into_response()
@@ -191,7 +190,7 @@ async fn files(State(fake): State<Shared>, headers: HeaderMap) -> Response {
         return forbidden();
     }
     fake.lock().unwrap().files += 1;
-    fixture("recorded-5.3.1/torrents_files.json").into_response()
+    fixture("hand-written/torrents_files.json").into_response()
 }
 
 async fn delete(State(fake): State<Shared>, headers: HeaderMap, body: String) -> Response {
@@ -304,12 +303,12 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
     assert_eq!(status.figures.seconds_left, None, "8640000 is no estimate");
     assert_eq!(
         status.figures.bytes_done,
-        Some(4_260_770_186),
+        Some(4_194_304_000),
         "nothing left"
     );
     assert_eq!(status.figures.ratio, Some(0.0), "nothing uploaded yet");
     let files = download_client.files(&id).await.unwrap();
-    let name = "Paper.Harbor.S01E01.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-RAWR.mkv";
+    let name = "Night.of.the.Living.Dead.1968.1080p.BluRay.x264-EXAMPLE.mkv";
     let paths: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
     assert_eq!(
         paths,
@@ -317,7 +316,7 @@ async fn a_magnet_is_added_and_followed_to_completion(answers: Answers) {
         "mapped to Bowerbird's paths: {answers:?}"
     );
     assert_eq!(
-        files[0].bytes, 4_260_770_186,
+        files[0].bytes, 4_194_304_000,
         "the size qBittorrent reports"
     );
     assert_eq!(
