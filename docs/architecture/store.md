@@ -116,7 +116,7 @@ What goes, daily unless said; a setting of 0 keeps for ever:
 **Revisit if:** a Sink holding the log needs a Warning.
 
 ### No Backups of its own
-**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up the state and secrets folders, and the key apart from them. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files; the cache folder and `workspaces/` can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
+**Chose:** Bowerbird makes no backups; whatever backs up the machine backs up the state and secrets folders, and the key apart from them. The state is `bowerbird.db` with its `bowerbird.db-wal` and `bowerbird.db-shm`, `config/` and the settings files; the cache folder can be lost. Copy them with Bowerbird stopped, or from a filesystem snapshot (ZFS, btrfs, LVM) that takes all three database files at one instant.
 **Over:** a `backup` Schedule and operations (#390 removed them).
 **Because:** not core, and the machine's own backup covers it. A copy of the live database, or of its three files at different moments, can be torn.
 **Revisit if:** an operator runs Bowerbird where nothing backs up the disk.

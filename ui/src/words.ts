@@ -478,6 +478,7 @@ export const PLACEMENT_METHOD_WORDS: Record<PlacementMethod, string> = {
   reflink: "reflink, no extra space",
   hardlink: "hard link, no extra space",
   copy: "copy, full size",
+  move: "move, no extra space",
 };
 
 /** The first Placement method a Media path tries, as its one value. */
@@ -486,6 +487,7 @@ export const PLACEMENT_METHOD_LABEL: Record<PlacementMethod, string> = {
   reflink: "Reflink",
   hardlink: "Hard link",
   copy: "Copy",
+  move: "Move",
 };
 
 const CHOICE_NAMES: Record<string, string> = {
@@ -908,7 +910,6 @@ const STEP_WORDS: Record<string, string> = {
   choose: "Choosing",
   "download client": "Download",
   refuse: "Refused",
-  workspace: "Unpacking",
   verify: "Checked",
   matcher: "Recognised",
   "media path choice": "Media path",

@@ -231,7 +231,6 @@ test("a scan's news names only what is not zero", () => {
 test("a settings group reads as page words, never a key (#842)", () => {
   assert.equal(groupWords("tmdb.rate_limit"), "Rate limit");
   assert.equal(groupWords("qbittorrent"), "qBittorrent");
-  assert.equal(groupWords("engine.workspace_storage"), "Workspace storage");
   assert.equal(groupWords("tmdb"), "TMDB");
 });
 

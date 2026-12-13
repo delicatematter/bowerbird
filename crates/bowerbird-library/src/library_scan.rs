@@ -2744,7 +2744,7 @@ mod tests {
         assert!(error.message.starts_with("media path absent: "), "{error}");
     }
 
-    /// A Media path whose symlink now leads into a Workspace is refused, adopting nothing there,
+    /// A Media path whose symlink now leads into the cache folder is refused, adopting nothing there,
     /// and `media_path_list` says why. A placing file a crash left is never adopted or listed.
     #[tokio::test]
     async fn a_media_path_now_overlapping_an_own_folder_is_refused_and_placing_files_are_unseen() {
@@ -2766,8 +2766,8 @@ mod tests {
             ".Arrival (2016).mkv.bowerbird-job_0000000000000000a",
             2000,
         );
-        let workspaces = dir.path().join("workspaces");
-        touch(&workspaces, "job_1/Arrival (2016).mkv", 2000);
+        let cache = dir.path().join("cache");
+        touch(&cache, "job_1/Arrival (2016).mkv", 2000);
         let shows = dir.path().join("shows");
         touch(&shows, "Heat (1995).mkv", 2000);
         let link = dir.path().join("linked");
@@ -2775,7 +2775,7 @@ mod tests {
         let store = store_in(dir.path());
         let media_paths = [("films", films), ("linked", link.clone())];
         let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
-        let own = OwnFolders::state(dir.path()).with("engine.workspace_dir", &workspaces);
+        let own = OwnFolders::state(dir.path()).with("the cache folder", &cache);
         let scan = LibraryScan {
             placement: scan.placement.clone().with_own_folders(own),
             ..scan
@@ -2787,7 +2787,7 @@ mod tests {
         assert_eq!(scanned.media_paths[&MediaPathId::new("linked")].adopted, 1);
 
         std::fs::remove_file(&link).unwrap();
-        std::os::unix::fs::symlink(&workspaces, &link).unwrap();
+        std::os::unix::fs::symlink(&cache, &link).unwrap();
         let scanned = scan.scan(LibraryScanInput::default()).await.unwrap();
         let linked = &scanned.media_paths[&MediaPathId::new("linked")];
         assert!(
@@ -2795,7 +2795,7 @@ mod tests {
                 .refused
                 .as_ref()
                 .is_some_and(|r| r.cause == ScanRefusalCause::Overlap
-                    && r.reason.contains("engine.workspace_dir")),
+                    && r.reason.contains("the cache folder")),
             "{linked:?}"
         );
         assert_eq!(linked.adopted, 0);
@@ -2818,8 +2818,7 @@ mod tests {
             .as_ref();
         assert!(
             refused.is_some_and(|r| r.cause == ScanRefusalCause::Overlap
-                && r.reason
-                    .contains("is the same folder as engine.workspace_dir")),
+                && r.reason.contains("is the same folder as the cache folder")),
             "{refused:?}"
         );
         assert!(

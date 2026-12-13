@@ -181,6 +181,8 @@ fn falls_back(method: PlacementMethod, error: &io::Error) -> bool {
                     K::CrossesDevices | K::PermissionDenied | K::TooManyLinks
                 )
         }
+        // EXDEV: the Unpack folder and the destination are on two filesystems.
+        PlacementMethod::Move => error.kind() == K::CrossesDevices,
         PlacementMethod::Copy => false,
     }
 }
@@ -450,11 +452,13 @@ fn link(from: &Path, to: &Path) -> io::Result<()> {
 
 #[allow(
     clippy::disallowed_methods,
-    reason = "hard_link makes a new name only; it fails if the temporary name exists"
+    reason = "hard_link makes a new name only; it fails if the temporary name exists. A move \
+              renames a file Bowerbird made onto the placing name, which was just removed"
 )]
 fn write_temp(method: PlacementMethod, source: &Path, temp: &Path) -> io::Result<()> {
     let fill = match method {
         PlacementMethod::Hardlink => return fs::hard_link(source, temp),
+        PlacementMethod::Move => return fs::rename(source, temp),
         PlacementMethod::BlockShare => block_share,
         PlacementMethod::Reflink => reflink,
         PlacementMethod::Copy => plain_copy,
@@ -642,7 +646,7 @@ mod tests {
                     Err(os_error(io::ErrorKind::CrossesDevices))
                 }
                 PlacementMethod::Hardlink => Err(os_error(io::ErrorKind::PermissionDenied)),
-                PlacementMethod::Copy => fs::copy(source, temp).map(drop),
+                PlacementMethod::Copy | PlacementMethod::Move => fs::copy(source, temp).map(drop),
             })
             .unwrap();
         assert_eq!(placed.method, PlacementMethod::Copy);
@@ -653,6 +657,37 @@ mod tests {
         );
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");
         assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
+    }
+
+    #[test]
+    fn a_move_is_a_rename_onto_the_destination() {
+        let dir = Dir::new();
+        let inode = fs::metadata(dir.path("source")).unwrap().ino();
+        let placed = dir
+            .placement(&[PlacementMethod::Move, PlacementMethod::Copy])
+            .place_by(write_temp)
+            .unwrap();
+        assert_eq!(placed.method, PlacementMethod::Move);
+        let there = fs::metadata(dir.path("library/film.mkv")).unwrap();
+        assert_eq!((there.ino(), there.len()), (inode, 4));
+        assert!(!dir.path("source").exists());
+        assert_eq!(dir.library(), ["film.mkv"], "no placing file left");
+    }
+
+    /// The source stays for the copy; the engine removes it with the Unpack folder.
+    #[test]
+    fn a_move_across_filesystems_falls_back_to_a_copy() {
+        let dir = Dir::new();
+        let placed = dir
+            .placement(&[PlacementMethod::Move, PlacementMethod::Copy])
+            .place_by(|method, source, temp| match method {
+                PlacementMethod::Move => Err(os_error(io::ErrorKind::CrossesDevices)),
+                _ => write_temp(method, source, temp),
+            })
+            .unwrap();
+        assert_eq!(placed.method, PlacementMethod::Copy);
+        assert_eq!(placed.fell_back[0].method, PlacementMethod::Move);
+        assert_eq!(fs::read(dir.path("source")).unwrap(), b"film");
     }
 
     #[test]

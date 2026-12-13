@@ -3,38 +3,31 @@ use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::plugin::{DownloadFile, Processed, Processor, Workspace};
+use bowerbird_core::plugin::{DownloadFile, Processed, Processor};
 use bowerbird_core::{ErrorKind, OperationError};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
-/// Extracts the videos in a Download's RAR and zip archives into the Workspace, reading
+/// Extracts the videos in a Download's RAR and zip archives into the Unpack folder, reading
 /// the archives where they seed, and one more level for archives inside them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Unpack;
 
-/// Room left beside what unpacking needs, so the Workspace's filesystem never fills.
+/// Room left beside what unpacking needs, so the Media path's filesystem never fills.
 const HEADROOM: u64 = 1 << 30;
 
 impl Processor for Unpack {
-    fn applies(&self, files: &[DownloadFile]) -> bool {
-        files.iter().any(|file| self.reads_in_place(file))
-    }
-
-    fn reads_in_place(&self, file: &DownloadFile) -> bool {
+    fn takes(&self, file: &DownloadFile) -> bool {
         archive(&file.path).is_some()
     }
 
     fn process<'a>(
         &'a self,
-        workspace: &'a mut Workspace,
+        taken: &'a [DownloadFile],
+        into: &'a Path,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
-        let dir = workspace.dir.clone();
-        let archives: Vec<PathBuf> = workspace
-            .download
-            .iter()
-            .map(|file| file.path.clone())
-            .collect();
+        let dir = into.to_path_buf();
+        let archives: Vec<PathBuf> = taken.iter().map(|file| file.path.clone()).collect();
         async move {
             let unpacked = tokio::task::spawn_blocking(move || unpack(&dir, &archives))
                 .await
@@ -42,10 +35,7 @@ impl Processor for Unpack {
                     OperationError::new(ErrorKind::Internal, format!("unpacking: {error}"))
                 })?;
             match unpacked? {
-                Ok(files) => {
-                    workspace.files.extend(files);
-                    Ok(Processed::Done)
-                }
+                Ok(files) => Ok(Processed::Done(files)),
                 Err(reason) => Ok(Processed::Refused { reason }),
             }
         }
@@ -85,7 +75,7 @@ fn wanted(name: &str) -> bool {
         || matches!(archive(path), Some(Archive::Rar | Archive::Zip))
 }
 
-/// The outer `Err` is the Workspace's fault (I/O, space); the inner `Err` is why the
+/// The outer `Err` is the Unpack folder's fault (I/O, space); the inner `Err` is why the
 /// Release is refused.
 type Unpacked = Result<Result<Vec<DownloadFile>, String>, OperationError>;
 
@@ -120,7 +110,7 @@ fn unpack(dir: &Path, archives: &[PathBuf]) -> Unpacked {
 }
 
 /// Opens every set first, so nothing is written unless all of them can be unpacked and
-/// the Workspace has room for all of them.
+/// the Media path has room for all of them.
 fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
     let mut sets = Vec::new();
     let mut later_volume = None;
@@ -166,14 +156,14 @@ fn unpack_level(dir: &Path, archives: &[PathBuf]) -> Unpacked {
         return Err(OperationError::new(
             ErrorKind::Unavailable,
             format!(
-                "the Workspace {} has {} free; unpacking needs {} and leaves {} spare",
+                "{} has {} free; unpacking needs {} and leaves {} spare",
                 dir.display(),
                 gib(free),
                 gib(needed),
                 gib(HEADROOM)
             ),
         )
-        .with_hint("free space where engine.workspace_dir lives, then search again"));
+        .with_hint("free space on the Media path's disk, then search again"));
     }
     let mut extracted = Vec::new();
     for (path, name, mut set) in sets {
@@ -215,7 +205,7 @@ struct Member {
     index: usize,
     /// As the archive names it, for reasons.
     name: String,
-    /// Below the Workspace; never leaves it.
+    /// Below the Unpack folder; never leaves it.
     path: PathBuf,
     bytes: u64,
     encrypted: bool,
@@ -229,7 +219,7 @@ enum Reader {
 enum Extract {
     /// The archive's fault: damaged, or a feature not read.
     Refused(String),
-    /// Writing the Workspace failed.
+    /// Writing the Unpack folder failed.
     Io(io::Error),
 }
 
@@ -293,7 +283,7 @@ fn open_rar(path: &Path) -> Result<Option<Set>, String> {
         }
         let path = entry
             .sanitized_path()
-            .map_err(|_| format!("{} would be written outside the Workspace", entry.name))?;
+            .map_err(|_| format!("{} would be written outside the Unpack folder", entry.name))?;
         members.push(Member {
             index,
             name: entry.name.clone(),
@@ -326,7 +316,7 @@ fn open_zip(path: &Path) -> Result<Set, String> {
         }
         let path = member
             .enclosed_name()
-            .ok_or_else(|| format!("{name} would be written outside the Workspace"))?;
+            .ok_or_else(|| format!("{name} would be written outside the Unpack folder"))?;
         members.push(Member {
             index,
             name,
@@ -420,15 +410,15 @@ mod tests {
     type Download = Vec<(String, Vec<u8>)>;
 
     /// Lays out what the Download holds, unpacks it, and gives what Unpack said plus the
-    /// names and bytes it left in the Workspace.
+    /// names and bytes it left in the Unpack folder.
     fn run(download: Download) -> (Result<Vec<String>, String>, Vec<Vec<u8>>) {
         let seeding = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
+        let unpacked_into = tempfile::tempdir().unwrap();
         let paths: Vec<PathBuf> = download
             .iter()
             .map(|(name, bytes)| write(seeding.path(), name, bytes))
             .collect();
-        let unpacked = unpack(workspace.path(), &paths).unwrap();
+        let unpacked = unpack(unpacked_into.path(), &paths).unwrap();
         let unpacked = unpacked.map(|files| {
             let mut names: Vec<String> = files.iter().map(|file| file_name(&file.path)).collect();
             names.sort();
@@ -437,7 +427,7 @@ mod tests {
         let contents = match &unpacked {
             Ok(names) => names
                 .iter()
-                .map(|name| std::fs::read(workspace.path().join(name)).unwrap())
+                .map(|name| std::fs::read(unpacked_into.path().join(name)).unwrap())
                 .collect(),
             Err(_) => Vec::new(),
         };

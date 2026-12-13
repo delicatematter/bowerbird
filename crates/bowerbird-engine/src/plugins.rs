@@ -17,7 +17,7 @@ pub struct Plugins {
     pub indexers: Arc<Indexers>,
     pub profiles: Profiles,
     pub download_client: Option<Arc<dyn DownloadClient>>,
-    /// Changes the Download's files in a Workspace before Place.
+    /// Makes new files from the Download's before Place, in the Unpack folder.
     pub processor: Option<Arc<dyn Processor>>,
     /// Verify reads each matched video's container before Place.
     pub container_reader: Arc<dyn ContainerReader>,

@@ -13,7 +13,7 @@ use crate::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadFigures, DownloadFile, DownloadState, FeedPage, FetchedLink, IndexerProtocol,
     MetadataSource, PageToken, Placed, PlacementMethod, Placer, Processed, Processor, ReadFailure,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, Workspace,
+    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery,
 };
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind};
@@ -399,7 +399,8 @@ fn not_found(id: &ClientDownloadId) -> OperationError {
     OperationError::new(ErrorKind::NotFound, format!("no download {id}"))
 }
 
-/// Changes nothing; counts its runs, or fails every one when built with `failing`.
+/// Takes every file and gives the same ones back; counts its runs. Built with `failing`,
+/// it writes into the Unpack folder, as Unpack does, then fails.
 #[derive(Debug, Default)]
 pub struct FakeProcessor {
     error: Option<OperationError>,
@@ -420,14 +421,22 @@ impl FakeProcessor {
 }
 
 impl Processor for FakeProcessor {
+    fn takes(&self, _: &DownloadFile) -> bool {
+        true
+    }
+
     fn process<'a>(
         &'a self,
-        _: &'a mut Workspace,
+        taken: &'a [DownloadFile],
+        into: &'a std::path::Path,
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         *lock(&self.runs) += 1;
         let result = match &self.error {
-            Some(error) => Err(error.clone()),
-            None => Ok(Processed::Done),
+            Some(error) => std::fs::create_dir_all(into)
+                .and_then(|()| std::fs::write(into.join("partial.mkv"), b"partial"))
+                .map_err(|io| OperationError::new(ErrorKind::Internal, io.to_string()))
+                .and_then(|()| Err(error.clone())),
+            None => Ok(Processed::Done(taken.to_vec())),
         };
         future::ready(result).boxed()
     }

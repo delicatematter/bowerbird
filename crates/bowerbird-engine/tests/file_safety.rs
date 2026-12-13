@@ -29,6 +29,7 @@ use bowerbird_engine::{
 };
 use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
+use bowerbird_process::Unpack;
 use bowerbird_store::want::{self, Commit};
 use common::World;
 use futures::future::BoxFuture;
@@ -73,7 +74,7 @@ fn lib_with(
         }
     });
     let own_folders =
-        OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
+        OwnFolders::state(world.dir.path()).with("the cache folder", world.path("cache"));
     world.placement = world.placement.clone().with_own_folders(own_folders);
     let offered = Arc::new(Mutex::new(Vec::<Release>::new()));
     let shared = Arc::clone(&offered);
@@ -89,6 +90,7 @@ fn lib_with(
             "choose_after_hours": 0,
         }})),
         placer: placer(world.dir.path()),
+        processor: Some(Arc::new(Unpack)),
         ..world.plugins()
     };
     let settings = EngineSettings {
@@ -853,20 +855,20 @@ async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
     assert_eq!(recorded(&lib).await, left);
 }
 
-/// A Media path a symlink, changed after Config accepted it, now leads into the Workspace
+/// A Media path a symlink, changed after Config accepted it, now leads into the cache
 /// folder: nothing is placed there and the Part needs help.
 #[tokio::test]
-async fn nothing_is_placed_in_a_media_path_that_now_overlaps_the_workspaces() {
+async fn nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder() {
     let lib = lib(
         |dir| {
-            std::fs::create_dir_all(dir.join("workspaces")).unwrap();
-            symlink(dir.join("workspaces"), dir.join("films")).unwrap();
+            std::fs::create_dir_all(dir.join("cache")).unwrap();
+            symlink(dir.join("cache"), dir.join("films")).unwrap();
             vec![("films", dir.join("films"))]
         },
         false,
     );
     let (title, part) = lib.film("Dune", 2021).await;
-    lib.write(&format!("workspaces/{OLD_PATH}"), OLD);
+    lib.write(&format!("cache/{OLD_PATH}"), OLD);
     lib.row("films", OLD_PATH, &part).await;
     lib.write("downloads/dune.mkv", NEW);
     let (job, steps) = lib
@@ -874,12 +876,12 @@ async fn nothing_is_placed_in_a_media_path_that_now_overlaps_the_workspaces() {
         .await;
     assert_eq!(job.state, JobState::Failed, "{steps:#?}");
     assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("engine.workspace_dir")),
+        guard_step(&steps).is_some_and(|r| r.contains("the cache folder")),
         "{steps:#?}"
     );
     assert_eq!(lib.state(&part).await, PartState::NeedsHelp);
-    assert!(!lib.path(format!("workspaces/{NEW_PATH}")).exists());
-    assert_eq!(read(&lib.path(format!("workspaces/{OLD_PATH}"))), OLD);
+    assert!(!lib.path(format!("cache/{NEW_PATH}")).exists());
+    assert_eq!(read(&lib.path(format!("cache/{OLD_PATH}"))), OLD);
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked
@@ -1075,4 +1077,203 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
             "{left:?}"
         );
     }
+}
+
+/// The video every RAR fixture holds, split across three volumes.
+const VIDEO: &[u8] = b"a video's bytes, split across volumes by a tiny volume size";
+const VOLUMES: [&[u8]; 3] = [
+    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/00.rar"),
+    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/01.rar"),
+    include_bytes!("../../bowerbird-process/tests/fixtures/synthetic/volumes/02.rar"),
+];
+const NFO: &[u8] = b"Dune.2021.1080p.WEB-DL-GROUP nfo";
+const UNPACKED_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
+
+/// A scene Download: three RAR volumes and a loose nfo, as the client wrote them.
+fn rar_download(lib: &Lib, volumes: [&[u8]; 3]) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = volumes
+        .iter()
+        .enumerate()
+        .map(|(i, bytes)| {
+            (
+                format!("downloads/Dune/dune.part{}.rar", i + 1),
+                bytes.to_vec(),
+            )
+        })
+        .collect();
+    files.push(("downloads/Dune/dune.nfo".to_owned(), NFO.to_vec()));
+    for (path, bytes) in &files {
+        lib.write(path, bytes);
+    }
+    files.sort();
+    files
+}
+
+/// Every file below `relative`, hidden ones too, with its bytes.
+fn tree(lib: &Lib, relative: &str) -> Vec<(String, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, found);
+            } else {
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                found.push((name, read(&path)));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(lib.dir.path(), &lib.path(relative), &mut found);
+    found.sort();
+    found
+}
+
+/// The real Placer, noting the inode of each file it places from an Unpack folder.
+#[derive(Default)]
+struct Noting {
+    unpacked: Mutex<Vec<u64>>,
+}
+
+impl Placer for Noting {
+    fn place(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        use std::os::unix::fs::MetadataExt;
+        if source
+            .as_path()
+            .to_string_lossy()
+            .contains("/.bowerbird-unpack-")
+        {
+            let inode = std::fs::metadata(source.as_path()).unwrap().ino();
+            self.unpacked.lock().unwrap().push(inode);
+        }
+        FilePlacer.place(source, destination, job, methods, retire)
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// A RAR set and a loose file: the volumes stay byte for byte where they seed, the video is
+/// unpacked once and renamed into the Library, and the loose file is copied nowhere.
+#[tokio::test]
+async fn an_unpacked_video_is_moved_into_the_library_and_the_download_is_untouched() {
+    use std::os::unix::fs::MetadataExt;
+    let noting = Arc::new(Noting::default());
+    let shared = Arc::clone(&noting);
+    let lib = lib_with(|_| Vec::new(), false, move |_| shared);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let download = rar_download(&lib, VOLUMES);
+    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(tree(&lib, "downloads"), download, "the Download changed");
+    let placed = lib.path(format!("films/{UNPACKED_PATH}"));
+    assert_eq!(read(&placed), VIDEO);
+    assert_eq!(
+        *noting.unpacked.lock().unwrap(),
+        [std::fs::metadata(&placed).unwrap().ino()],
+        "not the unpacked file itself"
+    );
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.step == "placer" && s.reason.ends_with("by move")),
+        "{steps:#?}"
+    );
+    // The old file was retired; nothing else, and no Unpack folder, is left.
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{UNPACKED_PATH}"), VIDEO.to_vec())]
+    );
+    let nfo_copies = tree(&lib, "")
+        .into_iter()
+        .filter(|(_, bytes)| bytes == NFO)
+        .count();
+    assert_eq!(nfo_copies, 1, "the loose file was copied");
+}
+
+/// A damaged last volume: the Release is refused, and neither the Library nor the
+/// Download's folder holds anything it did not before.
+#[tokio::test]
+async fn a_failed_unpack_leaves_nothing_behind() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let mut damaged = VOLUMES[2].to_vec();
+    damaged[40] ^= 0xff;
+    let download = rar_download(&lib, [VOLUMES[0], VOLUMES[1], &damaged]);
+    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+
+    let (job, steps) = lib.upgrade(&title, "Dune.2021", &paths).await;
+    assert_ne!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert!(
+        steps
+            .iter()
+            .any(|s| s.step == "processor" && s.outcome == StepOutcome::Rejected),
+        "{steps:#?}"
+    );
+    assert_eq!(tree(&lib, "downloads"), download);
+    assert_eq!(
+        tree(&lib, "films"),
+        [(format!("films/{OLD_PATH}"), OLD.to_vec())]
+    );
+}
+
+/// A crash mid-unpack leaves a partial file in the Job's Unpack folder. Startup removes
+/// every Unpack folder and nothing that only looks like one; a run that finds its own
+/// folder again starts it afresh, and places the whole video.
+#[tokio::test]
+async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
+    let lib = lib(|_| Vec::new(), false);
+    let (title, part) = lib.film("Dune", 2021).await;
+    lib.write(&format!("films/{OLD_PATH}"), OLD);
+    lib.row("films", OLD_PATH, &part).await;
+    let download = rar_download(&lib, VOLUMES);
+    let paths: Vec<&str> = download.iter().map(|(path, _)| path.as_str()).collect();
+    let job = lib.start_upgrade(&title, "Dune.2021").await;
+    let own = format!("films/.bowerbird-unpack-{}/Film.2021.mkv", job.id);
+    lib.write(&own, &VIDEO[..10]);
+    lib.write(
+        "films/.bowerbird-unpack-job_0000000000000000x/Film.2021.mkv",
+        &VIDEO[..10],
+    );
+    let a_persons = "films/.bowerbird-unpack-film/kept.mkv";
+    lib.write(a_persons, b"a person's");
+
+    lib.engine.remove_unpack_folders(None).await;
+    assert_eq!(
+        tree(&lib, "films"),
+        [
+            (a_persons.to_owned(), b"a person's".to_vec()),
+            (format!("films/{OLD_PATH}"), OLD.to_vec()),
+        ]
+    );
+
+    // Cut short again, and this time the run comes back without a restart's sweep.
+    lib.write(&own, &VIDEO[..10]);
+    let (job, steps) = lib.complete(&job, &paths).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(
+        tree(&lib, "films"),
+        [
+            (a_persons.to_owned(), b"a person's".to_vec()),
+            (format!("films/{UNPACKED_PATH}"), VIDEO.to_vec()),
+        ]
+    );
+    assert_eq!(tree(&lib, "downloads"), download);
 }

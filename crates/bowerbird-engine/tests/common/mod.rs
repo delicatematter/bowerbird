@@ -78,7 +78,6 @@ impl World {
     /// Every due Want and Part in one `pace`, unchecked videos placed.
     pub fn settings(&self) -> EngineSettings {
         EngineSettings {
-            workspace_dir: self.path("workspaces"),
             start_spacing_seconds: 1,
             place_unchecked: true,
             ..EngineSettings::default()

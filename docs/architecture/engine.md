@@ -3,7 +3,7 @@
 ### Resume by unit, not by Step
 **Chose:** a Job persists at three points: the chosen Release (after Search and Decide), the client's download id (after Fetch), and the end (after Process and Place). A restart reruns the unit it stopped in.
 **Over:** persisting after every Step.
-**Because:** searching again is harmless, and a Workspace is rebuilt from the Download the client still holds. Writing a unit's step results in one transaction with the state change means a half-run unit leaves no trace to explain away.
+**Because:** searching again is harmless, and unpacking again reads the archives the client still holds. Writing a unit's step results in one transaction with the state change means a half-run unit leaves no trace to explain away.
 **Revisit if:** a unit gets expensive to repeat, e.g. a long unpack.
 
 ### One step result per Release in Decide
@@ -96,11 +96,11 @@
 **Because:** Indexers come from Config, which can be empty at start, and `serve` must be up for setup to add them. Pacing reads Job history, where a Job that failed at once looks like a search, so Wants imported before the first Indexer would wait until the comb reached them instead of being searched at the start spacing (#535).
 **Revisit if:** a deployment should refuse to run without a download client.
 
-### A Workspace never hardlinks
-**Chose:** `hardlink` is dropped from whatever order `engine.workspace_storage`'s filesystem gives.
-**Over:** letting `plain` hardlink Workspaces to save space.
-**Because:** a hardlinked Workspace file is the seeding file, so a Processor that edits in place changes the Download. A Workspace is made only when a Processor applies, and files a Processor only reads (archive volumes) stay out of it, so on a plain filesystem the copy is of the loose files beside an archive, not the Download.
-**Revisit if:** Processors only ever write new files beside the originals.
+### Unpack into the Media path, then move
+**Chose:** a Processor reads the Download's files where they seed and writes what it makes into the Job's Unpack folder at the root of the Media path the Title goes to; Place moves each made file into the Library (`move`, a rename, before the Media path's own methods) and places the Download's loose files straight from the Download. When the folder is removed: [file-safety.md](file-safety.md).
+**Over:** copying the Download into a folder to unpack in; unpacking beside the archives; a folder under the state folder.
+**Because:** a product decision. The Media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives it would write into a folder the client owns and often cross to another filesystem, writing it twice; the state folder is usually another filesystem too. Hidden, the folder is never adopted by a scan; a crash's leftover is removed at startup.
+**Revisit if:** a Processor needs to change a Download file rather than make new ones.
 
 ### Indexers through a closure, Profiles, the Library, the Matcher and Parsers direct
 **Chose:** `Plugins.indexers` is a closure, over `bowerbird_indexers::Indexers::indexers` in `main.rs`; Profiles (`bowerbird_rules::Profiles`), media files and the Matcher (`bowerbird_library`, `match_files`) and Parsers (`bowerbird_parser::for_kind`) are concrete crates the engine depends on.

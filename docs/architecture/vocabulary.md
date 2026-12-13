@@ -191,7 +191,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Placement | `Placement` | `placement` | One file put at a destination, atomically, by the first Placement method that works. |
-| Placement method | `PlacementMethod` | `method` | How a file got there: `block_share`, `reflink`, `hardlink` or `copy`. |
+| Placement method | `PlacementMethod` | `method` | How a file got there: `block_share`, `reflink`, `hardlink`, `copy`, or `move` (only of a file in an Unpack folder). |
 | Storage, filesystem preset | `Storage`, `FilesystemPreset` | `storage`, `filesystem` | The Placement methods tried on a path, in order; a preset (`zfs`, `btrfs`, `xfs`, `plain`) names an order. Not the Store. |
 | Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a Media path, to learn what works there and whether it is read-only. |
 | Guard | `bowerbird_library::guard`, `Clearance`, `Overwrite` | `guard` | The one way a file under a Media path is deleted. [file-safety.md](file-safety.md). |
@@ -244,13 +244,13 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
 | Download client | `DownloadClient`, `ClientDownload`, `DownloadSummary` | `download_client`, `download_list`, `client`, `seeding_since` | Adds, reads and removes Downloads in its category. |
 | Client state | `ClientState`, `OperationError.client_state` | `off`, `down`, `refused`, `ready` | Where the download client stands. |
-| Processor | `Processor` | `processor` | Changes files after download, inside the Workspace. The one is Unpack. |
+| Processor | `Processor` | `processor` | Makes new files from a Download's into the Unpack folder, never changing the Download. The one is Unpack. |
 | Container reader | `ContainerReader`, `HeaderReader`, `Container`, `Picture` | `container_reader` | Reads a video's container headers without decoding: Matroska, MP4 and AVI. |
 | Matcher | `bowerbird_library::match_files` | `matcher` | Files to Parts. |
 | File match | `bowerbird_library::FileMatch` | | A file the Matcher assigned to a Part. |
 | Placer | `Placer` | `placer` | Puts files in the Library. |
 | Sink | | `sink` | Sends Events out: a Webhook sink or a Jellyfin sink. |
-| Workspace | `Workspace` | `workspace` | A copy of a Download a Processor changes, so the original keeps seeding; never a hardlink. Not the Cargo workspace. |
+| Unpack folder | `Engine::remove_unpack_folders` | | The hidden `.bowerbird-unpack-<job id>` at the root of a Job's Media path, where its Processor writes. |
 | Unpack | `Unpack` | `unpack` | The Processor that extracts videos from RAR and zip archives. |
 | Verify | `verify` | `verify` | Checking each matched video's container before Place: readable, long enough, and its resolution. |
 | Unchecked | `Unchecked`, `plugin::unchecked`, `ReadFailure` | `unchecked`, `engine.place_unchecked`, `cannot_open` | A video whose container Bowerbird did not read. |
@@ -300,7 +300,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
 | Download progress | `DownloadProgress` | `Job::download`, `downloads`, `reported_at` | A running Download as its client last reported it, with its Parts. |
 | Live read | `Engine::read_live_progress` | | Every running Download read every 2 s while a Live stream is open; never stored. |
-| Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
+| Download file | `DownloadFile` | `files[]` | One file of a Download, or one a Processor made: path and bytes. |
 
 ## Indexers
 

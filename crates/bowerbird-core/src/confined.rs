@@ -1,4 +1,4 @@
-//! Deleting, renaming and linking inside a folder of Bowerbird's own: a Workspace, a
+//! Deleting, renaming and linking inside a folder of Bowerbird's own: an Unpack folder, a
 //! cache, the Config folder, a probe's file, a placing file or the signing key. Library files go
 //! through `bowerbird_library::guard` instead. See docs/architecture/file-safety.md.
 #![allow(

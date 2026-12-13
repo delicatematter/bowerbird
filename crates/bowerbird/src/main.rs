@@ -122,12 +122,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     bowerbird_auth::register(&mut registry, &auth)?;
     let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
     let mut engine_settings: bowerbird_engine::EngineSettings = settings.section()?;
-    let own_folders = own_folders
-        .with("the Config folder", config_dir.clone())
-        .with(
-            "engine.workspace_dir",
-            engine_settings.workspace_dir.clone(),
-        );
+    let own_folders = own_folders.with("the Config folder", config_dir.clone());
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_config::Config::new(config_dir, store.clone(), bus.clone(), secrets.clone());

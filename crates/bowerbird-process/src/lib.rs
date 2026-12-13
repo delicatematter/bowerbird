@@ -1,5 +1,5 @@
 //! The Process stage's plugins: `Unpack` extracts a Download's archives into the
-//! Workspace, `HeaderReader` reads the container headers Verify checks.
+//! Unpack folder, `HeaderReader` reads the container headers Verify checks.
 
 mod avi;
 mod bounded_file;

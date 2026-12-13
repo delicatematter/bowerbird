@@ -12,8 +12,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
     DownloadFile, DownloadProgress, DownloadState, FailingCause, Placed, PlacementMethod,
-    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace,
-    unchecked,
+    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, NotSearched, Nudge, OperationError, Part, PartState,
@@ -353,6 +352,7 @@ impl Engine {
         let engine = self.clone();
         tokio::spawn(async move {
             engine.remove_placing_leftovers().await;
+            engine.remove_unpack_folders(None).await;
             engine.check_client_configured().await;
             loop {
                 engine.pace().await;
@@ -3090,8 +3090,8 @@ impl Engine {
         }
     }
 
-    /// Process and Place, run again from the top after a restart: the Workspace is rebuilt
-    /// from the Download, which the client still holds.
+    /// Process and Place, run again from the top after a restart: the Download is unpacked
+    /// again from the archives the client still holds.
     async fn process_and_place(
         &self,
         job: &Job,
@@ -3123,7 +3123,6 @@ impl Engine {
                 )],
             ));
         }
-        let workspace_dir = self.inner.settings.workspace_dir.join(job.id.to_string());
         // The old file goes only because Decide judged this one an upgrade over it.
         let profile = title
             .profile_id
@@ -3140,7 +3139,7 @@ impl Engine {
                 files,
             )
             .await;
-        remove_workspace(self.inner.settings.workspace_dir.clone(), workspace_dir).await;
+        self.remove_unpack_folders(Some(&job.id)).await;
         let with_placed = |mut transition: Transition| {
             let placed: Vec<Part> = held
                 .iter()
@@ -3212,56 +3211,8 @@ impl Engine {
         release: &Release,
         files: Vec<DownloadFile>,
     ) -> Placing {
-        let workspace_dir = &self.inner.settings.workspace_dir.join(job_id.to_string());
         let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
-        let processor = (plugins.processor.as_ref()).filter(|processor| processor.applies(&files));
-        let files = if let Some(processor) = processor {
-            let (download, copied): (Vec<DownloadFile>, Vec<DownloadFile>) = files
-                .into_iter()
-                .partition(|file| processor.reads_in_place(file));
-            let mut workspace = match self.workspace(job_id, workspace_dir, copied).await {
-                Ok(files) => Workspace {
-                    dir: workspace_dir.to_path_buf(),
-                    files,
-                    download,
-                },
-                Err(error) => {
-                    steps.push(NewStepResult::failed(Stage::Process, "workspace", error));
-                    return Placing::NeedsHelp(steps);
-                }
-            };
-            let step = "processor";
-            match processor.process(&mut workspace).await {
-                Ok(Processed::Done) => steps.push(NewStepResult::new(
-                    Stage::Process,
-                    step,
-                    StepOutcome::Ok,
-                    "done",
-                )),
-                Ok(Processed::Refused { reason }) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        step,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    return refused(
-                        Stage::Process,
-                        &held,
-                        (RefusalCause::Processor, reason),
-                        steps,
-                    );
-                }
-                Err(error) => {
-                    steps.push(NewStepResult::failed(Stage::Process, step, error));
-                    return Placing::NeedsHelp(steps);
-                }
-            }
-            workspace.files
-        } else {
-            files
-        };
         let Some((library, choice)) = self.choose_media_path(title).await else {
             steps.push(NewStepResult::new(
                 Stage::Place,
@@ -3311,6 +3262,50 @@ impl Engine {
             ));
             return Placing::NeedsHelp(steps);
         }
+        // In the Media path, so moving what it made into place is a rename.
+        let unpacked = plugins
+            .processor
+            .as_ref()
+            .filter(|processor| files.iter().any(|file| processor.takes(file)))
+            .map(|processor| (processor, media_path.path.join(unpack_folder_name(job_id))));
+        let files = if let Some((processor, dir)) = &unpacked {
+            // A run a restart cut short left files there, and placing never replaces one.
+            remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+            let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
+                files.into_iter().partition(|file| processor.takes(file));
+            let step = "processor";
+            match processor.process(&taken, dir).await {
+                Ok(Processed::Done(made)) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Ok,
+                        "done",
+                    ));
+                    loose.into_iter().chain(made).collect()
+                }
+                Ok(Processed::Refused { reason }) => {
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Rejected,
+                        reason.clone(),
+                    ));
+                    return refused(
+                        Stage::Process,
+                        &held,
+                        (RefusalCause::Processor, reason),
+                        steps,
+                    );
+                }
+                Err(error) => {
+                    steps.push(NewStepResult::failed(Stage::Process, step, error));
+                    return Placing::NeedsHelp(steps);
+                }
+            }
+        } else {
+            files
+        };
         let probe = {
             let id = media_path_id.clone();
             self.inner
@@ -3326,6 +3321,10 @@ impl Engine {
             .storage
             .methods_with(probe.as_ref().and_then(|p| p.methods_at(&media_path.path)))
             .to_vec();
+        // Only a file made in the Unpack folder moves: a Download's keeps seeding.
+        let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
+            .chain(methods.iter().copied())
+            .collect();
         // Decide measured the Release over every Part it holds.
         let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
@@ -3527,6 +3526,9 @@ impl Engine {
                 }
             };
             let destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
+            let made = unpacked
+                .as_ref()
+                .is_some_and(|(_, dir)| path.starts_with(dir));
             let placed = match self
                 .place_at(
                     job_id,
@@ -3536,7 +3538,7 @@ impl Engine {
                     &placed_path,
                     &parts,
                     retiring,
-                    &methods,
+                    if made { &moving } else { &methods },
                 )
                 .await
             {
@@ -3648,65 +3650,6 @@ impl Engine {
                 steps,
             )
         })
-    }
-
-    /// A copy of the files that shares blocks where the filesystem can, by the Placer,
-    /// keeping their layout below the deepest directory they share.
-    async fn workspace(
-        &self,
-        job_id: &JobId,
-        dir: &Path,
-        files: Vec<DownloadFile>,
-    ) -> Result<Vec<DownloadFile>, OperationError> {
-        // A run a restart cut short left copies there, and placing never replaces a file.
-        remove_workspace(self.inner.settings.workspace_dir.clone(), dir.to_path_buf()).await;
-        tokio::fs::create_dir_all(dir).await.map_err(|error| {
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("creating {}: {error}", dir.display()),
-            )
-        })?;
-        let media_path = common_dir(&files);
-        let mut copies = Vec::with_capacity(files.len());
-        for file in files {
-            // `strip_prefix` is lexical: a `..` would put the copy outside the Workspace.
-            if file
-                .path
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-            {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("download file {} has a `..`", file.path.display()),
-                ));
-            }
-            let relative = file.path.strip_prefix(&media_path).unwrap_or(&file.path);
-            let target = dir.join(relative);
-            if let Some(parent) = target.parent().map(Path::to_path_buf) {
-                tokio::fs::create_dir_all(&parent).await.map_err(|error| {
-                    OperationError::new(
-                        ErrorKind::Unavailable,
-                        format!("creating {}: {error}", parent.display()),
-                    )
-                })?;
-            }
-            self.inner
-                .plugins
-                .placer
-                .place(
-                    SourcePath::new(&file.path),
-                    DestinationPath::new(&target),
-                    job_id,
-                    &self.inner.settings.workspace_methods(),
-                    None,
-                )
-                .await?;
-            copies.push(DownloadFile {
-                path: target,
-                bytes: file.bytes,
-            });
-        }
-        Ok(copies)
     }
 }
 
@@ -3913,6 +3856,40 @@ impl Engine {
                     tracing::warn!(%error, path = %temp.display(), "removing a placement's placing file a crash left");
                 }
             }
+        }
+    }
+
+    /// Removes `job`'s Unpack folder from every Media path, or with `None`, every one there:
+    /// only at startup, before the worker places anything, when any is a crash's leftover.
+    pub async fn remove_unpack_folders(&self, job: Option<&JobId>) {
+        let Some(library) = self.inner.placement.library() else {
+            return;
+        };
+        let job = job.cloned();
+        let removed = tokio::task::spawn_blocking(move || {
+            for media_path in library.media_paths.values() {
+                let root = &media_path.path;
+                let dirs: Vec<PathBuf> = match &job {
+                    Some(job) => vec![root.join(unpack_folder_name(job))],
+                    // Not mounted, or unreadable: nothing of ours can be there either.
+                    None => std::fs::read_dir(root)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Result::ok)
+                        .filter(|entry| is_unpack_folder_name(&entry.file_name()))
+                        .map(|entry| entry.path())
+                        .collect(),
+                };
+                for dir in dirs {
+                    if let Err(error) = confined::remove_dir_all(root, &dir) {
+                        tracing::warn!(%error, path = %dir.display(), "removing an Unpack folder");
+                    }
+                }
+            }
+        })
+        .await;
+        if let Err(error) = removed {
+            tracing::error!(%error, "removing Unpack folders");
         }
     }
 
@@ -4590,22 +4567,6 @@ fn stopped(stop: Stop) -> Transition {
     )
 }
 
-fn common_dir(files: &[DownloadFile]) -> PathBuf {
-    let mut parents = files.iter().filter_map(|file| file.path.parent());
-    let Some(first) = parents.next() else {
-        return PathBuf::new();
-    };
-    let mut common = first.to_path_buf();
-    for parent in parents {
-        while !parent.starts_with(&common) {
-            if !common.pop() {
-                return PathBuf::new();
-            }
-        }
-    }
-    common
-}
-
 /// Why a finished Download is not what its Release said: far smaller. Indexers round and
 /// some count extras, so only a quarter or less counts.
 fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
@@ -4634,14 +4595,26 @@ async fn delete_cleared(cleared: Cleared) {
     }
 }
 
-async fn remove_workspace(workspaces: PathBuf, dir: PathBuf) {
+const UNPACK_MARK: &str = ".bowerbird-unpack-";
+
+/// Hidden, so a scan never adopts what is in it; the Job id says whose it is.
+fn unpack_folder_name(job: &JobId) -> String {
+    format!("{UNPACK_MARK}{job}")
+}
+
+fn is_unpack_folder_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix(UNPACK_MARK))
+        .is_some_and(|job| job.parse::<JobId>().is_ok())
+}
+
+async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {
     let removed =
-        tokio::task::spawn_blocking(move || confined::remove_dir_all(&workspaces, &dir)).await;
+        tokio::task::spawn_blocking(move || confined::remove_dir_all(&media_path, &dir)).await;
     match removed {
         Ok(Ok(())) => {}
-        Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(Err(error)) => tracing::warn!(%error, "removing a Workspace"),
-        Err(error) => tracing::error!(%error, "removing a Workspace"),
+        Ok(Err(error)) => tracing::warn!(%error, "removing an Unpack folder"),
+        Err(error) => tracing::error!(%error, "removing an Unpack folder"),
     }
 }
 
@@ -4650,14 +4623,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workspace_keeps_layout_below_the_shared_dir() {
-        let file = |path: &str| DownloadFile {
-            path: PathBuf::from(path),
-            bytes: 1,
-        };
-        let files = [file("/dl/Dune/a.mkv"), file("/dl/Dune/Subs/en.srt")];
-        assert_eq!(common_dir(&files), PathBuf::from("/dl/Dune"));
-        assert_eq!(common_dir(&files[..1]), PathBuf::from("/dl/Dune"));
-        assert_eq!(common_dir(&[]), PathBuf::new());
+    fn an_unpack_folder_is_known_by_its_name() {
+        let job = JobId::generate();
+        let name = unpack_folder_name(&job);
+        assert!(is_unpack_folder_name(name.as_ref()));
+        for other in [
+            ".bowerbird-unpack-",
+            ".bowerbird-unpack-film",
+            "Dune (2021)",
+        ] {
+            assert!(!is_unpack_folder_name(other.as_ref()), "{other}");
+        }
     }
 }

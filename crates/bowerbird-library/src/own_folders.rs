@@ -1,6 +1,6 @@
 //! Bowerbird's own folders, which no Media path may overlap, and Media paths that overlap each other.
-//! A scan of a Media path holding a Workspace would adopt its files, and clearing a folder
-//! holding a Media path would delete Library files. See docs/architecture/file-safety.md.
+//! A scan of a Media path holding one would adopt its files, and clearing a folder holding a
+//! Media path would delete Library files. See docs/architecture/file-safety.md.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -233,9 +233,9 @@ mod tests {
     fn own(data: &Path) -> OwnFolders {
         OwnFolders::state(data)
             .with("the Config folder", data.join("config"))
-            .with("engine.workspace_dir", data.join("workspaces"))
-            .with("cache", data.join("cache"))
-            .with("database", data.join("bowerbird.db"))
+            .with("the secrets folder", data.join("secrets"))
+            .with("the cache folder", data.join("cache"))
+            .with("the database", data.join("bowerbird.db"))
     }
 
     /// Each pair, with every own folder there or not yet: refused, naming both paths
@@ -245,7 +245,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temp.path()).unwrap();
         let data = base.join("data");
-        fs::create_dir_all(data.join("workspaces")).unwrap();
+        fs::create_dir_all(data.join("secrets")).unwrap();
         fs::create_dir_all(base.join("pool/films")).unwrap();
         let own = own(&data);
         let refused = |media_paths: &[(&str, PathBuf)]| own.overlaps(&library(media_paths));
@@ -258,12 +258,12 @@ mod tests {
 
         let cases = [
             (
-                data.join("workspaces"),
-                "is the same folder as engine.workspace_dir",
+                data.join("secrets"),
+                "is the same folder as the secrets folder",
             ),
-            (data.join("workspaces/x"), "is inside engine.workspace_dir"),
+            (data.join("secrets/x"), "is inside the secrets folder"),
             (data.join("config/films"), "is inside the Config folder"),
-            (data.join("cache/a"), "is inside cache"),
+            (data.join("cache/a"), "is inside the cache folder"),
             (data.clone(), "holds the state folder"),
             (base.clone(), "holds the state folder"),
         ];
@@ -302,7 +302,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temp.path()).unwrap();
         let data = base.join("data");
-        fs::create_dir_all(data.join("workspaces")).unwrap();
+        fs::create_dir_all(data.join("secrets")).unwrap();
         fs::create_dir_all(base.join("pool/films")).unwrap();
         let link = base.join("films");
         symlink(base.join("pool/films"), &link).unwrap();
@@ -311,11 +311,11 @@ mod tests {
         assert!(own.overlaps(&media_paths).is_empty());
 
         fs::remove_file(&link).unwrap();
-        symlink(data.join("workspaces"), &link).unwrap();
+        symlink(data.join("secrets"), &link).unwrap();
         let found = own.overlaps(&media_paths);
         let message = &found[&MediaPathId::new("films")];
         assert!(
-            message.contains(&data.join("workspaces").display().to_string()),
+            message.contains(&data.join("secrets").display().to_string()),
             "{message}"
         );
     }
@@ -326,8 +326,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temp.path()).unwrap();
         let data = base.join("data");
-        fs::create_dir_all(data.join("workspaces")).unwrap();
-        let other = data.join("WORKSPACES");
+        fs::create_dir_all(data.join("secrets")).unwrap();
+        let other = data.join("SECRETS");
         let insensitive = fs::metadata(&other).is_ok();
         let found = own(&data).overlaps(&library(&[("films", other.join("x"))]));
         assert_eq!(found.is_empty(), !insensitive, "{found:?}");

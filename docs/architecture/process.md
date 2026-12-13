@@ -13,15 +13,15 @@
 **Revisit if:** refusals of one kind show up for Releases people want.
 
 ### Read archives where they seed, extract only videos
-**Chose:** Unpack reads the volumes in the Download (`Processor::reads_in_place`) and writes only video members and nested archives into the Workspace; one nested level. Free space is checked against the headers' sizes plus 1 GiB before anything is written; too little is a failure for a person, not a refusal.
-**Over:** copying the volumes into the Workspace and extracting beside them.
-**Because:** on a plain filesystem that copy doubles the Download for files nobody places. A full Workspace is the host's problem; another Release would not fit either.
+**Chose:** Unpack reads the volumes in the Download (`Processor::takes`) and writes only video members and nested archives into the Unpack folder ([engine.md](engine.md#unpack-into-the-media-path-then-move)); one nested level. Free space there is checked against the headers' sizes plus 1 GiB before anything is written; too little is a failure for a person, not a refusal.
+**Over:** copying the volumes and extracting beside them.
+**Because:** a copy doubles the Download for files nobody places. A full Media path is the host's problem; another Release would not fit either.
 **Revisit if:** subtitles inside archives are wanted.
 
 ### Verify in the engine, through a Container reader
 **Chose:** after matching and before placing any file, the engine reads each matched video's headers through `Plugins.container_reader`. A sample (shorter than 20 minutes for a film, 3 for an episode), a missing duration or video track, or an unreadable Matroska, MP4 or AVI refuses the Release. The container's resolution replaces the claimed one on the media file, refusing only when the file then meets no Level of the Profile, measured over the running time the container gives.
 **Over:** a Verify Processor; TMDB's runtime as the yardstick; decoding frames.
-**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would force a Workspace for every Download. A floor by Kind catches samples without new metadata. Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
+**Because:** Verify needs the Kind, the Profile and the matched file, which a Processor does not see, and a Processor would apply to every Download. A floor by Kind catches samples without new metadata. Headers prove the container, not every frame; RAR checksums and torrent piece hashes cover truncation, and frames would need a decoder hard rule 1 forbids.
 **Revisit if:** a placed file plays wrong despite passing, or films shorter than the floor are wanted.
 
 ### A container Bowerbird does not read is refused by default

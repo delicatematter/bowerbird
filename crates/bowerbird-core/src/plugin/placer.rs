@@ -62,10 +62,13 @@ text_enum! {
         Hardlink = "hardlink",
         /// A read/write loop, never `copy_file_range`, so it is a real copy to compare with.
         Copy = "copy",
+        /// Renames the source: for a file Bowerbird made in the Unpack folder, never a
+        /// Download's, so no preset or probe has it. Fails across filesystems.
+        Move = "move",
     }
 }
 
-/// The file a Placement reads. Never written.
+/// The file a Placement reads. Never written; only `move` takes it away.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct SourcePath(PathBuf);

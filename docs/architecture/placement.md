@@ -13,10 +13,10 @@
 **Revisit if:** people want a re-placement operation that moves a Title.
 
 ### Probe each Media path; Config wins
-**Chose:** `serve` places a 64 KiB file in each Media path once by every method, at startup, after a Media path's path changes, and every ten minutes while it fails or the Media path is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`media_path_storage`, shown by `media_path_list`) and used unless the Media path's `storage` names a preset or methods. The Workspace is not probed and keeps `zfs` unless set.
+**Chose:** `serve` places a 64 KiB file in each Media path once by every method, at startup, after a Media path's path changes, and every ten minutes while it fails or the Media path is read-only (a read-only mount found by `statvfs` without writing, else the one write that fails; logged once); what worked is recorded (`media_path_storage`, shown by `media_path_list`) and used unless the Media path's `storage` names a preset or methods.
 **Over:** assuming ZFS everywhere, which left ext4 doing silent kernel copies; asking `statfs` alone.
 **Because:** trying is the most truthful test and needs no libc: `FICLONE` and hardlink either work or fail. What it cannot tell: whether `copy_file_range` shared blocks or copied them (only ZFS's pool counters say), so `block_share` is kept only where `statfs` names ZFS, and the filesystem name only on Linux; whether block cloning is enabled on the pool; and whether a method works from the Download's dataset, since the probe stays inside the Media path. A method that fails from there falls back at placement (`fell_back`).
-**Revisit if:** a filesystem exposes per-file sharing cheaply, or Workspaces on plain filesystems become common.
+**Revisit if:** a filesystem exposes per-file sharing cheaply.
 
 ### Refuse placement into a read-only Media path before fetching
 **Chose:** the Probe's `read_only` decides: `want_add`, `title_set` `follow` and a `file_gone`'s `want` refuse, and the worker starts no Job for, a Title whose Media path choice is read-only (#523, #773). A Probe that finds the Media path read-only raises its `read_only` Warning unless one is open or a person kept it; `keep` is marked on the probe row (`kept`), a Probe error carries it, and a Probe that writes there closes the Warning and clears it (#776, #799).

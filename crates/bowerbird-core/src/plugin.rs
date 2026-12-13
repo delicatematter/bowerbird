@@ -31,5 +31,5 @@ pub use placer::{
     DestinationPath, Fallback, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
     is_placing_name,
 };
-pub use processor::{Processed, Processor, Workspace};
+pub use processor::{Processed, Processor};
 pub use rule::{Candidate, Decision, Verdict};

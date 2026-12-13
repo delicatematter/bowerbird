@@ -10,13 +10,7 @@
     "config": ["indexer", "indexer_script"]
   },
   "downloads": {
-    "settings": [
-      "qbittorrent",
-      "downloads",
-      "engine.max_failures",
-      "engine.workspace_dir",
-      "engine.workspace_storage"
-    ],
+    "settings": ["qbittorrent", "downloads", "engine.max_failures"],
     "config": []
   },
   "metadata": {

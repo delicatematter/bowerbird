@@ -82,7 +82,7 @@ A change that moves one of these behaviours updates its row.
 | 8.7 | | `bowerbird-import` tests; the rest: local run (#456) | |
 | 8.8 | | `the_adopted_profile_goes_to_titles_without_one_and_no_other` | |
 | 8.9 | | `a_numbered_set_is_one_film_only_when_certain`; `an_upgrade_beside_a_second_film_leaves_it_and_warns`; the rest: local run (#456) | |
-| 8.10 | | `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_the_workspaces` | |
+| 8.10 | | `a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused`; `nothing_is_placed_in_a_media_path_that_now_overlaps_an_own_folder` | |
 | 8.11 | `naming::placed_path` (`bowerbird-library/src/naming.rs`) | `existing_folders_are_kept_and_new_ones_have_the_year` | year not required; existing folder not kept |
 | 9.2 | | `setup_first_then_sign_in`; `an_oidc_sign_in_adds_its_user_once_and_checks_the_id_token`; `an_agent_logs_in_calls_and_is_refused_after_revoke_or_its_days`; `a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke`; `nobody_resets_another_users_password` | also invariant 3 |
 | 9.3 | | none | No role exists to test |

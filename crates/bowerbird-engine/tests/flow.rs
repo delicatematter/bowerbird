@@ -481,8 +481,8 @@ async fn a_restart_resumes_a_download() {
     restarted.tick().await.unwrap();
     assert_eq!(h.part_state(want_id).await, PartState::Available);
     assert_eq!(h.processor.runs(), 1);
-    // Two Workspace copies, then the Library.
-    assert_eq!(h.placer.destinations().len(), 3);
+    // It gave back the Download's own file, which is not under the Unpack folder.
+    assert_eq!(h.placer.destinations().len(), 1);
 }
 
 #[tokio::test]
@@ -547,9 +547,9 @@ async fn a_failed_processor_needs_help() {
     assert_eq!(help.step, "needs help");
     assert_eq!(last.step, "processor");
     assert!(last.reason.contains("corrupt archive"), "{}", last.reason);
-    let workspace = h.path("workspaces").join(job.id.to_string());
-    let left: Option<()> = std::fs::metadata(&workspace).ok().map(|_| ());
-    assert!(left.is_none(), "the Workspace was left behind");
+    let unpack_folder = h.path(format!("films/.bowerbird-unpack-{}", job.id));
+    let left: Option<()> = std::fs::metadata(&unpack_folder).ok().map(|_| ());
+    assert!(left.is_none(), "the Unpack folder was left behind");
 }
 
 /// `job_list`'s `needs_help` holds for every way a Job leaves a Part `needs_help`, not

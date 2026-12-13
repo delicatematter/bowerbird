@@ -1390,7 +1390,7 @@ export type PartUpgrade = {
 export type Placed = "held" | "replaced" | "gone";
 
 /** How a file reaches its destination. */
-export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy";
+export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | "move";
 
 /**
  * What we look for: Levels best first, and how long to collect releases before choosing.
