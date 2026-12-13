@@ -19,7 +19,10 @@ const UNPAGED: &[(&str, &str)] = &[
         "indexer_script_contract",
         "fixed tables from the code, three built-in scripts",
     ),
-    ("indexer_test", "one search's answer"),
+    (
+        "indexer_test",
+        "one search's answer, or one per response given",
+    ),
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),
     ("profile_list", "Config, written by a person"),

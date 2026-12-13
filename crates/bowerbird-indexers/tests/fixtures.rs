@@ -18,9 +18,8 @@
 
 use std::path::{Path, PathBuf};
 
-use bowerbird_core::Access;
-use bowerbird_core::id::{IndexerId, IndexerScriptId};
-use bowerbird_indexers::{Contract, Hosts, IndexerScript, ListingPage, built_in};
+use bowerbird_core::id::IndexerScriptId;
+use bowerbird_indexers::{IndexerScript, RecordedResponse, built_in, run_recorded};
 use bowerbird_script::{Script, ScriptHost, ScriptLimits};
 use serde_json::{Value, json};
 use url::Url;
@@ -35,58 +34,11 @@ fn host() -> ScriptHost {
     host
 }
 
-/// What `parse` makes of a fixture's response: the Listing page and what the contract
-/// dropped, or the typed failure thrown.
-fn yields(host: &ScriptHost, id: &str, script: &IndexerScript, fixture: &Value) -> Value {
+/// What the script makes of a fixture's response, as `run_recorded` says.
+fn yields(host: &ScriptHost, script: &IndexerScript, fixture: &Value) -> Value {
     let compiled = host.compile(&script.source).unwrap();
-    let response = &fixture["response"];
-    let (function, input) = if fixture["function"] == "login" {
-        // The Indexer's url: the sign-in page's folder.
-        let url = response["url"].as_str().unwrap();
-        let folder = &url[..=url.rfind('/').unwrap()];
-        ("login", json!({ "url": folder, "response": response }))
-    } else {
-        ("parse", response.clone())
-    };
-    let parsed = match host.call::<Value, Value>(&compiled, function, &input) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            let failure = error
-                .thrown
-                .as_ref()
-                .and_then(|t| t.get("failure").cloned());
-            assert!(failure.is_some(), "{id}: {function}: {error}");
-            return json!({ "failure": failure });
-        }
-    };
-    if function == "login" {
-        return json!({ "request": parsed });
-    }
-    let page: ListingPage = serde_json::from_value(parsed)
-        .unwrap_or_else(|error| panic!("{id}: parse: not a Listing page: {error}"));
-    // Markers stand for values; any value fills them for the host check.
-    let names = script.access.iter().chain(&script.link_access);
-    let access = names.fold(Access::default(), |access, name| {
-        access.with(name, &format!("fixture-{name}"))
-    });
-    let url = Url::parse(response["url"].as_str().unwrap()).unwrap();
-    let hosts = Hosts::new(
-        script
-            .hosts
-            .iter()
-            .cloned()
-            .chain(url.host_str().map(str::to_owned)),
-    );
-    let indexer_id = IndexerId::new(id);
-    let contract = Contract {
-        indexer_id: &indexer_id,
-        access: &access,
-        hosts: &hosts,
-        plain_params: &script.plain_params,
-        feed: fixture["function"] == "feed_request",
-    };
-    let checked = contract.check(page.listings.clone());
-    json!({ "listings": page.listings, "next": page.next, "dropped": checked.dropped })
+    let recorded: RecordedResponse = serde_json::from_value(fixture.clone()).unwrap();
+    serde_json::to_value(run_recorded(host, &compiled, script, None, &recorded).yields).unwrap()
 }
 
 /// Hosts of the response and its Listings' links that are not the script's own: a
@@ -128,7 +80,7 @@ fn every_built_in_script_yields_its_fixtures_listings() {
             let case = format!("{id}/{}", path.file_name().unwrap().to_string_lossy());
             let text = std::fs::read_to_string(&path).unwrap();
             let mut fixture: Value = serde_json::from_str(&text).unwrap();
-            let got = yields(&host, id.as_str(), &script, &fixture);
+            let got = yields(&host, &script, &fixture);
             for found in foreign_hosts(&script, &fixture["response"]["url"], &got) {
                 failures.push(format!("{case}: names a host not the script's: {found}"));
             }

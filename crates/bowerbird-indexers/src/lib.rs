@@ -13,6 +13,7 @@ mod listing;
 mod operations;
 mod protocol_input;
 mod recent_responses;
+mod recorded;
 mod script_protocol;
 mod sign_in;
 mod sign_in_hold;
@@ -42,6 +43,7 @@ pub use operations::{
     SignInHoldClear, SignInHoldClearInput, register,
 };
 pub use recent_responses::{RecentResponse, RecentResponses};
+pub use recorded::{RecordedResponse, RequestFunction, TestedResponse, Yield, run_recorded};
 pub use script_protocol::ScriptIndexer;
 pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions};
 pub use sign_in_hold::{HoldWhy, SignInHold};

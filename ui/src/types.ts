@@ -475,6 +475,63 @@ export type ImportCounts = {
 /** An Indexer's id: its Config item's name. */
 export type IndexerId = string;
 
+/**
+ * A script per site: a header of data and the Rhai functions of the script protocol, in
+ * `config/indexer_scripts/<id>.yaml` or built in. The header is data so it can be checked
+ * before anything runs.
+ */
+export type IndexerScript = {
+  /**
+   * Other keys or passwords the script needs besides those for `sign_in`, by name. Each Indexer
+   * that uses this script fills them in.
+   */
+  access?: string[];
+  /** The site's own categories, each with whether it lists films or shows. */
+  categories?: Record<string, Kind>;
+  /**
+   * The only hosts the script may contact or link to, besides the host of the Indexer's `url`.
+   * Write each name in full, e.g. `api.tracker.example`.
+   */
+  hosts?: string[];
+  /**
+   * Secrets the site puts in its own download links as `name=value`, such as a passkey.
+   * Bowerbird reads them from the site's answers and hides them like any other Secret.
+   */
+  link_access?: string[];
+  /**
+   * The site's name as the pages show it, e.g. `Tracker One`. A script with a name is offered
+   * under Trackers; one without is not.
+   */
+  name?: string | null;
+  /** Non-secret query values in links and pages, like `id`. */
+  plain_params?: string[];
+  /**
+   * How often Bowerbird may call an Indexer that uses this script and sets no limit of its own.
+   * If empty, 10 requests a minute with at most 5 at once.
+   */
+  rate_limit?: RateLimit | null;
+  /**
+   * What the site can be searched for: films, shows or both. When empty, Bowerbird never
+   * searches it. Every show is asked for as `show`; its query's `air_date` or `absolute` says
+   * how it is numbered, so `daily_show` and `anime` here match no query (#931 deletes them).
+   */
+  search?: Kind[];
+  /**
+   * The ways the script can sign in to the site, best first: `cookie`, a cookie copied from your
+   * browser, or `form`, a user name and password. Each Indexer uses the first way it has the
+   * Secrets for, and the next if the site answers a form with a challenge; when empty, the site
+   * needs no sign-in.
+   */
+  sign_in?: SignIn[];
+  /**
+   * The script itself, written in Rhai: `feed_request`, `search_request` and `login` build the
+   * requests to the site, and `parse` reads its answers.
+   */
+  source: string;
+  /** The site's address, filled in as the `url` of each new Indexer that uses this script. */
+  url?: string | null;
+};
+
 /** An Indexer script's id: its Config item's name, or a built-in script's. */
 export type IndexerScriptId = string;
 
@@ -740,6 +797,30 @@ export type ListedScript = {
   url: string | null;
 };
 
+/**
+ * One release as a site reports it. Read with unknown fields refused, so a misspelt
+ * field fails the page instead of passing as absent. Every field is optional here: the
+ * contract check, not serde, drops a Listing that lacks a required one.
+ */
+export type Listing = {
+  bytes: number | null;
+  ids: ListingIds | null;
+  info_hash: string | null;
+  info_url: string | null;
+  leechers: number | null;
+  /** A magnet, or an http(s) URL on the Indexer's hosts. May hold Secret markers. */
+  link: string | null;
+  name: string | null;
+  /** RFC 3339. Required on a Feed page: the Cursor stops on it. */
+  published_at: string | null;
+  /** The site's hit-and-run rule; seeding waits for it. */
+  seed_rule: ListingSeedRule | null;
+  /** Absent is unknown, `0` is none; never defaulted. */
+  seeders: number | null;
+  /** The site's own torrent id; joins the Release id (rule C). */
+  site_id: SiteText | null;
+};
+
 /** The field that dropped a Listing and its value, secrets as markers. */
 export type ListingDrop = {
   field: string;
@@ -748,12 +829,28 @@ export type ListingDrop = {
   value: string | null;
 };
 
+/** `0` or `tt0` is absent. */
+export type ListingIds = {
+  imdb_id: SiteText | null;
+  tmdb_id: number | null;
+  tvdb_id: number | null;
+};
+
 /** What the contract made of one Listing: the fields it gave, and why it was dropped. */
 export type ListingReport = {
   dropped?: ListingDrop | null;
   name: string | null;
   /** The Listing fields the script filled, e.g. `ids.imdb_id`. */
   read: string[];
+};
+
+/**
+ * The script's `seed_rule`, strict where the stored `SeedRule` may not be: a misspelt
+ * term would otherwise drop the site's rule unseen.
+ */
+export type ListingSeedRule = {
+  min_hours: number | null;
+  min_ratio: number | null;
 };
 
 /** An Event as the event log holds it. What the bus carries and Sinks send. */
@@ -1548,6 +1645,15 @@ export type RecentResponse = {
   response: SiteResponse;
 };
 
+/**
+ * A Site response and the function whose request it answered, as `indexer_response`
+ * serves one and a fixture holds one. Their other fields are ignored.
+ */
+export type RecordedResponse = {
+  function: RequestFunction;
+  response: SiteResponseInput;
+};
+
 export type RefreshFailure = {
   error: string;
   title_id: TitleId;
@@ -1648,6 +1754,9 @@ export type ReplacedFile = {
   path: string;
   quality: Quality;
 };
+
+/** The script function whose Site request a response answered. */
+export type RequestFunction = "feed_request" | "search_request" | "login";
 
 /** Standard-definition heights below 576 (360, 480, 540) all count as 480p. */
 export type Resolution = "480p" | "576p" | "720p" | "1080p" | "2160p";
@@ -2061,6 +2170,22 @@ export type SiteResponse = {
   url: string;
 };
 
+/**
+ * What came back, with every Secret value the Indexer holds swapped back to its marker
+ * before the script sees it.
+ */
+export type SiteResponseInput = {
+  body: string;
+  /** Names lowercased. */
+  headers: Record<string, string>;
+  state?: unknown;
+  status: number;
+  url: string;
+};
+
+/** Text a site may also send as a number, such as an id. */
+export type SiteText = string | number;
+
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
 /** What one source holds. */
@@ -2207,6 +2332,16 @@ export type Tag = string;
 
 /** Where a Title's Tag comes from. A refresh replaces only the Classifier's. */
 export type TagOrigin = "classifier" | "added" | "removed";
+
+export type TestedResponse = {
+  function: RequestFunction;
+  /**
+   * The Contract check's word on each Listing of the page: the fields read, and for a
+   * dropped one the reason, field and value.
+   */
+  listings?: ListingReport[];
+  yields: Yield;
+};
 
 export type TimeUnit = "minutes" | "hours" | "days";
 
@@ -2693,6 +2828,19 @@ export type Written = {
   kind: string;
 };
 
+/** What the script made of one Site response. */
+export type Yield = {
+  dropped: Record<string, number>;
+  listings: Listing[];
+  next: unknown;
+} | {
+  failure: string;
+} | {
+  request: unknown;
+} | {
+  error: ScriptError;
+};
+
 export type CacheClearOutput = {
   cleared: string[];
 };
@@ -2811,14 +2959,19 @@ export type IndexerScriptContractOutput = {
 };
 
 export type IndexerTestOutput = {
-  /** Listings the script's pages gave that the contract check dropped, by reason. */
+  /** Listings a live search's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
+  /** Why `script` would not save; when any, nothing ran. */
+  errors?: ValidationError[];
   /**
-   * The script's Listings in site order: the fields each gave, and for a dropped one
-   * the reason, field and value.
+   * A live search's Listings in site order: the fields each gave, and for a dropped
+   * one the reason, field and value.
    */
   listings: ListingReport[];
+  /** Empty with `responses`. */
   releases: Release[];
+  /** What the script made of each of `responses`, in order. */
+  responses?: TestedResponse[];
 };
 
 export type JobGetOutput = {
@@ -3790,9 +3943,23 @@ export type IndexerTestInput = {
    * query's Kind: to find where a site files a Title its Kind's search misses.
    */
   every_category?: boolean;
-  /** An Indexer from Config, searched live. */
-  indexer_id: IndexerId;
-  query: SearchQuery;
+  /**
+   * An Indexer from Config. Without `responses`, searched live; with them, its script
+   * runs unless `script` is given, and `login` is handed its `url`.
+   */
+  indexer_id?: IndexerId | null;
+  /** What a live search looks for; required without `responses`. */
+  query?: SearchQuery | null;
+  /**
+   * Site responses to run the script on instead of calling the site: entries of
+   * `indexer_response`, or fixtures, each a `function` and its `response`.
+   */
+  responses?: RecordedResponse[] | null;
+  /**
+   * An unsaved Indexer script, as an `indexer_script` Config item holds it: the header
+   * and `source`. Runs only on `responses`.
+   */
+  script?: IndexerScript | null;
 };
 
 export type JobGetInput = {

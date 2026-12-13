@@ -139,6 +139,12 @@
 **Over:** raw bodies beside hand-written expectations.
 **Because:** the answer is already marked by Bowerbird, so a fixture taken from `indexer_response` holds markers, never values; an expectation the script writes and a person reads is quicker than one typed by hand.
 
+### `indexer_test` on recorded responses runs the fixture harness's code ([#925](https://github.com/delicatematter/bowerbird/issues/925))
+**Chose:** `run_recorded` runs `parse` (or `login`) on a Site response on the production script host, and both `indexer_test`'s `responses` and `tests/fixtures.rs` call it. Its Hosts are the header's plus the response's own host; its drops are not counted in `bowerbird_indexer_listings_dropped_total`; a script error is the answer, not an `OperationError`.
+**Over:** adding the `url` host too; counting drops under the Indexer.
+**Because:** a recording names the host it was made against, a mirror's included. A test of a draft must not read on the dashboards as the site changing. An agent repairing a script needs the error and its line, as `script_check` gives them.
+**Revisit if:** a recorded test must prove a host the Indexer's `url` alone allows.
+
 ### One scrubber and one key scan for every recorded Fixture ([#848](https://github.com/delicatematter/bowerbird/issues/848))
 **Chose:** `SCRUB_RULES` in `bowerbird_http::testing` names, per folder of recorded Fixtures, the fields kept and the fields and query parameters left `as_is`. `examples/scrub.rs` writes answers through it; a test holds every file there to what the scrubber leaves and to no key by its look: 16 or more letters and digits in a row with one of each, other than 40 hex digits (an info hash).
 **Over:** a scrubber and a scan per recording in a scratch folder; checking keys by name.

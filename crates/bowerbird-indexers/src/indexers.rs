@@ -140,6 +140,11 @@ impl Indexers {
         self.host.limits()
     }
 
+    /// The host every Indexer script runs on, with its limits.
+    pub fn host(&self) -> &Arc<ScriptHost> {
+        &self.host
+    }
+
     /// Config loads an Indexer only once its Secrets are set; one deleted since is
     /// refused here.
     fn secret(&self, name: &SecretName) -> Result<Plaintext, OperationError> {

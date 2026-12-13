@@ -983,6 +983,7 @@ fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
         hosts: &Hosts::default(),
         plain_params: &[],
         feed: false,
+        counted: false,
     };
     let ids: Vec<ReleaseId> = contract
         .check(vec![
@@ -1014,6 +1015,7 @@ fn a_link_off_the_hosts_is_dropped() {
         hosts: &hosts,
         plain_params: &[],
         feed: false,
+        counted: false,
     };
     let checked = contract.check(vec![
         Listing {
@@ -1044,6 +1046,7 @@ fn a_link_with_an_unlisted_key_is_dropped_naming_it() {
         hosts: &hosts,
         plain_params: &plain,
         feed: false,
+        counted: false,
     };
     let listing = |link: &str| Listing {
         name: Some("A".to_owned()),
@@ -1082,6 +1085,7 @@ fn a_magnet_sending_a_marker_off_the_hosts_is_dropped() {
         hosts: &hosts,
         plain_params: &[],
         feed: false,
+        counted: false,
     };
     let magnet = |rest: &str| Listing {
         name: Some("A".to_owned()),

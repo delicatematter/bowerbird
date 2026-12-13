@@ -125,6 +125,9 @@ pub struct Contract<'a> {
     pub plain_params: &'a [String],
     /// A Feed page, whose Listings must carry `published_at`.
     pub feed: bool,
+    /// Drops count in `bowerbird_indexer_listings_dropped_total`; a test on recorded
+    /// responses must not read as the Indexer's site.
+    pub counted: bool,
 }
 
 /// The share of a page's Listings the check may drop before the page fails and its
@@ -236,12 +239,14 @@ impl Contract<'_> {
             match self.release(listing) {
                 Ok(release) => checked.releases.push(release),
                 Err(dropped) => {
-                    metrics::counter!(
-                        "bowerbird_indexer_listings_dropped_total",
-                        "indexer" => self.indexer_id.to_string(),
-                        "reason" => dropped.reason.as_str(),
-                    )
-                    .increment(1);
+                    if self.counted {
+                        metrics::counter!(
+                            "bowerbird_indexer_listings_dropped_total",
+                            "indexer" => self.indexer_id.to_string(),
+                            "reason" => dropped.reason.as_str(),
+                        )
+                        .increment(1);
+                    }
                     *checked.dropped.entry(dropped.reason).or_default() += 1;
                     report.dropped = Some(dropped);
                 }
@@ -431,6 +436,7 @@ mod tests {
             hosts: &Hosts::default(),
             plain_params: &[],
             feed: false,
+            counted: false,
         };
         let mut checked = contract.check(vec![listing]);
         checked.releases.pop().unwrap().seed_rule

@@ -527,8 +527,14 @@ mod tests {
         assert_eq!(tables(bowerbird_store::testing::OTHERS), tables(AREAS));
     }
 
-    /// Others' numbers: the metadata sources'.
-    const EXTERNAL: [&str; 2] = [".tmdb_id", ".tvdb_id"];
+    /// Others' numbers: the metadata sources', and a site's as its Indexer script gives
+    /// them in a Listing.
+    const EXTERNAL: [&str; 4] = [
+        ".tmdb_id",
+        ".tvdb_id",
+        ".Listing.site_id",
+        ".ListingIds.imdb_id",
+    ];
 
     /// Id fields that can be an integer anywhere in `schema`.
     fn integer_ids(schema: &Value, defs: &Value, path: &str, found: &mut Vec<String>) {

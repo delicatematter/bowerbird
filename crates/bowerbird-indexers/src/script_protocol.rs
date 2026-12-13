@@ -247,6 +247,7 @@ impl ScriptIndexer {
             hosts: &self.hosts,
             plain_params: &self.script.plain_params,
             feed,
+            counted: true,
         };
         let checked = contract.check(page.listings);
         if checked.mostly_dropped() {
@@ -470,25 +471,8 @@ impl ScriptIndexer {
             None => self.access_now(),
         };
         let fill = |text: &str| access.fill_text(text);
-        let mut url = Url::parse(&fill(&request.url)?).map_err(|_| {
-            OperationError::new(
-                ErrorKind::InvalidInput,
-                "the script's request URL is not a URL",
-            )
-            .with_hint(REPAIR)
-            .indexer_failing(FailingCause::Changed)
-        })?;
-        if !self.hosts.allow(&url) {
-            return Err(OperationError::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "the script asked for {}, which is not one of its hosts",
-                    access.mark(url.host_str().unwrap_or("no host"))
-                ),
-            )
-            .with_hint("add the host to the script's hosts, if it belongs to the site")
-            .indexer_failing(FailingCause::Changed));
-        }
+        let mut url = request_url(&request.url, &access, &self.hosts)
+            .map_err(|error| error.indexer_failing(FailingCause::Changed))?;
         if !request.query.is_empty() {
             let mut pairs = url.query_pairs_mut();
             for (key, value) in &request.query {
@@ -827,6 +811,32 @@ impl From<OperationError> for Refused {
     }
 }
 
+/// A script's request URL with its markers filled, refused unless it is on the Hosts.
+pub(crate) fn request_url(
+    url: &str,
+    access: &Access,
+    hosts: &Hosts,
+) -> Result<Url, OperationError> {
+    let url = Url::parse(&access.fill_text(url)?).map_err(|_| {
+        OperationError::new(
+            ErrorKind::InvalidInput,
+            "the script's request URL is not a URL",
+        )
+        .with_hint(REPAIR)
+    })?;
+    if !hosts.allow(&url) {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            format!(
+                "the script asked for {}, which is not one of its hosts",
+                access.mark(url.host_str().unwrap_or("no host"))
+            ),
+        )
+        .with_hint("add the host to the script's hosts, if it belongs to the site"));
+    }
+    Ok(url)
+}
+
 /// A second factor, a CAPTCHA or a browser check: Bowerbird never answers one.
 fn challenged(message: &str) -> OperationError {
     OperationError::new(
@@ -875,7 +885,7 @@ fn add(total: &mut Dropped, more: Dropped) {
 }
 
 /// The first Listing field serde refuses, as `listing 2, seeder: 5: unknown field ...`.
-fn wrong_field(page: &Value) -> Option<String> {
+pub(crate) fn wrong_field(page: &Value) -> Option<String> {
     let listings = page.get("listings")?.as_array()?;
     listings.iter().enumerate().find_map(|(index, listing)| {
         let fields = listing.as_object()?;
