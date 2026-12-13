@@ -12,6 +12,161 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult, Map};
 
 type Answer = Result<Dynamic, Box<EvalAltResult>>;
 
+/// A host function as `indexer_script_contract` serves it. A test holds this table to
+/// what `register_host_functions` registers.
+pub(crate) struct HostFunction {
+    pub name: &'static str,
+    /// `name(a: A) -> R`, or `node.name -> R` for a property.
+    pub signature: &'static str,
+    pub meaning: &'static str,
+}
+
+/// Every host function but the failures, which `FAILURES` describes. A first parameter
+/// may also be written as the receiver: `response.json()`, `node.select("a")`.
+pub(crate) const HOST_FUNCTIONS: &[HostFunction] = &[
+    HostFunction {
+        name: "json",
+        signature: "json(response: SiteResponse) -> map | array",
+        meaning: "The response's body read as JSON; a body that is not JSON fails the call.",
+    },
+    HostFunction {
+        name: "html",
+        signature: "html(response: SiteResponse) -> HtmlNode",
+        meaning: "The response's body parsed as a browser does, as the `#document` node.",
+    },
+    HostFunction {
+        name: "name",
+        signature: "node.name -> string",
+        meaning: "The element's tag name, lowercase; `#document` for the document.",
+    },
+    HostFunction {
+        name: "select",
+        signature: "select(node: HtmlNode, selector: string) -> array of HtmlNode",
+        meaning: "Every element below `node` the selector matches, in document order. Selectors: a tag, `*`, `.class`, `#id`, `[attr]`, `[attr=v]` (and `~=`, `^=`, `$=`, `*=`), joined by a space or `>`, listed by `,`.",
+    },
+    HostFunction {
+        name: "first",
+        signature: "first(node: HtmlNode, selector: string) -> HtmlNode | ()",
+        meaning: "The first element `select` would give.",
+    },
+    HostFunction {
+        name: "text",
+        signature: "text(node: HtmlNode) -> string | ()",
+        meaning: "The node's text and its descendants', whitespace collapsed, scripts and styles left out; `()` when empty.",
+    },
+    HostFunction {
+        name: "text",
+        signature: "text(node: HtmlNode, selector: string) -> string | ()",
+        meaning: "The text of the first element the selector matches.",
+    },
+    HostFunction {
+        name: "attr",
+        signature: "attr(node: HtmlNode, name: string) -> string | ()",
+        meaning: "The value of the node's attribute `name`.",
+    },
+    HostFunction {
+        name: "attr",
+        signature: "attr(node: HtmlNode, selector: string, name: string) -> string | ()",
+        meaning: "The attribute `name` of the first element the selector matches.",
+    },
+    HostFunction {
+        name: "from_unix",
+        signature: "from_unix(seconds: int) -> string | ()",
+        meaning: "Unix seconds as an RFC 3339 UTC time, e.g. `2024-12-06T18:43:40Z`.",
+    },
+    HostFunction {
+        name: "date",
+        signature: "date(text: string, format: string) -> string",
+        meaning: "`text` read by a strftime `format` as an RFC 3339 UTC time; a time without an offset is UTC. Text it cannot read comes back as it is, so the Listing is dropped naming the value.",
+    },
+    HostFunction {
+        name: "date",
+        signature: "date(text: string, format: string, zone: string) -> string",
+        meaning: "As `date`, but a time without an offset is in the IANA `zone`, e.g. `Europe/Budapest`; an unknown zone fails the call.",
+    },
+    HostFunction {
+        name: "size",
+        signature: "size(text: string) -> int | ()",
+        meaning: "Bytes in `1.4 GiB`, `700 MB`, `1,4 Go` or `123456`: KB, MB, GB, TB (and Ko, Mo, Go, To) are powers of 1000, KiB, MiB, GiB, TiB powers of 1024.",
+    },
+    HostFunction {
+        name: "regex_match",
+        signature: "regex_match(text: string, regex: string) -> bool",
+        meaning: "Whether the regex (Rust `regex` syntax) matches anywhere in `text`.",
+    },
+    HostFunction {
+        name: "regex_captures",
+        signature: "regex_captures(text: string, regex: string) -> array of string | ()",
+        meaning: "The groups of the first match, the whole match first, `()` for a group that took no part; `()` for no match.",
+    },
+    HostFunction {
+        name: "url",
+        signature: "url(base: string, path: string) -> string",
+        meaning: "`base` and `path` joined by one `/`.",
+    },
+    HostFunction {
+        name: "url",
+        signature: "url(base: string, path: string, query: map) -> string",
+        meaning: "As `url`, then `query` percent-encoded onto it; a `()` value is left out. Access markers stay whole.",
+    },
+    HostFunction {
+        name: "url_encode",
+        signature: "url_encode(text: string) -> string",
+        meaning: "`text` percent-encoded, Access markers kept whole.",
+    },
+    HostFunction {
+        name: "episode_tag",
+        signature: "episode_tag(query: map) -> string | ()",
+        meaning: "How a release name writes the Part a search query asks for: `S02E05`, `S02` for a season, `2024 03 05` for an `air_date`, `03` for an `absolute` number; `()` for a film.",
+    },
+    HostFunction {
+        name: "access",
+        signature: "access(name: string) -> string",
+        meaning: "The marker `⟦access:<name>⟧` for the Indexer's Access `name`. Bowerbird fills the value as the request leaves; the script never sees it.",
+    },
+];
+
+/// A typed failure: `throw changed("no table of torrents")`.
+pub(crate) struct Failure {
+    pub name: &'static str,
+    /// What the script says by throwing it.
+    pub when: &'static str,
+    /// What Bowerbird does on it; `script_failure` and `sign_in_failure` act on it.
+    pub reads: &'static str,
+}
+
+impl Failure {
+    pub fn signature(&self) -> String {
+        format!("{}(message: string) -> map", self.name)
+    }
+}
+
+/// What any error but a typed failure makes the Indexer read.
+pub(crate) const UNTYPED_ERROR: &str = "Any other error (a Rhai error, a limit hit, a returned value that is not the function's output, a request off the hosts, a Feed not newest first) fails the call `unavailable`, naming the script and function, and makes the Indexer failing (`changed`), with a Warning. A host function's throw on a 5xx or a timeout page reads as the site down: the Indexer is not failing. A page with more than half its Listings dropped makes the Indexer failing (`mostly_dropped`).";
+
+pub(crate) const FAILURES: &[Failure] = &[
+    Failure {
+        name: "signed_out",
+        when: "The site does not know who is asking: a key or cookie it refuses, a sign-in page, or from `login` a wrong user name or password.",
+        reads: "From `parse` with a form Sign-in, Bowerbird signs in again once and asks again; otherwise the call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held (a Sign-in hold) until `sign_in_hold_clear` or the Indexer's Access changes.",
+    },
+    Failure {
+        name: "site_said",
+        when: "The site answered with an error of its own: down for maintenance, a call limit, a refusal that is not about who is asking.",
+        reads: "The call fails `unavailable` with the message as the Feed's `error`, as a site down does; the next poll or search tries again. The Indexer is not failing.",
+    },
+    Failure {
+        name: "changed",
+        when: "The page is not the shape the script reads: a missing table, an unknown field.",
+        reads: "The call fails `unavailable` and the Indexer is failing (`changed`), with a Warning, until a poll or search succeeds.",
+    },
+    Failure {
+        name: "challenge",
+        when: "The site asks for a second factor, a CAPTCHA or a browser check.",
+        reads: "Bowerbird never answers one. The call fails `forbidden` and the Indexer is failing (`refused`). From `login`, the form sign-in is held and the Indexer's next Sign-in (a pasted cookie) is used.",
+    },
+];
+
 /// Registers every Indexer host function on `engine`, before the host is shared.
 pub fn register_host_functions(engine: &mut Engine) {
     engine
@@ -31,11 +186,10 @@ pub fn register_host_functions(engine: &mut Engine) {
         })
         .register_fn("url_encode", |text: &str| percent_encode_marked(text))
         .register_fn("episode_tag", episode_tag)
-        .register_fn("access", |name: &str| SecretMarker::new(name).to_string())
-        .register_fn("signed_out", |message: &str| failure("signed_out", message))
-        .register_fn("site_said", |message: &str| failure("site_said", message))
-        .register_fn("changed", |message: &str| failure("changed", message))
-        .register_fn("challenge", |message: &str| failure("challenge", message));
+        .register_fn("access", |name: &str| SecretMarker::new(name).to_string());
+    for &Failure { name, .. } in FAILURES {
+        engine.register_fn(name, move |message: &str| failure(name, message));
+    }
     crate::html::register_html(engine);
 }
 
@@ -130,13 +284,16 @@ fn parse_size(text: &str) -> Option<i64> {
 /// Compiled once per pattern: a script calls these per row.
 static PATTERNS: LazyLock<Mutex<HashMap<String, Arc<Regex>>>> = LazyLock::new(Mutex::default);
 
+/// The most a regex may take compiled.
+pub(crate) const REGEX_BYTES: usize = 1 << 20;
+
 /// A script's patterns are few; this only stops one built from data from growing forever.
 const MAX_PATTERNS: usize = 256;
 
 fn pattern(pattern: &str) -> Result<Arc<Regex>, Box<EvalAltResult>> {
     let compile = || {
         RegexBuilder::new(pattern)
-            .size_limit(1 << 20)
+            .size_limit(REGEX_BYTES)
             .build()
             .map(Arc::new)
             .map_err(|e| error(format!("bad regex: {e}")))

@@ -1,5 +1,5 @@
 /// Limits every Script runs under.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct ScriptLimits {
     /// Rhai operations per call; the main guard against runaway loops, and the only bound on
     /// a map grown by `map[key] = value` until it is returned or assigned.

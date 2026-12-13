@@ -12,6 +12,12 @@
 **Because:** a script that never sends cannot break the Rate limit, loop over a site or see a Secret, and it tests exactly from recordings. A blocking fetch inside a script would also escape the wall-time check (script.md). Pages per poll are at most 10, per search the Indexer's `max_pages`: the script only says whether there is a `next`.
 **Revisit if:** a site needs a conversation the request/parse pair cannot describe. A form sign-in is one such conversation, and `login` describes it a request at a time (below).
 
+### The Script contract is served from the tables the host runs on ([#920](https://github.com/delicatematter/bowerbird/issues/920))
+**Chose:** `indexer_script_contract` builds its answer from the tables and types the host runs on; a test fails when a registered host function is missing from it. A built-in script's YAML comes only by name, so the answer stays under 40 KiB.
+**Over:** a hand-written contract in docs; every built-in's YAML in each answer.
+**Because:** agents add their own scripts (#917), and a second copy of the contract drifts from what the host does.
+**Revisit if:** the built-in scripts get small enough to ship whole.
+
 ### Every Site request: hosts only, no redirect, markers filled on the wire
 **Chose:** the URL's host must be in the header's `hosts` or the Indexer's `url`; the request goes out unfollowed (a 3xx reaches `parse`), under the Indexer's Rate limit; markers are filled as it leaves and every Access value, plain or percent-encoded, is marked again in the status line, headers and body before `parse` sees them. A body over the Script host's 4 MiB string limit (`ScriptLimits::max_string_size`) fails the request. A Release link is fetched as any Indexer's link, redirects followed by hand (below), each hop on the Hosts or a magnet. A magnet Listing is dropped `bad_link` unless every marker in it sits in a `tr=` tracker on the Hosts: nothing fetches a magnet, but its markers are filled before the Download client announces to whatever it names. Hosts match by exact name, so a script lists a tracker's download subdomain too.
 **Over:** the shared client's redirect following; trusting the script with values.

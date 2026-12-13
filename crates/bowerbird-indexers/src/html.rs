@@ -10,12 +10,12 @@ use rhai::{Array, Dynamic, Engine, EvalAltResult};
 
 /// Elements deeper than this are left out: real pages nest a few dozen deep, and the
 /// limit keeps copying and dropping the tree off the stack's edge.
-const MAX_DEPTH: usize = 256;
+pub(crate) const MAX_DEPTH: usize = 256;
 /// html5ever's tree builder takes time growing with the square of the nesting, so a
 /// page nested past this is refused before it is parsed.
-const MAX_NESTING: usize = 2_000;
+pub(crate) const MAX_NESTING: usize = 2_000;
 /// Longer than any selector a script needs; one built from data would be a bug.
-const MAX_SELECTOR: usize = 256;
+pub(crate) const MAX_SELECTOR: usize = 256;
 
 /// An element of a parsed HTML document (the document itself is `#document`).
 #[derive(Debug, Clone)]

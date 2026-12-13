@@ -45,9 +45,9 @@ fn default_feed() -> bool {
 }
 
 /// Also keeps `page * page_size` far from overflowing.
-const MAX_PAGES: u32 = 100;
+pub(crate) const MAX_PAGES: u32 = 100;
 
-fn default_max_pages() -> u32 {
+pub(crate) fn default_max_pages() -> u32 {
     3
 }
 

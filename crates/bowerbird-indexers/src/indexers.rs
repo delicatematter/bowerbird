@@ -6,7 +6,7 @@ use bowerbird_core::id::{IndexerId, IndexerScriptId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
-use bowerbird_script::ScriptHost;
+use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_store::Store;
 
@@ -133,6 +133,11 @@ impl Indexers {
 
     pub(crate) fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// What every script call runs under.
+    pub fn script_limits(&self) -> &ScriptLimits {
+        self.host.limits()
     }
 
     /// Config loads an Indexer only once its Secrets are set; one deleted since is

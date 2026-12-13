@@ -181,7 +181,7 @@ fn app(
         secrets.clone(),
         store.clone(),
     ));
-    bowerbird_indexers::register(&mut registry, &built, &bus)?;
+    bowerbird_indexers::register(&mut registry, &built, &bus, indexer_settings.feed_max_pages)?;
     let gauged = Arc::clone(&built);
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let download_settings: bowerbird_engine::DownloadSettings = settings.section()?;

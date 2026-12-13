@@ -232,6 +232,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Indexer protocol | `IndexerProtocol` | | What the engine asks of an Indexer: a query into Releases, a Feed page, a Release's link. |
 | Indexer script | `IndexerScript`, `IndexerScriptId`, `ScriptIndexer` | `indexer_script`, `script` | A header and the Rhai source that convert a site's pages into Listings; built in (`tracker_one`, `tracker_two`, `tracker_three`) or Config. Bowerbird sends every request. |
 | Script origin | `ScriptOrigin` | `origin`: `builtin`, `added`, `replaces_builtin` | Whether an Indexer script is shipped, a Config item with a new id, or a Config item run in place of the built-in of its id. Not a setting's Origin. |
+| Script contract | `IndexerScriptContract`, `ScriptContractFunction`, `ScriptContractHostFunction`, `ScriptContractFailure`, `ScriptContractLimits` | `indexer_script_contract` | What an Indexer script is written against, served from the tables the host registers and enforces. Not the Contract check. |
 | Tracker | | | Settings > Indexers' word for a named Indexer script no Indexer uses yet. |
 | Sign-in | `SignIn` | `sign_in`, `cookie`, `form` | How an Indexer script's site knows who is asking. Not a Sign-in method. |
 | Site session | `SiteSessions`, `SiteSession`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧` | The cookies a form Sign-in got, kept in memory per Indexer. Not a Session. |
@@ -240,7 +241,7 @@ Rust `Stage`, column `stage`. Fixed, in this order.
 | Hosts | `Hosts` | `hosts` | The only hosts an Indexer script's requests and links may reach. |
 | Site request, Site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What a script asks Bowerbird to send, and what came back, secrets as markers. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next Feed page starts, as the site said. |
-| Typed failure | | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
+| Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `changed`, `challenge` | What a script throws to say why a page or sign-in failed. |
 | Challenge | | `challenge` | A second factor, CAPTCHA or browser check a site puts in front; Bowerbird never answers one. |
 | Parser | `Parser` | `parser` | Release name to fields: `FilmParser`, `ShowParser`. |
 | Rule | `RULE_CHAIN` entries | `rule` | Accept or reject a Release, whatever its Profile. |
@@ -410,7 +411,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Jellyfin sink | `JellyfinSink`, `JellyfinSinkId` | `jellyfin_sink` | A Sink that tells Jellyfin which folders changed. |
 | Script | `Script` | `script` | Rhai code behind an Indexer protocol. |
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host`, `script_check` | Compiles Scripts and runs them under limits. |
-| Host function | `host_functions` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |
+| Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the Script host hands to Scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The Script function a caller names. |
 | Settings | `Settings` | `settings` | How the process runs: `settings.yaml` and the environment, which wins. Not the UI's Settings. |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |

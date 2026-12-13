@@ -23,6 +23,7 @@ use url::Url;
 use crate::indexer::Indexer;
 use crate::indexer_script::{self, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, ListingSeedRule};
+use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, Refused, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
 use crate::sign_in_hold::{Hold, HoldWhy};
@@ -148,25 +149,22 @@ impl ScriptIndexer {
         if !self.script.search.contains(&query.kind) {
             return Ok(searched);
         }
-        let mut input = serde_json::to_value(query)
-            .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))?;
-        let categories = if every_category {
-            Vec::new()
-        } else {
-            self.kind_categories(query.kind)
+        let mut input = SearchInput {
+            query: query.clone(),
+            url: self.indexer.url.clone(),
+            categories: if every_category {
+                Vec::new()
+            } else {
+                self.kind_categories(query.kind)
+            },
+            site_categories: self.site_categories(),
+            next: None,
         };
-        if let Value::Object(fields) = &mut input {
-            fields.insert("url".to_owned(), self.indexer.url.clone().into());
-            fields.insert("categories".to_owned(), json!(categories));
-            fields.insert("site_categories".to_owned(), json!(self.site_categories()));
-        }
         let mut seen = HashSet::new();
-        let mut next = Value::Null;
         for _ in 0..self.indexer.max_pages {
-            if let Value::Object(fields) = &mut input {
-                fields.insert("next".to_owned(), next.clone());
-            }
-            let (checked, page_next) = self.page("search_request", input.clone(), false).await?;
+            let (checked, page_next) = self
+                .page("search_request", to_input(&input)?, false)
+                .await?;
             add(&mut searched.dropped, checked.dropped);
             for release in checked.releases {
                 if seen.insert(release.id.clone()) {
@@ -174,7 +172,7 @@ impl ScriptIndexer {
                 }
             }
             match page_next {
-                Some(token) => next = token,
+                Some(token) => input.next = Some(token),
                 None => break,
             }
         }
@@ -182,17 +180,17 @@ impl ScriptIndexer {
     }
 
     /// Every category in the header: what the Feed names.
-    fn site_categories(&self) -> Vec<&str> {
-        self.script.categories.keys().map(String::as_str).collect()
+    fn site_categories(&self) -> Vec<String> {
+        self.script.categories.keys().cloned().collect()
     }
 
     /// The categories the header maps to `kind`.
-    fn kind_categories(&self, kind: Kind) -> Vec<&str> {
+    fn kind_categories(&self, kind: Kind) -> Vec<String> {
         self.script
             .categories
             .iter()
             .filter(|(_, mapped)| **mapped == kind)
-            .map(|(category, _)| category.as_str())
+            .map(|(category, _)| category.clone())
             .collect()
     }
 
@@ -632,11 +630,15 @@ impl ScriptIndexer {
     /// Rate limit and to the Hosts alone, and the cookies set are kept.
     async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
-        let mut response = Value::Null;
+        let mut response = None;
         let mut access_sent = false;
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
-            let input = json!({ "url": self.indexer.url, "response": response });
+            let input = LoginInput {
+                url: self.indexer.url.clone(),
+                response: response.take(),
+            };
+            let input = to_input(&input).map_err(|error| SignInFailed::new(error, access_sent))?;
             let called = self.call_raw::<Option<SiteRequest>>("login", input).await;
             let next = match called.map_err(|error| SignInFailed::new(error, access_sent))? {
                 Ok(next) => next,
@@ -665,7 +667,7 @@ impl ScriptIndexer {
             let sent = sent.map_err(|failed| SignInFailed::new(failed.error, access_sent))?;
             self.responses
                 .keep(&self.indexer_id, "login", &request, &sent);
-            response = json!(sent);
+            response = Some(sent);
         }
         Err(SignInFailed::new(
             OperationError::new(
@@ -836,6 +838,11 @@ fn challenged(message: &str) -> OperationError {
     )
 }
 
+fn to_input(input: &impl serde::Serialize) -> Result<Value, OperationError> {
+    serde_json::to_value(input)
+        .map_err(|error| OperationError::new(ErrorKind::Internal, error.to_string()))
+}
+
 /// The typed failure a script threw, by name.
 fn thrown(error: &ScriptError) -> Option<&str> {
     error.thrown.as_ref()?.get("failure")?.as_str()
@@ -930,14 +937,13 @@ impl IndexerProtocol for ScriptIndexer {
         next: Option<&'a PageToken>,
     ) -> BoxFuture<'a, Result<FeedPage, OperationError>> {
         async move {
-            let script_next = next.map_or(Value::Null, |token| token.0.clone());
-            let input = json!({
-                "url": self.indexer.url,
-                "next": script_next,
-                "categories": self.site_categories(),
-            });
+            let input = FeedInput {
+                url: self.indexer.url.clone(),
+                next: next.map(|token| token.0.clone()),
+                categories: self.site_categories(),
+            };
             let (checked, next) = self
-                .page("feed_request", input, true)
+                .page("feed_request", to_input(&input)?, true)
                 .await
                 .map_err(|e| self.redacted(e))?;
             let mut newer: Option<String> = None;

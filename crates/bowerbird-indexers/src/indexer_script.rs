@@ -6,7 +6,12 @@ use bowerbird_core::{ConfigKind, Kind, KindReceiver, ValidationError};
 use bowerbird_http::RateLimit;
 use bowerbird_script::ScriptHost;
 use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
+
+use crate::listing::ListingPage;
+use crate::protocol_input::{FeedInput, LoginInput, SearchInput};
+use crate::site_request::{SiteRequest, SiteResponse};
 
 bowerbird_core::text_enum! {
     /// How a script's site knows who is asking, besides a key its requests carry as a
@@ -186,19 +191,80 @@ impl ConfigKind for IndexerScript {
     }
 }
 
-/// The functions the protocol calls, and when each is required.
-const FUNCTIONS: [(&str, Required); 4] = [
-    ("feed_request", Required::Always),
-    ("search_request", Required::WithSearch),
-    ("parse", Required::Always),
-    ("login", Required::WithForm),
+/// A function the protocol calls, with the JSON Schemas of its one input and what it
+/// returns; `indexer_script_contract` serves them.
+pub(crate) struct ProtocolFunction {
+    pub name: &'static str,
+    pub required: Required,
+    pub called: &'static str,
+    pub input: fn() -> serde_json::Value,
+    pub output: fn() -> serde_json::Value,
+}
+
+pub(crate) const FUNCTIONS: [ProtocolFunction; 4] = [
+    ProtocolFunction {
+        name: "feed_request",
+        required: Required::Always,
+        called: "For each Feed page, newest Releases first; the first page has `next` null.",
+        input: sent_schema::<FeedInput>,
+        output: read_schema::<SiteRequest>,
+    },
+    ProtocolFunction {
+        name: "search_request",
+        required: Required::WithSearch,
+        called: "For each page of a search for a Kind the header's `search` names.",
+        input: sent_schema::<SearchInput>,
+        output: read_schema::<SiteRequest>,
+    },
+    ProtocolFunction {
+        name: "parse",
+        required: Required::Always,
+        called: "With each Site response to a `feed_request` or `search_request`; for a page that is not a Listing page, it throws a failure instead.",
+        input: sent_schema::<SiteResponse>,
+        output: read_schema::<ListingPage>,
+    },
+    ProtocolFunction {
+        name: "login",
+        required: Required::WithForm,
+        called: "When a form Sign-in has no Site session: returns one Site request at a time, `()` once signed in. Bowerbird keeps the cookies set; the script never sees them.",
+        input: sent_schema::<LoginInput>,
+        output: read_schema::<Option<SiteRequest>>,
+    },
 ];
 
 #[derive(Clone, Copy)]
-enum Required {
+pub(crate) enum Required {
     Always,
     WithSearch,
     WithForm,
+}
+
+impl Required {
+    pub fn when(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::WithSearch => "when the header's `search` names a Kind",
+            Self::WithForm => "when the header's `sign_in` has `form`",
+        }
+    }
+}
+
+/// The schema of what Bowerbird hands a script, as it is written.
+pub(crate) fn sent_schema<T: JsonSchema>() -> serde_json::Value {
+    schema::<T>(SchemaSettings::draft2020_12().for_serialize())
+}
+
+/// The schema of what Bowerbird reads back from a script, or from a Config item.
+pub(crate) fn read_schema<T: JsonSchema>() -> serde_json::Value {
+    schema::<T>(SchemaSettings::draft2020_12())
+}
+
+fn schema<T: JsonSchema>(settings: SchemaSettings) -> serde_json::Value {
+    let mut schema = settings.into_generator().into_root_schema_for::<T>();
+    if let Some(object) = schema.as_object_mut() {
+        bowerbird_core::operation::compact_schema(object);
+    }
+    schema.to_value()
 }
 
 /// The source compiles and defines each function the header calls for, with one parameter.
@@ -209,7 +275,12 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
     };
     let defined = compiled.functions();
     let mut errors = Vec::new();
-    for (name, need) in FUNCTIONS {
+    for &ProtocolFunction {
+        name,
+        required: need,
+        ..
+    } in &FUNCTIONS
+    {
         let required = match need {
             Required::Always => true,
             Required::WithSearch => !script.search.is_empty(),
@@ -249,7 +320,7 @@ pub fn validate_indexer_script(
 
 /// The scripts shipped in the binary, each `scripts/<id>/script.yaml`: the operator's
 /// trackers.
-const BUILT_IN: [(&str, &str); 3] = [
+pub(crate) const BUILT_IN: [(&str, &str); 3] = [
     (
         "tracker_one",
         include_str!("../scripts/tracker_one/script.yaml"),

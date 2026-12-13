@@ -573,6 +573,7 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
         &mut registry,
         &run.indexers,
         &bowerbird_core::EventBus::default(),
+        10,
     )
     .unwrap();
     let list = async || {

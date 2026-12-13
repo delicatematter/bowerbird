@@ -6,10 +6,12 @@ mod host_functions;
 mod html;
 mod indexer;
 mod indexer_script;
+mod indexer_script_contract;
 mod indexers;
 mod link_access;
 mod listing;
 mod operations;
+mod protocol_input;
 mod recent_responses;
 mod script_protocol;
 mod sign_in;
@@ -23,6 +25,11 @@ pub use indexer::Indexer;
 pub use indexer_script::{
     COOKIE, IndexerScript, IndexerScripts, ScriptOrigin, SignIn, built_in, check_source,
     validate_indexer_script,
+};
+pub use indexer_script_contract::{
+    BuiltInScript, IndexerScriptContract, IndexerScriptContractInput, IndexerScriptContractOutput,
+    ScriptContractFailure, ScriptContractFunction, ScriptContractHostFunction,
+    ScriptContractLimits,
 };
 pub use indexers::Indexers;
 pub use listing::{

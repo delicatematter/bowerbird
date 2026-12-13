@@ -52,6 +52,18 @@ export type BestMissed = {
   ruled_out: RuledOut;
 };
 
+export type BuiltInScript = {
+  /** Of `yaml`. */
+  bytes: number;
+  id: IndexerScriptId;
+  name: string | null;
+  /**
+   * As shipped, an `indexer_script` Config item; only for the one asked for in
+   * `built_in`.
+   */
+  yaml?: string | null;
+};
+
 export type CacheKind = "memory" | "file";
 
 export type CacheUsage = {
@@ -1795,6 +1807,68 @@ export type ScriptCheckCall = {
   input: unknown;
 };
 
+export type ScriptContractFailure = {
+  name: string;
+  /** What Bowerbird does on it. */
+  reads: string;
+  signature: string;
+  /** What the script says by throwing it. */
+  when: string;
+};
+
+export type ScriptContractFunction = {
+  called: string;
+  /** The JSON Schema of its one input. */
+  input: unknown;
+  name: string;
+  /** The JSON Schema of what it returns. */
+  output: unknown;
+  required: string;
+};
+
+export type ScriptContractHostFunction = {
+  meaning: string;
+  name: string;
+  signature: string;
+};
+
+/** Every script runs under these alike, built in or from Config. */
+export type ScriptContractLimits = {
+  /**
+   * The most Feed pages one poll reads, while paging back to the newest Release the
+   * last poll saw. A first poll reads one.
+   */
+  feed_pages: number;
+  /** Elements nested deeper are left out of `html`. */
+  html_depth: number;
+  /** A page nested deeper by its tags fails `html`. */
+  html_nesting: number;
+  /** Each call of a script function. */
+  per_call: ScriptLimits;
+  /**
+   * An Indexer's Rate limit when neither it nor its script sets one. Every Site
+   * request, sign-in included, goes under the Indexer's Rate limit.
+   */
+  rate_limit: RateLimit;
+  /** The most a regex may take compiled. */
+  regex_bytes: number;
+  /** The most bytes of a Site response body; a larger one fails the request. */
+  response_body_bytes: number;
+  /** The most pages one search reads, unless the Indexer's `max_pages` says otherwise. */
+  search_pages: number;
+  /** The most an Indexer's `max_pages` may be. */
+  search_pages_max: number;
+  /** The longest selector. */
+  selector_bytes: number;
+  /**
+   * Site requests one form sign-in may take; `login` is called once more to read the
+   * last answer.
+   */
+  sign_in_requests: number;
+  /** Form sign-ins an Indexer starts in a UTC day. */
+  sign_ins_per_day: number;
+};
+
 /** A script failure, located in the source where Rhai knows the spot. */
 export type ScriptError = {
   /** 1-based. */
@@ -1812,6 +1886,30 @@ export type ScriptErrorKind = "syntax" | "runtime" | "limit" | "missing_function
 export type ScriptFunction = {
   name: string;
   params: string[];
+};
+
+/** Limits every Script runs under. */
+export type ScriptLimits = {
+  /** Array elements in one value, nested arrays included. */
+  max_array_size: number;
+  /** Nested function calls, so recursion cannot exhaust the native stack. */
+  max_call_depth: number;
+  /** Nesting of expressions and statements at compile time. */
+  max_expression_depth: number;
+  /** Map entries in one value, nested maps included. */
+  max_map_size: number;
+  /**
+   * Rhai operations per call; the main guard against runaway loops, and the only bound on
+   * a map grown by `map[key] = value` until it is returned or assigned.
+   */
+  max_operations: number;
+  /** Bytes of string in one value, nested strings included. */
+  max_string_size: number;
+  /**
+   * Wall-clock time per call, in milliseconds. Checked between operations, so it cannot cut
+   * short a host function that blocks.
+   */
+  max_wall_time_ms: number;
 };
 
 /**
@@ -2672,6 +2770,31 @@ export type IndexerListOutput = {
 export type IndexerResponseOutput = {
   /** Newest first: the last few since start. */
   responses: RecentResponse[];
+};
+
+export type IndexerScriptContractOutput = {
+  /** The scripts Bowerbird ships, as worked examples. */
+  built_in: BuiltInScript[];
+  /**
+   * What a script throws to say why a page or sign-in failed, e.g.
+   * `throw changed("no torrent table")`.
+   */
+  failures: ScriptContractFailure[];
+  /** The functions a script defines, each taking one input. */
+  functions: ScriptContractFunction[];
+  /**
+   * The JSON Schema of an `indexer_script` Config item: the header, and the Rhai
+   * `source` defining the functions.
+   */
+  header: unknown;
+  /**
+   * Everything a script can call besides Rhai's own functions. None reads a file, the
+   * network, the clock or a Secret.
+   */
+  host_functions: ScriptContractHostFunction[];
+  limits: ScriptContractLimits;
+  /** What any other error makes the Indexer read. */
+  other_errors: string;
 };
 
 export type IndexerTestOutput = {
@@ -3637,6 +3760,11 @@ export type IndexerListInput = Record<string, never>;
 
 export type IndexerResponseInput = {
   indexer_id: IndexerId;
+};
+
+export type IndexerScriptContractInput = {
+  /** A built-in script whose YAML to include in `built_in`, e.g. `tracker_three`. Unset: none. */
+  built_in?: IndexerScriptId | null;
 };
 
 export type IndexerTestInput = {

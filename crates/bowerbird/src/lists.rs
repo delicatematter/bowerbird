@@ -15,6 +15,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ("import_get", "the first 20 files outside every Media path"),
     ("indexer_list", "Config, written by a person"),
     ("indexer_response", "the last few, a handful at most"),
+    (
+        "indexer_script_contract",
+        "fixed tables from the code, three built-in scripts",
+    ),
     ("indexer_test", "one search's answer"),
     ("job_get", "one Job"),
     ("profile_check", "one Profile"),

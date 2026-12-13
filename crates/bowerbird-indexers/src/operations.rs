@@ -14,17 +14,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::indexer_script::{IndexerScript, ScriptOrigin, SignIn};
+use crate::indexer_script_contract::IndexerScriptContract;
 use crate::indexers::Indexers;
 use crate::listing::ListingReport;
 use crate::recent_responses::RecentResponse;
 use crate::sign_in::Standing;
 use crate::sign_in_hold::SignInHold;
 
+/// `feed_pages`: the most Feed pages one poll reads, which the engine holds.
 pub fn register(
     registry: &mut Registry,
     indexers: &Arc<Indexers>,
     bus: &EventBus,
+    feed_pages: u32,
 ) -> Result<(), RegistryError> {
+    registry.register(IndexerScriptContract {
+        script_limits: indexers.script_limits().clone(),
+        feed_pages,
+    })?;
     registry.register(IndexerTest {
         indexers: Arc::clone(indexers),
     })?;
