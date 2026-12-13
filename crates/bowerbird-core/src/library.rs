@@ -15,27 +15,30 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
+    /// The Roots, places on disk the Library spans, by id: where each is, what it holds and how
+    /// files get there.
     pub roots: BTreeMap<RootId, Root>,
-    /// Where a Title goes when no Root holds one of its Tags.
+    /// The Root a Title goes to when no Root holds one of its Tags.
     pub default_root: RootId,
+    /// How Bowerbird names the folders and files it places, with the tokens `{title}`, `{year}`,
+    /// `{quality}`, `{edition}`, `{season}` and `{number}`. A Title that already has a folder gets
+    /// its next files there.
     #[serde(default)]
     pub naming: NamingScheme,
-    /// The most of a Root's media files, in percent, one `library_scan` may find missing
-    /// from disk before it asks for `confirm_gone`. Default 10.
+    /// The most of a Root's media files one Library scan may find missing from disk before it stops
+    /// and asks to confirm they are gone.
     #[serde(default = "default_max_gone_percent")]
     pub max_gone_percent: u8,
-    /// A scan adopts a file it does not know. Off, such files are listed as unmatched
-    /// (`auto_import_off`) and only `library_scan` with `auto_import: true` adopts them.
-    /// Default on.
+    /// Whether a Library scan adopts files it does not know. Off: they are listed as unmatched, and
+    /// only a scan asked to adopt them does.
     #[serde(default = "default_auto_import")]
     pub auto_import: bool,
-    /// The Profile a Title the Library holds gets at the next scan once matched, when it has
-    /// none: adopted then or earlier. Its files are then upgraded as a Want's would be.
-    /// Default none: never upgraded. A Profile a person, a Want or an Import gave is never
-    /// replaced.
+    /// The Profile a scan gives a Title the Library holds that has none, so its files are upgraded
+    /// as a Want's would be. Unset: such Titles are never upgraded. A Profile a person, a Want or
+    /// an Import gave is never replaced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adopted_profile: Option<ProfileId>,
-    /// Whether a show given `adopted_profile` follows new episodes. Default off.
+    /// Whether a show given `adopted_profile` follows: its newly announced episodes are wanted too.
     #[serde(default)]
     pub adopted_follow: bool,
 }
@@ -44,12 +47,13 @@ pub struct Library {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Root {
-    /// Absolute.
+    /// Where this Root is on disk, as Bowerbird sees it. An absolute path.
     pub path: PathBuf,
+    /// How files are put in this Root.
     #[serde(default)]
     pub storage: Storage,
-    /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as
-    /// `standup`. Unset, it holds nothing in particular.
+    /// The Tag of the Titles placed here: `film`, `show`, or a narrower one such as `standup`. No
+    /// two Roots hold one Tag. Unset: nothing in particular.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holds: Option<Tag>,
 }
@@ -182,9 +186,14 @@ impl ConfigKind for Library {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct NamingScheme {
+    /// A film's or show's folder in its Root. Must hold `{title}` and `{year}`.
     pub folder: String,
+    /// A film's file name, before its extension. Must hold `{title}`.
     pub file: String,
+    /// A season's folder inside its show's folder.
     pub season_folder: String,
+    /// An episode's file name, before its extension. Must hold `{number}`, and `{season}` unless
+    /// the season folder does.
     pub episode_file: String,
 }
 

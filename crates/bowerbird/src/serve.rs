@@ -25,7 +25,7 @@ use tokio::signal::{self, unix::SignalKind};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServeSettings {
-    /// Address REST and MCP listen on.
+    /// The address and port Bowerbird serves its pages, REST and MCP on.
     pub listen: SocketAddr,
 }
 

@@ -7,11 +7,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct RadarrMetadataSettings {
-    /// The service's root, as Radarr calls it. Tests or a mirror point it elsewhere.
+    /// The address of Radarr's metadata service, which Bowerbird asks about films when
+    /// `metadata.films` is `radarr_metadata`.
     pub url: String,
-    /// How long an answer is reused before it is fetched again.
+    /// How long Bowerbird reuses an answer from the service before asking again.
     pub cache_hours: u64,
-    /// The service publishes no limit; cached answers do not count.
+    /// How often Bowerbird may call the service. It publishes no limit; cached answers do not
+    /// count.
     pub rate_limit: RateLimit,
 }
 

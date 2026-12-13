@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ObservabilitySettings {
-    /// `tracing` filter directives, e.g. `info` or `info,bowerbird_rest=debug`.
+    /// Which log lines Bowerbird writes, as `tracing` filter directives: `info`, or
+    /// `info,bowerbird_rest=debug` for more from one part.
     pub log_level: String,
+    /// How log lines are written: `text`, `json`, or `auto`: text when stderr is a terminal, JSON
+    /// otherwise.
     pub log_format: LogFormat,
-    /// Sentry DSN; it embeds the project key.
+    /// Where to send errors in Sentry: the project's DSN, which holds its key. Unset: nothing is
+    /// sent.
     pub sentry_dsn: Option<Secret>,
 }
 

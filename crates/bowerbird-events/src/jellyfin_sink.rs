@@ -28,16 +28,17 @@ use crate::sink_runner::{self, BATCH, POLL, Sent};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JellyfinSink {
-    /// Jellyfin's base URL, e.g. `http://jellyfin:8096`.
+    /// Jellyfin's address, e.g. `http://jellyfin:8096`. Bowerbird tells it which folders changed
+    /// when it places, replaces or deletes files, so it rescans only those.
     pub url: String,
-    /// A key from Jellyfin's Dashboard > API Keys, e.g. `{env: JELLYFIN_API_KEY}`.
+    /// A key from Jellyfin's Dashboard > API Keys.
     pub api_key: Secret,
-    /// Where Jellyfin sees Bowerbird's files when it mounts them at another path. The
-    /// first match wins; a path under none is sent as Bowerbird sees it.
+    /// Where Jellyfin sees Bowerbird's files when it mounts them at another path; the first match
+    /// wins. A path under none is sent as Bowerbird sees it.
     #[serde(default)]
     pub path_mappings: Vec<PathMapping>,
-    /// Changes this close together go in one call, and calls are at least this far apart,
-    /// so a season pack is one refresh.
+    /// Changes this close together go to Jellyfin in one call, and calls are at least this far
+    /// apart, so a season pack is one rescan.
     #[serde(default = "default_batch_seconds")]
     pub batch_seconds: u32,
 }

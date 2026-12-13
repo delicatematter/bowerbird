@@ -24,44 +24,46 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Indexer {
+    /// How Bowerbird talks to this Indexer: `torznab` for Prowlarr, Jackett or any Torznab or
+    /// Newznab server, `script` for a site an Indexer script handles.
     #[serde(default)]
     pub protocol: Protocol,
-    /// Torznab: the endpoint without the final `api`: Prowlarr's `http://prowlarr:9696/1/`,
-    /// Jackett's `http://jackett:9117/api/v2.0/indexers/<name>/results/torznab/`. Script:
-    /// the site's address, handed to the script; its host may be reached besides the
+    /// Torznab: the endpoint without the final `api`, e.g. Prowlarr's `http://prowlarr:9696/1/`.
+    /// Script: the site's address, handed to the script; Bowerbird may reach its host besides the
     /// script's `hosts`.
     pub url: String,
-    /// The Indexer script, built in or from Config; with `protocol: script` only.
+    /// The Indexer script that talks to the site, built in or from Config.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<IndexerScriptId>,
-    /// The Secrets the script names, by Access name, e.g. `api_key: {env: SITE_API_KEY}`.
-    /// The script sees only markers for them.
+    /// The Secrets the script asks for, by Access name, e.g. `api_key`. The script sees only
+    /// Secret markers, never the values.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub access: BTreeMap<String, Secret>,
-    /// Torznab: Prowlarr's API key (Settings > General), e.g. `{env: PROWLARR_API_KEY}`.
-    /// Unset for an Indexer that needs none.
+    /// The server's API key; Prowlarr's is under Settings > General. Unset for an Indexer that
+    /// needs none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<Secret>,
-    /// Torznab: the Indexer's own category numbers to Newznab ones, e.g. `100001: 2040`.
-    /// Applied to every Release it returns.
+    /// This Indexer's own category numbers mapped to standard Newznab ones, e.g. `100001: 2040`,
+    /// for every Release it returns.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub categories: BTreeMap<u32, u32>,
-    /// At most this many pages per search.
+    /// The most result pages Bowerbird reads for one search of this Indexer.
     #[serde(default = "default_max_pages")]
     pub max_pages: u32,
-    /// Unset is its Indexer script's `rate_limit`, else the settings'
+    /// How often Bowerbird may call this Indexer. Unset: its Indexer script's Rate limit, else
     /// `http.indexer_rate_limit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// Follow the Indexer's Feed of newest Releases. Off for one whose empty query
-    /// returns nothing useful; it is then searched about daily instead.
+    /// Whether Bowerbird polls this Indexer's Feed of newest Releases and judges each new one. Off,
+    /// for one whose Feed is no use, the `missing_search` Schedule searches it instead.
     #[serde(default = "default_feed")]
     pub feed: bool,
-    /// The least time between Feed polls; the `feed_poll` Schedule decides when.
+    /// The least time between two polls of this Indexer's Feed; the `feed_poll` Schedule decides
+    /// when. Unset: every run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feed_interval_minutes: Option<f64>,
-    /// Among Releases equal on everything else down to seeders, one from the Indexer with
-    /// the lower number is taken. Unset ranks after every Indexer that sets one.
+    /// Among Releases equal on everything else down to seeders, Bowerbird takes the one from the
+    /// Indexer with the lower number. Unset ranks after every Indexer that sets one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<u32>,
 }

@@ -22,14 +22,19 @@ pub const USER_AGENT: &str = concat!(
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct HttpSettings {
+    /// How long Bowerbird waits to connect to an outside service, such as an Indexer, the download
+    /// client or a metadata source, before the request fails.
     pub connect_timeout_seconds: u64,
-    /// The whole request, body included.
+    /// How long one request to an outside service may take in all, answer included, before it
+    /// fails.
     pub timeout_seconds: u64,
-    /// Minimum gap between two requests to the same host. 0 turns the limit off.
+    /// The least time between two requests to the same host, whatever sends them. 0: no gap.
     pub per_host_interval_ms: u64,
-    /// For each Indexer without its own `rate_limit`.
+    /// How often Bowerbird may call an Indexer that sets no Rate limit of its own and whose Indexer
+    /// script sets none.
     pub indexer_rate_limit: RateLimit,
-    /// A call that would wait longer than this for its turn fails instead.
+    /// The longest a request waits for its turn under a Rate limit; one that would wait longer
+    /// fails instead.
     pub rate_limit_max_wait_seconds: u64,
 }
 

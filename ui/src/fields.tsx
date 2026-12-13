@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useId, useState, type ReactNode }
 import { call, type OperationError } from "./api";
 import { ErrorBox, announceChange, toOperationError } from "./common";
 import { setLeaveGuard } from "./router";
+import { Tooltip } from "./tooltip";
 import type { Field, SaveFieldError, SettingsGetOutput, SettingsSaveOutput } from "./types";
 import { sizeLabel } from "./words";
 
@@ -195,14 +196,16 @@ export type Access = {
 
 /** A Field and everything under it, labelled with its YAML key. */
 export function FieldEditor({ field, access, label }: { field: Field; access: Access; label?: string }) {
+  const about = useId();
   if (access.shows && !access.shows(field)) return null;
   const name = label ?? lastKey(field.key);
+  const described = field.description ? about : undefined;
   const read = access.read(field.key);
   // A key left out holds its default, so the input shows that and not unset.
   const fallback = (v: unknown) => (v === undefined && field.default != null ? field.default : v);
   const value = fallback(read.value);
   const original = fallback(read.original);
-  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} />;
+  if (field.shape === "group") return <Group field={field} access={access} name={name} value={value} about={described} />;
   const changed = !same(value, original);
   const disabled = access.disabled || field.locked != null;
   const error = access.errorOf(field.key);
@@ -210,10 +213,19 @@ export function FieldEditor({ field, access, label }: { field: Field; access: Ac
     <div className={`field${changed ? " changed" : ""}${error ? " invalid" : ""}`} data-key={field.key}>
       <span className="field-key">
         <code>{name}</code>
+        <HelpMark field={field} name={name} id={described} />
         {changed && <ChangedMark />}
       </span>
       <div className="field-value">
-        <Input field={field} value={value} disabled={disabled} label={field.key} errorOf={access.errorOf} onChange={(v) => access.write(field.key, v)} />
+        <Input
+          field={field}
+          value={value}
+          disabled={disabled}
+          label={field.key}
+          describedBy={described}
+          errorOf={access.errorOf}
+          onChange={(v) => access.write(field.key, v)}
+        />
         {simple(field) && (!field.required || field.default != null) && (
           <ResetButton field={field} value={value} disabled={disabled} pinned={!!access.pinned?.(field.key)} onReset={() => access.write(field.key, undefined)} />
         )}
@@ -237,32 +249,72 @@ function ChangedMark() {
   );
 }
 
-const simple = (field: Field) => ["text", "integer", "number", "choice", "switch"].includes(field.shape);
+/** What a tooltip must not cover: its field's row, legend or column head. */
+const CLEAR = ".field, legend, th";
 
-function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
-  const fallback = props.field.default ?? null;
-  const shown = fallback === null ? "unset" : String(fallback);
+/** A small question mark after a key's name; its tooltip is the field's description. */
+function HelpMark({ field, name, id }: { field: Field; name: string; id?: string }) {
+  const own = useId();
+  if (!field.description) return null;
+  const tip = id ?? own;
   return (
-    <button
-      type="button"
-      className="reset"
-      aria-label={`Reset ${props.field.key} to default`}
-      title={`default: ${shown}`}
-      disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
-      onClick={props.onReset}
-    >
-      ↺
-    </button>
+    <Tooltip text={withCode(field.description)} id={tip} clear={CLEAR}>
+      <button type="button" className="help-mark" aria-label={`About ${name}`} aria-describedby={tip}>
+        ?
+      </button>
+    </Tooltip>
   );
 }
 
-function Group({ field, access, name, value }: { field: Field; access: Access; name: string; value: unknown }) {
+/** A doc comment's `code` spans as code. */
+function withCode(text: string): ReactNode {
+  return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+}
+
+const simple = (field: Field) => ["text", "integer", "number", "choice", "switch"].includes(field.shape);
+
+/** A value as its input shows it, with the unit beside the input: "10 per minute", "on", "unset". */
+function shownValue(field: Field, value: unknown): string {
+  if (value === null || value === undefined) return "unset";
+  if (field.shape === "switch") return value === true ? "on" : "off";
+  if (typeof value === "number") {
+    const unit = unitOf(field.key);
+    if (unit === "bytes") return sizeLabel(value);
+    if (unit === "%") return `${value}%`;
+    return unit ? `${value} ${unit}` : String(value);
+  }
+  return String(value);
+}
+
+function ResetButton(props: { field: Field; value: unknown; disabled: boolean; pinned: boolean; onReset: () => void }) {
+  const fallback = props.field.default ?? null;
+  const words = `Reset to: ${shownValue(props.field, fallback)}`;
+  return (
+    <Tooltip text={words} clear={CLEAR}>
+      <button
+        type="button"
+        className="reset"
+        aria-label={words}
+        disabled={props.disabled || (same(props.value, fallback) && !props.pinned)}
+        onClick={props.onReset}
+      >
+        ↺
+      </button>
+    </Tooltip>
+  );
+}
+
+function Group(props: { field: Field; access: Access; name: string; value: unknown; about?: string }) {
+  const { field, access, name, value, about } = props;
   const unset = value === null || value === undefined;
   const disabled = access.disabled || field.locked != null;
   return (
     <fieldset className="field-group" data-key={field.key}>
       <legend>
-        <code>{name}:</code>
+        <span>
+          <code>{name}:</code>
+          <HelpMark field={field} name={name} id={about} />
+        </span>
         {field.nullable && (
           <button
             type="button"
@@ -336,34 +388,36 @@ function Input(props: {
   value: unknown;
   disabled: boolean;
   label: string;
+  /** The id of the field's description, for a screen reader. */
+  describedBy?: string;
   errorOf?: Access["errorOf"];
   onChange: (value: unknown) => void;
 }) {
-  const { field, value, disabled, label, errorOf, onChange } = props;
+  const { field, value, disabled, label, describedBy, errorOf, onChange } = props;
   switch (field.shape) {
     case "text": {
       const text = typeof value === "string" ? value : "";
       const placeholder = typeof field.default === "string" ? field.default : field.nullable ? "unset" : undefined;
       const set = (next: string) => onChange(next === "" && field.nullable ? null : next);
       return text.includes("\n") ? (
-        <textarea aria-label={label} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
+        <textarea aria-label={label} aria-describedby={describedBy} value={text} disabled={disabled} rows={Math.min(24, text.split("\n").length + 1)} onChange={(e) => set(e.target.value)} />
       ) : (
-        <input type="text" aria-label={label} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
+        <input type="text" aria-label={label} aria-describedby={describedBy} value={text} placeholder={placeholder} pattern={field.pattern ?? undefined} disabled={disabled} onChange={(e) => set(e.target.value)} />
       );
     }
     case "integer":
     case "number":
-      return <NumberInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+      return <NumberInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "switch":
       return (
         <label className="switch">
-          <input type="checkbox" role="switch" aria-label={label} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+          <input type="checkbox" role="switch" aria-label={label} aria-describedby={describedBy} checked={value === true} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
           <span>{value === true ? "on" : value === false ? "off" : "unset"}</span>
         </label>
       );
     case "choice":
       return (
-        <select aria-label={label} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
+        <select aria-label={label} aria-describedby={describedBy} value={typeof value === "string" ? value : ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}>
           {(field.nullable || typeof value !== "string") && <option value="">unset</option>}
           {field.choices.map((choice) => (
             <option key={choice} value={choice}>
@@ -373,19 +427,26 @@ function Input(props: {
         </select>
       );
     case "secret":
-      return <SecretInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+      return <SecretInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "list":
-      return <ListInput field={field} value={value} disabled={disabled} label={label} onChange={onChange} />;
+      return <ListInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
     case "map":
-      return <MapInput field={field} value={value} disabled={disabled} label={label} errorOf={errorOf} onChange={onChange} />;
+      return <MapInput field={field} value={value} disabled={disabled} label={label} describedBy={describedBy} errorOf={errorOf} onChange={onChange} />;
     case "group":
       return <ItemEditor field={field} value={value} disabled={disabled} label={label} errorOf={errorOf} onChange={onChange} />;
     default:
-      return <AnyInput value={value} disabled={disabled} label={label} onChange={onChange} />;
+      return <AnyInput value={value} disabled={disabled} label={label} describedBy={describedBy} onChange={onChange} />;
   }
 }
 
-function NumberInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+function NumberInput(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  describedBy?: string;
+  onChange: (value: unknown) => void;
+}) {
   const { field, value, onChange } = props;
   const [text, setText] = useState(value == null ? "" : String(value));
   // A value set from outside, by a reset or a reload, replaces what was typed.
@@ -398,6 +459,7 @@ function NumberInput(props: { field: Field; value: unknown; disabled: boolean; l
       <input
         type="number"
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         value={text}
         min={field.minimum ?? undefined}
         max={field.maximum ?? undefined}
@@ -416,7 +478,14 @@ function NumberInput(props: { field: Field; value: unknown; disabled: boolean; l
   );
 }
 
-function SecretInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+function SecretInput(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  describedBy?: string;
+  onChange: (value: unknown) => void;
+}) {
   const reference = props.value !== null && typeof props.value === "object" ? (props.value as Record<string, unknown>) : {};
   const kind = "file" in reference ? "file" : "env" in reference ? "env" : "";
   const name = typeof reference[kind] === "string" ? (reference[kind] as string) : "";
@@ -424,6 +493,7 @@ function SecretInput(props: { field: Field; value: unknown; disabled: boolean; l
     <span className="secret">
       <select
         aria-label={`${props.label} from`}
+        aria-describedby={props.describedBy}
         value={kind}
         disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.value === "" ? null : { [e.target.value]: name })}
@@ -448,24 +518,32 @@ function SecretInput(props: { field: Field; value: unknown; disabled: boolean; l
 
 const scalar = (field: Field) => ["text", "integer", "number", "choice", "switch", "secret"].includes(field.shape);
 
-function ListInput(props: { field: Field; value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+function ListInput(props: {
+  field: Field;
+  value: unknown;
+  disabled: boolean;
+  label: string;
+  describedBy?: string;
+  onChange: (value: unknown) => void;
+}) {
   const items = Array.isArray(props.value) ? props.value : [];
   const item = props.field.item;
   if (!item || !(scalar(item) || (item.shape === "group" && item.fields.every(scalar)))) {
-    return <AnyInput value={props.value} disabled={props.disabled} label={props.label} onChange={props.onChange} />;
+    return <AnyInput value={props.value} disabled={props.disabled} label={props.label} describedBy={props.describedBy} onChange={props.onChange} />;
   }
   const set = (index: number, next: unknown) => props.onChange(items.map((old, i) => (i === index ? next : old)));
   const remove = (index: number) => props.onChange(items.filter((_, i) => i !== index));
   const add = <AddButton label={props.label} disabled={props.disabled} onAdd={() => props.onChange([...items, defaults(item)])} />;
   if (item.shape === "group") {
     return (
-      <div className="table-scroll">
+      <div className="table-scroll" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
         <table className="list rows">
           <thead>
             <tr>
               {item.fields.map((column) => (
                 <th key={column.key}>
                   <code>{column.key}</code>
+                  <HelpMark field={column} name={column.key} />
                 </th>
               ))}
               <th />
@@ -497,7 +575,7 @@ function ListInput(props: { field: Field; value: unknown; disabled: boolean; lab
     );
   }
   return (
-    <div className="list-input">
+    <div className="list-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {items.map((entry, index) => (
         <span key={index} className="list-row">
           <Input field={item} value={entry} disabled={props.disabled} label={`${props.label} ${index + 1}`} onChange={(v) => set(index, v)} />
@@ -514,6 +592,7 @@ function MapInput(props: {
   value: unknown;
   disabled: boolean;
   label: string;
+  describedBy?: string;
   errorOf?: Access["errorOf"];
   onChange: (value: unknown) => void;
 }) {
@@ -531,7 +610,7 @@ function MapInput(props: {
     setAdding("");
   };
   return (
-    <div className="map-input">
+    <div className="map-input" role="group" aria-label={props.label} aria-describedby={props.describedBy}>
       {entries.map(([key, value], index) => (
         <div key={index} className="map-row">
           <input type="text" className="map-key" aria-label={`${props.label} key ${index + 1}`} value={key} disabled={props.disabled} onChange={(e) => rename(key, e.target.value)} />
@@ -578,7 +657,7 @@ function ItemEditor(props: {
 }
 
 /** What no other input can say, as JSON. */
-function AnyInput(props: { value: unknown; disabled: boolean; label: string; onChange: (value: unknown) => void }) {
+function AnyInput(props: { value: unknown; disabled: boolean; label: string; describedBy?: string; onChange: (value: unknown) => void }) {
   const shown = JSON.stringify(props.value ?? null, null, 2);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
@@ -590,6 +669,7 @@ function AnyInput(props: { value: unknown; disabled: boolean; label: string; onC
     <span className="any-input">
       <textarea
         aria-label={props.label}
+        aria-describedby={props.describedBy}
         value={text}
         rows={Math.min(16, text.split("\n").length)}
         disabled={props.disabled}

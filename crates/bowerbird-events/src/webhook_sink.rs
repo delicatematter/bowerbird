@@ -18,17 +18,20 @@ use crate::sink::{SinkError, SinkName};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WebhookSink {
+    /// Where Bowerbird POSTs each Event, as JSON.
     pub url: String,
-    /// Signs every body: `X-Bowerbird-Signature: sha256=<hex HMAC-SHA256 of the body>`.
+    /// Signs every body, so the receiver can check it came from Bowerbird: `X-Bowerbird-Signature:
+    /// sha256=<hex HMAC-SHA256 of the body>`.
     pub secret: Secret,
-    /// Event names to send, e.g. `want_added`; empty sends every Event.
+    /// The names of the Events to send, e.g. `want_added`. Empty: every Event.
     #[serde(default)]
     pub events: Vec<String>,
-    /// Tries per Event, with doubling backoff, before it is skipped.
+    /// How many times Bowerbird tries to send one Event, waiting twice as long after each failure,
+    /// before it skips it.
     #[serde(default = "default_attempts")]
     pub attempts: u32,
-    /// Sent with every request, e.g. `Authorization`. Values are references only: a header
-    /// is where keys go, and a plain value could not be told from one.
+    /// Headers sent with every request, e.g. `Authorization`. Each value is a secret: a header is
+    /// where keys go.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, Secret>,
 }

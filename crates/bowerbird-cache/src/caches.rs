@@ -19,10 +19,11 @@ pub struct CacheSettings {
     /// Each File cache is a directory under this one: `cache/` under paths.data_dir.
     #[serde(skip)]
     pub dir: PathBuf,
-    /// Cap per File cache. Enforced by the sweep, oldest files first, so a cache can
-    /// overshoot until the next one.
+    /// The most disk each metadata source's cache of answers may take. A sweep deletes the oldest
+    /// answers until it fits, so it can grow past this between sweeps.
     pub file_cache_max_bytes: u64,
-    /// 0 turns the sweep off.
+    /// How often Bowerbird deletes expired cached answers and trims each cache to its size. 0:
+    /// never.
     pub sweep_interval_seconds: u64,
 }
 

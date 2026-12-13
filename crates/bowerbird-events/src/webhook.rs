@@ -25,12 +25,12 @@ pub const WEBHOOKS_PATH: &str = "/api/v1/webhooks";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Webhook {
-    /// The Operation a request calls, e.g. `want_add`.
+    /// The Operation a request to `/api/v1/webhooks/<id>` calls, e.g. `want_add`.
     pub operation: String,
-    /// A request proves it knows this with `Authorization: Bearer <secret>` or an
-    /// `X-Bowerbird-Signature` over the body.
+    /// What a request proves it knows, with `Authorization: Bearer <secret>` or an
+    /// `X-Bowerbird-Signature` over its body; any other request is refused.
     pub secret: Secret,
-    /// Fixed arguments, merged over the request body's JSON object; these win.
+    /// Fixed arguments to the Operation, merged over the JSON object the request sends; these win.
     #[serde(default)]
     pub arguments: JsonObject,
 }

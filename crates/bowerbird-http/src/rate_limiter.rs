@@ -29,11 +29,12 @@ const WRITE_AHEAD: u32 = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RateLimit {
-    /// Requests a minute, on average.
+    /// Requests a minute on average; a request past it waits its turn.
     pub per_minute: u32,
-    /// Requests that may go at once after a quiet spell.
+    /// Requests that may go at once after a quiet spell, before the pace per minute holds.
     pub burst: u32,
-    /// Daily quota: requests of every kind from 00:00 UTC to the next. Unset is none.
+    /// The most requests in one day, from 00:00 UTC; once spent, requests fail until the next day.
+    /// Unset: no daily limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_day: Option<u32>,
 }

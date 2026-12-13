@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ConfigSettings {
-    /// Holds one folder per Config kind, e.g. `indexers/tracker.yaml`. Relative to
-    /// paths.data_dir.
+    /// The folder Config is kept in, one folder per kind (Indexers, Profiles, the Library). A
+    /// relative path starts at `paths.data_dir`.
     pub dir: PathBuf,
 }
 

@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EventLogSettings {
-    /// Days the event log keeps an Event; 0 keeps them all. Events about an open Want or
-    /// Warning, or a Refusal's Job, stay longer.
+    /// How long the event log keeps an Event. Events an open Want, open Warning, Refusal or
+    /// unfinished Sink still needs stay longer. 0: kept forever.
     pub keep_days: u32,
 }
 
@@ -22,9 +22,8 @@ impl bowerbird_settings::SettingsSection for EventLogSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct JobHistorySettings {
-    /// Days a finished Job and its step results are kept after it ended; 0 keeps them
-    /// all. A Job of a Title with an open Want or Warning, one a Refusal names, one still
-    /// seeding, and each Part's latest Job stay.
+    /// How long a finished Job and its steps are kept after it ended. A Job still seeding, one an
+    /// open Want, Warning or Refusal needs, and each Part's latest Job stay. 0: kept forever.
     pub keep_days: u32,
 }
 

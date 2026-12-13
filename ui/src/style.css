@@ -2318,6 +2318,51 @@ button.fold:hover {
   color: var(--ink);
 }
 
+/* A key's question mark: small and quiet, after its name, taking no row of its own. */
+button.help-mark {
+  width: 15px;
+  min-height: 15px;
+  height: 15px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: 1px;
+  border: 1px solid var(--seam);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mute);
+  font: 600 10px/1 var(--text);
+}
+
+button.help-mark:hover,
+button.help-mark:focus-visible {
+  background: transparent;
+  border-color: var(--dim);
+  color: var(--ink);
+}
+
+/* A disabled control takes no pointer events, so hover reaches its anchor instead. */
+.tip-anchor > button:disabled {
+  pointer-events: none;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--edge-strong);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.5);
+  color: var(--ink);
+  font: 400 13px/1.45 var(--text);
+  white-space: normal;
+}
+
+.tooltip[hidden] {
+  display: none;
+}
+
 .field-value {
   display: flex;
   flex-wrap: wrap;

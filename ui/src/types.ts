@@ -310,6 +310,8 @@ export type Field = {
   choices: string[];
   /** The value when the key is left out; absent when it has none. */
   default: unknown;
+  /** What Bowerbird does with the value, from the field's doc comment; the form's tooltip. */
+  description: string | null;
   /** For `group`. */
   fields: Field[];
   /** For `list` and `map`. */
@@ -533,14 +535,24 @@ export type LastScan = {
 
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type Level = {
-  /** Left out: double `target_gb_per_hour`, or no limit without one. */
+  /**
+   * The largest size this Level takes, in GB per hour of running time. Unset: double the target,
+   * or no limit without one.
+   */
   max_gb_per_hour?: number | null;
-  /** Left out: half of `target_gb_per_hour`, or no limit without one. */
+  /**
+   * The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
+   * or no limit without one.
+   */
   min_gb_per_hour?: number | null;
+  /**
+   * The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
+   * every resolution, unknown included.
+   */
   resolution: LevelResolution;
   /**
-   * The sweet spot. Left out: no preference on size, and nothing is ever on target.
-   * Past the range, the closest in range is best and nothing is ever on target.
+   * The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
+   * no preference on size, and nothing is ever on target.
    */
   target_gb_per_hour?: number | null;
 };
@@ -564,14 +576,24 @@ export type LevelResolution = "2160p" | "1080p" | "720p" | "sd" | "any";
 
 /** One rung of a Profile. Sizes are GB per hour of running time. */
 export type LevelSummary = {
-  /** Left out: double `target_gb_per_hour`, or no limit without one. */
+  /**
+   * The largest size this Level takes, in GB per hour of running time. Unset: double the target,
+   * or no limit without one.
+   */
   max_gb_per_hour?: number | null;
-  /** Left out: half of `target_gb_per_hour`, or no limit without one. */
+  /**
+   * The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
+   * or no limit without one.
+   */
   min_gb_per_hour?: number | null;
+  /**
+   * The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
+   * every resolution, unknown included.
+   */
   resolution: LevelResolution;
   /**
-   * The sweet spot. Left out: no preference on size, and nothing is ever on target.
-   * Past the range, the closest in range is best and nothing is ever on target.
+   * The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
+   * no preference on size, and nothing is ever on target.
    */
   target_gb_per_hour?: number | null;
   two_hours: TwoHours;
@@ -1033,23 +1055,29 @@ export type PlannedChange = {
  */
 export type Profile = {
   /**
-   * How long after the publish time of the first better release to choose, collecting
-   * what else appears meanwhile. `0` takes the first that meets a Level. Default 1.
+   * How long after the first better release is published Bowerbird collects what else appears
+   * before it chooses. 0 takes the first that meets a Level. Unset: 1.
    */
   choose_after_hours?: number | null;
-  /** In words, for people: what it takes first and when it stops replacing. */
+  /**
+   * In words, for people: what this Profile takes first and when it stops replacing. Shown with
+   * the Profile; Bowerbird does not act on it.
+   */
   description?: string | null;
   /**
-   * A Rhai expression over `quality`; a release for which it is true is refused, e.g.
-   * `quality.hdr == "dolby_vision"`.
+   * A condition over `quality`; a release for which it is true is refused at every Level, e.g.
+   * `quality.hdr == "dolby_vision"`. Unset: none.
    */
   except?: string | null;
   /**
-   * Best first. A release meets the first Level whose resolution and size range it has;
-   * one that meets none is never taken.
+   * What this Profile takes, best first. A release meets the first Level whose resolution and
+   * size it has; one that meets none is never taken.
    */
   levels?: Level[];
-  /** How far from `target_gb_per_hour`, in percent, still counts as on target. Default 10. */
+  /**
+   * How far from a Level's target size still counts as on target; a file on target is never
+   * replaced within its Level. Unset: 10.
+   */
   tolerance_percent?: number | null;
 };
 
@@ -1135,11 +1163,14 @@ export type QuotaToday = {
 
 /** How often one service may be called. 0 in any field counts as 1. */
 export type RateLimit = {
-  /** Requests that may go at once after a quiet spell. */
+  /** Requests that may go at once after a quiet spell, before the pace per minute holds. */
   burst: number;
-  /** Daily quota: requests of every kind from 00:00 UTC to the next. Unset is none. */
+  /**
+   * The most requests in one day, from 00:00 UTC; once spent, requests fail until the next day.
+   * Unset: no daily limit.
+   */
   per_day?: number | null;
-  /** Requests a minute, on average. */
+  /** Requests a minute on average; a request past it waits its turn. */
   per_minute: number;
 };
 
@@ -1708,11 +1739,15 @@ export type StepResult = {
 /** How a storage path behaves: the Placement methods tried there, in order. */
 export type Storage = {
   /**
-   * Unset: what a probe of the path finds, for a Root; `zfs`'s order when nothing was
-   * probed.
+   * The filesystem under this path, which sets the order Bowerbird tries ways to put a file
+   * here: sharing blocks, reflink, hardlink, copy. Unset: what a probe of the path found, else
+   * the `zfs` order.
    */
   filesystem?: FilesystemPreset | null;
-  /** Wins over `filesystem`. */
+  /**
+   * The ways to put a file here, tried in order, in place of the filesystem's order. Unset: the
+   * filesystem's order.
+   */
   placement_methods?: PlacementMethod[] | null;
 };
 

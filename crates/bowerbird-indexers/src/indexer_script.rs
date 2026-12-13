@@ -50,43 +50,46 @@ impl SignIn {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IndexerScript {
-    /// The site's name as pages show it, e.g. `Tracker One`.
+    /// The site's name as Bowerbird's pages show it, e.g. `Tracker One`. A script with a name is
+    /// offered under Trackers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The site's address, offered as a new Indexer's `url`.
+    /// The site's address, filled in as a new Indexer's `url`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The Rate limit of an Indexer using it that sets none of its own.
+    /// How often Bowerbird may call an Indexer using this script that sets no Rate limit of its
+    /// own. Unset: `http.indexer_rate_limit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limit: Option<RateLimit>,
-    /// The only hosts its requests and links may reach, besides the host of the Indexer's
-    /// `url`. Exact names: `api.tracker.example`.
+    /// The only hosts the script's requests and links may reach, besides the host of the Indexer's
+    /// `url`. Exact names, e.g. `api.tracker.example`.
     #[serde(default)]
     pub hosts: Vec<String>,
-    /// The Access names it passes to `access(name)` besides its Sign-in's; an Indexer
-    /// using it gives each.
+    /// The names of the secrets the script reads besides its Sign-in's; an Indexer using it gives
+    /// each.
     #[serde(default)]
     pub access: Vec<String>,
-    /// Access names its site puts in its own links as `name=value` (a passkey), taken from
-    /// each Site response instead of Config and marked like the rest.
+    /// Secrets the site puts in its own links as `name=value`, such as a passkey. Bowerbird takes
+    /// them from the site's answers, not from Config, and hides them like the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_access: Vec<String>,
-    /// The Kinds it can search. Empty: no search.
+    /// The Kinds the site can be searched for. Empty: it is never searched.
     #[serde(default)]
     pub search: Vec<Kind>,
+    /// How the site's Feed is ordered: `newest_first`, as following a Feed needs, or `none`: no
+    /// Feed, and the `missing_search` Schedule searches it instead.
     #[serde(default)]
     pub feed: FeedOrder,
-    /// The Sign-ins it takes, in order. An Indexer uses the first whose Access it gives;
-    /// a form sign-in the site answers with a Challenge falls to the next. Empty: none.
+    /// How the site knows who is asking, in order: `cookie` (a cookie from a browser) or `form`
+    /// (user name and password). An Indexer uses the first whose secrets it gives; a form the site
+    /// answers with a challenge falls to the next. Empty: none.
     #[serde(default)]
     pub sign_in: Vec<SignIn>,
-    /// The site's categories to Kinds.
+    /// The site's own categories, each mapped to the Kind of what it lists.
     #[serde(default)]
     pub categories: BTreeMap<String, Kind>,
-    /// Rhai: `feed_request(feed)` and `search_request(query)` return a Site request,
-    /// `parse(response)` a Listing page, optional `link_request(release)` the request
-    /// that fetches a link; with a form Sign-in, `login(sign_in)` the sign-in's next
-    /// request, `()` once signed in.
+    /// The script, in Rhai: it builds each request to the site (`feed_request`, `search_request`,
+    /// `login`, `link_request`) and reads each answer (`parse`).
     pub source: String,
 }
 

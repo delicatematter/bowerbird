@@ -9,11 +9,13 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Storage {
-    /// Unset: what a probe of the path finds, for a Root; `zfs`'s order when nothing was
-    /// probed.
+    /// The filesystem under this path, which sets the order Bowerbird tries ways to put a file
+    /// here: sharing blocks, reflink, hardlink, copy. Unset: what a probe of the path found, else
+    /// the `zfs` order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filesystem: Option<FilesystemPreset>,
-    /// Wins over `filesystem`.
+    /// The ways to put a file here, tried in order, in place of the filesystem's order. Unset: the
+    /// filesystem's order.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_methods: Option<Vec<PlacementMethod>>,
 }

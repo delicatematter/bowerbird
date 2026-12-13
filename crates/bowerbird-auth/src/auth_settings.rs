@@ -5,15 +5,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
-    /// How long a sign-in to the UI lasts, in days.
+    /// How long a sign-in to Bowerbird lasts before the person signs in again. At least 1.
     pub session_days: u32,
-    /// The URL people reach Bowerbird at, e.g. https://bowerbird.example.com. OIDC needs it
-    /// for its redirect.
+    /// The address people reach Bowerbird at, e.g. `https://bowerbird.example.com`. Sign-in through
+    /// an OIDC provider needs it to send people back here.
     pub public_url: Option<String>,
-    /// Sign in with an email and password. Without OIDC this must stay on.
+    /// Whether people can sign in with an email and password. Off, only the OIDC provider signs
+    /// people in, so `oidc` must be set.
     pub password: bool,
-    /// Sign in through an OpenID Connect provider. Until a user exists, its first sign-in
-    /// can also be how setup ends.
+    /// Sign-in through an OpenID Connect provider. Anyone it vouches for, within `allowed_domains`,
+    /// becomes a user at their first sign-in. Unset: no provider.
     pub oidc: Option<OidcSettings>,
 }
 
@@ -40,15 +41,18 @@ impl SettingsSection for AuthSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OidcSettings {
-    /// Issuer URL; `<issuer>/.well-known/openid-configuration` must exist.
+    /// The provider's issuer URL; Bowerbird reads `<issuer>/.well-known/openid-configuration`. Must
+    /// be https unless it is on this machine.
     pub issuer: String,
+    /// The client id the provider gave Bowerbird.
     pub client_id: String,
+    /// The client secret the provider gave Bowerbird.
     pub client_secret: Secret,
-    /// Label of the sign-in button.
+    /// The name on the sign-in button.
     #[serde(default = "default_provider_name")]
     pub provider_name: String,
-    /// Only verified emails at these domains may sign in, e.g. `example.com`. Empty: any
-    /// verified email the provider vouches for, so set it for a public provider.
+    /// Only verified emails at these domains may sign in, e.g. `example.com`. Empty: any verified
+    /// email the provider vouches for, so set it for a public provider.
     #[serde(default)]
     pub allowed_domains: Vec<String>,
 }

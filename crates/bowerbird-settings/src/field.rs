@@ -31,6 +31,8 @@ pub struct Field {
     /// The YAML key, dotted from the section (`http.indexer_rate_limit.burst`) or the
     /// item (`naming.file`). Empty for a List's or Map's `item`.
     pub key: String,
+    /// What Bowerbird does with the value, from the field's doc comment; the form's tooltip.
+    pub description: Option<String>,
     pub shape: Shape,
     /// Takes null: the key unset.
     pub nullable: bool,
@@ -112,6 +114,12 @@ impl Walker<'_> {
                     None => property.get("default").cloned(),
                 };
                 let mut field = self.field(property, key, default, depth + 1);
+                // The property's own, never its type's: a type's doc is about the type. A doc
+                // comment's line breaks are only wrapping.
+                field.description = property
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "));
                 field.required = required.contains(&name.as_str());
                 field
             })
@@ -121,6 +129,7 @@ impl Walker<'_> {
     fn field(&self, schema: &Value, key: String, default: Option<Value>, depth: usize) -> Field {
         let mut field = Field {
             key,
+            description: None,
             shape: Shape::Any,
             nullable: false,
             required: false,
@@ -260,7 +269,7 @@ mod tests {
     fn reads_each_shape() {
         let schema = json!({
             "properties": {
-                "name": {"type": "string", "default": "bird"},
+                "name": {"type": "string", "default": "bird", "description": "What it is\ncalled."},
                 "port": {"type": "integer", "minimum": 0, "maximum": 255},
                 "ratio": {"type": ["number", "null"]},
                 "on": {"type": "boolean"},
@@ -282,6 +291,11 @@ mod tests {
         let by_key = |key: &str| fields.iter().find(|f| f.key == key).unwrap();
         assert_eq!(by_key("s.name").shape, Shape::Text);
         assert!(by_key("s.name").required, "listed in required");
+        assert_eq!(
+            by_key("s.name").description.as_deref(),
+            Some("What it is called.")
+        );
+        assert_eq!(by_key("s.port").description, None);
         assert_eq!(by_key("s.name").default, Some(json!("bird")));
         assert_eq!(by_key("s.port").maximum, Some(255.0));
         assert!(by_key("s.ratio").nullable, "type with null");

@@ -6,17 +6,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TmdbSettings {
-    /// TMDB v3 API key or v4 read access token, e.g. `{env: TMDB_API_KEY}`. Without
-    /// one, every TMDB call answers `unavailable`.
+    /// A TMDB API key (v3) or read access token (v4). Without one, TMDB is unavailable.
     pub api_key: Option<Secret>,
-    /// TMDB's v3 API root. Tests point it at their own server.
+    /// The address of TMDB's API, which Bowerbird asks about films and shows when `metadata` names
+    /// `tmdb`.
     pub url: String,
-    /// Where the browser loads posters from: TMDB's image host at 342 px wide, sharp on a
-    /// library card at 2x.
+    /// Where the browser loads posters from: TMDB's image host and size. The default, 342 px wide,
+    /// is sharp on a library card.
     pub image_url: String,
-    /// How long a TMDB response is reused before it is fetched again.
+    /// How long Bowerbird reuses an answer from TMDB before asking again.
     pub cache_hours: u64,
-    /// Far below TMDB's own limit: cached answers do not count.
+    /// How often Bowerbird may call TMDB, far below TMDB's own limit; cached answers do not count.
     pub rate_limit: RateLimit,
 }
 

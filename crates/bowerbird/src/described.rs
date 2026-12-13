@@ -56,3 +56,57 @@ fn every_operation_and_input_field_is_described() {
         "describe these for agents: {missing:#?}"
     );
 }
+
+/// Each key in `fields` and under it that the Settings form labels, named after `whose`,
+/// with its description.
+fn labelled<'a>(whose: &str, fields: &'a [Value], out: &mut Vec<(String, Option<&'a str>)>) {
+    for field in fields {
+        let key = field["key"].as_str().unwrap_or_default();
+        // A list's or map's `item` has no label of its own; its keys do.
+        if !key.is_empty() {
+            out.push((format!("{whose}: {key}"), field["description"].as_str()));
+        }
+        if let Some(children) = field["fields"].as_array() {
+            labelled(whose, children, out);
+        }
+        if field["item"].is_object() {
+            labelled(whose, std::slice::from_ref(&field["item"]), out);
+        }
+    }
+}
+
+#[tokio::test]
+async fn every_key_the_settings_form_shows_is_described() {
+    use bowerbird_core::{CallContext, Caller};
+    use serde_json::json;
+
+    let settings = Settings::defaults().expect("defaults load");
+    let app = crate::cli::Loaded::new(settings).expect("app builds").app;
+    let call = |name: &'static str| {
+        let context = CallContext {
+            caller: Caller::Local,
+        };
+        app.registry.call(context, name, json!({}))
+    };
+    let settings = call("settings_get").await.expect("settings_get answers");
+    let config = call("config_schema").await.expect("config_schema answers");
+    let mut keys = Vec::new();
+    // A section is a heading, not a key: its keys carry the descriptions.
+    for section in settings["fields"].as_array().expect("fields") {
+        let fields = section["fields"].as_array().expect("a section's fields");
+        labelled("settings", fields, &mut keys);
+    }
+    for (kind, fields) in config["fields"].as_object().expect("fields by kind") {
+        labelled(kind, fields.as_array().expect("a kind's fields"), &mut keys);
+    }
+    assert!(keys.len() > 50, "found the form's keys: {}", keys.len());
+    let missing: Vec<&String> = keys
+        .iter()
+        .filter(|(_, description)| description.is_none_or(|d| d.trim().is_empty()))
+        .map(|(key, _)| key)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "a doc comment on each of these fields says what Bowerbird does with it: {missing:#?}"
+    );
+}

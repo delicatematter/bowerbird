@@ -11,22 +11,24 @@ use crate::text_enum;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
-    /// In words, for people: what it takes first and when it stops replacing.
+    /// In words, for people: what this Profile takes first and when it stops replacing. Shown with
+    /// the Profile; Bowerbird does not act on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// Best first. A release meets the first Level whose resolution and size range it has;
-    /// one that meets none is never taken.
+    /// What this Profile takes, best first. A release meets the first Level whose resolution and
+    /// size it has; one that meets none is never taken.
     #[serde(default)]
     pub levels: Vec<Level>,
-    /// How long after the publish time of the first better release to choose, collecting
-    /// what else appears meanwhile. `0` takes the first that meets a Level. Default 1.
+    /// How long after the first better release is published Bowerbird collects what else appears
+    /// before it chooses. 0 takes the first that meets a Level. Unset: 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choose_after_hours: Option<f64>,
-    /// How far from `target_gb_per_hour`, in percent, still counts as on target. Default 10.
+    /// How far from a Level's target size still counts as on target; a file on target is never
+    /// replaced within its Level. Unset: 10.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance_percent: Option<f64>,
-    /// A Rhai expression over `quality`; a release for which it is true is refused, e.g.
-    /// `quality.hdr == "dolby_vision"`.
+    /// A condition over `quality`; a release for which it is true is refused at every Level, e.g.
+    /// `quality.hdr == "dolby_vision"`. Unset: none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub except: Option<String>,
 }
@@ -35,15 +37,19 @@ pub struct Profile {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Level {
+    /// The resolution this Level takes: `sd` is 480p, 576p or a DVD of unknown resolution; `any` is
+    /// every resolution, unknown included.
     pub resolution: LevelResolution,
-    /// Left out: half of `target_gb_per_hour`, or no limit without one.
+    /// The smallest size this Level takes, in GB per hour of running time. Unset: half the target,
+    /// or no limit without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_gb_per_hour: Option<f64>,
-    /// Left out: double `target_gb_per_hour`, or no limit without one.
+    /// The largest size this Level takes, in GB per hour of running time. Unset: double the target,
+    /// or no limit without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_gb_per_hour: Option<f64>,
-    /// The sweet spot. Left out: no preference on size, and nothing is ever on target.
-    /// Past the range, the closest in range is best and nothing is ever on target.
+    /// The size this Level prefers, in GB per hour of running time: the closer the better. Unset:
+    /// no preference on size, and nothing is ever on target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_gb_per_hour: Option<f64>,
 }

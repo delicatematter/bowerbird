@@ -9,8 +9,9 @@ use crate::SettingsSection;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PathsSettings {
-    /// Where state lives. Every relative path in other sections starts here; a relative
-    /// data_dir starts in the working directory.
+    /// The folder Bowerbird keeps its state in: the database, caches and saved settings. Every
+    /// relative path in other settings starts here; a relative one here starts in the working
+    /// directory.
     pub data_dir: PathBuf,
 }
 

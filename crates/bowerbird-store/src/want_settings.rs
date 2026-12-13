@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct WantSettings {
-    /// Days a wanted film or episode is out with nothing found before a `still_wanted`
-    /// Warning asks whether it is still wanted; keeping it asks again after as many.
+    /// How long a wanted film or episode may be out with nothing found before a Warning asks
+    /// whether it is still wanted; keeping it asks again after as long.
     pub ask_after_days: u32,
-    /// The Profile `want_add` uses when given none. Must name a Profile at startup.
+    /// The Profile a new Want gets when none is given, and an Import's unless it picks one.
     pub default_profile: ProfileId,
 }
 

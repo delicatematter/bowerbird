@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SkyhookSettings {
-    /// Skyhook's TheTVDB root, as Sonarr v4 calls it. Tests or a mirror point it
-    /// elsewhere.
+    /// The address of Sonarr's Skyhook, which Bowerbird asks about shows when `metadata.shows` is
+    /// `skyhook`.
     pub url: String,
-    /// How long an answer is reused before it is fetched again.
+    /// How long Bowerbird reuses an answer from Skyhook before asking again.
     pub cache_hours: u64,
-    /// Skyhook publishes no limit; cached answers do not count.
+    /// How often Bowerbird may call Skyhook. It publishes no limit; cached answers do not count.
     pub rate_limit: RateLimit,
 }
 

@@ -8,15 +8,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct QbittorrentSettings {
-    /// The Web UI's address, e.g. `http://qbittorrent:8080`. Unset turns the client off.
+    /// qBittorrent's Web UI address, e.g. `http://qbittorrent:8080`. Unset: no download client, so
+    /// nothing is downloaded.
     pub url: Option<String>,
-    /// Unset when qBittorrent skips authentication for Bowerbird's address.
+    /// The Web UI user name and password. Unset when qBittorrent skips authentication for
+    /// Bowerbird's address.
     pub login: Option<QbittorrentLogin>,
-    /// Bowerbird adds every Download under this category and lists only this one.
+    /// The qBittorrent category Bowerbird adds every Download under. It lists and removes only
+    /// Downloads in this category.
     pub category: String,
-    /// Where qBittorrent saves, in its own paths. Unset leaves it to the category.
+    /// Where qBittorrent saves Bowerbird's Downloads, as qBittorrent sees the path. Unset: the
+    /// category's save path.
     pub save_path: Option<PathBuf>,
-    /// Prefix swaps from qBittorrent's paths to Bowerbird's; the first that matches wins.
+    /// How qBittorrent's paths become Bowerbird's where the two see one folder at different paths;
+    /// the first that matches wins. A path under none is read as qBittorrent gives it.
     pub path_mappings: Vec<PathMapping>,
 }
 
@@ -40,7 +45,9 @@ impl SettingsSection for QbittorrentSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QbittorrentLogin {
+    /// The Web UI user name.
     pub username: Secret,
+    /// The Web UI password.
     pub password: Secret,
 }
 

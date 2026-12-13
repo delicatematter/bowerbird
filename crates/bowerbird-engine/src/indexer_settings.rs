@@ -7,19 +7,23 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct IndexerSettings {
-    /// At most this many pages per poll while looking for the Cursor. Not reaching it opens
-    /// a gap.
+    /// The most pages of an Indexer's Feed one poll reads while looking for the newest Release it
+    /// saw last time. Not finding it opens a gap: Releases may have been missed, so the comb
+    /// catches up.
     pub feed_max_pages: u32,
-    /// The comb: searches an hour over everything missing or wanting better, oldest
-    /// searched first, so nothing hangs on having seen the Feed at the right moment.
+    /// Searches an hour the comb starts over every Part missing or wanting better, oldest searched
+    /// first, so nothing depends on catching a Release in a Feed. 0 stops the comb.
     pub comb_per_hour: f64,
-    /// The comb's rate for `comb_catch_up_hours` after a gap opens.
+    /// Searches an hour the comb starts while it catches up after a gap in a Feed.
     pub comb_catch_up_per_hour: f64,
+    /// How long the comb catches up after a gap in a Feed opens, searching faster and taking Parts
+    /// searched before the gap too.
     pub comb_catch_up_hours: f64,
-    /// The comb leaves a Part alone this long after its last search, unless a gap opened
+    /// How long the comb leaves a Part alone after its last search, unless a gap in a Feed opened
     /// since.
     pub comb_min_interval_hours: f64,
-    /// How long a Release id is remembered as seen in a Feed.
+    /// How long Bowerbird remembers a Release a Feed showed, so a later poll does not judge it
+    /// again.
     pub seen_days: u32,
 }
 

@@ -22,16 +22,20 @@ text_enum! {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DownloadSettings {
+    /// What happens to a Download once its files are in the Library: `keep` leaves it seeding in
+    /// the download client, `remove` removes it and its files from the client.
     pub after_placing: AfterPlacing,
-    /// While kept: remove it once its share ratio reaches this.
+    /// While Downloads are kept: Bowerbird removes a placed one, with its files, once its share
+    /// ratio reaches this. Unset: never for its ratio.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_at_ratio: Option<f64>,
-    /// While kept: remove it after this many days of seeding, counted from placing.
+    /// While Downloads are kept: Bowerbird removes a placed one, with its files, after it has
+    /// seeded this long since placing. Unset: never for its age.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remove_after_days: Option<f64>,
-    /// A Download the client says is downloading that makes no progress for this long,
-    /// stuck or without seeders alike, is given up: removed, its Release refused, the next
-    /// tried. Time queued or paused in the client does not count.
+    /// How long a Download may make no progress while the client says it is downloading before
+    /// Bowerbird removes it, refuses its Release and tries the next. Time queued or paused in the
+    /// client does not count.
     pub give_up_after_minutes: f64,
 }
 
