@@ -11,6 +11,7 @@ bowerbird-parser.workspace = true
 bowerbird-store.workspace = true
 metrics.workspace = true
 regex.workspace = true
+rustix.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
 serde.workspace = true

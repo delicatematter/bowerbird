@@ -2,6 +2,7 @@
 //! lives in other crates; the binary hands it to [`Schedules::new`].
 
 mod built_in;
+pub mod gauges;
 mod operations;
 mod schedules;
 

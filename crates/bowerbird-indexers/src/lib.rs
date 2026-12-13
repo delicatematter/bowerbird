@@ -1,6 +1,7 @@
 //! Indexers: Indexer scripts that turn a site's answers into the contract (Listing,
 //! Listing page).
 
+mod gauges;
 mod host_functions;
 mod html;
 mod indexer;

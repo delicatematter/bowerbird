@@ -84,8 +84,9 @@ fn screens(title_id: &str) -> Vec<Screen> {
         Screen {
             name: "Scrape",
             run: Run::Scrape,
-            // Counted whole, once per scrape; `sink_cursor` and `feed` hold a row per Sink
-            // and per Indexer.
+            // Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at
+            // 200,000 rows); `sink_cursor`, `feed` and `schedule` hold a row per Sink, per
+            // Indexer and per Schedule.
             walks: &[
                 "want",
                 "title",
@@ -93,8 +94,10 @@ fn screens(title_id: &str) -> Vec<Screen> {
                 "warning",
                 "media_file",
                 "job",
+                "event",
                 "sink_cursor",
                 "feed",
+                "schedule",
             ],
         },
         Screen {
@@ -149,7 +152,12 @@ async fn run(app: &App, run: &Run, title_id: &TitleId) {
                 .unwrap_or_else(|error| panic!("{operation}: {error:?}"));
         }
         Run::Scrape => {
-            let set = crate::serve::set_gauges(app.store.clone(), app.engine.clone());
+            let set = crate::serve::set_gauges(crate::serve::Gauged {
+                store: app.store.clone(),
+                engine: app.engine.clone(),
+                indexers: Arc::clone(&app.indexers),
+                live_streams: Arc::new(app.events.live_streams()),
+            });
             set(Arc::new(metrics::NoopRecorder)).await;
         }
         Run::Comb => {

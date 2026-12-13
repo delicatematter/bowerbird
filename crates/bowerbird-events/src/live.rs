@@ -69,6 +69,11 @@ impl Live {
     pub(crate) fn close(&self) {
         self.closed.send_replace(true);
     }
+
+    /// Each open stream holds a slot until its task ends.
+    pub(crate) fn streams(&self) -> usize {
+        MAX_STREAMS - self.slots.available_permits()
+    }
 }
 
 async fn open(

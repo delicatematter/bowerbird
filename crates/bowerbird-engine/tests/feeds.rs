@@ -162,6 +162,36 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
     assert!(!after.contains(r#"indexer="gone""#), "{after}");
 }
 
+/// #742: a Job fetching shows in its Stage's oldest age; a Stage with none shows 0.
+#[tokio::test]
+async fn a_running_job_ages_in_its_stage() {
+    let h = harness(FakeFeed::new(true));
+    let start = now();
+    h.engine.follow(start).await;
+    h.wanted("Dune", 2021).await;
+    h.run(start).await;
+    h.publish(&["Dune.2021.1080p.WEB-DL-GROUP"]);
+    h.engine.follow(start + 15 * MINUTE).await;
+    h.engine.tick().await.unwrap();
+    assert_eq!(h.client.added().len(), 1, "grabbed");
+
+    let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+    let handle = recorder.handle();
+    h.engine.set_gauges(Arc::new(recorder)).await.unwrap();
+    let rendered = handle.render();
+    let value = |series: &str| -> f64 {
+        let line = rendered.lines().find(|l| l.starts_with(series)).unwrap();
+        line.rsplit(' ').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(value(r#"bowerbird_jobs_running{stage="fetch"}"#), 1.0);
+    let age = value(r#"bowerbird_jobs_oldest_age_seconds{stage="fetch"}"#);
+    assert!((0.0..60.0).contains(&age), "{rendered}");
+    assert_eq!(
+        value(r#"bowerbird_jobs_oldest_age_seconds{stage="place"}"#),
+        0.0
+    );
+}
+
 #[tokio::test]
 async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     let h = harness(FakeFeed::new(true));

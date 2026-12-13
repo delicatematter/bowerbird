@@ -1,5 +1,5 @@
-//! Wants, Parts, Warnings and the Library's Titles, as `/metrics` shows them. Read on a
-//! scrape, so they always match the store.
+//! Wants, Parts, Warnings, the Library's Titles, the store's size and the event log, as
+//! `/metrics` shows them. Read on a scrape, so they always match the store.
 
 use std::collections::HashMap;
 
@@ -91,6 +91,24 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
         |row| row.get(0),
     )?;
     metrics::gauge!("bowerbird_library_episodes").set(episodes as f64);
+
+    let (pages, free_pages, page_size): (i64, i64, i64) = connection.query_row(
+        "SELECT page_count, freelist_count, page_size
+         FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    metrics::gauge!("bowerbird_store_bytes").set((pages * page_size) as f64);
+    metrics::gauge!("bowerbird_store_free_bytes").set((free_pages * page_size) as f64);
+
+    let (events, oldest): (i64, Option<i64>) = connection.query_row(
+        "SELECT count(*), unixepoch(min(happened_at)) FROM event",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    metrics::gauge!("bowerbird_event_log_events").set(events as f64);
+    let oldest_age = oldest.map_or(0, |at| now.saturating_sub(at).max(0));
+    metrics::gauge!("bowerbird_event_log_oldest_age_seconds").set(oldest_age as f64);
     Ok(())
 }
 
@@ -164,7 +182,7 @@ mod tests {
         let store = testing::store(&dir);
         let recorder = PrometheusBuilder::new().build_recorder();
         let handle = recorder.handle();
-        store
+        let events: i64 = store
             .call(move |connection| {
                 let bus = EventBus::default();
                 let today = "2026-12-11";
@@ -191,11 +209,19 @@ mod tests {
                 record.added_at = "2026-12-01T00:00:00Z".into();
                 want::write_want(connection, &record)?;
                 let now = 1_797_120_000; // 2026-12-13T00:00:00Z
-                metrics::with_local_recorder(&recorder, || set(connection, now))
+                metrics::with_local_recorder(&recorder, || set(connection, now))?;
+                Ok(connection.query_row("SELECT count(*) FROM event", [], |row| row.get(0))?)
             })
             .await
             .unwrap();
         let rendered = handle.render();
+        assert!(events > 0);
+        assert_eq!(
+            value(&rendered, "bowerbird_event_log_events"),
+            Some(events as f64)
+        );
+        assert!(value(&rendered, "bowerbird_store_bytes").unwrap() > 0.0);
+        assert!(value(&rendered, "bowerbird_store_free_bytes").is_some());
         let expect = [
             (r#"bowerbird_wants{state="matched"}"#, 2.0),
             (r#"bowerbird_wants{state="unmatched"}"#, 1.0),
@@ -216,5 +242,38 @@ mod tests {
         }
         let oldest = value(&rendered, "bowerbird_wants_oldest_age_seconds").unwrap();
         assert_eq!(oldest, f64::from(12 * 86_400), "{rendered}");
+    }
+
+    /// #742: a fulfilled Want is timed from when it was added.
+    #[tokio::test]
+    async fn a_fulfilled_want_records_its_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        let recorder = PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        store
+            .call(move |connection| {
+                let bus = EventBus::default();
+                let (dune, metadata) = film("Dune", 438631, "2021-10-22");
+                let dune = want::add(connection, &bus, dune, "local")?;
+                want::match_title(connection, &bus, &dune.id, &metadata, "2026-12-11", None)?;
+                let mut record = want::read_want(connection, &dune.id)?;
+                let two_hours_ago = bowerbird_core::date::now_seconds() - 7_200;
+                record.added_at = bowerbird_core::date::timestamp(two_hours_ago);
+                want::write_want(connection, &record)?;
+                let part = want::film_part(connection, &dune.title.id)?;
+                want::set_part_state(connection, &part, PartState::Available)?;
+                metrics::with_local_recorder(&recorder, || want::fulfil_all(connection, &bus))
+            })
+            .await
+            .unwrap();
+        let rendered = handle.render();
+        assert_eq!(
+            value(&rendered, "bowerbird_want_placed_seconds_count"),
+            Some(1.0),
+            "{rendered}"
+        );
+        let waited = value(&rendered, "bowerbird_want_placed_seconds_sum").unwrap();
+        assert!((7_200.0..7_260.0).contains(&waited), "{rendered}");
     }
 }

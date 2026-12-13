@@ -251,7 +251,8 @@ impl Registry {
 }
 
 // Measured here, once, so every surface is counted alike. Labels are the registered name
-// and the error kind only: both bounded sets.
+// and the error kind only: both bounded sets. Durations go in one histogram: one per
+// operation would be 15 series each, for a number nobody alerts on.
 fn record(operation: &'static str, result: &Result<Value, OperationError>, elapsed: Duration) {
     let outcome = match result {
         Ok(_) => "ok",
@@ -259,8 +260,7 @@ fn record(operation: &'static str, result: &Result<Value, OperationError>, elaps
     };
     metrics::counter!("bowerbird_operation_calls_total", "operation" => operation, "outcome" => outcome)
         .increment(1);
-    metrics::histogram!("bowerbird_operation_duration_seconds", "operation" => operation)
-        .record(elapsed);
+    metrics::histogram!("bowerbird_operation_duration_seconds").record(elapsed);
 }
 
 // Draft 2020-12, as MCP requires. The top-level title and description are the Rust type's

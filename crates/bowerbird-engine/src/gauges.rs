@@ -1,9 +1,12 @@
 //! Jobs, Downloads and Indexers, as `/metrics` shows them. Read on a scrape.
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::Library;
+use bowerbird_core::id::{IndexerId, RootId};
 use bowerbird_core::plugin::DownloadState;
 use bowerbird_store::StoreError;
 use rusqlite::Connection;
@@ -19,6 +22,9 @@ const RUNNING: [DownloadState; 3] = [
     DownloadState::Paused,
 ];
 
+/// How long a scrape waits on the media paths' `statvfs`.
+const STATVFS_WAIT: Duration = Duration::from_secs(2);
+
 impl Engine {
     /// Sets these and the Library's gauges into `recorder`: only Indexers and Roots in
     /// Config get a series.
@@ -30,6 +36,10 @@ impl Engine {
         let indexers = (self.inner.plugins.indexers)();
         let now = bowerbird_core::date::now_seconds();
         let into = Arc::clone(&recorder);
+        let free = match &library {
+            Some(library) => self.free_bytes(library).await,
+            None => Vec::new(),
+        };
         let (stages, downloads, feeds) = self
             .inner
             .store
@@ -42,22 +52,61 @@ impl Engine {
             })
             .await?;
         metrics::with_local_recorder(&*recorder, || {
+            bowerbird_library::gauges::set_free_bytes(free);
             self.set(&stages, &downloads, &feeds, indexers.into_keys(), now);
         });
         Ok(())
     }
 
+    /// Each Root's free bytes. A Root whose filesystem does not answer in [`STATVFS_WAIT`]
+    /// (a hung network mount) is left out, so it cannot stall `/metrics`; its read is not
+    /// tried again until the stuck one returns, so hung reads cannot pile up.
+    async fn free_bytes(&self, library: &Library) -> Vec<(RootId, u64)> {
+        let deadline = tokio::time::Instant::now() + STATVFS_WAIT;
+        let mut reads = Vec::new();
+        for (id, root) in &library.roots {
+            let statting = Arc::clone(&self.inner.statting);
+            let path = root.path.clone();
+            if !lock(&statting).insert(path.clone()) {
+                continue;
+            }
+            let read = tokio::task::spawn_blocking(move || {
+                let free = bowerbird_library::gauges::free_bytes(&path);
+                lock(&statting).remove(&path);
+                free
+            });
+            reads.push((id.clone(), read));
+        }
+        let mut free = Vec::new();
+        for (id, read) in reads {
+            match tokio::time::timeout_at(deadline, read).await {
+                Ok(Ok(Ok(bytes))) => free.push((id, bytes)),
+                // Unreadable or unmounted: `absent()` on the series shows it.
+                Ok(Ok(Err(_))) => {}
+                Ok(Err(error)) => tracing::warn!(%error, root = %id, "reading gauges"),
+                Err(_) => tracing::warn!(root = %id, "reading gauges: media path did not answer"),
+            }
+        }
+        free
+    }
+
     fn set(
         &self,
-        stages: &HashMap<String, i64>,
+        stages: &HashMap<String, StageRunning>,
         downloads: &[Download],
         feeds: &[feed::FeedRecord],
         indexers: impl Iterator<Item = IndexerId>,
         now: i64,
     ) {
         for stage in Stage::ALL {
-            let count = stages.get(stage.as_str()).copied().unwrap_or(0);
+            let running = stages.get(stage.as_str());
+            let count = running.map_or(0, |r| r.count);
             metrics::gauge!("bowerbird_jobs_running", "stage" => stage.as_str()).set(count as f64);
+            let age = running
+                .and_then(|r| r.oldest)
+                .map_or(0, |started| now.saturating_sub(started).max(0));
+            metrics::gauge!("bowerbird_jobs_oldest_age_seconds", "stage" => stage.as_str())
+                .set(age as f64);
         }
         for state in RUNNING {
             let count = downloads
@@ -93,13 +142,32 @@ impl Engine {
     }
 }
 
-fn running_by_stage(connection: &Connection) -> Result<HashMap<String, i64>, StoreError> {
+fn lock(statting: &StdMutex<HashSet<PathBuf>>) -> std::sync::MutexGuard<'_, HashSet<PathBuf>> {
+    // A panic while held leaves the set itself whole.
+    statting
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The running Jobs in one Stage.
+struct StageRunning {
+    count: i64,
+    /// Unix seconds: the oldest one's first search.
+    oldest: Option<i64>,
+}
+
+fn running_by_stage(connection: &Connection) -> Result<HashMap<String, StageRunning>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT json_extract(body, '$.stage') AS stage, count(*) FROM job
-            WHERE json_extract(body, '$.state') = ?1 GROUP BY stage",
+        "SELECT json_extract(body, '$.stage') AS stage, count(*),
+             min(unixepoch(json_extract(body, '$.started_at')))
+         FROM job WHERE json_extract(body, '$.state') = ?1 GROUP BY stage",
     )?;
     let rows = statement.query_map([JobState::Running.as_str()], |row| {
-        Ok((row.get(0)?, row.get(1)?))
+        let running = StageRunning {
+            count: row.get(1)?,
+            oldest: row.get(2)?,
+        };
+        Ok((row.get(0)?, running))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

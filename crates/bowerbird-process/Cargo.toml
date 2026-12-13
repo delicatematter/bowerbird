@@ -12,7 +12,6 @@ futures.workspace = true
 matroska.workspace = true
 rar-reader.workspace = true
 re_mp4.workspace = true
-rustix.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 zip.workspace = true

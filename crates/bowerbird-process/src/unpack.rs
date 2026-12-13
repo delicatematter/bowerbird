@@ -361,9 +361,8 @@ fn rar_reason(error: &rar_reader::Error) -> String {
 }
 
 fn free_bytes(dir: &Path) -> Result<u64, OperationError> {
-    let stat = rustix::fs::statvfs(dir)
-        .map_err(|error| unavailable("checking free space in", dir, &io::Error::from(error)))?;
-    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+    bowerbird_library::gauges::free_bytes(dir)
+        .map_err(|error| unavailable("checking free space in", dir, &error))
 }
 
 fn unavailable(doing: &str, path: &Path, error: &io::Error) -> OperationError {

@@ -1,0 +1,272 @@
+//! `/metrics` through the built binary after a small run, and docs/metrics.md against the
+//! names the code sets.
+#![allow(
+    clippy::disallowed_methods,
+    reason = "tests set up and read their own files"
+)]
+#![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use reqwest::StatusCode;
+use serde_json::{Value, json};
+
+mod common;
+use common::{serve, write_settings};
+
+struct Client {
+    http: reqwest::Client,
+    url: String,
+    session: String,
+}
+
+impl Client {
+    async fn call(&self, name: &str, input: Value) -> (StatusCode, Value) {
+        let response = self
+            .http
+            .post(format!("{}/api/v1/operations/{name}", self.url))
+            .bearer_auth(&self.session)
+            .json(&input)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        (status, response.json().await.unwrap())
+    }
+}
+
+/// The sample of `series` exactly, e.g. `bowerbird_live_streams` or
+/// `bowerbird_schedule_failing{schedule="retention"}`.
+fn value(scrape: &str, series: &str) -> f64 {
+    scrape
+        .lines()
+        .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse().ok())
+        .unwrap_or_else(|| panic!("no {series}\n{scrape}"))
+}
+
+/// #742: each name the issue added has a series, with a value the run makes true.
+#[tokio::test]
+async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
+    let dir = tempfile::tempdir().unwrap();
+    write_settings(dir.path(), "");
+    let media = dir.path().join("films");
+    std::fs::create_dir_all(&media).unwrap();
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (mut child, url) = serve(dir.path(), &[], &log).await;
+    let http = reqwest::Client::new();
+    let setup = http
+        .post(format!("{url}/auth/setup"))
+        .json(&json!({"email": "root@root.local", "password": "root"}))
+        .send()
+        .await
+        .unwrap();
+    let session: Value = setup.json().await.unwrap();
+    let client = Client {
+        http: http.clone(),
+        url: url.clone(),
+        session: session["session"].as_str().unwrap().to_owned(),
+    };
+
+    // An Indexer on a port nothing listens on: its one request fails without leaving the
+    // machine.
+    let library = json!({"kind": "library", "id": "library", "item": {
+        "roots": {"films": {"path": media, "holds": "film"}},
+        "default_root": "films",
+    }});
+    let indexer = json!({"kind": "indexer", "id": "one", "item": {
+        "script": "tracker_one",
+        "url": "http://127.0.0.1:1/",
+        "access": {"api_key": "indexer.one.access.api_key"},
+        "rate_limit": {"per_minute": 60, "burst": 5, "per_day": 100},
+    }});
+    let secrets = json!({"indexer.one.access.api_key": "dummy"});
+    let (status, answer) = client
+        .call(
+            "settings_save",
+            json!({"config": [library, indexer], "secrets": secrets}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["errors"], json!([]), "{answer}");
+    let query = json!({"kind": "show", "name": "Severance", "season": 2, "number": 5, "ids": {"tvdb_id": 371_980}});
+    let (status, answer) = client
+        .call("indexer_test", json!({"indexer_id": "one", "query": query}))
+        .await;
+    assert_ne!(status, StatusCode::OK, "nothing answers there: {answer}");
+
+    let (_, schedules) = client.call("schedule_list", json!({})).await;
+    let retention = schedules["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "retention")
+        .unwrap()["id"]
+        .clone();
+    // A start runs what is due, so this one may be running already.
+    let mut ran = false;
+    let mut every = tokio::time::interval(Duration::from_millis(100));
+    for _ in 0..100 {
+        every.tick().await;
+        let (status, _) = client
+            .call("schedule_run", json!({"schedule_id": retention}))
+            .await;
+        if status == StatusCode::OK {
+            ran = true;
+            break;
+        }
+    }
+    assert!(ran, "retention never ran");
+
+    let live = http
+        .get(format!("{url}/api/v1/live"))
+        .bearer_auth(&client.session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(live.status(), StatusCode::OK);
+
+    let scrape = http
+        .get(format!("{url}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        value(
+            &scrape,
+            &format!(r#"bowerbird_build_info{{version="{version}"}}"#)
+        ),
+        1.0
+    );
+    assert_eq!(value(&scrape, "bowerbird_live_streams"), 1.0);
+    for stage in ["search", "decide", "fetch", "process", "place"] {
+        let series = format!(r#"bowerbird_jobs_oldest_age_seconds{{stage="{stage}"}}"#);
+        assert_eq!(value(&scrape, &series), 0.0, "no Job runs");
+    }
+    assert_eq!(value(&scrape, "bowerbird_want_placed_seconds_count"), 0.0);
+
+    let failed = value(
+        &scrape,
+        r#"bowerbird_indexer_requests_total{indexer="one",outcome="failed"}"#,
+    );
+    assert!(failed >= 1.0, "{scrape}");
+    assert_eq!(
+        value(
+            &scrape,
+            r#"bowerbird_indexer_quota_remaining{indexer="one"}"#
+        ),
+        100.0 - failed
+    );
+    assert_eq!(
+        value(&scrape, r#"bowerbird_rate_limit_paused{service="one"}"#),
+        0.0
+    );
+    assert_eq!(
+        value(&scrape, r#"bowerbird_indexer_sign_in_held{indexer="one"}"#),
+        0.0
+    );
+
+    let free = value(
+        &scrape,
+        r#"bowerbird_media_path_free_bytes{media_path="films"}"#,
+    );
+    assert!(free > 0.0, "{scrape}");
+    assert!(value(&scrape, "bowerbird_store_bytes") > 0.0);
+    assert!(value(&scrape, "bowerbird_event_log_events") > 0.0);
+    let oldest = value(&scrape, "bowerbird_event_log_oldest_age_seconds");
+    assert!((0.0..60.0).contains(&oldest), "{scrape}");
+    let since = value(
+        &scrape,
+        r#"bowerbird_schedule_last_success_age_seconds{schedule="retention"}"#,
+    );
+    assert!((0.0..60.0).contains(&since), "{scrape}");
+    assert_eq!(
+        value(
+            &scrape,
+            r#"bowerbird_schedule_failing{schedule="retention"}"#
+        ),
+        0.0
+    );
+
+    // Histograms, the operation duration with no label but `le`.
+    let calls = value(
+        &scrape,
+        r#"bowerbird_operation_duration_seconds_bucket{le="+Inf"}"#,
+    );
+    assert!(calls >= 4.0, "{scrape}");
+    assert!(
+        scrape
+            .contains(r#"bowerbird_http_request_duration_seconds_bucket{method="POST",le="+Inf"}"#),
+        "{scrape}"
+    );
+    assert!(!scrape.contains("bowerbird_import_rate_limit_waits_total"));
+    let mut typed = BTreeSet::new();
+    for line in scrape.lines().filter(|l| l.starts_with("# TYPE ")) {
+        assert!(typed.insert(line), "two recorders set {line}");
+    }
+}
+
+/// Every name a `counter!`, `gauge!` or `histogram!` sets in crates/*/src, from one string
+/// literal.
+fn names_in_code(root: &Path) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut dirs = vec![root.join("crates")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|n| n != "target") {
+                    dirs.push(path);
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for macro_name in ["counter!(", "gauge!(", "histogram!("] {
+                for (at, _) in text.match_indices(macro_name) {
+                    let rest = text[at + macro_name.len()..].trim_start();
+                    let Some(rest) = rest.strip_prefix('"') else {
+                        continue;
+                    };
+                    let name = &rest[..rest.find('"').unwrap()];
+                    if name.starts_with("bowerbird_") {
+                        names.insert(name.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Every `bowerbird_…` name in backticks in the first column of docs/metrics.md's table.
+fn names_in_doc(root: &Path) -> BTreeSet<String> {
+    let doc = std::fs::read_to_string(root.join("docs/metrics.md")).unwrap();
+    let mut names = BTreeSet::new();
+    for line in doc.lines().filter(|l| l.starts_with("| `")) {
+        let first = line.split('|').nth(1).unwrap();
+        for part in first.split('`').skip(1).step_by(2) {
+            names.insert(part.to_owned());
+        }
+    }
+    names
+}
+
+#[test]
+fn the_doc_lists_every_name_the_code_sets() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let code = names_in_code(&root);
+    assert!(code.len() > 30, "{code:?}");
+    assert_eq!(names_in_doc(&root), code);
+}

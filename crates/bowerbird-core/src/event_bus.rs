@@ -70,7 +70,7 @@ impl Default for EventBus {
 
 impl EventBus {
     pub fn publish(&self, event: LoggedEvent) {
-        count(&event.event);
+        count(&event);
         // No subscribers is normal (no Sink, no open page); the log has the Event anyway.
         let _ = self.sender.send(event);
     }
@@ -89,9 +89,22 @@ impl EventBus {
 }
 
 // On publish, which follows the commit, so the counts never run ahead of the log.
-fn count(event: &Event) {
+fn count(logged: &LoggedEvent) {
+    let event = &logged.event;
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
-    if let Event::ReleaseRefused { cause, .. } = event {
-        metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
+    match event {
+        Event::ReleaseRefused { cause, .. } => {
+            metrics::counter!("bowerbird_refusals_total", "cause" => cause.as_str()).increment(1);
+        }
+        Event::WantFulfilled { want, .. } => {
+            if let (Some(added), Some(placed)) = (
+                crate::date::seconds(&want.added_at),
+                crate::date::seconds(&logged.happened_at),
+            ) {
+                let waited = placed.saturating_sub(added).max(0);
+                metrics::histogram!("bowerbird_want_placed_seconds").record(waited as f64);
+            }
+        }
+        _ => {}
     }
 }

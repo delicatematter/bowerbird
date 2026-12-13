@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -90,6 +90,8 @@ pub(crate) struct Inner {
     refresh_since: Mutex<Option<i64>>,
     /// Each running Download's progress as the stall check last saw it, by Job.
     watches: Mutex<HashMap<JobId, Watch>>,
+    /// The media paths whose free space a scrape is reading now.
+    pub(crate) statting: Arc<std::sync::Mutex<HashSet<PathBuf>>>,
 }
 
 /// The worker's last probe of each Root, and the Library Config it probed under.
@@ -244,6 +246,7 @@ impl Engine {
                 missing_search_since: Mutex::default(),
                 refresh_since: Mutex::default(),
                 watches: Mutex::default(),
+                statting: Arc::default(),
                 settings,
                 downloads,
                 wants,

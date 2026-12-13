@@ -686,6 +686,7 @@ dependencies = [
  "metrics-exporter-prometheus",
  "regex",
  "rusqlite",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",
@@ -795,7 +796,6 @@ dependencies = [
  "matroska",
  "rar-reader",
  "re_mp4",
- "rustix",
  "tempfile",
  "tokio",
  "tracing",
@@ -874,6 +874,7 @@ version = "0.1.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-store",
+ "metrics",
  "rusqlite",
  "schemars",
  "serde",

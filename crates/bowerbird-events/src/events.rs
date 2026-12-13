@@ -101,6 +101,12 @@ impl Events {
         let live = self.live.clone();
         move || live.close()
     }
+
+    /// How many Live streams are open when called.
+    pub fn live_streams(&self) -> impl Fn() -> usize + Send + Sync + 'static {
+        let live = self.live.clone();
+        move || live.streams()
+    }
 }
 
 struct Running<K> {

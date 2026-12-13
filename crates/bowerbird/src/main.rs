@@ -62,6 +62,7 @@ struct App {
     registry: Registry,
     auth: Auth,
     events: Events,
+    indexers: Arc<bowerbird_indexers::Indexers>,
     engine: Engine,
     schedules: Schedules,
     store: Store,
@@ -170,6 +171,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         store.clone(),
     ));
     bowerbird_indexers::register(&mut registry, &built, &bus)?;
+    let gauged = Arc::clone(&built);
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     bowerbird_store::register(
         &mut registry,
@@ -230,6 +232,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         registry,
         auth,
         events,
+        indexers: gauged,
         engine,
         schedules,
         store,
@@ -390,6 +393,7 @@ async fn run() -> anyhow::Result<Exit> {
         registry,
         auth,
         events,
+        indexers,
         engine,
         schedules,
         store,
@@ -403,6 +407,7 @@ async fn run() -> anyhow::Result<Exit> {
         auth,
         store,
         &events,
+        indexers,
         &serve::Workers { engine, schedules },
         serve,
         &saved,

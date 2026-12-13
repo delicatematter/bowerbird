@@ -10,7 +10,7 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::get;
-use metrics_exporter_prometheus::{BuildError, PrometheusBuilder, PrometheusHandle};
+use metrics_exporter_prometheus::{BuildError, Matcher, PrometheusBuilder, PrometheusHandle};
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
 use sentry::transports::ReqwestHttpTransportOptions;
 use sentry::{ClientInitGuard, ClientOptions, Transport, TransportOptions};
@@ -48,6 +48,41 @@ pub type ScrapeRecorder = Arc<dyn metrics::Recorder + Send + Sync>;
 /// recorder it is given. Errors are its own to log: a scrape still answers.
 pub type SetGauges =
     Arc<dyn Fn(ScrapeRecorder) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// Every histogram and its buckets, in seconds. One that is not here would render as a
+/// summary, which cannot be added up across processes.
+const HISTOGRAMS: [(&str, &[f64]); 3] = [
+    ("bowerbird_operation_duration_seconds", &DURATION),
+    ("bowerbird_http_request_duration_seconds", &DURATION),
+    // 1h, 6h, 1d, 3d, 7d, 30d, 90d.
+    (
+        "bowerbird_want_placed_seconds",
+        &[
+            3_600.0,
+            21_600.0,
+            86_400.0,
+            259_200.0,
+            604_800.0,
+            2_592_000.0,
+            7_776_000.0,
+        ],
+    ),
+];
+
+/// From a cached read to a Library scan.
+const DURATION: [f64; 12] = [
+    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0, 60.0, 300.0,
+];
+
+/// The global recorder, knowing [`HISTOGRAMS`]' buckets. A scrape's recorder holds gauges
+/// alone, so needs none.
+fn builder() -> Result<PrometheusBuilder, BuildError> {
+    HISTOGRAMS
+        .iter()
+        .try_fold(PrometheusBuilder::new(), |builder, (name, buckets)| {
+            builder.set_buckets_for_metric(Matcher::Full((*name).to_owned()), buckets)
+        })
+}
 
 /// Gauges are this stale at most. Each read holds the store's one connection, and
 /// several scrapers may each scrape every few seconds.
@@ -106,7 +141,12 @@ impl Observability {
         if let Some((name, None)) = dsn {
             tracing::warn!("error reporting is off: Secret {name} is not set");
         }
-        let metrics = PrometheusBuilder::new().install_recorder()?;
+        let metrics = builder()?.install_recorder()?;
+        // Registered, so they render empty before their first sample. Not the HTTP one: its
+        // series are per method, and an unlabelled one would stay at 0.
+        let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
+        let _ = metrics::histogram!("bowerbird_want_placed_seconds");
+        metrics::gauge!("bowerbird_build_info", "version" => env!("CARGO_PKG_VERSION")).set(1.0);
         Ok(Self {
             metrics,
             _sentry: sentry,
@@ -225,6 +265,26 @@ mod tests {
             .await
             .unwrap();
         String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    /// #742: durations and the wait for a Want render as buckets, not as a summary.
+    #[test]
+    fn histograms_render_their_buckets() {
+        let recorder = builder().unwrap().build_recorder();
+        let handle = recorder.handle();
+        metrics::with_local_recorder(&recorder, || {
+            metrics::histogram!("bowerbird_want_placed_seconds").record(7_200.0);
+            metrics::histogram!("bowerbird_operation_duration_seconds").record(0.02);
+        });
+        let rendered = handle.render();
+        for line in [
+            r#"bowerbird_want_placed_seconds_bucket{le="3600"} 0"#,
+            r#"bowerbird_want_placed_seconds_bucket{le="21600"} 1"#,
+            r#"bowerbird_operation_duration_seconds_bucket{le="0.01"} 0"#,
+            r#"bowerbird_operation_duration_seconds_bucket{le="0.025"} 1"#,
+        ] {
+            assert!(rendered.lines().any(|l| l == line), "{line}\n{rendered}");
+        }
     }
 
     #[tokio::test]

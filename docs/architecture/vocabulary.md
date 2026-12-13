@@ -430,7 +430,7 @@ Bringing over once what a person's Radarr and Sonarr hold, at setup or by operat
 | Field diff | `FieldDiff` | `fields` | One field of an item that a change alters, with its value before and after. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field by dotted path. |
 | Observability | `Observability`, `ObservabilitySettings` | `observability` | Logs, metrics and error reports about the running process. |
-| Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set`, `Engine::set_gauges` | `/metrics` | Metrics each area reads from the store on a `/metrics` scrape, into a recorder made fresh for each read so a series removed from Config drops out; listed in [metrics.md](../metrics.md). |
+| Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set`, `Engine::set_gauges`, `Indexers::set_gauges` | `/metrics` | Metrics each area reads from the store or memory on a `/metrics` scrape, into a recorder made fresh for each read so a series removed from Config drops out; listed in [metrics.md](../metrics.md). |
 | Health probe | | `/livez`, `/health` | An unauthenticated route the kubelet polls: `/livez` for liveness, `/health` for whether the store answers. |
 | Memory cache | `MemoryCache` | `memory_cache` | Values kept in the process and lost at a restart, such as an answer that must be searched in Rust (`searched_titles`, 24 h). |
 | File cache | `FileCache` | `file_cache` | Responses fetched from outside, kept on disk by URL with expiry and a sweep. |

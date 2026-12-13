@@ -304,6 +304,16 @@ impl HttpClient {
         self.rate_limiter.refused_until(key).await
     }
 
+    /// Whether `key` is paused now; `None` while its stored state cannot be read.
+    pub async fn paused(&self, key: &RateLimitKey) -> Option<bool> {
+        self.rate_limiter.paused(key).await
+    }
+
+    /// Every service given a Rate limit or called since start.
+    pub fn rate_limit_keys(&self) -> Vec<RateLimitKey> {
+        self.rate_limiter.keys()
+    }
+
     /// Send it with [`HttpClient::send`] or [`HttpClient::send_limited`]; its own `send` skips
     /// both the per-host interval and the Rate limit.
     pub fn request(&self, method: Method, url: &str) -> RequestBuilder {
@@ -354,12 +364,16 @@ impl HttpClient {
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         let started = Instant::now();
-        let response = if key.own_network() {
+        let sent = if key.own_network() {
             let (client, request) = request.build_split();
-            client.execute(request?).await?
+            match request {
+                Ok(request) => client.execute(request).await.map_err(HttpError::from),
+                Err(error) => Err(error.into()),
+            }
         } else {
-            self.send(request).await?
+            self.send(request).await
         };
+        let response = sent.inspect_err(|_| key.count_sent("failed"))?;
         let status = response.status();
         tracing::debug!(
             ?key,
@@ -372,6 +386,13 @@ impl HttpClient {
             .get(RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
             .and_then(retry_after);
+        key.count_sent(match status {
+            StatusCode::TOO_MANY_REQUESTS => "rate_limited",
+            StatusCode::SERVICE_UNAVAILABLE if wait.is_some() => "rate_limited",
+            status if status.is_server_error() => "server_error",
+            status if status.is_client_error() => "client_error",
+            _ => "ok",
+        });
         let pause = match (status, wait) {
             // A zero wait pauses nothing; the caller sees the status like any other.
             (_, Some(Duration::ZERO)) => return Ok(response),

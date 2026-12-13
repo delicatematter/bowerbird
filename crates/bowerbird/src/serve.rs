@@ -12,6 +12,7 @@ use bowerbird_auth::Auth;
 use bowerbird_core::Registry;
 use bowerbird_engine::Engine;
 use bowerbird_events::Events;
+use bowerbird_indexers::Indexers;
 use bowerbird_mcp::McpServer;
 use bowerbird_observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_schedules::Schedules;
@@ -54,6 +55,7 @@ pub async fn serve(
     auth: Auth,
     store: Store,
     events: &Events,
+    indexers: Arc<Indexers>,
     workers: &Workers,
     settings: ServeSettings,
     saved: &SavedSettings,
@@ -74,7 +76,12 @@ pub async fn serve(
     // Each Webhook checks its own secret.
     .merge(events.router(registry))
     // Outside auth: a scraper and the kubelet have no credentials.
-    .merge(observability.router(set_gauges(store.clone(), workers.engine.clone())))
+    .merge(observability.router(set_gauges(Gauged {
+        store: store.clone(),
+        engine: workers.engine.clone(),
+        indexers,
+        live_streams: Arc::new(events.live_streams()),
+    })))
     .merge(probes(store))
     .layer(middleware::from_fn(track_requests));
     let listener = TcpListener::bind(listen)
@@ -139,22 +146,36 @@ fn surfaces(registry: Arc<Registry>, auth: Auth, live: Router) -> Router {
         .fallback(bowerbird_ui::serve)
 }
 
-/// Each area's gauges, read from the store for a scrape.
-pub(crate) fn set_gauges(store: Store, engine: Engine) -> SetGauges {
+/// What a scrape reads its gauges from.
+#[derive(Clone)]
+pub(crate) struct Gauged {
+    pub store: Store,
+    pub engine: Engine,
+    pub indexers: Arc<Indexers>,
+    pub live_streams: Arc<dyn Fn() -> usize + Send + Sync>,
+}
+
+/// Each area's gauges, read from the store and memory for a scrape.
+pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
     Arc::new(move |recorder: ScrapeRecorder| {
-        let (store, engine) = (store.clone(), engine.clone());
+        let gauged = gauged.clone();
         Box::pin(async move {
             let into = Arc::clone(&recorder);
-            let areas = store
+            let live_streams = (gauged.live_streams)();
+            let areas = gauged
+                .store
                 .call(move |connection| {
                     let now = bowerbird_core::date::now_seconds();
                     metrics::with_local_recorder(&*into, || {
+                        metrics::gauge!("bowerbird_live_streams").set(live_streams as f64);
                         bowerbird_store::gauges::set(connection, now)?;
+                        bowerbird_schedules::gauges::set(connection, now)?;
                         bowerbird_events::gauges::set(connection, now)
                     })
                 })
                 .await;
-            if let Err(error) = areas.and(engine.set_gauges(recorder).await) {
+            gauged.indexers.set_gauges(Arc::clone(&recorder)).await;
+            if let Err(error) = areas.and(gauged.engine.set_gauges(recorder).await) {
                 tracing::warn!(%error, "reading gauges");
             }
         })

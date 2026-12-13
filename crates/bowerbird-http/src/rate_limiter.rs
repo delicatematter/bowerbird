@@ -77,12 +77,27 @@ impl RateLimitKey {
                 metrics::counter!("bowerbird_metadata_rate_limit_waits_total", "source" => source.as_str())
                     .increment(1);
             }
-            Self::Import(source) => {
-                // A label is one lowercase word.
-                let source = source.to_ascii_lowercase();
-                metrics::counter!("bowerbird_import_rate_limit_waits_total", "source" => source)
-                    .increment(1);
-            }
+            // An Import queues on its own pace by design; a wait there is no news.
+            Self::Import(_) => {}
+        }
+    }
+
+    /// Its `service` label: the Indexer's id, the Metadata source's name, or the Import
+    /// source's in lowercase.
+    pub fn service(&self) -> String {
+        match self {
+            Self::Indexer(id) => id.to_string(),
+            Self::Metadata(source) => source.as_str().to_owned(),
+            Self::Import(source) => source.to_ascii_lowercase(),
+        }
+    }
+
+    /// One Indexer request that went: `outcome` is `ok`, `client_error`, `rate_limited`,
+    /// `server_error` or `failed` (no answer).
+    pub(crate) fn count_sent(&self, outcome: &'static str) {
+        if let Self::Indexer(id) = self {
+            metrics::counter!("bowerbird_indexer_requests_total", "indexer" => id.to_string(), "outcome" => outcome)
+                .increment(1);
         }
     }
 
@@ -330,6 +345,24 @@ impl RateLimiter {
             .filter(|quota| quota.left() == 0)
             .map(|quota| quota.resets_at);
         paused.max(spent)
+    }
+
+    /// Whether `key` is paused now; `None` while its stored state cannot be read, as for
+    /// [`Self::quota`].
+    pub(crate) async fn paused(&self, key: &RateLimitKey) -> Option<bool> {
+        self.restore(key).await.ok()?;
+        let now = Instant::now();
+        Some(
+            self.services()
+                .get(key)
+                .and_then(|service| service.paused_until)
+                .is_some_and(|until| until > now),
+        )
+    }
+
+    /// Every service given a limit or called since start.
+    pub(crate) fn keys(&self) -> Vec<RateLimitKey> {
+        self.services().keys().cloned().collect()
     }
 
     /// Waits for `key`'s turn; refuses at once while it is paused, its daily quota is

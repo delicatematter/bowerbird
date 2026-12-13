@@ -1,7 +1,7 @@
 //! The Library's bytes and each Root's last scan, for `/metrics` and `root_list`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bowerbird_core::Library;
 use bowerbird_core::id::RootId;
@@ -88,6 +88,21 @@ pub fn set(connection: &Connection, now: i64, library: Option<&Library>) -> Resu
         metrics::gauge!("bowerbird_library_scan_age_seconds", "root" => root).set(age as f64);
     }
     Ok(())
+}
+
+/// The free bytes where `path` is, as `statvfs` gives them to an unprivileged writer.
+pub fn free_bytes(path: &Path) -> std::io::Result<u64> {
+    let stat = rustix::fs::statvfs(path)?;
+    Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+
+/// Sets each Root's [`free_bytes`], under the media path's name (#396 renames Root to Media
+/// path).
+pub fn set_free_bytes(free: Vec<(RootId, u64)>) {
+    for (id, bytes) in free {
+        metrics::gauge!("bowerbird_media_path_free_bytes", "media_path" => id.to_string())
+            .set(bytes as f64);
+    }
 }
 
 /// Whether the Library was ever scanned: a Root's scan logged, or a `library_scan` run. The

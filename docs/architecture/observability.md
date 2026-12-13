@@ -6,6 +6,12 @@
 **Because:** every surface dispatches through the Registry, so one place covers REST and MCP and neither can drift. Labels are the registered operation name, the error kind, the HTTP method (unknown methods fold into `other`) and status: all bounded. Never the request path or an unknown operation name, which callers choose.
 **Revisit if:** a surface needs a metric the Registry cannot see.
 
+### Durations are histograms, one for every operation
+**Chose:** `bowerbird_operation_duration_seconds` and the HTTP duration as Prometheus histograms with fixed buckets set on the global recorder; the operation duration has no `operation` label (the call counter keeps it).
+**Over:** the exporter's default summaries; a histogram per operation.
+**Because:** summary quantiles cannot be added up or compared across restarts; one per operation is 15 series (13 buckets, sum and count) for each of some 80 operations, about 1,200, for a number nobody alerts on. A slow operation shows in its log span.
+**Revisit if:** someone needs one operation's latency on a graph.
+
 ### Only our faults become error reports
 **Chose:** `internal` and `unavailable` failures log at error, which Sentry turns into an error report; every other kind logs at warn and rides along as a breadcrumb.
 **Over:** reporting every failed operation.
@@ -31,13 +37,13 @@
 **Revisit if:** a scrape's reads show up in store latency.
 
 ### Scrape gauges go into a fresh recorder each read
-**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Roots and Sinks in Config get a series, so one removed is gone at the next read.
+**Chose:** each read of the gauges sets them into a new Prometheus recorder (`ScrapeRecorder`) that `/metrics` renders after the global one. Only Indexers, Roots (media paths) and Sinks in Config get a series, so one removed is gone at the next read. Histograms and counters live on the global recorder only: a name on both renders two `# TYPE` lines, which a scraper rejects.
 **Over:** an idle timeout on the global recorder; zeroing the series that were set last time.
 **Because:** the `metrics` facade cannot remove a series. An idle timeout races the ten-second throttle and drops gauges set rarely; zeroing keeps a dead Indexer's series forever and needs a label set remembered per area.
 **Revisit if:** a gauge must be set outside a read: it then has to live in the global recorder and lingers again.
 
 ### Labels are fixed sets or Config names
-**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names) or a Config item's name (`indexer`, `root`, `sink`). No test holds it; a Local run checks `/metrics` (#456).
+**Chose:** labels from a fixed set of words (states, kinds, `RefusalCause`, Event names, Schedule names, request outcomes) or a Config item's name (`indexer`, `root`, `media_path`, `sink`, `service`), and `version`. No test holds it; a Local run checks `/metrics` (#456).
 **Over:** a Title, a path, or a Refusal's reason as a label.
 **Because:** each label value is a series kept forever; free text grows without bound.
 **Revisit if:** someone needs per-Title numbers: those belong in an operation, not a metric.
