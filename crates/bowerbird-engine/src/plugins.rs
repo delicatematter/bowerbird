@@ -8,7 +8,7 @@ use bowerbird_core::plugin::{
 use bowerbird_rules::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
-/// Fetch with the reason recorded, so shadow mode runs without one. The Parser is not one:
+/// Fetch with the reason recorded. The Parser is not one:
 /// `bowerbird_parser::for_kind` picks it by the Title's Kind.
 #[derive(Clone)]
 pub struct Plugins {

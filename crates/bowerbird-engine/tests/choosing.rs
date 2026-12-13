@@ -69,7 +69,6 @@ struct Harness {
     tracker: Arc<FakeFeed>,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
-    shadow: bool,
     engine: Engine,
     title_id: TitleId,
     way: Way,
@@ -84,14 +83,14 @@ impl std::ops::Deref for Harness {
 }
 
 impl Harness {
-    async fn new(way: Way, profile: Value, shadow: bool) -> Self {
-        Self::with_profiles(way, json!({ "p": profile }), shadow).await
+    async fn new(way: Way, profile: Value) -> Self {
+        Self::with_profiles(way, json!({ "p": profile })).await
     }
 
-    async fn with_profiles(way: Way, profiles: Value, shadow: bool) -> Self {
+    async fn with_profiles(way: Way, profiles: Value) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        let engine = engine(&world, &tracker, &profiles, shadow);
+        let engine = engine(&world, &tracker, &profiles);
         // Dune (2021), of two hours.
         let (want, _) = world
             .matched_film("Dune", 2021, "p", PartState::Missing, Some(120))
@@ -100,7 +99,6 @@ impl Harness {
             world,
             tracker,
             profiles,
-            shadow,
             engine,
             title_id: want.title.id,
             way,
@@ -109,7 +107,7 @@ impl Harness {
 
     /// A fresh Engine over the same store: a restart.
     fn restart(&mut self) {
-        self.engine = engine(&self.world, &self.tracker, &self.profiles, self.shadow);
+        self.engine = engine(&self.world, &self.tracker, &self.profiles);
     }
 
     /// The film's file on disk: `gb` GB of `resolution`.
@@ -267,14 +265,13 @@ impl Harness {
     }
 }
 
-fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Value, shadow: bool) -> Engine {
+fn engine(world: &World, tracker: &Arc<FakeFeed>, profiles: &Value) -> Engine {
     let plugins = Plugins {
         indexers: common::indexers(vec![("tracker", tracker.clone())]),
         profiles: common::profiles(profiles.clone()),
         ..world.plugins()
     };
     let settings = EngineSettings {
-        shadow,
         start_spacing_seconds: 0,
         ..world.settings()
     };
@@ -291,7 +288,7 @@ async fn example(
     taken: Option<&str>,
 ) {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(levels.clone(), 1.0), false).await;
+        let h = Harness::new(way, profile(levels.clone(), 1.0)).await;
         if let Some((resolution, gb)) = held {
             h.hold(resolution, gb).await;
         }
@@ -417,7 +414,7 @@ async fn a_higher_level_replaces_a_lower_once_choosing_time_passed() {
 #[tokio::test]
 async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([uhd()]), 1.0), false).await;
+        let h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.taken(), Vec::<String>::new(), "{way:?}");
@@ -464,7 +461,7 @@ async fn it_collects_until_choose_after_hours_from_the_first_better_release() {
 #[tokio::test]
 async fn choose_after_zero_chooses_at_once() {
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([uhd()]), 0.0), false).await;
+        let h = Harness::new(way, profile(json!([uhd()]), 0.0)).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
@@ -475,7 +472,7 @@ async fn choose_after_zero_chooses_at_once() {
 /// adding takes it at once.
 #[tokio::test]
 async fn a_want_added_after_the_release_chooses_at_once() {
-    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0), false).await;
+    let h = Harness::new(Way::Search, profile(json!([uhd()]), 1.0)).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start - WEEK)])
         .await;
@@ -485,47 +482,13 @@ async fn a_want_added_after_the_release_chooses_at_once() {
 #[tokio::test]
 async fn a_restart_while_collecting_chooses_on_time() {
     for way in [Way::Feed, Way::Search] {
-        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0), false).await;
+        let mut h = Harness::new(way, profile(json!([uhd()]), 1.0)).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.collected().await, 1, "{way:?}");
         h.restart();
         h.at(start + HOUR, Vec::new()).await;
         assert_eq!(h.taken(), ["Dune.2021.2160p.BluRay.x265-A"], "{way:?}");
-    }
-}
-
-/// In shadow mode the Job collects the same and, at choosing time, records what it would
-/// take, with its Level.
-#[tokio::test]
-async fn in_shadow_mode_the_choice_is_recorded_at_choosing_time() {
-    for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(json!([uhd()]), 1.0), true).await;
-        let start = now();
-        h.at(start, vec![offer("A", "2160p", 30, start)]).await;
-        assert_eq!(h.jobs("shadowed").await, 0, "{way:?}: still collecting");
-        h.at(start + HOUR, Vec::new()).await;
-        assert!(h.taken().is_empty(), "{way:?}");
-        assert_eq!(h.jobs("shadowed").await, 1, "{way:?}");
-        let title_id = h.title_id.clone();
-        let would_take = h
-            .store
-            .call(move |c| want::would_take_quality(c, Some(&title_id), false))
-            .await
-            .unwrap();
-        assert_eq!(would_take.len(), 1, "{way:?}");
-        let level: String = h
-            .store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT json_extract(would_take, '$.level') FROM part",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .await
-            .unwrap();
-        assert_eq!(level, "level 1, 2160p", "{way:?}");
     }
 }
 
@@ -540,7 +503,7 @@ async fn two_levels_of_one_resolution_take_web_then_the_remux() {
          "target_gb_per_hour": 9},
     ]);
     for way in [Way::Feed, Way::Search] {
-        let h = Harness::new(way, profile(levels.clone(), 1.0), false).await;
+        let h = Harness::new(way, profile(levels.clone(), 1.0)).await;
         let start = now();
         h.at(start, vec![offer("WEB", "2160p", 18, start)]).await;
         h.at(start + HOUR, Vec::new()).await;
@@ -589,7 +552,7 @@ fn lean() -> Value {
 async fn a_profile_change_while_collecting_judges_again_and_moves_the_choice() {
     for way in [Way::Feed, Way::Search] {
         let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": lean() });
-        let h = Harness::with_profiles(way, profiles, false).await;
+        let h = Harness::with_profiles(way, profiles).await;
         let start = now();
         h.at(start, vec![offer("A", "2160p", 30, start)]).await;
         assert_eq!(h.choose_at().await, Some(start + HOUR), "{way:?}");
@@ -623,7 +586,7 @@ async fn a_profile_change_while_missing_searches_at_once() {
     let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
                      "target_gb_per_hour": 5}]);
     let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(hd, 1.0) });
-    let h = Harness::with_profiles(Way::Search, profiles, false).await;
+    let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "1080p", 10, start - WEEK)])
         .await;
@@ -642,7 +605,7 @@ async fn a_profile_change_while_missing_searches_at_once() {
 #[tokio::test]
 async fn a_profile_picked_just_after_placing_goes_to_the_title() {
     let profiles = json!({ "p": profile(json!([uhd()]), 0.0), "q": lean() });
-    let h = Harness::with_profiles(Way::Search, profiles, false).await;
+    let h = Harness::with_profiles(Way::Search, profiles).await;
     let start = now();
     h.at(start, vec![offer("A", "2160p", 30, start)]).await;
     h.place(start, 30).await;

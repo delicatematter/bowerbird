@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
+use bowerbird_core::id::{JobId, PartId, ProfileId, RefusalId, TitleId, WantId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Limit, NoInput, Offset, Operation, OperationError, Page,
-    Part, PartNumber, Registry, RegistryError, Title, Want, WouldTake, date,
+    Part, PartNumber, Registry, RegistryError, Title, Want,
 };
 use bowerbird_store::{Store, StoreError, want};
 use rusqlite::Connection;
@@ -36,10 +36,6 @@ pub fn register(
         })?
         .register(JobGet {
             store: store.clone(),
-        })?
-        .register(WouldTakeList {
-            store: store.clone(),
-            shadow: engine.inner.settings.shadow,
         })?
         .register(MatchAttemptList {
             store: store.clone(),
@@ -353,8 +349,8 @@ pub struct WantSearch {
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
     const DESCRIPTION: &'static str = "Start Jobs now for the Want's missing Parts (a \
-        season's together), and for each available Part whose Profile still wants better: search, decide and, unless \
-        in shadow mode, grab. The worker does the same on its own schedule. With release_name, \
+        season's together), and for each available Part whose Profile still wants better: search, decide and \
+        grab. The worker does the same on its own schedule. With release_name, \
         take that one Release by hand, e.g. a full season Bowerbird will not take for one \
         missing episode. Follow it with job_get.";
     type Input = WantSearchInput;
@@ -516,130 +512,6 @@ impl Operation for JobGet {
                 Ok(JobGetOutput { job, steps })
             })
             .await?;
-        Ok(output)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WouldTakeListInput {
-    /// RFC 3339 in UTC, e.g. `2026-12-01T00:00:00Z`: only choices made since. Leave out for
-    /// every one kept.
-    #[serde(default)]
-    pub since: Option<String>,
-    #[serde(default)]
-    pub offset: Offset,
-    #[serde(default)]
-    pub limit: Limit,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct WouldTakeListOutput {
-    /// `engine.shadow`: off, nothing new is added.
-    pub shadow: bool,
-    #[serde(flatten)]
-    pub page: Page<WouldTakeSummary>,
-    /// What grabbing every one would have downloaded, by the Indexers' sizes.
-    pub bytes: u64,
-    pub by_level: BTreeMap<String, WouldTakeTotal>,
-    pub by_indexer: BTreeMap<IndexerId, WouldTakeTotal>,
-}
-
-/// A shadowed Job's choice with what it was for, so a list can name it without reading
-/// each Title.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct WouldTakeSummary {
-    #[serde(flatten)]
-    pub would_take: WouldTake,
-    pub title: Title,
-    /// None for an upgrade of what is on disk.
-    pub want_id: Option<WantId>,
-    /// Where its Parts sit in a show, in order; empty for a film.
-    pub part_numbers: Vec<PartNumber>,
-    pub indexer_id: IndexerId,
-    /// The Release's size, when the Indexer gave one.
-    pub bytes: Option<u64>,
-}
-
-#[derive(Debug, Default, Serialize, JsonSchema)]
-pub struct WouldTakeTotal {
-    pub jobs: u32,
-    pub bytes: u64,
-}
-
-pub struct WouldTakeList {
-    store: Store,
-    shadow: bool,
-}
-
-impl Operation for WouldTakeList {
-    const NAME: &'static str = "would_take_list";
-    const DESCRIPTION: &'static str = "List what shadow mode would have grabbed: every \
-        shadowed Job's choice (Release, Level, Quality, Indexer, size, when), for Wants and \
-        upgrades alike, newest first, a page at a time, with totals by Level and by Indexer \
-        and the bytes it would have downloaded. Give `since` to read one stretch of a shadow \
-        run. Each choice is kept after its Part gets a file or its Want ends.";
-    const READ_ONLY: bool = true;
-    type Input = WouldTakeListInput;
-    type Output = WouldTakeListOutput;
-
-    async fn call(
-        &self,
-        _: CallContext,
-        input: WouldTakeListInput,
-    ) -> Result<WouldTakeListOutput, OperationError> {
-        let since = match &input.since {
-            None => None,
-            Some(text) => Some(date::timestamp(date::seconds(text).ok_or_else(|| {
-                OperationError::new(
-                    ErrorKind::InvalidInput,
-                    format!("since: {text:?} is not a time like 2026-12-01T00:00:00Z"),
-                )
-            })?)),
-        };
-        let (page, totals) = self
-            .store
-            .call(move |connection| {
-                let (page, totals) = job::shadowed(
-                    connection,
-                    since.as_deref(),
-                    input.offset.get(),
-                    input.limit.get(),
-                )?;
-                let mut titles: BTreeMap<TitleId, Title> = BTreeMap::new();
-                let mut summaries = Vec::with_capacity(page.len());
-                for shadowed in page {
-                    let title = title_of(connection, &mut titles, &shadowed.title_id)?;
-                    summaries.push(WouldTakeSummary {
-                        part_numbers: part_numbers(connection, &shadowed.would_take.part_ids)?,
-                        would_take: shadowed.would_take,
-                        title,
-                        want_id: shadowed.want_id,
-                        indexer_id: shadowed.indexer_id,
-                        bytes: shadowed.bytes,
-                    });
-                }
-                Ok((summaries, totals))
-            })
-            .await?;
-        let total = totals.iter().map(|group| group.jobs).sum();
-        let mut output = WouldTakeListOutput {
-            shadow: self.shadow,
-            page: Page::new(page, total, input.offset),
-            bytes: 0,
-            by_level: BTreeMap::new(),
-            by_indexer: BTreeMap::new(),
-        };
-        for group in totals {
-            output.bytes += group.bytes;
-            for total in [
-                output.by_level.entry(group.level).or_default(),
-                output.by_indexer.entry(group.indexer_id).or_default(),
-            ] {
-                total.jobs += group.jobs;
-                total.bytes += group.bytes;
-            }
-        }
         Ok(output)
     }
 }

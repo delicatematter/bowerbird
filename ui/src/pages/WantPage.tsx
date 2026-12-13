@@ -14,7 +14,6 @@ import {
   WantPill,
   announceChange,
   toOperationError,
-  useAction,
   useLoad,
 } from "../common";
 import { named, useNow } from "../live";
@@ -40,7 +39,6 @@ import type {
   WantRescopeOutput,
   WantSearchOutput,
   WarningListOutput,
-  WouldTake,
 } from "../types";
 import {
   WANT_STATE_LABEL,
@@ -68,12 +66,12 @@ export function WantPage({ wantId }: { wantId: string }) {
   const loaded = useLoad(
     `want:${wantId}`,
     async () => {
-      const { want, shadow } = await call<WantGetOutput>("want_get", { want_id: wantId });
+      const { want } = await call<WantGetOutput>("want_get", { want_id: wantId });
       const [title, { items: warnings }] = await Promise.all([
         call<TitleGetOutput>("title_get", { title_id: want.title.id }),
         call<WarningListOutput>("warning_list", { want_id: wantId }),
       ]);
-      return { want, shadow, title, warnings };
+      return { want, title, warnings };
     },
     (change, { title }) =>
       touchesTitle(change, title) ||
@@ -85,7 +83,7 @@ export function WantPage({ wantId }: { wantId: string }) {
     if (loaded.error.kind === "not_found") return <WantEnded wantId={wantId} />;
     return <ErrorBox error={loaded.error} />;
   }
-  const { want, shadow, title: got, warnings } = loaded.value;
+  const { want, title: got, warnings } = loaded.value;
   const { title } = want;
   const parts = got.seasons.flatMap((group) => group.parts);
   const episodes: Episode[] = parts.flatMap((part) =>
@@ -132,8 +130,6 @@ export function WantPage({ wantId }: { wantId: string }) {
       )}
 
       {!want.matched && <MatchPicker want={want} onMatched={() => refresh()} />}
-
-      {shadow && <ShadowRun want={want} parts={parts} />}
 
       {want.missed.length > 0 && (
         <section className="panel">
@@ -392,49 +388,6 @@ function ScopeEditor(props: { want: Want; episodes: Episode[]; onDone: () => voi
         </button>
       </div>
     </div>
-  );
-}
-
-/** Shadow mode on: what this Want's shadowed Jobs would take, and the switch to live. */
-function ShadowRun({ want, parts }: { want: Want; parts: Part[] }) {
-  const action = useAction();
-  const setLive = (live: boolean) => action.run(() => call<Want>("want_live", { want_id: want.id, live }));
-  return (
-    <section className="panel">
-      <h2>{want.live ? "Live" : "Shadow run"}</h2>
-      {!want.live && want.would_take.length > 0 && (
-        <ul className="refusals">
-          {want.would_take.map((chosen) => (
-            <WouldTakeItem key={chosen.job_id} chosen={chosen} parts={parts} />
-          ))}
-        </ul>
-      )}
-      {action.error && <ErrorBox error={action.error} />}
-      <div className="actions">
-        <button
-          type="button"
-          className={want.live ? undefined : "primary"}
-          disabled={action.pending}
-          onClick={() => setLive(!want.live)}
-        >
-          {want.live ? "Back to shadow" : "Go live"}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function WouldTakeItem({ chosen, parts }: { chosen: WouldTake; parts: Part[] }) {
-  const which = episodesLabel(partNumbers(chosen.part_ids.flatMap((id) => parts.find((part) => part.id === id) ?? [])));
-  return (
-    <li>
-      <code>{chosen.release_name}</code>
-      <span>
-        {which && <b>{which} · </b>}
-        {chosen.level}
-      </span>
-      <span className="muted">{timeLabel(chosen.decided_at)}</span>
-    </li>
   );
 }
 

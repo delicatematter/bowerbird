@@ -432,7 +432,6 @@ export type Job = {
    * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
    */
   searches: number;
-  shadow: boolean;
   /** The Stage it is in, or ended in. */
   stage: Stage;
   /** RFC 3339, UTC. A folded Job's first search, and its last. */
@@ -453,7 +452,7 @@ export type JobRefusal = {
   release_name: string;
 };
 
-export type JobState = "running" | "succeeded" | "failed" | "shadowed" | "cancelled";
+export type JobState = "running" | "succeeded" | "failed" | "cancelled";
 
 /** A Job with what it is for, so a list can name it without reading each Title. */
 export type JobSummary = {
@@ -483,7 +482,6 @@ export type JobSummary = {
    * as this Job did folds into it, so a Part nothing finds keeps one Job, not one a day.
    */
   searches: number;
-  shadow: boolean;
   /** The Stage it is in, or ended in. */
   stage: Stage;
   /** RFC 3339, UTC. A folded Job's first search, and its last. */
@@ -1934,11 +1932,6 @@ export type Want = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   progress: WantProgress;
@@ -1946,8 +1939,6 @@ export type Want = {
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 /**
@@ -1960,11 +1951,6 @@ export type WantDetail = {
   /** Jobs collecting Releases better than what is held, to choose among at `choose_at`. */
   collecting: Collecting[];
   id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   /**
@@ -1979,8 +1965,6 @@ export type WantDetail = {
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 /** A Want's id, `want_` and 17 letters or digits. */
@@ -2060,52 +2044,6 @@ export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan
 export type When = {
   every: number;
   unit: TimeUnit;
-};
-
-/**
- * The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
- * placed for them. While shadow mode applies, Decide treats it as the Parts' file, so only
- * a better Release is decided again.
- */
-export type WouldTake = {
-  /** RFC 3339, UTC. */
-  decided_at: string;
-  job_id: JobId;
-  /** The Profile's Level it met, in words: `level 1, 2160p`. */
-  level: string;
-  part_ids: PartId[];
-  /** Size per Part, as Decide judged it. */
-  quality: Quality;
-  release_name: string;
-};
-
-/**
- * A shadowed Job's choice with what it was for, so a list can name it without reading
- * each Title.
- */
-export type WouldTakeSummary = {
-  /** The Release's size, when the Indexer gave one. */
-  bytes: number | null;
-  /** RFC 3339, UTC. */
-  decided_at: string;
-  indexer_id: IndexerId;
-  job_id: JobId;
-  /** The Profile's Level it met, in words: `level 1, 2160p`. */
-  level: string;
-  part_ids: PartId[];
-  /** Where its Parts sit in a show, in order; empty for a film. */
-  part_numbers: PartNumber[];
-  /** Size per Part, as Decide judged it. */
-  quality: Quality;
-  release_name: string;
-  title: Title;
-  /** None for an upgrade of what is on disk. */
-  want_id: WantId | null;
-};
-
-export type WouldTakeTotal = {
-  bytes: number;
-  jobs: number;
 };
 
 export type CacheClearOutput = {
@@ -2590,16 +2528,9 @@ export type TitleGetOutput = {
   media_files: MediaFile[];
   /** Every Part by season, `skipped` ones too. A film's one group has no season. */
   seasons: PartGroup[];
-  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
-  shadow: boolean;
   title: Title;
   /** Its open Want: what is still missing or on its way. */
   want: Want | null;
-  /**
-   * What shadowed Jobs chose for its Parts, upgrades of files on disk too, one entry per
-   * decision, newest first. `want.would_take` holds the same for a Want's Parts.
-   */
-  would_take: WouldTake[];
 };
 
 export type TitleListOutput = {
@@ -2757,11 +2688,6 @@ export type WantAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   progress: WantProgress;
@@ -2769,19 +2695,12 @@ export type WantAddOutput = {
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 export type WantCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   progress: WantProgress;
@@ -2789,8 +2708,6 @@ export type WantCancelOutput = {
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 export type WantGetOutput = {
@@ -2799,8 +2716,6 @@ export type WantGetOutput = {
    * season.
    */
   seasons: PartGroup[];
-  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
-  shadow: boolean;
   want: WantDetail;
 };
 
@@ -2808,30 +2723,8 @@ export type WantListOutput = {
   items: WantDetail[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** `engine.shadow`: while on, a Want that is not `live` only records what it would take. */
-  shadow: boolean;
   /** Across every page. */
   total: number;
-};
-
-export type WantLiveOutput = {
-  /** RFC 3339, UTC. */
-  added_at: string;
-  id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
-  /** False until a metadata source matches the Title; the Parts come with the match. */
-  matched: boolean;
-  progress: WantProgress;
-  scope: Scope;
-  /** One word for where it stands, the same in every answer and on every page. */
-  state: WantState;
-  title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 export type WantMatchOutput = {
@@ -2860,11 +2753,6 @@ export type WantSetOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   id: WantId;
-  /**
-   * While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-   * shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-   */
-  live: boolean;
   /** False until a metadata source matches the Title; the Parts come with the match. */
   matched: boolean;
   progress: WantProgress;
@@ -2872,8 +2760,6 @@ export type WantSetOutput = {
   /** One word for where it stands, the same in every answer and on every page. */
   state: WantState;
   title: Title;
-  /** What shadowed Jobs chose for its Parts, one entry per decision, newest first. */
-  would_take: WouldTake[];
 };
 
 export type WarningAnswerOutput = {
@@ -2985,20 +2871,6 @@ export type WarningListOutput = {
   items: Warning[];
   /** The `offset` of the next page; null on the last. */
   next_offset: number | null;
-  /** Across every page. */
-  total: number;
-};
-
-export type WouldTakeListOutput = {
-  by_indexer: Record<string, WouldTakeTotal>;
-  by_level: Record<string, WouldTakeTotal>;
-  /** What grabbing every one would have downloaded, by the Indexers' sizes. */
-  bytes: number;
-  items: WouldTakeSummary[];
-  /** The `offset` of the next page; null on the last. */
-  next_offset: number | null;
-  /** `engine.shadow`: off, nothing new is added. */
-  shadow: boolean;
   /** Across every page. */
   total: number;
 };
@@ -3535,15 +3407,6 @@ export type WantListInput = {
   offset?: number;
 };
 
-export type WantLiveInput = {
-  /**
-   * True: its Jobs grab and place for real while `engine.shadow` is on. False: shadowed
-   * again, from the next Job on.
-   */
-  live: boolean;
-  want_id: WantId;
-};
-
 export type WantMatchInput = {
   /** Instead of tmdb_id, with the `tt` prefix. */
   imdb_id?: string | null;
@@ -3610,16 +3473,4 @@ export type WarningListInput = {
   offset?: number;
   /** Only this Want's Warnings. */
   want_id?: WantId | null;
-};
-
-export type WouldTakeListInput = {
-  /** At most this many, 1 to 500. Default 100. */
-  limit?: number;
-  /** Skip this many. A page's `next_offset` reads the next. */
-  offset?: number;
-  /**
-   * RFC 3339 in UTC, e.g. `2026-12-01T00:00:00Z`: only choices made since. Leave out for
-   * every one kept.
-   */
-  since?: string | null;
 };

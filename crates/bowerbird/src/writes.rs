@@ -5,7 +5,6 @@ use bowerbird_settings::Settings;
 
 const WRITES: &[&str] = &[
     "want_add",
-    "want_live",
     "want_rescope",
     "want_set",
     "want_cancel",

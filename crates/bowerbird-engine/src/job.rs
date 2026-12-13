@@ -11,7 +11,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadProgress};
 use bowerbird_core::{
     ErrorKind, Event, Library, LoggedEvent, Missed, OperationError, PartState, Quality, Release,
-    WouldTake, text_enum,
+    text_enum,
 };
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared};
@@ -49,8 +49,6 @@ text_enum! {
         Succeeded = "succeeded",
         /// Ended without some of its Parts; the last step result says which and why.
         Failed = "failed",
-        /// Stopped after Decide in shadow mode, nothing grabbed.
-        Shadowed = "shadowed",
         /// Stopped at a Step boundary: every Part it holds is no longer wanted.
         Cancelled = "cancelled",
     }
@@ -76,7 +74,6 @@ pub struct Job {
     /// The Stage it is in, or ended in.
     pub stage: Stage,
     pub state: JobState,
-    pub shadow: bool,
     /// The chosen Release's id and name.
     pub release_id: Option<ReleaseId>,
     pub release_name: Option<String>,
@@ -308,8 +305,6 @@ pub(crate) struct Transition {
     pub refused: Option<NewRefusal>,
     /// Parts that go `needs_help`, held or let go.
     pub needs_help: Vec<PartId>,
-    /// A shadowed Decide's choice, kept on the Parts it holds.
-    pub would_take: Option<WouldTake>,
     /// The Job collects rather than chooses. Any other transition forgets what its Parts
     /// collected: the choice is made, or the Job ends.
     pub collect: Option<Collect>,
@@ -340,18 +335,16 @@ pub(crate) struct Applied {
 /// Title's Want if it has one. A `missing` Part goes `searching`; an `available` one is
 /// an upgrade and stays `available`. Parts that already have a running Job, or are in any
 /// other state, are left out of their group. `offered` is what a Feed found for them,
-/// judged instead of a search, `take` the one Release a person asked for. `shadow` is
-/// `engine.shadow`; a live Want's Jobs are not shadowed.
+/// judged instead of a search, `take` the one Release a person asked for.
 pub(crate) fn start(
     connection: &mut Connection,
     title_id: &TitleId,
     groups: &[Vec<PartId>],
-    shadow: bool,
     offered: &[Release],
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let transaction = connection.transaction()?;
-    let jobs = start_in(&transaction, title_id, groups, shadow, offered, take)?;
+    let jobs = start_in(&transaction, title_id, groups, offered, take)?;
     transaction.commit()?;
     Ok(jobs)
 }
@@ -361,16 +354,13 @@ pub(crate) fn start_in(
     transaction: &Connection,
     title_id: &TitleId,
     groups: &[Vec<PartId>],
-    shadow: bool,
     offered: &[Release],
     take: Option<&str>,
 ) -> Result<Vec<Job>, StoreError> {
     let offered = (!offered.is_empty())
         .then(|| serde_json::to_string(offered))
         .transpose()?;
-    let want = want::of_title(transaction, title_id)?;
-    let shadow = shadow && !want.as_ref().is_some_and(|want| want.live);
-    let want_id = want.map(|want| want.id);
+    let want_id = want::of_title(transaction, title_id)?.map(|want| want.id);
     let mut ids = Vec::new();
     for group in groups {
         let mut parts = Vec::new();
@@ -387,15 +377,14 @@ pub(crate) fn start_in(
         }
         let id = JobId::generate();
         transaction.execute(
-            "INSERT INTO job (id, title_id, want_id, stage, state, shadow, offered, take)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO job (id, title_id, want_id, stage, state, offered, take)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (
                 &id,
                 title_id,
                 want_id.as_ref().map(WantId::as_str),
                 Stage::Search.as_str(),
                 JobState::Running.as_str(),
-                shadow,
                 &offered,
                 take,
             ),
@@ -470,11 +459,6 @@ pub(crate) fn apply_in(
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
-    let would_take = transition
-        .would_take
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
     let ended = transition.state != JobState::Running;
     let searched = matches!(job.stage, Stage::Search | Stage::Decide)
         && transition.state != JobState::Cancelled;
@@ -496,8 +480,6 @@ pub(crate) fn apply_in(
                  ELSE coalesce(?5, client_download_id) END,
              seeding_since = CASE WHEN ?8 THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                  ELSE seeding_since END,
-             would_take = CASE WHEN ?9 IS NULL THEN would_take
-                 ELSE json_set(?9, '$.decided_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) END,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ?1",
         (
@@ -512,7 +494,6 @@ pub(crate) fn apply_in(
             transition.refused.is_some(),
             ended,
             seeding,
-            would_take,
         ),
     )?;
     match &transition.collect {
@@ -594,11 +575,6 @@ pub(crate) fn apply_in(
             want::set_part_state(transaction, part_id, PartState::NeedsHelp)?;
         }
     }
-    // A Job finishing after its Want was cancelled can leave a choice no Want owns; it
-    // shows nowhere and the next `ask_in` for the Title clears it.
-    if let Some(would_take) = &transition.would_take {
-        want::set_would_take(transaction, would_take)?;
-    }
     for step in &transition.steps {
         record_step(transaction, &job.id, step)?;
     }
@@ -664,19 +640,18 @@ fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError>
     let previous: Option<(JobId, bool)> = connection
         .query_row(
             "SELECT id, state = ?2 AND release IS NULL AND client_download_id IS NULL
-                 AND shadow = ?3 AND want_id IS ?4
+                 AND want_id IS ?3
                  AND (SELECT group_concat(part_id) FROM (SELECT part_id FROM job_part
-                     WHERE job_id = job.id ORDER BY part_id)) = ?5
+                     WHERE job_id = job.id ORDER BY part_id)) = ?4
                  AND NOT EXISTS (SELECT 1 FROM refusal WHERE refusal.job_id = job.id)
              FROM job
              -- Ids sort by creation: they start with milliseconds in an ASCII-ordered base62.
              WHERE id < ?1 AND id IN (SELECT job_id FROM job_part
-                 WHERE part_id IN (SELECT value FROM json_each(?6)))
+                 WHERE part_id IN (SELECT value FROM json_each(?5)))
              ORDER BY id DESC LIMIT 1",
             (
                 &job.id,
                 JobState::Failed.as_str(),
-                job.shadow,
                 job.want_id.as_ref().map(WantId::as_str),
                 parts.join(","),
                 serde_json::to_string(&parts)?,
@@ -824,7 +799,7 @@ pub(crate) fn download_shared(
     Ok(found.is_some())
 }
 
-const SELECT: &str = "SELECT id, want_id, stage, state, shadow, release, client_download_id,
+const SELECT: &str = "SELECT id, want_id, stage, state, release, client_download_id,
         started_at, updated_at,
         (SELECT json_group_array(part_id) FROM job_part WHERE job_id = job.id), title_id,
         offered, searches, take, choose_at
@@ -934,73 +909,6 @@ pub(crate) fn list(
     Ok((jobs, total))
 }
 
-/// A shadowed Job's choice, with what the totals count it by.
-#[derive(Debug, Clone)]
-pub(crate) struct Shadowed {
-    pub would_take: WouldTake,
-    pub title_id: TitleId,
-    pub want_id: Option<WantId>,
-    pub indexer_id: IndexerId,
-    pub bytes: Option<u64>,
-}
-
-/// Shadowed Jobs of one Level from one Indexer.
-#[derive(Debug, Clone)]
-pub(crate) struct ShadowedGroup {
-    pub level: String,
-    pub indexer_id: IndexerId,
-    pub jobs: u32,
-    pub bytes: u64,
-}
-
-/// Jobs that ended shadowed, `since` (store timestamp form) on: a page, newest first, and
-/// every group.
-pub(crate) fn shadowed(
-    connection: &Connection,
-    since: Option<&str>,
-    offset: u32,
-    limit: u32,
-) -> Result<(Vec<Shadowed>, Vec<ShadowedGroup>), StoreError> {
-    const WHERE: &str =
-        "WHERE state = 'shadowed' AND would_take IS NOT NULL AND (?1 IS NULL OR updated_at >= ?1)";
-    let mut statement = connection.prepare(&format!(
-        "SELECT would_take, title_id, want_id, release FROM job {WHERE}
-         ORDER BY id DESC LIMIT ?2 OFFSET ?3"
-    ))?;
-    let rows = statement.query_map((since, limit, offset), |row| {
-        let would_take: String = row.get(0)?;
-        let release: String = row.get(3)?;
-        let release: Release = serde_json::from_str(&release).map_err(|e| invalid(3, e))?;
-        Ok(Shadowed {
-            would_take: serde_json::from_str(&would_take).map_err(|e| invalid(0, e))?,
-            title_id: row.get(1)?,
-            want_id: row.get(2)?,
-            indexer_id: release.indexer_id,
-            bytes: release.bytes,
-        })
-    })?;
-    let page = rows.collect::<Result<Vec<Shadowed>, rusqlite::Error>>()?;
-    let mut statement = connection.prepare(&format!(
-        "SELECT json_extract(would_take, '$.level'), json_extract(release, '$.indexer_id'),
-             count(*), sum(coalesce(json_extract(release, '$.bytes'), 0))
-         FROM job {WHERE} GROUP BY 1, 2"
-    ))?;
-    // A read-only total: a row with no Level or a negative size counts rather than failing
-    // the whole read.
-    let rows = statement.query_map([since], |row| {
-        let indexer_id: String = row.get(1)?;
-        let bytes: i64 = row.get(3)?;
-        Ok(ShadowedGroup {
-            level: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
-            indexer_id: IndexerId::new(indexer_id),
-            jobs: row.get(2)?,
-            bytes: u64::try_from(bytes).unwrap_or(0),
-        })
-    })?;
-    let totals = rows.collect::<Result<Vec<_>, rusqlite::Error>>()?;
-    Ok((page, totals))
-}
-
 /// A Refusal recorded by a Job.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct JobRefusal {
@@ -1063,42 +971,41 @@ pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResul
 }
 
 fn read(row: &Row<'_>) -> rusqlite::Result<JobRow> {
-    let release: Option<String> = row.get(5)?;
+    let release: Option<String> = row.get(4)?;
     let release = release
         .map(|text| serde_json::from_str::<Release>(&text))
         .transpose()
-        .map_err(|e| invalid(5, e))?;
-    let client_download_id: Option<String> = row.get(6)?;
-    let parts: String = row.get(9)?;
-    let mut part_ids: Vec<PartId> = serde_json::from_str(&parts).map_err(|e| invalid(9, e))?;
+        .map_err(|e| invalid(4, e))?;
+    let client_download_id: Option<String> = row.get(5)?;
+    let parts: String = row.get(8)?;
+    let mut part_ids: Vec<PartId> = serde_json::from_str(&parts).map_err(|e| invalid(8, e))?;
     part_ids.sort_unstable();
-    let offered: Option<String> = row.get(11)?;
+    let offered: Option<String> = row.get(10)?;
     let offered = offered
         .map(|text| serde_json::from_str::<Vec<Release>>(&text))
         .transpose()
-        .map_err(|e| invalid(11, e))?
+        .map_err(|e| invalid(10, e))?
         .unwrap_or_default();
     Ok(JobRow {
         job: Job {
             id: row.get(0)?,
-            title_id: row.get(10)?,
+            title_id: row.get(9)?,
             want_id: row.get(1)?,
             part_ids,
             stage: parsed(row, 2)?,
             state: parsed(row, 3)?,
-            shadow: row.get(4)?,
             release_id: release.as_ref().map(|release| release.id.clone()),
             release_name: release.as_ref().map(|release| release.name.clone()),
             client_download_id: client_download_id.map(ClientDownloadId::new),
             download: None,
-            searches: row.get(12)?,
-            started_at: row.get(7)?,
-            updated_at: row.get(8)?,
-            choose_at: row.get(14)?,
+            searches: row.get(11)?,
+            started_at: row.get(6)?,
+            updated_at: row.get(7)?,
+            choose_at: row.get(13)?,
         },
         release,
         offered,
-        take: row.get(13)?,
+        take: row.get(12)?,
     })
 }
 

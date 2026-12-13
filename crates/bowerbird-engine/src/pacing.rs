@@ -44,17 +44,7 @@ pub(crate) enum Searched {
 
 impl Searched {
     pub fn of(jobs: &[PastJob]) -> Self {
-        Self::counting(jobs, &[JobState::Cancelled])
-    }
-
-    /// Nor does a shadowed one, which could not grab: a Part shadowed until its Want went
-    /// live, or shadow mode went off, is searched for real at once.
-    pub fn for_real(jobs: &[PastJob]) -> Self {
-        Self::counting(jobs, &[JobState::Cancelled, JobState::Shadowed])
-    }
-
-    fn counting(jobs: &[PastJob], skipped: &[JobState]) -> Self {
-        match jobs.iter().find(|job| !skipped.contains(&job.state)) {
+        match jobs.iter().find(|job| job.state != JobState::Cancelled) {
             None => Self::Never,
             Some(job) if job.state == JobState::Running => Self::Running,
             Some(job) => Self::At(job.updated_at),
@@ -339,15 +329,6 @@ mod tests {
             Searched::At(1000),
             "the last search counts"
         );
-    }
-
-    #[test]
-    fn a_shadowed_job_is_not_a_search_for_real() {
-        let jobs = [job(JobState::Shadowed, 2000), job(JobState::Failed, 1000)];
-        assert_eq!(Searched::of(&jobs), Searched::At(2000));
-        assert_eq!(Searched::for_real(&jobs), Searched::At(1000));
-        let shadowed = [job(JobState::Shadowed, 2000)];
-        assert_eq!(Searched::for_real(&shadowed), Searched::Never);
     }
 
     #[test]

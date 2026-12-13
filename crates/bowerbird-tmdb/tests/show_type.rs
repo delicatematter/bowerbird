@@ -49,7 +49,6 @@ async fn surface() -> Surface {
         &bus,
         &bowerbird_rules::Profiles::builtin(),
         &libraries,
-        bowerbird_store::WantView { shadow: true },
         &bowerbird_store::WantSettings::default().default_profile,
     )
     .unwrap();

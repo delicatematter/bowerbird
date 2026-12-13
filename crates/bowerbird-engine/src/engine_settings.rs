@@ -11,9 +11,6 @@ use crate::pacing::{Backoff, CallBudget, Pacer};
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EngineSettings {
-    /// Shadow mode: Search and Decide run and the decision is recorded, nothing is
-    /// grabbed. Read when a Job starts.
-    pub shadow: bool,
     /// How often the worker looks at unfinished Jobs: Downloads in progress, and Jobs
     /// another process started.
     pub poll_interval_seconds: u64,
@@ -51,7 +48,6 @@ pub struct EngineSettings {
 impl Default for EngineSettings {
     fn default() -> Self {
         Self {
-            shadow: true,
             poll_interval_seconds: 30,
             workspace_dir: PathBuf::from("workspaces"),
             workspace_storage: Storage::default(),

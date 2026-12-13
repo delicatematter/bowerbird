@@ -184,12 +184,12 @@ mod tests {
             .call(move |c| {
                 title(c, "title_a");
                 c.execute(
-                    "INSERT INTO want (id, title_id, scope) VALUES ('want_live', 'title_a', '{}')",
+                    "INSERT INTO want (id, title_id, scope) VALUES ('want_open', 'title_a', '{}')",
                     [],
                 )?;
                 event_at(c, cutoff - DAY, &[]);
                 event_at(c, cutoff - 1, &[]);
-                event_at(c, cutoff - DAY, &[("want_id", "want_live")]);
+                event_at(c, cutoff - DAY, &[("want_id", "want_open")]);
                 event_at(c, cutoff - DAY, &[("want_id", "want_gone")]);
                 event_at(c, cutoff, &[("since", "at the cutoff")]);
                 event_at(c, cutoff - DAY, &[("since", "newest")]);
@@ -204,7 +204,7 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(kept, ["want_live", "at the cutoff", "newest"]);
+        assert_eq!(kept, ["want_open", "at the cutoff", "newest"]);
     }
 
     #[tokio::test]
@@ -255,7 +255,7 @@ mod tests {
                     title(c, id);
                 }
                 // Ids sort by creation, as real ones do: each Part's last Job is its latest.
-                job(c, "job_1a", "title_a", &["part_1"], "shadowed", old - DAY);
+                job(c, "job_1a", "title_a", &["part_1"], "succeeded", old - DAY);
                 job(c, "job_1b", "title_a", &["part_1"], "failed", old);
                 job(c, "job_2a", "title_a", &["part_2"], "running", old - 2 * DAY);
                 job(c, "job_2b", "title_a", &["part_2"], "cancelled", old - DAY);

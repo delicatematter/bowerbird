@@ -21,7 +21,7 @@
 ### Among equals: the Revision, seeders, the Indexer, the Release id
 **Chose:** after Parts held, Level, on target, distance from the target and the larger at equal distance ([choosing.md](choosing.md)), `bowerbird_rules::Rank` takes the higher Revision, then more seeders by order of magnitude, then the Indexer with the lower `priority` (unset last), then the lower Release id. Decide, `release_explain` (which has no Indexer, so skips that rung) and the Feed's pick share it.
 **Over:** the first found (Indexers in id order, each in its listing order); exact seeder counts.
-**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick and the shadow run predicts the live one.
+**Because:** a PROPER fixes a broken release, and a healthy torrent finishes. Magnitudes keep 51 against 50 from deciding anything, so the person's Indexer order still matters. Unknown sits above none because Usenet never reports seeders. The Release id makes the pick independent of which Indexer answered first, so the same inputs always give the same pick.
 **Revisit if:** seeders should outrank closeness to the target.
 
 ### Something better is collected, then chosen
@@ -36,34 +36,10 @@
 **Because:** the file name is the Indexer's id, which Release ids, Refusals and Feed state key on; reordering by renaming would orphan them. Unset by default keeps every Indexer equal until a person says otherwise.
 **Revisit if:** Config gains an ordered list of Indexers.
 
-### Shadow mode is fixed when a Job starts
-**Chose:** `job.shadow` copies `engine.shadow` when the Job starts; off for a live Want.
-**Over:** reading the setting at Decide.
-**Because:** a settings change during a Job then never strands a grab halfway, and the Job explains itself.
-**Revisit if:** someone wants to promote a shadowed decision into a grab; that is a new Job.
-
-### One Want goes live, not one Title
-**Chose:** `want.live` marks a Want; while it is set a Job started for its Title is not shadowed. Once the Want is fulfilled and gone, the Title's upgrades are shadowed again.
-**Over:** a mark on the Title that outlives the Want; promoting a shadowed decision into a grab.
-**Because:** one film proves the whole path; a Want is the pending request (#159 1.6), so the mark ends with it and nothing keeps grabbing unnoticed. A fresh Job keeps "fixed when a Job starts" true.
-**Revisit if:** proving upgrades for real one Title at a time is wanted.
-
-### A shadowed choice stands for the file
-**Chose:** a shadowed Decide keeps its choice on each Part it holds (`part.would_take`). While shadow mode applies to the Part, Decide treats that Quality as the Part's file, `search_due` skips the Part, and the comb and the Feed take it only while the Profile still wants better than the choice.
-**Over:** searching shadowed Parts as missing.
-**Because:** a missing Part is combed daily and every Feed match starts a Job, so a shadow run left for weeks would pile up a shadowed Job per Part per day, all naming the same Release. Treating the choice as placed gives the Job volume the live run would have, and a new shadowed Job only when something better shows up.
-**Revisit if:** a shadow run needs to show how often the same Release is found.
-
-### A shadowed choice is kept twice: on the Part, and on the Job until retention prunes it
-**Chose:** the Job keeps its own copy of its choice (`job.would_take`), which `would_take_list` reads, with totals by Level and by Indexer summed in SQL. The Part's copy stays what Decide and `title_get` read.
-**Over:** reading a whole run from the Parts, or from each shadowed Job's step results.
-**Because:** a Part's choice is replaced by a better one and cleared when a file is placed or its Want ends, so a day's run would lose what it chose first; the step results hold no Level. Retention still prunes an ended Job past its cutoff, so a run longer than that loses its earliest choices. Each Job counts once in `bytes`: a live run would have downloaded the first choice and then the upgrade.
-**Revisit if:** the job table grows large enough that a run's totals need an index on `updated_at`.
-
 ### A search that finds nothing again folds into the last Job
 **Chose:** a Job that ends `failed` without ever choosing a Release, for exactly the Parts the previous Job for them held, which ended the same way, replaces it: the count of `searches` carries over, and the earlier Job and its step results go. When the Search ran, each Part's `searched_at` is stamped.
 **Over:** a failed Job per search, bounded by Retention; a search record on the Part and no Job until something is chosen.
-**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still paces from Job history, which also knows a Job is running or that its search was shadowed; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
+**Because:** the comb reaches a Part nothing finds about daily, and Retention keeps every Job of a Wanted Title, so failed Jobs grew for as long as the Want lasted. Folding keeps the Job, which `job_list`, Activity and pacing already read, and says how often it looked; a Part's `searched_at` lets `want_list` say when it last looked without reading Jobs below the engine. The comb still paces from Job history, which also knows a Job is running; the two can differ by a Job's run time. Any other outcome (a choice, a Refusal, a Part let go) breaks the run, so a new Job tells something new. Nothing found, every Release rejected or refused, and an Indexer down all fold: the kept step results say which.
 **Revisit if:** people need each fruitless search's results, e.g. to see when an Indexer started failing.
 
 ### Matching is not a Job Step
@@ -99,8 +75,8 @@
 ### A missing plugin fails its Step, not the start
 **Chose:** the download client is an `Option` in `Plugins`; without one, Fetch fails and says so. No Indexers fails Search the same way.
 **Over:** refusing to start `serve` until both exist.
-**Because:** shadow mode needs only Indexers and Rules, and phase 1 runs in shadow first. Indexers come from Config, which can be empty at start.
-**Revisit if:** shadow mode is no longer how a deployment starts.
+**Because:** Indexers come from Config, which can be empty at start, and `serve` must be up for setup to add them.
+**Revisit if:** a deployment should refuse to run without a download client.
 
 ### A Workspace never hardlinks
 **Chose:** `hardlink` is dropped from whatever order `engine.workspace_storage` gives, and an explicit `placement_methods` that names it is refused at startup.
@@ -121,7 +97,7 @@
 **Revisit if:** people need to see upgrades in progress from the Part.
 
 ### Retire the old file after the commit
-**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Never in shadow mode. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
+**Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
 **Over:** removing the old file before or inside the transaction.
 **Because:** a crash leaves at worst an orphan file, never a Part without one. Decide never replaces a file that meets no Level, since it may be one the scan adopted (rules.md). A guessed piece or a video beside may be another film, so deleting it is a person's call (#159 8.9).
 **Revisit if:** orphans from crashes show up; a sweep over replaced rows can remove them.
@@ -139,7 +115,7 @@
 **Revisit if:** a partly skipped season is often only offered as a pack, multi-episode files never upgrade because only singles are offered, or the media file key (Root, path, Part) gets in a rescan's way.
 
 ### A full season wins, but never for one missing episode
-**Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file or shadowed choice, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
+**Chose:** a season pack is taken only when it fills more than one missing episode of its season (in the Scope, with no file, not downloading under another Job). It takes every missing episode and, of those with a file, only what it upgrades. Episodes another Job holds stay with it: one downloading is not counted, one still searching is counted but not taken. With one missing the pack is ruled out and that episode's own Release is waited for, unless a person takes it by hand.
 **Over:** refusing a pack that holds another Job's episode; cancelling those Jobs; replacing every file of the season with the pack's.
 **Because:** the project's ruling (#325), for simplicity: a full season wins, but a season's download for one episode is not worth it. A Download in flight may be nearly done, and leaving it costs only the overlap in the pack. A file the pack does not better would be a near-identical download.
 **Revisit if:** packs often arrive while singles download; or a pack that betters the season's files with one episode missing should be taken (today it is not).

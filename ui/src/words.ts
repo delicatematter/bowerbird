@@ -435,7 +435,6 @@ export function warningAnswerLabel(kind: WarningKind, answer: WarningAnswer): st
 export const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
   succeeded: WANT_STATE_LABEL.available,
   failed: "Failed",
-  shadowed: "Shadow run",
   cancelled: "Cancelled",
 };
 
@@ -450,7 +449,7 @@ export function jobWord(job: JobSummary, queued: boolean): { word: string; tone:
     return { word: JOB_STATE_LABEL.failed, tone: tone("missing") };
   }
   if (job.state === "succeeded") return { word: JOB_STATE_LABEL.succeeded, tone: "done" };
-  return { word: JOB_STATE_LABEL[job.state], tone: job.state === "shadowed" ? "wait" : "off" };
+  return { word: JOB_STATE_LABEL[job.state], tone: "off" };
 }
 
 /** A running Job's word: its Stage in the Want's words. Placing is processing to a person. */

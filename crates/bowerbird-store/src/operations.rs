@@ -17,7 +17,6 @@ pub fn register(
     bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
-    view: WantView,
     default_profile: &ProfileId,
 ) -> Result<(), RegistryError> {
     registry
@@ -30,15 +29,9 @@ pub fn register(
         })?
         .register(WantList {
             store: store.clone(),
-            view,
         })?
         .register(WantGet {
             store: store.clone(),
-            view,
-        })?
-        .register(WantLive {
-            store: store.clone(),
-            bus: bus.clone(),
         })?
         .register(WantRescope {
             store: store.clone(),
@@ -172,13 +165,6 @@ impl Operation for WantAdd {
     }
 }
 
-/// What `want_list` and `want_get` need from settings outside this crate.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct WantView {
-    /// `engine.shadow`.
-    pub shadow: bool,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantListInput {
@@ -193,15 +179,12 @@ pub struct WantListInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantListOutput {
-    /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
-    pub shadow: bool,
     #[serde(flatten)]
     pub page: Page<WantDetail>,
 }
 
 pub struct WantList {
     store: Store,
-    view: WantView,
 }
 
 impl Operation for WantList {
@@ -209,8 +192,7 @@ impl Operation for WantList {
     const DESCRIPTION: &'static str = "List the open Wants in `state` order (needs a pick, not matched, needs help, downloading, processing, searching, missing, not out yet), or only those \
         whose name contains `name`: what is still missing or on its way. A fulfilled or \
         cancelled Want is gone; its Title stays in the Library. `needs_pick` marks one whose name fits several Titles: pass the \
-        chosen tmdb_id to want_match. While `shadow` is on, a Want that is not `live` is \
-        shadowed: its Jobs stop after Decide and `would_take` says what they chose. \
+        chosen tmdb_id to want_match. \
         `missed` says why the last search of a missing film or episode took nothing.";
     const READ_ONLY: bool = true;
     type Input = WantListInput;
@@ -221,7 +203,6 @@ impl Operation for WantList {
         _: CallContext,
         input: WantListInput,
     ) -> Result<WantListOutput, OperationError> {
-        let view = self.view;
         let (offset, limit) = (input.offset, input.limit.get());
         let name = input.name.filter(|name| !name.trim().is_empty());
         let (wants, total) = self
@@ -238,7 +219,6 @@ impl Operation for WantList {
             })
             .await?;
         Ok(WantListOutput {
-            shadow: view.shadow,
             page: Page::new(wants, total, offset),
         })
     }
@@ -252,8 +232,6 @@ pub struct WantGetInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantGetOutput {
-    /// `engine.shadow`: while on, a Want that is not `live` only records what it would take.
-    pub shadow: bool,
     pub want: WantDetail,
     /// Every Part of the Title by season, `skipped` ones too. A film's one group has no
     /// season.
@@ -283,15 +261,13 @@ pub fn by_season(parts: Vec<Part>) -> Vec<PartGroup> {
 
 pub struct WantGet {
     store: Store,
-    view: WantView,
 }
 
 impl Operation for WantGet {
     const NAME: &'static str = "want_get";
     const DESCRIPTION: &'static str = "Get one open Want: its Title, Profile, Scope and \
         progress, with the Title's Parts. `needs_pick`: its name fits several Titles; \
-        match_attempt_list has them, want_match with a tmdb_id picks one. While `shadow` is \
-        on, a Want that is not `live` is shadowed: `would_take` says what its Jobs chose. \
+        match_attempt_list has them, want_match with a tmdb_id picks one. \
         `missed` says why the last search of a missing film or episode took nothing: \
         how many distinct releases, why each group was ruled out, and the best that missed.";
     const READ_ONLY: bool = true;
@@ -303,7 +279,6 @@ impl Operation for WantGet {
         _: CallContext,
         input: WantGetInput,
     ) -> Result<WantGetOutput, OperationError> {
-        let shadow = self.view.shadow;
         let output = self
             .store
             .call(move |connection| {
@@ -313,46 +288,12 @@ impl Operation for WantGet {
                 want::with_collecting(connection, std::slice::from_mut(&mut want))?;
                 let parts = want::parts(connection, &want.want.title.id)?;
                 Ok(WantGetOutput {
-                    shadow,
                     want,
                     seasons: by_season(parts),
                 })
             })
             .await?;
         Ok(output)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WantLiveInput {
-    pub want_id: WantId,
-    /// True: its Jobs grab and place for real while `engine.shadow` is on. False: shadowed
-    /// again, from the next Job on.
-    pub live: bool,
-}
-
-pub struct WantLive {
-    store: Store,
-    bus: EventBus,
-}
-
-impl Operation for WantLive {
-    const NAME: &'static str = "want_live";
-    const DESCRIPTION: &'static str = "Let one Want go live while shadow mode is on: the \
-        worker searches its missing Parts again and grabs, downloads, unpacks, checks and \
-        places them for real, while every other Want stays shadowed. Jobs already running \
-        keep theirs. Once the Want is fulfilled its Title's upgrades are shadowed again. \
-        Means nothing with engine.shadow off.";
-    type Input = WantLiveInput;
-    type Output = Want;
-
-    async fn call(&self, _: CallContext, input: WantLiveInput) -> Result<Want, OperationError> {
-        let bus = self.bus.clone();
-        Ok(self
-            .store
-            .call(move |connection| want::set_live(connection, &bus, &input.want_id, input.live))
-            .await?)
     }
 }
 

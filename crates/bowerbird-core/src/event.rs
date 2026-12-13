@@ -34,7 +34,7 @@ pub enum Event {
         unskipped: Vec<PartChange>,
         skipped: Vec<PartChange>,
     },
-    /// The Want changed: its Profile (and with it its Title's), live, or needs a pick.
+    /// The Want changed: its Profile (and with it its Title's), or needs a pick.
     WantChanged {
         want: Want,
         /// What changed and what it did, e.g. `profile 4k → hd · choosing at …`.
@@ -108,7 +108,7 @@ pub enum Event {
         /// Dotted keys, without their values.
         keys: Vec<String>,
     },
-    /// Decide chose the Release a Job grabs; not in shadow mode.
+    /// Decide chose the Release a Job grabs.
     ReleaseChosen {
         job_id: JobId,
         title: Title,
@@ -397,8 +397,6 @@ mod tests {
                 matched: false,
                 progress: WantProgress::default(),
                 state: crate::want::WantState::Missing,
-                live: false,
-                would_take: Vec::new(),
                 added_at: "2026-12-11T00:00:00Z".into(),
             },
         };

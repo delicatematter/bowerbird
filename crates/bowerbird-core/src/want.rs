@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, JobId, PartId, WantId};
+use crate::id::{IndexerId, JobId, WantId};
 use crate::missed::Missed;
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
@@ -21,11 +21,6 @@ pub struct Want {
     pub progress: WantProgress,
     /// One word for where it stands, the same in every answer and on every page.
     pub state: WantState,
-    /// While `engine.shadow` is on, its Jobs grab and place for real; meaningless with
-    /// shadow mode off. Its Title's upgrades after the Want is fulfilled are shadowed again.
-    pub live: bool,
-    /// What shadowed Jobs chose for its Parts, one entry per decision, newest first.
-    pub would_take: Vec<WouldTake>,
     /// RFC 3339, UTC.
     pub added_at: String,
 }
@@ -91,22 +86,6 @@ pub struct CollectedRelease {
     pub quality: Option<Quality>,
     /// Its size against the running time of the Parts it holds.
     pub bytes_per_hour: Option<u64>,
-}
-
-/// The Release a shadowed Job's Decide chose, kept on the Parts it holds until a file is
-/// placed for them. While shadow mode applies, Decide treats it as the Parts' file, so only
-/// a better Release is decided again.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct WouldTake {
-    pub job_id: JobId,
-    pub part_ids: Vec<PartId>,
-    pub release_name: String,
-    /// The Profile's Level it met, in words: `level 1, 2160p`.
-    pub level: String,
-    /// Size per Part, as Decide judged it.
-    pub quality: Quality,
-    /// RFC 3339, UTC.
-    pub decided_at: String,
 }
 
 /// Which Parts of a Title a Want covers: a Selection of the Parts known now, and whether

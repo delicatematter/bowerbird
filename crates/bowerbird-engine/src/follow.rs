@@ -26,8 +26,6 @@ struct Target {
     parts: Vec<Part>,
     /// The Parts a Release is judged for.
     wanted: Vec<PartId>,
-    /// Its Jobs would be shadowed, so what they chose before stands for a file.
-    shadowed: bool,
     /// The Job collecting for `wanted`: what the Feed brings joins its collection.
     collecting: Option<JobId>,
 }
@@ -330,11 +328,10 @@ impl Engine {
         };
         let choose_after = profile.choose_after_seconds();
         let parts = target.parts.clone();
-        let shadowed = target.shadowed;
         let inputs = self
             .inner
             .store
-            .call(move |c| decide_inputs(c, &parts, shadowed))
+            .call(move |c| decide_inputs(c, &parts))
             .await?;
         let title = target.title.clone();
         let parts = target.parts.clone();
@@ -349,7 +346,6 @@ impl Engine {
                 on_disk: &inputs.on_disk,
                 sharing: &inputs.sharing,
                 refused: &inputs.refused,
-                would_take: &inputs.would_take,
                 running: &inputs.running,
                 by_hand: false,
             };
@@ -384,12 +380,11 @@ impl Engine {
     /// collecting Job, whose Parts the others leave out.
     async fn targets(&self) -> Result<Vec<Target>, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
-        let shadow = self.inner.settings.shadow;
         self.inner
             .store
             .call(move |c| {
                 let collecting = job::collecting(c)?;
-                let wanted = missing_or_wanting_better(c, &profiles, shadow)?;
+                let wanted = missing_or_wanting_better(c, &profiles)?;
                 let mut by_title: Vec<(TitleId, Target)> = Vec::new();
                 for part in wanted {
                     let held = |row: &JobRow| row.job.part_ids.contains(&part.part.id);
@@ -401,13 +396,11 @@ impl Engine {
                         target.wanted.push(part.part.id);
                         continue;
                     }
-                    let live = want::of_title(c, &title_id)?.is_some_and(|want| want.live);
                     let target = Target {
                         profile_id: part.profile_id,
                         title: want::title(c, &title_id)?,
                         parts: want::parts(c, &title_id)?,
                         wanted: vec![part.part.id],
-                        shadowed: shadow && !live,
                         collecting: None,
                     };
                     by_title.push((title_id, target));
@@ -424,7 +417,6 @@ impl Engine {
                         parts: want::parts(c, &title.id)?,
                         title,
                         wanted: row.job.part_ids,
-                        shadowed: row.job.shadow,
                         collecting: Some(row.job.id),
                     });
                 }

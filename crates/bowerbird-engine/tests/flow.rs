@@ -130,30 +130,20 @@ impl std::ops::Deref for Harness {
     }
 }
 
-fn harness(shadow: bool, unpack: bool) -> Harness {
-    harness_with(
-        shadow,
+fn harness(unpack: bool) -> Harness {
+    // FakeContainerReader reads no container.
+    harness_reading(
         unpack,
         vec![
             release("Dune.2021.CAM-X"),
             release("Dune.2021.1080p.WEB-DL-GROUP"),
         ],
-    )
-}
-
-fn harness_with(shadow: bool, unpack: bool, releases: Vec<Release>) -> Harness {
-    // FakeContainerReader reads no container.
-    harness_reading(
-        shadow,
-        unpack,
-        releases,
         Arc::new(FakeContainerReader),
         true,
     )
 }
 
 fn harness_reading(
-    shadow: bool,
     unpack: bool,
     releases: Vec<Release>,
     container_reader: Arc<dyn ContainerReader>,
@@ -170,7 +160,6 @@ fn harness_reading(
         ..base
     };
     let settings = EngineSettings {
-        shadow,
         place_unchecked,
         ..world.settings()
     };
@@ -286,7 +275,7 @@ fn movie_of(bytes: u64) -> Vec<DownloadFile> {
 
 #[tokio::test]
 async fn a_want_goes_from_pending_to_fulfilled() {
-    let h = harness(false, false);
+    let h = harness(false);
     let mut events = h.bus.subscribe();
     let want_id = h.matched_want().await;
     assert_eq!(h.want(want_id.clone()).await.unwrap().progress.missing, 1);
@@ -381,7 +370,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
         (ErrorKind::InvalidInput, true, false),
         (ErrorKind::Unavailable, false, false),
     ] {
-        let h = harness(false, false);
+        let h = harness(false);
         let mut events = h.bus.subscribe();
         h.client
             .fail_adds(Some(OperationError::new(kind, "fake.test answered 403")));
@@ -424,29 +413,8 @@ async fn a_turned_down_link_marks_the_indexer_failing_not_the_release() {
 }
 
 #[tokio::test]
-async fn shadow_mode_stops_after_the_decision() {
-    let h = harness(true, false);
-    let want_id = h.matched_want().await;
-    let jobs = h.engine.search(want_id.clone()).await.unwrap();
-    h.engine.tick().await.unwrap();
-
-    assert!(h.client.added().is_empty(), "shadow mode grabbed");
-    assert_eq!(h.part_state(want_id.clone()).await, PartState::Missing);
-    assert_eq!(h.want(want_id).await.unwrap().progress.missing, 1);
-    let (job, steps) = h.job(&jobs[0]).await;
-    assert_eq!((job.stage, job.state), (Stage::Decide, JobState::Shadowed));
-    let choose = steps.last().unwrap();
-    assert_eq!(choose.step, "choose");
-    assert_eq!(
-        choose.release_name.as_deref(),
-        Some("Dune.2021.1080p.WEB-DL-GROUP")
-    );
-    assert!(choose.reason.contains("shadow mode"), "{}", choose.reason);
-}
-
-#[tokio::test]
 async fn a_restart_resumes_a_download() {
-    let h = harness(false, true);
+    let h = harness(true);
     let want_id = h.matched_want().await;
     h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
@@ -455,7 +423,6 @@ async fn a_restart_resumes_a_download() {
     // A new engine over the same store and client, as after a restart.
     let restarted = h.engine_with(
         EngineSettings {
-            shadow: true,
             place_unchecked: true,
             ..h.settings.clone()
         },
@@ -475,7 +442,7 @@ async fn a_restart_resumes_a_download() {
 
 #[tokio::test]
 async fn a_part_leaving_the_scope_stops_its_download() {
-    let h = harness(false, false);
+    let h = harness(false);
     let want_id = h.matched_want().await;
     let jobs = h.engine.search(want_id.clone()).await.unwrap();
     h.engine.tick().await.unwrap();
@@ -500,7 +467,7 @@ async fn a_part_leaving_the_scope_stops_its_download() {
 
 #[tokio::test]
 async fn a_failed_processor_needs_help() {
-    let h = harness(false, false);
+    let h = harness(false);
     let want_id = h.matched_want().await;
     let failing = Arc::new(FakeProcessor::failing(OperationError::new(
         ErrorKind::Internal,
@@ -508,7 +475,6 @@ async fn a_failed_processor_needs_help() {
     )));
     let engine = h.engine_with(
         EngineSettings {
-            shadow: false,
             place_unchecked: true,
             ..h.settings.clone()
         },
@@ -542,12 +508,11 @@ async fn a_failed_processor_needs_help() {
 /// only a Refusal, so the Job and its Want read the same word.
 #[tokio::test]
 async fn a_job_whose_placing_failed_reads_needs_help() {
-    let h = harness(false, false);
+    let h = harness(false);
     let want_id = h.matched_want().await;
     // A Root not on disk: the Guard places nothing in it.
     let engine = h.world.engine_in(
         EngineSettings {
-            shadow: false,
             place_unchecked: true,
             ..h.settings.clone()
         },
@@ -580,7 +545,7 @@ async fn a_job_whose_placing_failed_reads_needs_help() {
 
 #[tokio::test]
 async fn nothing_acceptable_sends_the_part_back_to_missing() {
-    let h = harness(false, false);
+    let h = harness(false);
     let want_id = h.matched_want().await;
     let bus = h.bus.clone();
     let other = h
@@ -647,7 +612,7 @@ async fn nothing_acceptable_sends_the_part_back_to_missing() {
 
 #[tokio::test]
 async fn the_worker_matches_and_searches_on_its_own() {
-    let h = harness(true, false);
+    let h = harness(false);
     let mut ids = Vec::new();
     for year in [Some(2021), None] {
         let bus = h.bus.clone();
@@ -687,7 +652,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     assert_eq!(
         (jobs[0].want_id.clone(), jobs[0].state),
-        (Some(dated), JobState::Shadowed)
+        (Some(dated), JobState::Running)
     );
     let attempts = registry
         .call(context(), "match_attempt_list", serde_json::json!({}))
@@ -703,7 +668,7 @@ async fn the_worker_matches_and_searches_on_its_own() {
 /// one on target, and nothing after that is: an on-target file is never replaced.
 #[tokio::test]
 async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
-    let h = harness(false, false);
+    let h = harness(false);
     let want_id = h.matched_want().await;
     let title_id = h.title_of(want_id.clone()).await;
     let library = h.path("films");
@@ -742,7 +707,6 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
     });
     let engine = h.world.engine_in(
         EngineSettings {
-            shadow: false,
             place_unchecked: true,
             ..h.settings.clone()
         },
@@ -841,7 +805,7 @@ fn severance(episodes: u32) -> Arc<dyn MetadataSource> {
 /// later adds the episode announced since.
 #[tokio::test]
 async fn a_show_episode_goes_from_want_to_its_season_folder() {
-    let h = harness(false, false);
+    let h = harness(false);
     let indexer = Arc::new(FakeIndexerProtocol::new(vec![
         release("Severance.S01E02.1080p.WEB-DL-GROUP"),
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
@@ -851,11 +815,10 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
     ]));
     let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
-    let shows = |metadata_source, shadow| {
+    let shows = |metadata_source| {
         let all = all.clone();
         h.world.engine_in(
             EngineSettings {
-                shadow,
                 ..h.settings.clone()
             },
             Plugins {
@@ -867,7 +830,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
             common::placement(&[("shows", h.path("films"))]),
         )
     };
-    let engine = shows(severance(1), false);
+    let engine = shows(severance(1));
     let bus = h.bus.clone();
     let want = h
         .store
@@ -917,7 +880,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 
     // E02 announced since: the show is followed, so a title_refresh run gives it a Want and
     // the worker searches it.
-    let later = shows(severance(2), true);
+    let later = shows(severance(2));
     later
         .refresh_followed(bowerbird_core::date::now_seconds())
         .await
@@ -943,7 +906,7 @@ async fn a_show_episode_goes_from_want_to_its_season_folder() {
 /// over the singles, and places one file per episode.
 #[tokio::test]
 async fn a_season_pack_goes_from_want_to_three_placed_files() {
-    let h = harness(false, false);
+    let h = harness(false);
     let indexer = Arc::new(FakeIndexerProtocol::new(vec![
         release("Severance.S01E01.1080p.WEB-DL-GROUP"),
         release("Severance.S01.720p.WEB-DL-GROUP"),
@@ -953,7 +916,6 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     let all = BTreeMap::from([(IndexerId::new("fake"), protocol)]);
     let engine = h.world.engine_in(
         EngineSettings {
-            shadow: false,
             start_spacing_seconds: 1,
             place_unchecked: true,
             ..h.settings.clone()
@@ -1037,257 +999,6 @@ async fn a_season_pack_goes_from_want_to_three_placed_files() {
     assert_eq!(h.want(want.id).await, None, "fulfilled, so gone");
 }
 
-/// While shadow mode is on, a live Want is grabbed and placed; the rest only record what
-/// they would take (#239).
-#[tokio::test]
-async fn a_live_want_is_placed_while_the_rest_stay_shadowed() {
-    let h = harness_with(
-        true,
-        false,
-        vec![
-            release("Dune.2021.1080p.WEB-DL-GROUP"),
-            release("Dune.1984.1080p.WEB-DL-OLD"),
-        ],
-    );
-    let live = h.matched_film(2021).await;
-    let shadowed = h.matched_film(1984).await;
-    let (bus, id) = (h.bus.clone(), live.clone());
-    let marked = h
-        .store
-        .call(move |c| want::set_live(c, &bus, &id, true))
-        .await
-        .unwrap();
-    assert!(marked.live);
-
-    let live_jobs = h.engine.search(live.clone()).await.unwrap();
-    let shadowed_jobs = h.engine.search(shadowed.clone()).await.unwrap();
-    assert!(!live_jobs[0].shadow && shadowed_jobs[0].shadow);
-    h.engine.tick().await.unwrap();
-    let added = h.client.added();
-    assert_eq!(added.len(), 1, "only the live Want grabs");
-    assert_eq!(added[0].name, "Dune.2021.1080p.WEB-DL-GROUP");
-    h.client.complete(&ClientDownloadId::new("fake-1"), movie());
-    h.engine.tick().await.unwrap();
-
-    assert_eq!(h.want(live).await, None, "placed, so fulfilled");
-    assert_eq!(h.placer.destinations().len(), 1);
-    let want = h.want(shadowed.clone()).await.unwrap();
-    assert!(!want.live);
-    assert_eq!(want.progress.missing, 1);
-    let [would_take] = want.would_take.as_slice() else {
-        panic!("{:?}", want.would_take);
-    };
-    assert_eq!(would_take.release_name, "Dune.1984.1080p.WEB-DL-OLD");
-    assert_eq!(would_take.level, "level 1, any");
-    assert_eq!(would_take.job_id, shadowed_jobs[0].id);
-    assert!(!would_take.decided_at.is_empty());
-}
-
-/// A shadowed Part counts as in the Library: days of scheduling start nothing new, a
-/// search decides the same Release again for nothing, and marking the Want live searches
-/// it for real at once.
-#[tokio::test]
-async fn a_shadowed_part_is_not_decided_again_for_the_same_release() {
-    let h = harness(true, false);
-    let want_id = h.matched_want().await;
-    let now = bowerbird_core::date::now_seconds();
-    h.engine.pace_at(now).await;
-    h.engine.tick().await.unwrap();
-    assert_eq!(h.jobs().await, 1, "searched once on add");
-    assert_eq!(h.want(want_id.clone()).await.unwrap().would_take.len(), 1);
-
-    for day in 1..=5 {
-        h.engine.pace_at(now + day * 24 * 3600).await;
-        h.engine.tick().await.unwrap();
-    }
-    assert_eq!(h.jobs().await, 1, "neither search_due nor the comb");
-
-    let again = h.engine.search(want_id.clone()).await.unwrap();
-    h.engine.tick().await.unwrap();
-    let (job, steps) = h.job(&again[0]).await;
-    assert_eq!(job.state, JobState::Failed);
-    let same = steps
-        .iter()
-        .find(|s| s.release_name.as_deref() == Some("Dune.2021.1080p.WEB-DL-GROUP"))
-        .unwrap();
-    assert_eq!(same.outcome, StepOutcome::Rejected);
-    assert!(same.reason.contains("shadow mode"), "{}", same.reason);
-
-    let (bus, id) = (h.bus.clone(), want_id.clone());
-    h.store
-        .call(move |c| want::set_live(c, &bus, &id, true))
-        .await
-        .unwrap();
-    h.engine.pace_at(now + 6 * 24 * 3600).await;
-    h.engine.tick().await.unwrap();
-    assert_eq!(h.client.added().len(), 1, "live: searched for real at once");
-}
-
-impl Harness {
-    /// A matched Want searched once in shadow mode, so its Part carries what it chose.
-    async fn shadow_decided(&self, now: i64) -> (WantId, TitleId) {
-        let want_id = self.matched_want().await;
-        self.engine.pace_at(now).await;
-        self.engine.tick().await.unwrap();
-        assert_eq!(self.shadow_choices().await, 1, "decided once in shadow");
-        let title_id = self.title_of(want_id.clone()).await;
-        (want_id, title_id)
-    }
-
-    /// Parts that carry a shadowed choice.
-    async fn shadow_choices(&self) -> i64 {
-        self.store
-            .call(|c| {
-                Ok(c.query_row(
-                    "SELECT count(*) FROM part WHERE would_take IS NOT NULL",
-                    [],
-                    |r| r.get(0),
-                )?)
-            })
-            .await
-            .unwrap()
-    }
-
-    async fn jobs(&self) -> i64 {
-        self.store
-            .call(|c| Ok(c.query_row("SELECT count(*) FROM job", [], |r| r.get(0))?))
-            .await
-            .unwrap()
-    }
-}
-
-/// A shadowed choice ends with its Want (#252): the Title wanted again is searched afresh,
-/// not skipped as if the old choice were on disk.
-#[tokio::test]
-async fn a_cancelled_want_takes_its_shadowed_choice_with_it() {
-    let h = harness(true, false);
-    let now = bowerbird_core::date::now_seconds();
-    let (want_id, title_id) = h.shadow_decided(now).await;
-    let bus = h.bus.clone();
-    h.store
-        .call(move |c| want::cancel(c, &bus, &want_id))
-        .await
-        .unwrap();
-    assert_eq!(h.shadow_choices().await, 0);
-
-    let bus = h.bus.clone();
-    let again = h
-        .store
-        .call(move |c| {
-            let input = NewWant {
-                kind: Kind::Film,
-                name: "Dune".into(),
-                year: Some(2021),
-                ids: ExternalIds::default(),
-                scope: Scope::default(),
-                profile_id: ProfileId::new("hd"),
-            };
-            let want = want::add(c, &bus, input)?;
-            c.execute(
-                "UPDATE want SET matched_at = '2026-12-11T00:00:00Z' WHERE id = ?1",
-                [&want.id],
-            )?;
-            c.execute(
-                "UPDATE part SET state = 'missing' WHERE title_id = ?1",
-                [&title_id],
-            )?;
-            Ok(want)
-        })
-        .await
-        .unwrap();
-    assert!(again.would_take.is_empty());
-    h.engine.pace_at(now + 24 * 3600).await;
-    h.engine.tick().await.unwrap();
-    assert_eq!(h.jobs().await, 2, "the new Want is searched");
-}
-
-#[tokio::test]
-async fn a_removed_title_takes_its_shadowed_choice_with_it() {
-    let h = harness(true, false);
-    let (_, title_id) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
-    h.engine
-        .remove_title(title_id, want::Commit::Apply)
-        .await
-        .unwrap();
-    assert_eq!(h.shadow_choices().await, 0);
-}
-
-#[tokio::test]
-async fn a_fulfilled_want_takes_its_shadowed_choice_with_it() {
-    let h = harness(true, false);
-    let (want_id, title_id) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE part SET state = 'available' WHERE title_id = ?1",
-                [&title_id],
-            )?;
-            want::fulfil(c, &title_id)?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    assert_eq!(h.want(want_id).await, None, "fulfilled");
-    assert_eq!(h.shadow_choices().await, 0);
-}
-
-#[tokio::test]
-async fn a_want_gone_live_drops_its_shadowed_choice() {
-    let h = harness(true, false);
-    let (want_id, _) = h.shadow_decided(bowerbird_core::date::now_seconds()).await;
-    let bus = h.bus.clone();
-    let live = h
-        .store
-        .call(move |c| want::set_live(c, &bus, &want_id, true))
-        .await
-        .unwrap();
-    assert!(live.would_take.is_empty(), "{:?}", live.would_take);
-}
-
-/// With shadow mode off, a choice left from a shadow run is cleared at startup, so the Title page does not show it as what Bowerbird would take.
-#[tokio::test]
-async fn shadow_mode_off_clears_what_a_shadow_run_chose() {
-    let h = harness(true, false);
-    let now = bowerbird_core::date::now_seconds();
-    h.shadow_decided(now).await;
-    let restarted = h.engine_with(
-        EngineSettings {
-            shadow: false,
-            ..h.settings.clone()
-        },
-        Plugins {
-            indexers: no_indexers(),
-            ..h.plugins.clone()
-        },
-    );
-    restarted.forget_shadow_run().await;
-    assert_eq!(h.shadow_choices().await, 0);
-}
-
-/// A shadowed missing Part whose Profile no longer compiles cannot have its choice
-/// weighed, so the comb keeps looking for it rather than treating it as in the Library.
-#[tokio::test]
-async fn a_shadowed_part_with_a_broken_profile_stays_wanted() {
-    let h = harness(true, false);
-    let now = bowerbird_core::date::now_seconds();
-    let (_, title_id) = h.shadow_decided(now).await;
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE title SET profile_id = 'gone' WHERE id = ?1",
-                [&title_id],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    for day in 1..=5 {
-        h.engine.pace_at(now + day * 24 * 3600).await;
-        h.engine.tick().await.unwrap();
-    }
-    assert!(h.jobs().await > 1, "the comb looked again");
-}
-
 /// One Download of real files under the Harness's directory, read by `HeaderReader`: the
 /// first Job's steps, the cause of its Refusal if any, and the media files' `unchecked`.
 async fn read_and_place(
@@ -1295,7 +1006,6 @@ async fn read_and_place(
     place_unchecked: bool,
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
     let h = harness_reading(
-        false,
         false,
         vec![release("Dune.2021.1080p.WEB-DL-GROUP")],
         Arc::new(bowerbird_process::HeaderReader),
@@ -1416,7 +1126,7 @@ async fn a_disc_image_is_placed_only_when_the_setting_allows() {
 #[tokio::test]
 async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
     for guessed in [false, true] {
-        let h = harness(false, false);
+        let h = harness(false);
         let want_id = h.matched_want().await;
         let title_id = h.title_of(want_id.clone()).await;
         let library = h.path("films");
@@ -1453,7 +1163,6 @@ async fn an_upgrade_beside_a_second_film_leaves_it_and_warns() {
             .unwrap();
         let engine = h.world.engine_in(
             EngineSettings {
-                shadow: false,
                 place_unchecked: true,
                 ..h.settings.clone()
             },
@@ -1517,7 +1226,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
         (no_indexers(), 0, "No Indexer"),
         (indexers(Vec::new()), 1, "Nothing on offer"),
     ] {
-        let h = harness_with(false, false, Vec::new());
+        let h = harness_reading(false, Vec::new(), Arc::new(FakeContainerReader), true);
         let engine = h.engine_with(
             h.settings.clone(),
             Plugins {
@@ -1536,7 +1245,6 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             &h.bus,
             &h.plugins.profiles,
             h.placement.config(),
-            bowerbird_store::WantView { shadow: false },
             &ProfileId::new("hd"),
         )
         .unwrap();

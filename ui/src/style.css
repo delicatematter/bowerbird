@@ -1918,24 +1918,6 @@ tr.arrived {
   overflow-wrap: anywhere;
 }
 
-.refusals {
-  margin: 4px 0 12px;
-  padding-left: 18px;
-  font-size: 14px;
-}
-
-.refusals li + li {
-  margin-top: 6px;
-}
-
-.refusals li > * {
-  display: block;
-}
-
-.refusals code {
-  overflow-wrap: anywhere;
-}
-
 .needs-help {
   box-shadow:
     inset 2px 0 0 var(--red),

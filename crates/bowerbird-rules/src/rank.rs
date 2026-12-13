@@ -1,5 +1,5 @@
-//! How acceptable Releases are ordered: the one ranking Decide, `release_explain` and a
-//! shadowed choice share. Only `CompiledProfile::upgrade` decides whether a Release replaces
+//! How acceptable Releases are ordered: the one ranking Decide and `release_explain`
+//! share. Only `CompiledProfile::upgrade` decides whether a Release replaces
 //! a file; every rung here only picks among Releases.
 
 use std::cmp::{Ordering, Reverse};

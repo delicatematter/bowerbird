@@ -71,7 +71,7 @@ impl Judged {
     }
 }
 
-/// A Part's file, or what a shadowed Job chose that stands for it.
+/// A Part's file.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Held {
     /// Size per Part.
@@ -91,9 +91,6 @@ pub(crate) struct Wanted<'a> {
     pub sharing: &'a HashMap<PartId, Vec<PartId>>,
     /// Releases refused for a Part: one refused for any Part it holds is rejected.
     pub refused: &'a HashMap<PartId, Vec<Refused>>,
-    /// While shadow mode applies, what a shadowed Job chose for a Part. It stands in for
-    /// the Part's file, so the same choice is never decided twice.
-    pub would_take: &'a HashMap<PartId, Held>,
     /// Each Part's running time, where the metadata source gave one.
     pub running: &'a HashMap<PartId, u32>,
     /// A person named the Release (`want_search` with `release_name`): a season pack is
@@ -510,7 +507,7 @@ fn judge(
 }
 
 /// A season pack's Parts but those held by another Job: the missing ones, and those with
-/// a file (or, in shadow mode, a choice that stands for one).
+/// a file.
 struct PackParts {
     missing: Vec<PartId>,
     with_file: Vec<PartId>,
@@ -527,7 +524,7 @@ impl PackParts {
             searched_elsewhere: 0,
         };
         for part in wanted.parts.iter().filter(|part| held.contains(&part.id)) {
-            if part.state == PartState::Available || wanted.would_take.contains_key(&part.id) {
+            if part.state == PartState::Available {
                 pack.with_file.push(part.id.clone());
             } else if !elsewhere(part, wanted.job_parts) {
                 pack.missing.push(part.id.clone());
@@ -655,20 +652,12 @@ fn upgrade(
     fit: &Fit,
 ) -> Result<Option<String>, String> {
     let find = |part_id: &PartId| wanted.parts.iter().find(|p| p.id == *part_id);
-    let shadowed = wanted.would_take.get(part_id);
-    let Some(on_disk) = shadowed.or_else(|| wanted.on_disk.get(part_id)) else {
+    let Some(on_disk) = wanted.on_disk.get(part_id) else {
         return Ok(None);
     };
-    let named = |reason: String| {
-        let reason = if shadowed.is_some() {
-            format!("{reason} (shadow mode: the Release it chose stands for the file)")
-        } else {
-            reason
-        };
-        match find(part_id) {
-            Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
-            _ => reason,
-        }
+    let named = |reason: String| match find(part_id) {
+        Some(part) if held.len() > 1 => format!("{}: {reason}", label(part)),
+        _ => reason,
     };
     let sharing = wanted.sharing.get(part_id).map_or(&[][..], Vec::as_slice);
     if let Some(other) = sharing.iter().find(|other| !held.contains(other)) {
@@ -908,7 +897,6 @@ mod tests {
             on_disk,
             sharing: &HashMap::new(),
             refused,
-            would_take: &HashMap::new(),
             running: &running,
             by_hand: false,
         };
@@ -947,7 +935,6 @@ mod tests {
             on_disk,
             sharing,
             refused: &HashMap::new(),
-            would_take: &HashMap::new(),
             running: &HashMap::new(),
             by_hand: false,
         };

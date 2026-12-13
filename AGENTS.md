@@ -5,7 +5,6 @@ One static Rust binary that finds, fetches and files media. It replaces Prowlarr
 - Design: [issue #1](https://github.com/delicatematter/bowerbird/issues/1)
 - Architecture notes: [`docs/architecture/`](docs/architecture/README.md)
 - Metrics and example alerts: [`docs/metrics.md`](docs/metrics.md)
-- Shadow run and cutover from Sonarr and Radarr: [`docs/shadow-run.md`](docs/shadow-run.md)
 - Which test holds each invariant and each statement of [#159](https://github.com/delicatematter/bowerbird/issues/159): [`docs/invariants-tests.md`](docs/invariants-tests.md)
 
 ## Hard rules

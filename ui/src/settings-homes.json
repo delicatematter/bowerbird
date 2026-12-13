@@ -13,7 +13,6 @@
     "settings": [
       "qbittorrent",
       "downloads",
-      "engine.shadow",
       "engine.max_failures",
       "engine.start_spacing_seconds",
       "engine.workspace_dir",

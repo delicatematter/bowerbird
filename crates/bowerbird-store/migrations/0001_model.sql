@@ -54,8 +54,6 @@ CREATE TABLE part (
     -- The latest DownloadProgress (JSON) of the Download holding the Part, while it is
     -- `downloading`.
     download TEXT,
-    -- WouldTake (JSON): the Release a shadowed Job chose for it, until a file is recorded.
-    would_take TEXT,
     -- When a Job last searched for it, or judged what a Feed offered for it.
     searched_at TEXT,
     -- A person answered keep on a `parts_unlisted` naming this Part: refreshes stop asking.
@@ -84,8 +82,6 @@ CREATE TABLE want (
     scope TEXT NOT NULL,
     -- NULL until a metadata source matches the Title.
     matched_at TEXT,
-    -- 1 when its Jobs grab for real while engine.shadow is on.
-    live INTEGER NOT NULL DEFAULT 0,
     -- When a person last said it is still wanted; the next ask waits from here.
     kept_at TEXT,
     added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))

@@ -133,7 +133,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         .unwrap_or(1);
     engine_settings.adopted_calls_per_minute =
         engine_settings.adopted_calls_per_minute.min(metadata_limit);
-    let shadow = engine_settings.shadow;
     let indexer_settings: bowerbird_engine::IndexerSettings = settings.section()?;
     bowerbird_store::register(
         &mut registry,
@@ -141,7 +140,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &bus,
         &profiles,
         &libraries,
-        bowerbird_store::WantView { shadow },
         &wants.default_profile,
     )?;
     bowerbird_import::register(
@@ -173,7 +171,6 @@ fn app(mut settings: Settings) -> anyhow::Result<App> {
         &bus,
         &placement,
         Arc::new(bowerbird_process::HeaderReader),
-        shadow,
     )?;
     let webhooks = config.kind::<bowerbird_events::Webhook>()?;
     let webhook_sinks = config.kind::<bowerbird_events::WebhookSink>()?;

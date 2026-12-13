@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn inputs_may_not_shadow_built_in_flags() {
+    fn inputs_may_not_clash_with_built_in_flags() {
         use bowerbird_core::{Operation, OperationError};
 
         #[derive(serde::Deserialize, schemars::JsonSchema)]
@@ -413,9 +413,9 @@ mod tests {
             #[expect(dead_code, reason = "only its schema matters")]
             json: String,
         }
-        struct Shadow;
-        impl Operation for Shadow {
-            const NAME: &'static str = "shadow";
+        struct Clash;
+        impl Operation for Clash {
+            const NAME: &'static str = "clash";
             const DESCRIPTION: &'static str = "";
             type Input = Input;
             type Output = ();
@@ -424,7 +424,7 @@ mod tests {
             }
         }
         let mut registry = Registry::default();
-        registry.register(Shadow).unwrap();
+        registry.register(Clash).unwrap();
         let error = command(&registry).unwrap_err().to_string();
         assert!(error.contains("--json"), "{error}");
     }

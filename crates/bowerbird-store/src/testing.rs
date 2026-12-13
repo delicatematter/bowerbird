@@ -88,8 +88,8 @@ pub(crate) fn job(
 ) {
     connection
         .execute(
-            "INSERT INTO job (id, title_id, stage, state, shadow, started_at, updated_at)
-             VALUES (?1, ?2, 'decide', ?3, 1, ?4, ?4)",
+            "INSERT INTO job (id, title_id, stage, state, started_at, updated_at)
+             VALUES (?1, ?2, 'decide', ?3, ?4, ?4)",
             (id, title_id, state, date::timestamp(at)),
         )
         .unwrap();

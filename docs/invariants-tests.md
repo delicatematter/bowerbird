@@ -77,7 +77,6 @@ A change that moves one of these behaviours updates its row.
 | 8.9 | | `a_numbered_set_is_one_film_only_when_certain`; `an_upgrade_beside_a_second_film_leaves_it_and_warns`; the rest: local run (#456) | |
 | 8.10 | | `a_root_overlapping_an_own_folder_or_another_root_is_refused`; `nothing_is_placed_in_a_root_that_now_overlaps_the_workspaces` | |
 | 8.11 | `naming::placed_path` (`bowerbird-library/src/naming.rs`) | `existing_folders_are_kept_and_new_ones_have_the_year` | year not required; existing folder not kept |
-| 9.1 | | `shadow_mode_stops_after_the_decision`; the rest: local run (#456) | Decide grabbed in shadow mode |
 | 9.2 | | `setup_first_then_sign_in`; `a_first_oidc_sign_in_adds_its_user_and_ends_setup`; `tokens_verify_until_removed` | also invariant 3 |
 | 9.3 | | none | No role exists to test |
 | 9.4 | | none: local run (#456) | |

@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{DownloadLink, ExternalIds, Kind, PartState, Release, Scope, WantDetail};
-use bowerbird_engine::{Engine, EngineSettings, Plugins};
+use bowerbird_engine::{Engine, Plugins};
 use bowerbird_store::want::{self, NewWant};
 use common::{FakeFeed, World};
 use serde_json::{Value, json};
@@ -55,9 +55,8 @@ struct Script {
     special: bool,
     /// Episodes in the Library before the script, placed from 1080p singles.
     held: &'static [u32],
-    shadow: bool,
     steps: &'static [Step],
-    /// What is downloaded, in order (in shadow mode, what `would_take_list` names).
+    /// What is downloaded, in order.
     taken: &'static [&'static str],
 }
 
@@ -94,12 +93,11 @@ async fn five_singles_beat_the_pack() {
 }
 
 #[tokio::test]
-async fn in_shadow_mode_the_operators_example_would_take_the_same() {
+async fn a_pack_first_takes_the_season_and_no_single_after() {
     Script {
         episodes: 5,
-        shadow: true,
-        steps: OPERATORS_EXAMPLE,
-        taken: SINGLES,
+        steps: &[Feed("S10.1080p"), Feed("S10E01.1080p"), Feed("S10E03.720p")],
+        taken: &["S10.1080p"],
         ..Script::default()
     }
     .run()
@@ -107,37 +105,17 @@ async fn in_shadow_mode_the_operators_example_would_take_the_same() {
 }
 
 #[tokio::test]
-async fn a_pack_first_takes_the_season_and_no_single_after() {
-    for shadow in [false, true] {
-        Script {
-            episodes: 5,
-            shadow,
-            steps: &[Feed("S10.1080p"), Feed("S10E01.1080p"), Feed("S10E03.720p")],
-            taken: &["S10.1080p"],
-            ..Script::default()
-        }
-        .run()
-        .await;
-    }
-}
-
-#[tokio::test]
 async fn a_pack_with_two_missing_fills_them_and_keeps_the_rest() {
-    for shadow in [false, true] {
-        let library = Script {
-            episodes: 5,
-            held: &[1, 2, 3],
-            shadow,
-            steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
-            taken: &["S10.1080p"],
-            ..Script::default()
-        }
-        .run()
-        .await;
-        if !shadow {
-            assert_eq!(library.available, 5, "three kept, two from the pack");
-        }
+    let library = Script {
+        episodes: 5,
+        held: &[1, 2, 3],
+        steps: &[Feed("S10.1080p"), Feed("S10E05.1080p")],
+        taken: &["S10.1080p"],
+        ..Script::default()
     }
+    .run()
+    .await;
+    assert_eq!(library.available, 5, "three kept, two from the pack");
 }
 
 #[tokio::test]
@@ -419,7 +397,6 @@ struct Run {
     indexer: Arc<FakeFeed>,
     engine: Engine,
     metadata: TitleMetadata,
-    shadow: bool,
     want_id: WantId,
     now: i64,
     /// Downloads finished so far, `fake-1` first.
@@ -448,12 +425,7 @@ impl Script {
         let expected = self.taken;
         let mut run = self.start().await;
         run.play().await;
-        let taken = if run.shadow {
-            run.would_take().await
-        } else {
-            run.taken()
-        };
-        assert_eq!(taken, expected, "{:?}", run.steps);
+        assert_eq!(run.taken(), expected, "{:?}", run.steps);
         run.library().await
     }
 
@@ -507,7 +479,7 @@ impl Script {
         };
         let world = World::with_roots(|dir| vec![("shows", dir.join("shows"))]);
         let indexer = FakeFeed::new(true);
-        let engine = engine(&world, &indexer, &metadata, false);
+        let engine = engine(&world, &indexer, &metadata);
         let input = NewWant {
             kind: Kind::Show,
             name: "Severance".into(),
@@ -526,7 +498,6 @@ impl Script {
             indexer,
             engine,
             metadata,
-            shadow: self.shadow,
             want_id: want.id,
             now: bowerbird_core::date::now_seconds(),
             finished: 0,
@@ -541,20 +512,12 @@ impl Script {
             run.finish().await;
         }
         run.before = run.client.added().len();
-        if self.shadow {
-            run.engine = run.restarted(true);
-        }
         run
     }
 }
 
 /// Chosen at once, so each tick here is one decision.
-fn engine(
-    world: &World,
-    indexer: &Arc<FakeFeed>,
-    metadata: &TitleMetadata,
-    shadow: bool,
-) -> Engine {
+fn engine(world: &World, indexer: &Arc<FakeFeed>, metadata: &TitleMetadata) -> Engine {
     let plugins = Plugins {
         metadata_source: Arc::new(FakeMetadataSource {
             titles: vec![metadata.clone()],
@@ -568,18 +531,12 @@ fn engine(
         matcher: Arc::new(bowerbird_library::KindMatcher),
         ..world.plugins()
     };
-    world.engine(
-        EngineSettings {
-            shadow,
-            ..world.settings()
-        },
-        plugins,
-    )
+    world.engine(world.settings(), plugins)
 }
 
 impl Run {
-    fn restarted(&self, shadow: bool) -> Engine {
-        engine(&self.world, &self.indexer, &self.metadata, shadow)
+    fn restarted(&self) -> Engine {
+        engine(&self.world, &self.indexer, &self.metadata)
     }
 
     async fn play(&mut self) {
@@ -603,7 +560,7 @@ impl Run {
                     self.tick().await;
                     self.finish().await;
                 }
-                Restart => self.engine = self.restarted(self.shadow),
+                Restart => self.engine = self.restarted(),
             }
         }
     }
@@ -647,19 +604,6 @@ impl Run {
             .iter()
             .map(|release| short(&release.name))
             .collect()
-    }
-
-    async fn would_take(&self) -> Vec<String> {
-        let listed = self.call("would_take_list", json!({})).await;
-        let mut names: Vec<String> = listed["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| short(item["release_name"].as_str().unwrap()))
-            .collect();
-        // Newest first.
-        names.reverse();
-        names
     }
 
     async fn call(&self, operation: &str, input: Value) -> Value {
