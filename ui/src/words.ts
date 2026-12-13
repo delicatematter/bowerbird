@@ -469,7 +469,10 @@ export const JOB_STATE_LABEL: Record<Exclude<JobState, "running">, string> = {
 };
 
 /** A Job's one word and its tone: a running one's Stage, an ended one's outcome. */
-export function jobWord(job: JobSummary, queued: boolean): { word: string; tone: string } {
+export function jobWord(
+  job: Pick<JobSummary, "state" | "stage"> & Partial<Pick<JobSummary, "needs_help">>,
+  queued: boolean,
+): { word: string; tone: string } {
   if (job.state === "running") {
     if (queued) return { word: DOWNLOAD_STATE_LABEL.queued, tone: "wait" };
     return { word: STAGE_LABEL[job.stage], tone: "busy" };

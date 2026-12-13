@@ -377,8 +377,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "title_changed":
       return (
         <>
-          Updated <TitleName title={event.title} />
-          {event.change ? <>: {event.change}</> : null}
+          Updated <TitleName title={event.title} />: {event.change}
         </>
       );
     case "tag_added":

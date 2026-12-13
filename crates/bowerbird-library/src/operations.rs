@@ -1,23 +1,22 @@
-//! Registers the library operations; `title_list`, `title_get`, the Tag operations and
+//! Registers the library operations; `title_list`, the Tag operations and
 //! `placement_explain` live here.
 
 use std::sync::Arc;
 
 use bowerbird_core::id::{RootId, TitleId};
-use bowerbird_core::plugin::{ContainerReader, DownloadProgress};
+use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::{
     CallContext, Event, EventBus, Kind, Limit, Offset, Operation, OperationError, Page, Registry,
-    RegistryError, Resolution, Tag, TagOrigin, Title, Want, Warning, WarningKind,
+    RegistryError, Resolution, Tag, TagOrigin, Title,
 };
 use bowerbird_store::tag::{self, TitleTag};
 use bowerbird_store::want::{self, TitleFilter, TitleSummary};
-use bowerbird_store::warning;
-use bowerbird_store::{PartGroup, Store, by_season, event_log};
+use bowerbird_store::{Store, event_log};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::library_scan::{LibraryScan, LibraryUnmatched, no_library};
-use crate::media_file::{self, MediaFile};
+use crate::media_file;
 use crate::root_choice::{RootChoice, RootChooser};
 use crate::root_storage::RootList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
@@ -54,9 +53,6 @@ pub fn register(
             placement: placement.clone(),
         })?
         .register(TitleList {
-            store: store.clone(),
-        })?
-        .register(TitleGet {
             store: store.clone(),
         })?
         .register(TagList {
@@ -155,76 +151,6 @@ impl Operation for TitleList {
         Ok(TitleListOutput {
             page: Page::new(page.titles, page.total, input.offset),
         })
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TitleGetInput {
-    pub title_id: TitleId,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleGetOutput {
-    pub title: Title,
-    /// Every Part by season, `skipped` ones too. A film's one group has no season.
-    pub seasons: Vec<PartGroup>,
-    /// What its held episodes count against, as `title_list`'s `parts_out_all`.
-    pub parts_out_all: u32,
-    /// Live media files only, by Part.
-    pub media_files: Vec<MediaFile>,
-    /// Its open Want: what is still missing or on its way.
-    pub want: Option<Want>,
-    /// Its running Downloads, one each, with the Parts they are for.
-    pub downloads: Vec<DownloadProgress>,
-    /// Its open `file_gone` Warnings: the Parts whose file went, until someone answers.
-    pub file_gone: Vec<Warning>,
-}
-
-pub struct TitleGet {
-    pub(crate) store: Store,
-}
-
-impl Operation for TitleGet {
-    const NAME: &'static str = "title_get";
-    const DESCRIPTION: &'static str = "Get one Title with its Parts by season, their media \
-        files, its open Want, `file_gone` Warnings and the progress of its running Downloads.";
-    const READ_ONLY: bool = true;
-    type Input = TitleGetInput;
-    type Output = TitleGetOutput;
-
-    async fn call(
-        &self,
-        _: CallContext,
-        input: TitleGetInput,
-    ) -> Result<TitleGetOutput, OperationError> {
-        let id = input.title_id;
-        Ok(self
-            .store
-            .call(move |connection| {
-                let parts = want::parts(connection, &id)?;
-                let today = bowerbird_core::date::today();
-                let parts_out_all = parts
-                    .iter()
-                    .map(|part| u32::from(want::counted_out(part, &today)))
-                    .sum();
-                Ok(TitleGetOutput {
-                    title: want::title(connection, &id)?,
-                    parts_out_all,
-                    seasons: by_season(parts),
-                    media_files: media_file::live_of_title(connection, &id)?,
-                    want: want::of_title(connection, &id)?,
-                    downloads: want::downloads(connection, std::slice::from_ref(&id))?
-                        .remove(&id)
-                        .unwrap_or_default(),
-                    file_gone: warning::open_about(
-                        connection,
-                        &warning::Subject::Title(id.clone()),
-                        WarningKind::FileGone,
-                    )?,
-                })
-            })
-            .await?)
     }
 }
 
@@ -390,84 +316,5 @@ impl Operation for PlacementExplain {
             .choose(&title, &placed)
             .ok_or_else(no_library)?;
         Ok(PlacementExplainOutput { title, choice })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use bowerbird_core::id::{ProfileId, RootId};
-    use bowerbird_core::{Caller, FileNumbering, PartNumber, PartState, Quality, Revision, Scope};
-    use bowerbird_store::want::NewWant;
-
-    use super::*;
-    use crate::media_file::{LibraryPath, NewMediaFile};
-
-    #[tokio::test]
-    async fn title_get_groups_by_season_with_live_files_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_store::testing::store(&dir);
-        let title_id = store
-            .call(|connection| {
-                let want = want::add(
-                    connection,
-                    &EventBus::default(),
-                    NewWant {
-                        kind: Kind::Show,
-                        name: "Severance".into(),
-                        year: Some(2022),
-                        ids: Default::default(),
-                        scope: Scope::default(),
-                        profile_id: ProfileId::new("hd"),
-                    },
-                )?;
-                let title_id = want.title.id;
-                let mut s1e1 = None;
-                for (season, number, state) in [
-                    (2, 1, PartState::Available),
-                    (1, 1, PartState::Available),
-                    (1, 2, PartState::Missing),
-                ] {
-                    let at = FileNumbering::Numbered(PartNumber { season, number });
-                    let id = want::show_part(connection, &title_id, &at)?;
-                    want::set_part_state(connection, &id, state)?;
-                    if (season, number) == (1, 1) {
-                        s1e1 = Some(id);
-                    }
-                }
-                let s1e1 = s1e1.unwrap();
-                let file = |path: &str| NewMediaFile {
-                    part_id: s1e1.clone(),
-                    root_id: RootId::new("shows"),
-                    path: LibraryPath::new(path),
-                    bytes: 100,
-                    quality: Quality::default(),
-                    revision: Revision::default(),
-                    unchecked: None,
-                };
-                media_file::record(connection, &file("old.mkv"))?;
-                let new = media_file::record(connection, &file("new.mkv"))?;
-                media_file::retire(connection, &s1e1, &new)?;
-                Ok(title_id)
-            })
-            .await
-            .unwrap();
-
-        let context = CallContext {
-            caller: Caller::Local,
-        };
-        let got = TitleGet { store }
-            .call(context, TitleGetInput { title_id })
-            .await
-            .unwrap();
-        let seasons: Vec<(Option<u32>, usize)> = got
-            .seasons
-            .iter()
-            .map(|group| (group.season, group.parts.len()))
-            .collect();
-        assert_eq!(seasons, vec![(Some(1), 2), (Some(2), 1)]);
-        assert_eq!(got.parts_out_all, 3);
-        let paths: Vec<&str> = got.media_files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, vec!["new.mkv"], "the replaced file is not live");
-        assert!(got.want.is_some());
     }
 }

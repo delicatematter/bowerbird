@@ -288,7 +288,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Info hash | `InfoHash`, `Release::info_hash` | `info_hash`, `info_hashes` | A torrent's v1 id: SHA-1 of its `info` dictionary, lowercase hex. qBittorrent's Client download id. A Release carries it when its Indexer gives it, and a collecting Job's rows list it. |
 | Download status | `DownloadStatus` | `status` | A Download's state, progress, bytes, speed, seconds left and files, as its client reports them. |
 | Download state | `DownloadState` | `state` | `queued`, `downloading`, `paused`, `completed`, `failed`. |
-| Download progress | `DownloadProgress` | `Job::download`, `downloads` | A running Download's latest Download status without its files, with the Parts it is for. On a Job, `download` is its Download's progress; `title_get` and `title_list` list them as `downloads`. Its `state` tells a queued Download from one downloading; their Parts are `downloading` either way. `reported_at` is when the client gave the figures; pages show them as of then, never moved on between reports. |
+| Download progress | `DownloadProgress` | `Job::download`, `downloads` | A running Download's latest Download status without its files, with the Parts it is for. On a Job, `download` is its Download's progress; `title_get` and `title_list` list them as `downloads`. Its `state` tells a queued Download from one downloading; their Parts are `downloading` either way, or `available` under an upgrade. `reported_at` is when the client gave the figures; pages show them as of then, never moved on between reports. |
 | Download file | `DownloadFile` | `files[]` | One file of a Download or Workspace: path and bytes. |
 | File match | `FileMatch` | | A file the Matcher assigned to a Part. |
 

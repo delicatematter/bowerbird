@@ -54,9 +54,9 @@ pub enum Event {
     /// source matched one a scan adopted, or found several it could be.
     TitleChanged {
         title: Title,
-        /// A new Profile and what it did, as `want_changed` says it, e.g. `profile hd → 4k ·
-        /// searching 1 for better`; absent for any other change.
-        change: Option<String>,
+        /// What changed, in words: a new Profile and what it did, as `want_changed` says it
+        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
+        change: String,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
     TagAdded {

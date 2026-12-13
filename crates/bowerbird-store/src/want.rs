@@ -778,7 +778,7 @@ pub fn match_adopted(
         &transaction,
         &Event::TitleChanged {
             title: title.clone(),
-            change: None,
+            change: "matched".into(),
         },
     )?);
     transaction.commit()?;
@@ -806,7 +806,7 @@ pub fn mark_adopted_needs_pick_in(
         transaction,
         &Event::TitleChanged {
             title,
-            change: None,
+            change: "needs a pick".into(),
         },
     )?))
 }
@@ -881,12 +881,17 @@ pub fn give_adopted_profile(
             follow: Some(follow && kind.is_show()),
             never_upgrade: None,
         };
+        let follows = change.follow == Some(true);
         let title = set_title_in(transaction, &id, &change)?;
+        let mut said = format!("profile none → {profile_id}");
+        if follows {
+            said.push_str(" · follow on");
+        }
         logged.push(event_log::append(
             transaction,
             &Event::TitleChanged {
                 title,
-                change: None,
+                change: said,
             },
         )?);
     }
@@ -2283,7 +2288,8 @@ pub fn show_part(
     Ok(part.part.id)
 }
 
-/// A Part leaving `downloading` forgets its Download progress.
+/// Any state but `downloading` forgets the Download progress: a Job settles its held Parts
+/// `available` at every step, which clears an upgrade's.
 pub fn set_part_state(
     connection: &Connection,
     id: &PartId,
@@ -2299,7 +2305,9 @@ pub fn set_part_state(
     write_part(connection, &part)
 }
 
-/// Keeps the progress on each of its Parts still `downloading`.
+/// Keeps the progress on each of its Parts still `downloading`, or `available` while an
+/// upgrade downloads; the next state set clears it. A held Part relies on its Job ending
+/// through `job::apply_in`, which settles it: any other way out leaves the progress showing.
 pub fn set_download(
     connection: &Connection,
     progress: &DownloadProgress,
@@ -2308,7 +2316,10 @@ pub fn set_download(
         let Some(mut part) = read_part_if_any(connection, id)? else {
             continue;
         };
-        if part.part.state == PartState::Downloading {
+        if matches!(
+            part.part.state,
+            PartState::Downloading | PartState::Available
+        ) {
             part.download = Some(progress.clone());
             write_part(connection, &part)?;
         }

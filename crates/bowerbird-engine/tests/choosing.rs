@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, DownloadState, DownloadStatus};
 use bowerbird_core::{DownloadLink, ExternalIds, PartState, Release, Want, WantDetail, date};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_library::media_file;
@@ -259,6 +259,20 @@ impl Harness {
     async fn set_title_profile(&self, profile_id: &str) {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
         self.call("title_set", input).await.unwrap();
+    }
+
+    /// How many `name` Events are logged.
+    async fn events(&self, name: &'static str) -> i64 {
+        self.store
+            .call(move |c| {
+                Ok(
+                    c.query_row("SELECT count(*) FROM event WHERE name = ?1", [name], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
+            .await
+            .unwrap()
     }
 
     /// What the last `title_changed` says the change did.
@@ -763,6 +777,76 @@ async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
     assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
 }
 
+/// The Title page reads a held film's upgrade from `title_get` (#664): collecting, then
+/// downloading with its progress and Release, while the Part stays `available`; placed,
+/// only the new file.
+#[tokio::test]
+async fn title_get_serves_a_held_films_running_upgrade() {
+    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    let start = now();
+    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
+    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+    let get = || async {
+        h.call("title_get", json!({ "title_id": h.title_id }))
+            .await
+            .unwrap()
+    };
+    assert_eq!(get().await["jobs"], json!([]));
+
+    h.set_title_profile("q").await;
+    h.tick(start).await;
+    let collecting = get().await;
+    let jobs = collecting["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["want_id"], Value::Null, "an upgrade has no Want");
+    assert_eq!(jobs[0]["choose_at"], json!(date::timestamp(start + HOUR)));
+    assert_eq!(collecting["want"], Value::Null);
+    let plan = json!({ "title_id": h.title_id, "plan": true });
+    let planned = h.call("want_search", plan.clone()).await.unwrap();
+    assert_eq!(
+        planned["part_ids"],
+        json!([]),
+        "no Search now while it runs"
+    );
+
+    h.tick(start + HOUR).await;
+    let downloading = |progress: f32| DownloadStatus {
+        state: DownloadState::Downloading,
+        progress,
+        message: None,
+        files: Vec::new(),
+        bytes: Some(8 * GB),
+        bytes_done: None,
+        bytes_per_second: None,
+        seconds_left: None,
+        ratio: None,
+    };
+    h.client
+        .set_status(&ClientDownloadId::new("fake-1"), downloading(0.5));
+    h.tick(start + HOUR).await;
+    let fetching = get().await;
+    let job = &fetching["jobs"][0];
+    assert_eq!(job["stage"], "fetch");
+    assert_eq!(job["release_name"], "Dune.2021.1080p.BluRay.x265-A");
+    assert_eq!(job["download"]["progress"], json!(0.5));
+    assert_eq!(fetching["downloads"][0]["progress"], json!(0.5));
+    assert_eq!(fetching["seasons"][0]["parts"][0]["state"], "available");
+    assert_eq!(fetching["media_files"].as_array().map(Vec::len), Some(1));
+
+    h.place(start + HOUR, 8).await;
+    let placed = get().await;
+    assert_eq!(placed["jobs"], json!([]));
+    assert_eq!(
+        placed["downloads"],
+        json!([]),
+        "the progress went with the Job"
+    );
+    let files = placed["media_files"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["bytes"], json!(8 * GB));
+}
+
 /// What an upgrade is choosing among is judged again under the next Profile, as a Want's
 /// is: a wait of 0 chooses now.
 #[tokio::test]
@@ -803,6 +887,30 @@ async fn a_new_profile_met_by_the_held_file_searches_nothing() {
     assert_eq!(
         h.last_title_change().await.as_deref(),
         Some("profile p → r · nothing to do")
+    );
+}
+
+/// Every `title_changed` says what changed, so its Activity row is never a bare "Updated".
+#[tokio::test]
+async fn title_set_without_a_new_profile_says_what_changed() {
+    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    let set = |input: Value| async {
+        let mut input = input;
+        input["title_id"] = json!(h.title_id);
+        h.call("title_set", input).await.unwrap();
+        h.last_title_change().await
+    };
+    assert_eq!(
+        set(json!({ "never_upgrade": true })).await.as_deref(),
+        Some("never upgrade on")
+    );
+    let logged = h.events("title_changed").await;
+    set(json!({ "follow": false, "never_upgrade": true })).await;
+    assert_eq!(
+        h.events("title_changed").await,
+        logged,
+        "nothing changed, nothing logged"
     );
 }
 

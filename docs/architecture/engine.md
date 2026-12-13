@@ -97,10 +97,10 @@
 **Revisit if:** a Kind needs a Parser that tests must fake, or the Matcher no longer needs a fake.
 
 ### A Part with a media file stays available
-**Chose:** while a Part has a live media file, every Job transition leaves it `available`; an upgrade Job shows in `job_list`, not on the Part.
+**Chose:** while a Part has a live media file, every Job transition leaves it `available`; an upgrade shows as its running Job (`job_list`, `title_get`'s `jobs`) and its Download progress, kept on the Part as any Download's is.
 **Over:** `searching` and `downloading` during an upgrade.
 **Because:** the file is in the Library the whole time, and a failed upgrade would otherwise send the Part to `missing`.
-**Revisit if:** people need to see upgrades in progress from the Part.
+**Revisit if:** a reader of Part states alone has to tell an upgrading Part from an idle one.
 
 ### Retire the old file after the commit
 **Chose:** the new file is placed, then recorded with the old rows marked `replaced_by` in one transaction, then the old files are removed. Every other live file of the Part is retired, a second adopted edition included, but a piece joined by a guess only loses its row, its file left on disk (library.md, films in pieces). Placing never replaces a file; a new file taking the old one's name deletes it just before, the Part `processing` meanwhile ([file-safety.md](file-safety.md#placing-never-replaces-the-old-file-under-the-same-name-goes-just-before)). Placing a film raises `videos_beside` naming other videos in its folder that may be films.
@@ -133,9 +133,9 @@
 **Revisit if:** restarts are frequent and libraries large enough that the round after one matters.
 
 ### Download progress lives on the Part rows, written each poll
-**Chose:** while a Job waits in Fetch, every poll writes the client's Download progress to each of its Parts (`part.download`, cleared when a Part leaves `downloading`); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state.
+**Chose:** while a Job waits in Fetch, every poll writes the client's Download progress to each of its Parts `downloading`, or `available` under an upgrade (`part.download`, cleared by any other state set, which every Job step makes); `Job::download` reads it back. The client's `queued` stays in that progress, not in a new Part state.
 **Over:** keeping it in the engine's memory; a `job` column; a `queued` Part state.
-**Because:** `title_get` and `title_list` live below the engine and cannot read its memory or tables. The cost is one UPDATE per poll per running Download. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
+**Because:** `title_list` lives below the engine and cannot read its memory or tables (`title_get` is in the engine because it lists the `job` table). A held film's Library card reads "Downloading 42%" while its upgrade downloads. The cost is one UPDATE per poll per running Download. A `queued` Part state would need every reader of Part states (Want state, Scope, the scheduler) to treat it as `downloading`.
 **Revisit if:** many Downloads at a short poll interval make the writes visible.
 
 ### A refused Release sends the Job back to Search

@@ -1290,7 +1290,8 @@ impl Engine {
     /// at once (#159 2.8): a Job collecting for the Title is judged again under it, which
     /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
     /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
-    /// says what it did when the Title has a Want, `title_changed` otherwise. A running
+    /// says what it did when the Title has a Want, `title_changed` otherwise; a call that
+    /// changes nothing logs nothing. A running
     /// Download is left to finish, and a held file that meets no Level is never replaced
     /// (#159 2.6).
     pub async fn set_title(
@@ -1404,7 +1405,9 @@ impl Engine {
                     nudges.extend(started.into_iter().map(|job| job.id));
                 }
                 did.extend(unsearched.map(|why| format!("not searched: {why}")));
+                let settings = settings_words(&before, &title);
                 let said = new_profile.map(|to| {
+                    did.extend(settings.clone());
                     if downloading > 0 {
                         did.push(format!("{downloading} downloading, unchanged"));
                     }
@@ -1414,14 +1417,24 @@ impl Engine {
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                     format!("profile {from} → {to} · {}", did.join(" · "))
                 });
-                let event = match (want::of_title(&transaction, &title_id)?, said) {
-                    (Some(want), Some(change)) => Event::WantChanged { want, change },
-                    (_, change) => Event::TitleChanged {
+                let want = want::of_title(&transaction, &title_id)?;
+                let event = match (said, settings) {
+                    (Some(change), _) => Some(match want {
+                        Some(want) => Event::WantChanged { want, change },
+                        None => Event::TitleChanged {
+                            title: title.clone(),
+                            change,
+                        },
+                    }),
+                    // A change that changed nothing logs nothing.
+                    (None, change) => change.map(|change| Event::TitleChanged {
                         title: title.clone(),
                         change,
-                    },
+                    }),
                 };
-                events.push(event_log::append(&transaction, &event)?);
+                if let Some(event) = event {
+                    events.push(event_log::append(&transaction, &event)?);
+                }
                 transaction.commit()?;
                 Ok((title, events, nudges))
             })
@@ -3821,6 +3834,19 @@ fn search_now(
     let mut groups = pacing::search_groups(title.kind, &parts, &missing);
     groups.extend(upgrades);
     Ok(groups)
+}
+
+/// What `title_set` changed besides the Profile: `follow on`, `never upgrade off`.
+fn settings_words(before: &Title, after: &Title) -> Option<String> {
+    let on = |yes: bool| if yes { "on" } else { "off" };
+    let mut words = Vec::new();
+    if before.follow != after.follow {
+        words.push(format!("follow {}", on(after.follow)));
+    }
+    if before.never_upgrade != after.never_upgrade {
+        words.push(format!("never upgrade {}", on(after.never_upgrade)));
+    }
+    (!words.is_empty()).then(|| words.join(" · "))
 }
 
 /// What `started` searches, for an Event: `parts` are the Title's as they were before.

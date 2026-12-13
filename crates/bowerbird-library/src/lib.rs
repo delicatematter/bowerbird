@@ -27,7 +27,7 @@ pub use library_scan::{
 pub use media_file::{Adopted, LibraryPath, MediaFile, NewMediaFile, TABLES};
 pub use operations::{
     PlacementExplainInput, PlacementExplainOutput, TagInput, TagListInput, TagListOutput,
-    TitleGetInput, TitleGetOutput, TitleListInput, TitleListOutput, register,
+    TitleListInput, TitleListOutput, register,
 };
 pub use own_folders::OwnFolders;
 pub use root_choice::{RootChoice, RootChooser, RootReason, TitleRoots, validate_library};

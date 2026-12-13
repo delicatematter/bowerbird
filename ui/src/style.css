@@ -1637,6 +1637,10 @@ main {
   color: var(--dim);
 }
 
+.episodes .value .release {
+  white-space: normal;
+}
+
 .episodes tr.off td:not(.act) {
   color: var(--mute);
 }

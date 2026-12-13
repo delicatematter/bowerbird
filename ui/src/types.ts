@@ -694,10 +694,10 @@ export type LoggedEvent = {
   want: Want;
 } | {
   /**
-   * A new Profile and what it did, as `want_changed` says it, e.g. `profile hd → 4k ·
-   * searching 1 for better`; absent for any other change.
+   * What changed, in words: a new Profile and what it did, as `want_changed` says it
+   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
    */
-  change: string | null;
+  change: string;
   name: "title_changed";
   title: Title;
 } | {
@@ -2653,6 +2653,8 @@ export type TitleGetOutput = {
   downloads: DownloadProgress[];
   /** Its open `file_gone` Warnings: the Parts whose file went, until someone answers. */
   file_gone: Warning[];
+  /** Its running Jobs, last changed first: an upgrade's too, which no Want shows. */
+  jobs: Job[];
   /** Live media files only, by Part. */
   media_files: MediaFile[];
   /** What its held episodes count against, as `title_list`'s `parts_out_all`. */

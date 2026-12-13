@@ -37,6 +37,7 @@ import type {
   TitleGetOutput,
   TitleRemoveOutput,
   IndexerListOutput,
+  Job,
   WantSearchOutput,
   Warning,
 } from "../types";
@@ -45,9 +46,11 @@ import {
   UNMATCHABLE_SHORT,
   WANT_STATE_LABEL,
   dateLabel,
+  downloadsLabel,
   episodeCode,
   episodesLabel,
   fileLabel,
+  jobWord,
   isShow,
   pad,
   partNumbers,
@@ -116,7 +119,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     }
     return <ErrorBox error={loaded.error} />;
   }
-  const { title, seasons, media_files: files, want, downloads, file_gone: fileGone } = loaded.value;
+  const { title, seasons, media_files: files, want, downloads, jobs, file_gone: fileGone } = loaded.value;
   const show = isShow(title.kind);
   const gone = goneParts(fileGone);
   const parts = seasons.flatMap((group) => group.parts);
@@ -140,6 +143,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     for (const id of download.part_ids) downloadByPart.set(id, download);
   }
   const partById = new Map(seasons.flatMap((group) => group.parts.map((part) => [part.id, part] as const)));
+  const upgrades = upgradesOf(parts, jobs);
 
   if (title.removed) {
     return (
@@ -188,6 +192,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
           files={files}
           downloads={downloads}
           gone={gone}
+          upgrades={upgrades}
           onWant={wantable && !want ? () => setAsking({}) : undefined}
         />
       </header>
@@ -243,6 +248,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
                 filesByPart={filesByPart}
                 downloadByPart={downloadByPart}
                 gone={gone}
+                upgrades={upgrades}
                 open={group === opened}
                 onWant={onWant}
               />
@@ -389,9 +395,10 @@ function Facts(props: {
   files: MediaFile[];
   downloads: DownloadProgress[];
   gone: Map<string, string>;
+  upgrades: Map<string, Job>;
   onWant?: () => void;
 }) {
-  const { title, want, parts, outAll, files, downloads, gone, onWant } = props;
+  const { title, want, parts, outAll, files, downloads, gone, upgrades, onWant } = props;
   const show = isShow(title.kind);
   const part = show ? undefined : parts[0];
   const qualities = [...new Set(files.map((file) => qualityLabel({ ...file.quality, size: null })))];
@@ -416,8 +423,14 @@ function Facts(props: {
           <>
             <dt>State</dt>
             <dd className="film-state">
-              <PartWord part={part} download={downloads.find((d) => d.part_ids.includes(part.id))} gone={gone} />
+              <PartWord
+                part={part}
+                download={downloads.find((d) => d.part_ids.includes(part.id))}
+                gone={gone}
+                upgrade={upgrades.get(part.id)}
+              />
               <ReleaseDate part={part} />
+              <UpgradeRelease upgrade={upgrades.get(part.id)} />
               {part.state === "skipped" && onWant && (
                 <button type="button" onClick={onWant}>
                   Want
@@ -715,10 +728,11 @@ function Season(props: {
   filesByPart: Map<string, MediaFile[]>;
   downloadByPart: Map<string, DownloadProgress>;
   gone: Map<string, string>;
+  upgrades: Map<string, Job>;
   open: boolean;
   onWant?: (target: { season: number; number?: number }) => void;
 }) {
-  const { group, filesByPart, downloadByPart, gone, open, onWant } = props;
+  const { group, filesByPart, downloadByPart, gone, upgrades, open, onWant } = props;
   const count = (state: PartState) => group.parts.filter((part) => part.state === state).length;
   const season = group.season;
   const want = season != null && onWant ? (number?: number) => onWant({ season, number }) : undefined;
@@ -767,20 +781,23 @@ function Season(props: {
                   <span>{part.name}</span>
                 </td>
                 <td className="state">
-                  <PartWord part={part} download={download} gone={gone} />
+                  <PartWord part={part} download={download} gone={gone} upgrade={upgrades.get(part.id)} />
                 </td>
                 <td className="value">
                   {download ? (
                     <InClient download={download} />
                   ) : files.length > 0 ? (
-                    files.map((file) => (
-                      <span key={file.id} className="file">
-                        <Tooltip text={file.path} focusable>
-                          {fileLabel(file)}
-                        </Tooltip>
-                        {file.unchecked && " · unchecked"}
-                      </span>
-                    ))
+                    <>
+                      {files.map((file) => (
+                        <span key={file.id} className="file">
+                          <Tooltip text={file.path} focusable>
+                            {fileLabel(file)}
+                          </Tooltip>
+                          {file.unchecked && " · unchecked"}
+                        </span>
+                      ))}
+                      <UpgradeRelease upgrade={upgrades.get(part.id)} />
+                    </>
                   ) : (
                     <ReleaseDate part={part} />
                   )}
@@ -819,9 +836,11 @@ function goneParts(warnings: Warning[]): Map<string, string> {
   return gone;
 }
 
-/** Gone, opening the Warning, while its file is gone and nobody wants it again. */
-function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<string, string> }) {
-  const { part, download, gone } = props;
+/** Gone, opening the Warning, while its file is gone and nobody wants it again; a held Part's running upgrade
+ * in its stead. */
+function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<string, string>; upgrade?: Job }) {
+  const { part, download, gone, upgrade } = props;
+  if (upgrade) return <UpgradeWord job={upgrade} />;
   const warning = part.state === "skipped" ? gone.get(part.id) : undefined;
   if (warning) {
     return (
@@ -831,6 +850,32 @@ function PartWord(props: { part: Part; download?: DownloadProgress; gone: Map<st
     );
   }
   return <PartPill part={part} download={download} />;
+}
+
+/** Each held Part a running Job holds: its upgrade, which no Want shows. */
+function upgradesOf(parts: Part[], jobs: Job[]): Map<string, Job> {
+  const upgrades = new Map<string, Job>();
+  for (const part of parts) {
+    if (part.state !== "available") continue;
+    const job = jobs.find((one) => one.part_ids.includes(part.id));
+    if (job) upgrades.set(part.id, job);
+  }
+  return upgrades;
+}
+
+/** An upgrade's word, as Activity's, with its percent while the client downloads it. */
+function UpgradeWord({ job }: { job: Job }) {
+  useNow();
+  const download = job.download && liveDownload(job.download);
+  const queued = download?.state === "queued";
+  const { word, tone } = jobWord(job, queued);
+  const label = job.stage === "fetch" && download && !queued ? downloadsLabel([download]) : word;
+  return <span className={`pill pill-${tone}`}>{label}</span>;
+}
+
+function UpgradeRelease({ upgrade }: { upgrade?: Job }) {
+  if (!upgrade?.release_name) return null;
+  return <code className="release muted">{upgrade.release_name}</code>;
 }
 
 /** An episode row's share of a Download, whose bar is in the panel above the seasons. */
