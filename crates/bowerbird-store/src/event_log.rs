@@ -2,9 +2,11 @@
 //! same transaction as the change the Event describes, so the log never disagrees with
 //! the state, and publish the returned [`LoggedEvent`] on the bus after commit.
 
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
 use bowerbird_core::id::EventId;
 use bowerbird_core::{Event, LoggedEvent};
-use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params_from_iter};
 
 use crate::store::StoreError;
@@ -52,7 +54,7 @@ pub fn recent(
     params.push(i64::from(query.limit).into());
     params.push(i64::from(query.offset).into());
     let mut statement = connection.prepare(&format!(
-        "SELECT id, happened_at, payload{filter} ORDER BY seq DESC LIMIT ? OFFSET ?"
+        "SELECT id, happened_at, payload, name{filter} ORDER BY seq DESC LIMIT ? OFFSET ?"
     ))?;
     let rows = statement.query_map(params_from_iter(params), read)?;
     Ok((rows.collect::<Result<_, _>>()?, total))
@@ -66,7 +68,7 @@ pub fn after(
     limit: u32,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT id, happened_at, payload FROM event
+        "SELECT id, happened_at, payload, name FROM event
          WHERE seq > CASE WHEN ?1 IS NULL THEN 0 ELSE (SELECT seq FROM event WHERE id = ?1) END
          ORDER BY seq LIMIT ?2",
     )?;
@@ -93,13 +95,76 @@ pub fn last_id(connection: &Connection) -> Result<Option<EventId>, StoreError> {
     Ok(id)
 }
 
+/// Reads `id, happened_at, payload, name`. A payload this build cannot decode reads as
+/// [`Event::Unreadable`], logged once per process, so one row breaks only itself.
 fn read(row: &Row<'_>) -> rusqlite::Result<LoggedEvent> {
+    let id: EventId = row.get(0)?;
     let payload: String = row.get(2)?;
-    let event: Event = serde_json::from_str(&payload)
-        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(2, Type::Text, error.into()))?;
+    let event = match serde_json::from_str(&payload) {
+        Ok(event) => event,
+        Err(error) => unreadable(&id, row.get(3)?, &error),
+    };
     Ok(LoggedEvent {
-        id: row.get(0)?,
+        id,
         happened_at: row.get(1)?,
         event,
     })
+}
+
+// Process-wide, not per connection: events.md logs a bad row once per process. Bounded by the
+// number of bad rows.
+static UNREADABLE_LOGGED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn unreadable(id: &EventId, stored_name: String, error: &serde_json::Error) -> Event {
+    let error = error.to_string();
+    let first = UNREADABLE_LOGGED
+        .lock()
+        .map_or(true, |mut logged| logged.insert(id.to_string()));
+    if first {
+        tracing::error!(event_id = %id, name = %stored_name, %error, "a logged Event does not decode");
+    }
+    Event::Unreadable { stored_name, error }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skipped(by: &str) -> Event {
+        Event::OnboardingSkipped { by: by.into() }
+    }
+
+    #[test]
+    fn a_row_that_does_not_decode_reads_as_unreadable_and_the_rest_read() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(include_str!("../tables.sql"))
+            .unwrap();
+        let before = append(&connection, &skipped("user_a")).unwrap();
+        let bad = EventId::generate();
+        connection
+            .execute(
+                "INSERT INTO event (id, seq, name, payload)
+                 VALUES (?1, 2, 'title_changed', ?2)",
+                (&bad, r#"{"name":"title_changed","title":7}"#),
+            )
+            .unwrap();
+        let later = append(&connection, &skipped("user_b")).unwrap();
+
+        let query = Recent {
+            limit: 10,
+            ..Recent::default()
+        };
+        let (read, total) = recent(&connection, &query).unwrap();
+        assert_eq!(total, 3);
+        let ids: Vec<&str> = read.iter().map(|logged| logged.id.as_str()).collect();
+        assert_eq!(ids, [later.id.as_str(), bad.as_str(), before.id.as_str()]);
+        let Event::Unreadable { stored_name, error } = &read[1].event else {
+            panic!("{:?}", read[1]);
+        };
+        assert_eq!(stored_name, "title_changed");
+        assert!(!error.is_empty());
+        let caught_up = after(&connection, None, 10).unwrap();
+        assert_eq!(caught_up.len(), 3, "a Sink reads past it");
+    }
 }

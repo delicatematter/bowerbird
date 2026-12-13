@@ -61,6 +61,11 @@
 **Over:** the Sink reading media file rows and the Library's Roots.
 **Because:** Events are snapshots; a Root moved or a row replaced since would announce the wrong place. A receiver that mounts the Library elsewhere maps the paths (`path_mappings`).
 
+### An Event that does not decode reads as `unreadable`
+**Chose:** a logged row this build cannot decode reads as `Event::Unreadable` (its id, time, stored `name` and the decode error), logged as an error once per row per process; `event_list`, the Live stream and Sinks carry it like any other. `kept_state` fails on one.
+**Over:** failing the read, as before #711; skipping the row; a tolerant decoder per variant.
+**Because:** one `title_changed` stored before #668 failed every `event_list` page and emptied Activity, and stalled every Sink at that row for ever. A skipped row would leave `total` counting it and a Sink silently passing it. Every Event ever logged must still decode (an Event embeds whole served structs, so a required field added to `Title`, `Want`, `Part` or `Warning` breaks every older Event): this rule limits the damage of a slip, it does not permit one.
+
 ### A Sink's failure is one Event per reason
 **Chose:** `sink_failing` is logged when a Sink starts failing or its reason changes; `sink_list` shows the reason until a send works, which only nudges.
 **Over:** an Event per failed try, or log lines alone.

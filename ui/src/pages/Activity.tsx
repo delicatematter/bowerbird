@@ -579,6 +579,12 @@ function describe(event: LoggedEvent, who: Who) {
           {who(event.by)} revoked Token <b>{event.token}</b>
         </>
       );
+    case "unreadable":
+      return (
+        <>
+          Unreadable <code title={event.error}>{event.stored_name}</code>
+        </>
+      );
     default: {
       // A new Event fails the typecheck here until it gets words.
       const unknown: never = event;

@@ -735,8 +735,8 @@ export type LoggedEvent = {
   by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`; none when
-   * logged before #668.
+   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`. Absent or
+   * null when logged before #668.
    */
   change: string | null;
   name: "title_changed";
@@ -970,6 +970,12 @@ export type LoggedEvent = {
   /** Given the Profile, or set never to upgrade. */
   titles_set: number;
   wants_added: number;
+} | {
+  /** Why it did not decode. */
+  error: string;
+  name: "unreadable";
+  /** The `name` it was logged under. */
+  stored_name: string;
 });
 
 export type MatchAttempt = {

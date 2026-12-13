@@ -67,8 +67,8 @@ pub enum Event {
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`; none when
-        /// logged before #668.
+        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`. Absent or
+        /// null when logged before #668.
         change: Option<String>,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
@@ -337,6 +337,14 @@ pub enum Event {
         files_outside: u32,
         tags_added: u32,
     },
+    /// A logged Event this build cannot decode, read in its place so one bad row does not
+    /// fail the whole read. Never logged.
+    Unreadable {
+        /// The `name` it was logged under.
+        stored_name: String,
+        /// Why it did not decode.
+        error: String,
+    },
 }
 
 impl Event {
@@ -382,6 +390,7 @@ impl Event {
             Self::SecretRemoved { .. } => "secret_removed",
             Self::TokenAdded { .. } => "token_added",
             Self::TokenRevoked { .. } => "token_revoked",
+            Self::Unreadable { .. } => "unreadable",
         }
     }
 
@@ -425,7 +434,8 @@ impl Event {
             | Self::LibraryScanned { .. }
             | Self::FeedGap { .. }
             | Self::SinkFailing { .. }
-            | Self::HistoryPruned { .. } => None,
+            | Self::HistoryPruned { .. }
+            | Self::Unreadable { .. } => None,
         }
     }
 }
@@ -486,5 +496,21 @@ mod tests {
         stored.as_object_mut().unwrap().remove("by");
         let event: Event = serde_json::from_value(stored).unwrap();
         assert_eq!(event.by(), None);
+    }
+
+    /// #711: `change` came with #668; `title_changed` Events logged before it lack the key.
+    #[test]
+    fn a_title_changed_logged_before_its_change_reads() {
+        let mut stored = serde_json::json!(Event::TitleChanged {
+            by: None,
+            title: dune(),
+            change: Some("matched".into()),
+        });
+        stored.as_object_mut().unwrap().remove("change");
+        let event: Event = serde_json::from_value(stored).unwrap();
+        let Event::TitleChanged { change, .. } = event else {
+            panic!("{event:?}");
+        };
+        assert_eq!(change, None);
     }
 }

@@ -51,7 +51,7 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 ## Stored records
 
-A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body. A change it cannot read is agreed first.
+A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body. A change it cannot read is agreed first. An Event is stored too, and embeds whole served structs (`Title`, `Want`, `Part`, `Warning`, ...): a field added to one of them follows these rules as well.
 
 A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::timestamp`), and a day `YYYY-MM-DD`: fixed width, so `json_extract` compares them as text, with 'now' bound in the same form. A field that computes with a time holds Unix seconds under `#[serde(with = "date::stored")]` (or `stored_option`, `stored_day`). `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
 

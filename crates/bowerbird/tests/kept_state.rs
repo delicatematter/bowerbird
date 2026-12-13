@@ -182,4 +182,18 @@ async fn a_newer_build_keeps_the_stored_state() {
     let settings = bowerbird.call("settings_get", json!({})).await;
     let kept = &settings["values"]["downloads"]["give_up_after_minutes"];
     assert_eq!(kept, &json!(90.0), "saved settings");
+
+    // The server serves an Event it cannot decode as `unreadable`; here that is a failure.
+    let mut offset = json!(0);
+    let mut read = 0;
+    while !offset.is_null() {
+        let page = json!({"offset": offset, "limit": 500});
+        let page = bowerbird.call("event_list", page).await;
+        for event in page["items"].as_array().unwrap() {
+            assert_ne!(event["name"], "unreadable", "{event}");
+            read += 1;
+        }
+        offset = page["next_offset"].clone();
+    }
+    assert!(read > 0, "Events");
 }
