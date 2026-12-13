@@ -1474,14 +1474,14 @@ impl Engine {
                         None => Event::TitleChanged {
                             by,
                             title: title.clone(),
-                            change,
+                            change: Some(change),
                         },
                     }),
                     // A change that changed nothing logs nothing.
                     (None, change) => change.map(|change| Event::TitleChanged {
                         by,
                         title: title.clone(),
-                        change,
+                        change: Some(change),
                     }),
                 };
                 if let Some(event) = event {

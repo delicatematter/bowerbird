@@ -735,9 +735,10 @@ export type LoggedEvent = {
   by: string | null;
   /**
    * What changed, in words: a new Profile and what it did, as `want_changed` says it
-   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
+   * (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`; none when
+   * logged before #668.
    */
-  change: string;
+  change: string | null;
   name: "title_changed";
   title: Title;
 } | {

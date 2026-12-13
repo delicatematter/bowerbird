@@ -715,3 +715,36 @@ fn overlap(name: ScheduleName, since: Option<i64>) -> OperationError {
     )
     .with_hint("schedule_list shows its running_since until it ends")
 }
+
+#[cfg(test)]
+mod tests {
+    use bowerbird_store::testing;
+
+    use super::*;
+
+    /// store.md, "Every kind's older rows are read in their own area".
+    #[tokio::test]
+    async fn reads_every_schedules_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::kept_state_all(&dir).await.unwrap();
+        let (runs, rows) = store
+            .call(|c| {
+                let runs = testing::read_each(c, "schedule", "id", |id| {
+                    let id: ScheduleId = id.parse().unwrap();
+                    read_schedule(c, &id)?;
+                    read_runs(c, &id)
+                })?;
+                let rows: u32 =
+                    c.query_row("SELECT count(*) FROM schedule_run", [], |row| row.get(0))?;
+                Ok((runs.concat().len(), rows as usize))
+            })
+            .await
+            .unwrap();
+        assert_eq!(runs, rows, "every run is read");
+        let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        Schedules::new(store, EventBus::default(), move |_| nothing.clone())
+            .list()
+            .await
+            .unwrap();
+    }
+}

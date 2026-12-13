@@ -67,8 +67,9 @@ pub enum Event {
         by: Option<String>,
         title: Title,
         /// What changed, in words: a new Profile and what it did, as `want_changed` says it
-        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`.
-        change: String,
+        /// (`profile hd → 4k · searching 1 for better`), `follow on`, `matched`; none when
+        /// logged before #668.
+        change: Option<String>,
     },
     /// A person or agent gave the Title the Tag; `title` is after the change.
     TagAdded {

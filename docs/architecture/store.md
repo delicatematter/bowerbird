@@ -43,9 +43,15 @@
 **Revisit if:** a served type stops computing anything.
 
 ### A newer build keeps the stored state
-**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding a table, which must read sensibly empty on an older store, or an index. A change to an existing table's columns or keys, or one Rust cannot read, is agreed first. `crates/bowerbird/tests/kept_state.rs` is the guard: it starts the current binary on folders captured at #649 ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST. The fixture is frozen: when the test fails, the reader is wrong, not the fixture; re-capturing it needs the director's word. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
+**Chose:** a stored-shape change follows the reader rules in [rust.md](../conventions/rust.md#stored-records); a `tables.sql` changes only by adding a table, which must read sensibly empty on an older store, or an index. A change to an existing table's columns or keys, or one Rust cannot read, is agreed first. Two guards: `crates/bowerbird/tests/kept_state.rs` starts the current binary on folders captured at #649 ([fixture](../../crates/bowerbird/tests/fixtures/kept_state/README.md)) and checks it through REST; each area's `reads_every_*` test reads every stored body of a store bfe6efea wrote with every kind ([fixture](../../crates/bowerbird/tests/fixtures/kept_state_all/README.md)). Both fixtures are frozen: when a test fails, the reader is wrong, not the fixture; re-capturing needs the director's word. A removed or renamed key in a stored Config item or `settings.saved.yaml` must not stop a start (#568).
 **Over:** numbered migrations, a wipe on each shape change, or no upgrade test.
 **Because:** a product decision. The fixture stands in for people's stores: re-capturing it hides the change that would refuse theirs.
+
+### Every kind's older rows are read in their own area
+**Chose:** one `reads_every_*` test per area over `kept_state_all`, beside the kind's read functions; the store crate's test checks every table in the fixture has a row and names each table made since with its PR.
+**Over:** one test in the binary crate.
+**Because:** the read functions are private to their areas, and one test would need each area to export them for tests alone. The cost: the row check sees tables, not reads, so a new document kind's reads go in its area's test by hand.
+**Revisit if:** a kind's rows go unread because its area's test left it out.
 
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database and every table there is compared with the store's by what SQLite's pragmas report: columns (name, type, NOT NULL, default, primary key), UNIQUE constraints, foreign keys, STRICT. The first difference of each table, and each table no file defines, go in an error that says to wipe. Indexes, triggers and CHECKs are left out; changing an index or a trigger means a new name. The check runs before the files, so an index on a column an older table lacks fails with ours, not SQLite's.

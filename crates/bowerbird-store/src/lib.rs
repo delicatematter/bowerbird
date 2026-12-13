@@ -3,6 +3,8 @@
 
 pub mod event_log;
 pub mod gauges;
+#[cfg(test)]
+mod kept_state_all;
 mod operations;
 pub mod record;
 pub mod retention;

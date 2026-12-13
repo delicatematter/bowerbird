@@ -848,7 +848,7 @@ pub fn match_adopted(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title: title.clone(),
-            change: "matched".into(),
+            change: Some("matched".into()),
         },
     )?);
     transaction.commit()?;
@@ -878,7 +878,7 @@ pub fn mark_adopted_needs_pick_in(
         &Event::TitleChanged {
             by: by.map(str::to_owned),
             title,
-            change: "needs a pick".into(),
+            change: Some("needs a pick".into()),
         },
     )?))
 }
@@ -964,7 +964,7 @@ pub fn give_adopted_profile(
             &Event::TitleChanged {
                 by: None,
                 title,
-                change: said,
+                change: Some(said),
             },
         )?);
     }

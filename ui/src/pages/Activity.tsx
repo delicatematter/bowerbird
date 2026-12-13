@@ -394,7 +394,8 @@ function describe(event: LoggedEvent, who: Who) {
     case "title_changed":
       return (
         <>
-          {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
+          {lead(event.by, "Updated", who)} <TitleName title={event.title} />
+          {event.change && <>: {event.change}</>}
         </>
       );
     case "tag_added":

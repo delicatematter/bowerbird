@@ -849,7 +849,31 @@ pub fn split(
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_store::testing;
+
     use super::*;
+    use crate::root_storage;
+
+    /// store.md, "Every kind's older rows are read in their own area".
+    #[tokio::test]
+    async fn reads_every_media_file_and_root_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::kept_state_all(&dir).await.unwrap();
+        store
+            .call(|c| {
+                testing::read_each(c, "media_file", "id", |id| {
+                    read_one(c, &id.parse().unwrap())
+                })?;
+                testing::read_each(c, "title", "id", |id| {
+                    live_of_title(c, &id.parse().unwrap())
+                })?;
+                testing::read_each(c, "root_storage", "root_id", |id| {
+                    root_storage::get(c, &RootId::new(id))
+                })
+            })
+            .await
+            .unwrap();
+    }
 
     #[tokio::test]
     async fn the_database_refuses_a_second_file_at_the_same_root_path_and_part() {
