@@ -23,6 +23,7 @@ use crate::episode_matcher::EpisodeMatcher;
 use crate::film_matcher::{
     FilmMatcher, Unmatchable, is_disc_file, is_disc_folder, is_video, named_folder, regex,
 };
+use crate::gauges::{self, Scanned};
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Joined, LibraryPath, Piece, Pieces,
 };
@@ -425,7 +426,7 @@ impl LibraryScan {
                 ))
             })
             .await?;
-        let (adoption, gone) = committed?;
+        let (adoption, gone, last) = committed?;
         tracing::info!(
             root = %root_id,
             adopted = adoption.adopted.len(),
@@ -436,14 +437,7 @@ impl LibraryScan {
             total_ms = started.elapsed().as_millis(),
             "library scan finished"
         );
-        let last = crate::gauges::Scanned {
-            at: bowerbird_core::date::now_seconds(),
-            adopted: count(adoption.adopted.len()),
-            known: adoption.known,
-            unmatched: count(adoption.unmatched.len()),
-            gone: count(gone.len()),
-        };
-        crate::gauges::scanned(root_id, &scanned_path, last, started.elapsed());
+        gauges::scanned(root_id, &scanned_path, last, started.elapsed());
         Ok(RootScan::new(adoption, gone))
     }
 
@@ -706,7 +700,7 @@ fn commit_scan(
     walked: Walked,
     missing: Vec<LibraryPath>,
     options: ScanOptions,
-) -> Result<(Adoption, Vec<LibraryPath>), Stopped> {
+) -> Result<(Adoption, Vec<LibraryPath>, Scanned), Stopped> {
     let live: HashSet<LibraryPath> = media_file::live_paths(connection, root_id)?
         .into_iter()
         .collect();
@@ -734,9 +728,9 @@ fn commit_scan(
         }
         return Err(Stopped::Recorded(refusal));
     }
-    let adoption = record_scan(connection, bus, root_id, walked, &gone, &options)?;
+    let (adoption, scanned) = record_scan(connection, bus, root_id, walked, &gone, &options)?;
     scan_refusal::forget(root_id, root);
-    Ok((adoption, gone))
+    Ok((adoption, gone, scanned))
 }
 
 /// Adopts what the walk found, marks `gone` files gone and raises their Warnings, closes
@@ -749,7 +743,7 @@ fn record_scan(
     mut walked: Walked,
     gone: &[LibraryPath],
     options: &ScanOptions,
-) -> Result<Adoption, StoreError> {
+) -> Result<(Adoption, Scanned), StoreError> {
     let transaction = connection.transaction()?;
     // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
     for set in &walked.unjoined {
@@ -806,18 +800,26 @@ fn record_scan(
         .iter()
         .map(|a| a.title_id.clone())
         .collect();
+    let scanned = Scanned {
+        at: bowerbird_core::date::now_seconds(),
+        adopted: count(adoption.adopted.len()),
+        known: adoption.known,
+        unmatched: count(adoption.unmatched.len()),
+        gone: count(gone.len()),
+    };
+    gauges::store(&transaction, root_id, &scanned)?;
     let event = Event::LibraryScanned {
         root_id: root_id.clone(),
-        titles: u32::try_from(titles.len()).unwrap_or(u32::MAX),
-        adopted: u32::try_from(adoption.adopted.len()).unwrap_or(u32::MAX),
-        known: adoption.known,
-        unmatched: u32::try_from(adoption.unmatched.len()).unwrap_or(u32::MAX),
-        gone: u32::try_from(gone.len()).unwrap_or(u32::MAX),
+        titles: count(titles.len()),
+        adopted: scanned.adopted,
+        known: scanned.known,
+        unmatched: scanned.unmatched,
+        gone: scanned.gone,
         profiled: profiled_count,
     };
     // A scan that changed nothing would bury Activity under identical lines every
-    // interval; its `scan` Nudge still says it ran. The first per Root is logged, so
-    // pages and gauges have a last result to show.
+    // interval; its `scan` Nudge still says it ran, and `library_last_scan` holds it. The
+    // first per Root is logged, so `gauges::scanned_before` sees a scan by hand.
     let changed = !adoption.adopted.is_empty()
         || !gone.is_empty()
         || profiled_count > 0
@@ -831,7 +833,7 @@ fn record_scan(
     for event in logged {
         bus.publish(event);
     }
-    Ok(adoption)
+    Ok((adoption, scanned))
 }
 
 fn listed_unmatched(
@@ -1547,7 +1549,8 @@ mod tests {
                     auto_import,
                     ..ScanOptions::default()
                 };
-                let adoption = record_scan(connection, &bus, &root_id, walked, &gone, &options)?;
+                let (adoption, _) =
+                    record_scan(connection, &bus, &root_id, walked, &gone, &options)?;
                 let unmatched = adoption.unmatched.clone();
                 Ok((adoption, unmatched))
             })
@@ -1607,7 +1610,7 @@ mod tests {
             ..ScanOptions::default()
         };
         let commit_bus = bus.clone();
-        let (_, gone) = store
+        let (_, gone, _) = store
             .call(move |connection| {
                 Ok(commit_scan(
                     connection,
@@ -2421,6 +2424,61 @@ mod tests {
             "{refused:?}"
         );
         assert!(listed.roots[&RootId::new("films")].refused.is_none());
+    }
+
+    /// `root_list` gives a Root's latest scan, quiet or not, the same after a restart.
+    #[tokio::test]
+    async fn the_last_scan_is_the_latest_after_a_restart() {
+        use bowerbird_core::{CallContext, Caller, NoInput, date};
+
+        use crate::root_storage::{LastScan, RootList};
+
+        let dir = tempfile::tempdir().unwrap();
+        let films = dir.path().join("films");
+        touch(&films, "Dune (2021)/Dune (2021).mkv", 2000);
+        touch(&films, "Heat (1995).mkv", 2000);
+        touch(&films, "holiday.mkv", 2000);
+        let store = store_in(dir.path());
+        let root_id = RootId::new("restarted");
+        let scan = scanner(&store, &[("restarted", films)], Tagged(BTreeMap::new()));
+        let list = RootList {
+            store: store.clone(),
+            placement: scan.placement.clone(),
+        };
+        let last = || async {
+            let listed = list
+                .call(
+                    CallContext {
+                        caller: Caller::Local,
+                    },
+                    NoInput {},
+                )
+                .await
+                .unwrap();
+            let LastScan {
+                at,
+                adopted,
+                known,
+                unmatched,
+                gone,
+            } = listed.roots[&RootId::new("restarted")]
+                .last_scan
+                .clone()
+                .unwrap();
+            (
+                date::seconds(&at).unwrap(),
+                [adopted, known, unmatched, gone],
+            )
+        };
+
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        assert_eq!(last().await.1, [2, 0, 1, 0], "the first scan adopts");
+        scan.scan(LibraryScanInput::default()).await.unwrap();
+        let quiet = last().await;
+        assert_eq!(quiet.1, [0, 2, 1, 0], "the second scan only knows");
+
+        crate::gauges::forget(&root_id);
+        assert_eq!(last().await, quiet, "after a restart");
     }
 
     #[test]

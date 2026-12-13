@@ -1381,7 +1381,7 @@ export type RootStatus = {
    */
   effective_methods: PlacementMethod[];
   holds?: Tag | null;
-  /** This process's last scan of the path, else the last logged one. Absent until scanned. */
+  /** This process's last scan of the path, else the last stored one. Absent until scanned. */
   last_scan?: LastScan | null;
   path: string;
   /** Absent until the worker of a running `serve` has probed this path. */

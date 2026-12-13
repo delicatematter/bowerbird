@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS library_unmatched (
     PRIMARY KEY (root_id, path)
 ) STRICT;
 
+-- Each Root's last scan that was not refused, quiet or not; `body` is its `Scanned`.
+CREATE TABLE IF NOT EXISTS library_last_scan (
+    root_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL CHECK (json_valid(body))
+) STRICT;
+
 -- Paths a person said are not media, and everything under them: no scan lists or adopts
 -- them again.
 CREATE TABLE IF NOT EXISTS library_ignored (

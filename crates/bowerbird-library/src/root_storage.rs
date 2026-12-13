@@ -248,7 +248,7 @@ pub struct RootStatus {
     /// What a placement here tries, in order: Config's, else the probe's, else `zfs`'s.
     /// Empty while the probe found the Root read-only: nothing can be placed there.
     pub effective_methods: Vec<PlacementMethod>,
-    /// This process's last scan of the path, else the last logged one. Absent until scanned.
+    /// This process's last scan of the path, else the last stored one. Absent until scanned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_scan: Option<LastScan>,
     /// Why scans refuse the path: the latest scan's refusal, kept by this process only
