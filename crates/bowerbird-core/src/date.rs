@@ -14,8 +14,7 @@ pub fn now_seconds() -> i64 {
 
 /// Today in UTC.
 pub fn today() -> String {
-    let (year, month, day) = civil(now_seconds() / 86_400);
-    format!("{year:04}-{month:02}-{day:02}")
+    date(now_seconds() / 86_400)
 }
 
 /// `seconds` as RFC 3339 in UTC, `YYYY-MM-DDTHH:MM:SSZ`: the store's timestamp form.
@@ -74,6 +73,12 @@ pub fn days(date: &str) -> Option<i64> {
     Some(era * 146_097 + day_of_era - 719_468)
 }
 
+/// `days` since 1970 as `YYYY-MM-DD`.
+fn date(days: i64) -> String {
+    let (year, month, day) = civil(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 /// The inverse of [`days`].
 fn civil(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
@@ -102,6 +107,63 @@ pub fn day(text: &str) -> Option<String> {
 /// The year a date or timestamp starts with.
 pub fn year(date: &str) -> Option<u16> {
     date.get(0..4)?.parse().ok()
+}
+
+/// Serde for a stored record's time held as Unix seconds, written as a [`timestamp`].
+pub mod stored {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(seconds: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&super::timestamp(*seconds))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        super::seconds(&text)
+            .ok_or_else(|| D::Error::custom(format!("`{text}` is not YYYY-MM-DDTHH:MM:SSZ")))
+    }
+}
+
+/// [`stored`] for an `Option`. A missing field is refused, not read as `None`.
+pub mod stored_option {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        seconds: &Option<i64>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match seconds {
+            Some(seconds) => super::stored::serialize(seconds, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<i64>, D::Error> {
+        #[derive(Deserialize)]
+        struct Stored(#[serde(with = "super::stored")] i64);
+        Ok(Option::<Stored>::deserialize(deserializer)?.map(|Stored(seconds)| seconds))
+    }
+}
+
+/// Serde for a stored record's day held as days since 1970: written as `YYYY-MM-DD`.
+pub mod stored_day {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(days: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&super::date(*days))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Some(&text)
+            .filter(|text| text.len() == 10)
+            .and_then(|text| super::days(text))
+            .ok_or_else(|| D::Error::custom(format!("`{text}` is not YYYY-MM-DD")))
+    }
 }
 
 #[cfg(test)]
@@ -148,5 +210,55 @@ mod tests {
     #[test]
     fn today_is_a_date() {
         assert!(days(&today()).is_some_and(|d| d > 20_000), "{}", today());
+    }
+
+    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Stored {
+        #[serde(with = "stored")]
+        at: i64,
+        #[serde(with = "stored_option")]
+        until: Option<i64>,
+        #[serde(with = "stored_day")]
+        day: i64,
+    }
+
+    #[test]
+    fn a_stored_time_reads_back_as_the_same_instant() {
+        let at = Stored {
+            at: 1_781_258_115,
+            until: Some(1_781_258_116),
+            day: 20_616,
+        };
+        let body = serde_json::to_string(&at).unwrap();
+        assert_eq!(
+            body,
+            r#"{"at":"2026-06-12T09:55:15Z","until":"2026-06-12T09:55:16Z","day":"2026-06-12"}"#
+        );
+        assert_eq!(serde_json::from_str::<Stored>(&body).unwrap(), at);
+        let none = r#"{"at":"2026-06-12T09:55:15Z","until":null,"day":"2026-06-12"}"#;
+        assert_eq!(serde_json::from_str::<Stored>(none).unwrap().until, None);
+    }
+
+    #[test]
+    fn a_stored_time_missing_or_in_another_form_is_refused() {
+        for body in [
+            r#"{"at":"2026-06-12T09:55:15Z","day":"2026-06-12"}"#,
+            r#"{"at":1781258115,"until":null,"day":"2026-06-12"}"#,
+            r#"{"at":"2026-06-12T09:55:15.000Z","until":null,"day":"2026-06-12"}"#,
+            r#"{"at":"2026-06-12T09:55:15Z","until":null,"day":"2026-06-12T00:00:00Z"}"#,
+        ] {
+            assert!(serde_json::from_str::<Stored>(body).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn stored_times_sort_as_text_in_time_order() {
+        // Across a day and a year boundary.
+        let times = [1_767_225_599, 1_767_225_600, 1_767_311_999, 1_767_312_000];
+        let texts: Vec<String> = times.iter().map(|&at| timestamp(at)).collect();
+        let mut sorted = texts.clone();
+        sorted.sort();
+        assert_eq!(sorted, texts);
+        assert_eq!(texts[0], "2025-12-31T23:59:59Z");
     }
 }

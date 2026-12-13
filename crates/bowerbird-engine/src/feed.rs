@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use bowerbird_core::Release;
+use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{Dropped, FailingCause};
 use bowerbird_store::{StoreError, record};
@@ -21,12 +22,15 @@ pub(crate) struct Cursor {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FeedRow {
     pub cursor: Option<Cursor>,
+    #[serde(with = "date::stored_option")]
     pub polled_at: Option<i64>,
     pub error: Option<String>,
+    #[serde(with = "date::stored_option")]
     pub succeeded_at: Option<i64>,
     pub seen: u32,
     pub matched: u32,
     pub dropped: Dropped,
+    #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
 }
 
@@ -38,6 +42,7 @@ pub(crate) struct FeedRecord {
     /// Why the Indexer is failing, the last time it failed, and what made it: kept by
     /// [`failed`] and [`worked`], never by [`put`].
     pub failing: Option<String>,
+    #[serde(with = "date::stored_option")]
     pub failed_at: Option<i64>,
     pub failing_cause: Option<FailingCause>,
 }

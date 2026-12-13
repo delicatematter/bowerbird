@@ -153,9 +153,11 @@ fn hours_minutes(wait: Duration) -> String {
 /// reads as "not paused".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RateLimitState {
+    #[serde(with = "date::stored")]
     pub due_at: i64,
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(with = "date::stored_option")]
     pub paused_until: Option<i64>,
+    #[serde(with = "date::stored_day")]
     pub quota_day: i64,
     pub quota_used: u32,
 }

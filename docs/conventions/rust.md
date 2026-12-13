@@ -53,6 +53,8 @@ Below are only the rules that change how code is written here. Clippy enforces w
 
 A record struct is stored as its `body` ([store.md](../architecture/store.md)); serde reads every older body, or the store is wiped.
 
+A time in a body is UTC RFC 3339 to the second, `2026-12-13T03:43:47Z` (`date::timestamp`), and a day `YYYY-MM-DD`: fixed width, so `json_extract` compares them as text, with 'now' bound in the same form. A field that computes with a time holds Unix seconds under `#[serde(with = "date::stored")]` (or `stored_option`, `stored_day`). `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
+
 | Change | Rule |
 |---|---|
 | Field added | `#[serde(default)]` whose value is true of every record written before it; if none is, an `Option` and the code says what `None` means. A default that stands in for an older stored shape belongs only on records and Event payloads. |
@@ -63,7 +65,7 @@ A record struct is stored as its `body` ([store.md](../architecture/store.md)); 
 | Enum loses a variant | keep it `#[deprecated]`, Event payloads too (the log keeps 365 days); or wipe. |
 | Fixed column or id format changed | a wipe: the open-time check refuses the old store. |
 
-Defaults, aliases and deprecated variants go at the next wipe. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `deserialize_with = "Option::deserialize"`.
+Defaults, aliases and deprecated variants go at the next wipe. Where a missing field would read as permission (a pause, a spent quota), refuse it instead: `RateLimitState.paused_until` uses `date::stored_option`, which refuses a missing field; elsewhere, `deserialize_with = "Option::deserialize"`.
 
 ## Code shape
 

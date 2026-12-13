@@ -100,6 +100,7 @@ struct ScheduleRecord {
     on: bool,
     when: When,
     /// Unix seconds.
+    #[serde(with = "date::stored_option")]
     next_run_at: Option<i64>,
 }
 

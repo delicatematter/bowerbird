@@ -447,8 +447,7 @@ pub fn with_collecting(
     let mut kept = connection.prepare(
         "SELECT json_extract(body, '$.release.name') AS name,
              group_concat(DISTINCT json_extract(body, '$.release.indexer_id')),
-             strftime('%Y-%m-%dT%H:%M:%SZ', min(json_extract(body, '$.published_at')),
-                 'unixepoch'),
+             min(json_extract(body, '$.published_at')),
              min(json_extract(body, '$.level')), max(json_extract(body, '$.on_target')),
              max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
              group_concat(DISTINCT json_extract(body, '$.release.info_hash')),

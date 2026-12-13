@@ -316,6 +316,7 @@ pub(crate) struct JobRow {
 pub(crate) struct Collected {
     pub release: Release,
     /// Unix seconds: the Release's publish time, else when it was first seen.
+    #[serde(with = "date::stored")]
     pub published_at: i64,
     /// The Level it meets, 0 best.
     pub level: usize,
@@ -1171,12 +1172,14 @@ pub(crate) fn collected(
     )?;
     let rows = statement.query_map([serde_json::to_string(&ids)?], |row| {
         let release: String = row.get(0)?;
+        let published_at: String = row.get(1)?;
         let distance: Option<i64> = row.get(4)?;
         let bytes_per_hour: Option<i64> = row.get(5)?;
         let quality: String = row.get(6)?;
         Ok(Collected {
             release: serde_json::from_str(&release).map_err(|e| invalid(0, e))?,
-            published_at: row.get(1)?,
+            published_at: date::stored::deserialize(serde_json::Value::String(published_at))
+                .map_err(|e| invalid(1, e))?,
             level: usize::try_from(row.get::<_, i64>(2)?).unwrap_or(usize::MAX),
             on_target: row.get(3)?,
             distance: distance.and_then(|distance| u64::try_from(distance).ok()),
@@ -1378,5 +1381,40 @@ mod tests {
             [releases[1].clone(), releases[0].clone()],
             "best first"
         );
+    }
+
+    #[tokio::test]
+    async fn a_release_kept_for_two_parts_reads_back_as_first_published_across_a_year() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept = |published_at: i64| Collected {
+            release: release("Dune.2021.2160p-A"),
+            published_at,
+            level: 0,
+            on_target: true,
+            distance: None,
+            bytes_per_hour: None,
+            quality: Quality::default(),
+        };
+        let collected = testing::store(&dir)
+            .call(move |c| {
+                let (id, part_a) = started(c)?;
+                let ids = ExternalIds::default();
+                let (other, _) =
+                    want::title_for(c, Kind::Film, "Arrival", Some(2016), &ids)?.unwrap();
+                let part_b = want::film_part(c, &other)?;
+                // 2026-01-01T00:00:00Z, then 2025-12-31T23:59:59Z.
+                for (part, at) in [(&part_a, 1_767_225_600), (&part_b, 1_767_225_599)] {
+                    let keep = Collect {
+                        choose_at: 1_767_300_000,
+                        releases: vec![kept(at)],
+                        mode: CollectMode::Add,
+                    };
+                    collect(c, &id, std::slice::from_ref(part), &keep)?;
+                }
+                collected(c, &[part_a, part_b])
+            })
+            .await
+            .unwrap();
+        assert_eq!(collected, [kept(1_767_225_599)]);
     }
 }

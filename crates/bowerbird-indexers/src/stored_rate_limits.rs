@@ -145,6 +145,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stored_state_reads_back_to_the_same_quota_and_pause() {
+        let dir = tempfile::tempdir().unwrap();
+        let indexer = IndexerId::new("indexer_a");
+        let now = date::now_seconds();
+        let state = RateLimitState {
+            due_at: now + 30,
+            paused_until: Some(now + 600),
+            quota_day: now.div_euclid(24 * 60 * 60),
+            quota_used: 3,
+        };
+        let stored = StoredRateLimits::new(store(&dir));
+        stored.save(&indexer, state).await.unwrap();
+        assert_eq!(stored.load(&indexer).await.unwrap(), Some(state));
+
+        let key = RateLimitKey::Indexer(indexer);
+        let http = client(store(&dir), &key);
+        assert_eq!(http.quota(&key).await.unwrap().used, 3);
+        let request = http.request(Method::GET, "http://127.0.0.1:9/");
+        let error = http.send_limited(&key, request).await.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                HttpError::RateLimited(RateLimitError::Paused { wait, .. })
+                    if wait.as_secs() > 500
+            ),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_body_missing_a_field_reads_as_limited_not_free() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
@@ -152,7 +182,7 @@ mod tests {
             .call(|c| {
                 c.execute(
                     "INSERT INTO indexer_rate_limit (indexer_id, body) VALUES ('indexer_a', ?1)",
-                    [r#"{"indexer_id":"indexer_a","state":{"due_at":0,"quota_day":0,"quota_used":0}}"#],
+                    [r#"{"indexer_id":"indexer_a","state":{"due_at":"1970-01-01T00:00:00Z","quota_day":"1970-01-01","quota_used":0}}"#],
                 )?;
                 Ok(())
             })
