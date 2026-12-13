@@ -25,7 +25,7 @@ use bowerbird_library::{
 };
 use bowerbird_metadata::NoMatch;
 use bowerbird_rules::{CompiledProfile, Measured, Profiles};
-use bowerbird_store::want::{self, WantedPart};
+use bowerbird_store::want::{self, TitleChange, WantedPart};
 use bowerbird_store::warning::{self, NewWarning, Subject};
 use bowerbird_store::{Store, StoreError, WantSettings, event_log};
 use tokio::sync::{Mutex, Notify};
@@ -1197,7 +1197,7 @@ impl Engine {
         self.search_title(title_id).await
     }
 
-    async fn matched_title(&self, want_id: WantId) -> Result<TitleId, OperationError> {
+    pub(crate) async fn matched_title(&self, want_id: WantId) -> Result<TitleId, OperationError> {
         let id = want_id.clone();
         let want = self.inner.store.call(move |c| want::get(c, &id)).await?;
         if !want.matched {
@@ -1253,138 +1253,128 @@ impl Engine {
         Ok(jobs)
     }
 
-    /// Starts a Job for each `missing` Part, or a season's missing Parts together, and for each
-    /// `available` Part whose Profile still wants better, now. A Title without a Profile gets
+    /// Starts a Job for each group [`search_now`] gives, now. A Title without a Profile gets
     /// no upgrades.
     pub async fn search_title(&self, title_id: TitleId) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
-        let id = title_id.clone();
-        let (title, parts) = self
-            .inner
-            .store
-            .call(move |c| Ok((want::title(c, &id)?, want::parts(c, &id)?)))
-            .await?;
-        let mut missing = Vec::new();
-        let mut available = Vec::new();
-        for part in &parts {
-            match part.state {
-                PartState::Missing => missing.push(part.id.clone()),
-                PartState::Available => available.push(part.clone()),
-                _ => {}
-            }
-        }
-        let profile_id = title.profile_id.clone();
-        let on_disk = self
-            .inner
-            .store
-            .call(move |connection| {
-                let mut on_disk_by_part = Vec::new();
-                let Some(profile_id) = profile_id else {
-                    return Ok(on_disk_by_part);
-                };
-                for part in available {
-                    let file = on_disk(connection, &part)?;
-                    on_disk_by_part.push((profile_id.clone(), file, part.id));
-                }
-                Ok(on_disk_by_part)
-            })
-            .await?;
-        let mut groups = pacing::search_groups(title.kind, &parts, &missing);
-        for (below, part_id) in wanting_better(&self.inner.plugins.profiles, on_disk)
-            .await
-            .map_err(StoreError::from)?
-        {
-            if below {
-                groups.push(vec![part_id]);
-            }
-        }
+        let profiles = self.inner.plugins.profiles.clone();
         let jobs = self
             .inner
             .store
-            .call(move |connection| job::start(connection, &title_id, &groups, &[], None))
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let title = want::title(&transaction, &title_id)?;
+                let groups = search_now(&transaction, &profiles, &title)?;
+                let jobs = job::start_in(&transaction, &title_id, &groups, &[], None)?;
+                transaction.commit()?;
+                Ok(jobs)
+            })
             .await?;
         self.started(jobs.iter().map(|job| &job.id));
         Ok(jobs)
     }
 
-    /// Gives the Want's Title `profile_id`, in effect at once: a Job collecting for it is
-    /// judged again under the new Profile, which chooses now or moves `choose_at`, and its
-    /// missing Parts are searched like any search, through the Indexers' rate limits. A
-    /// fulfilled Want's Title only takes the Profile. Left to the project (#370): whether a
-    /// running Download the new Profile refuses is stopped, and whether a held file that
-    /// meets no Level is replaced; until then neither is touched.
-    pub async fn set_profile(
-        &self,
-        want_id: WantId,
-        profile_id: ProfileId,
-    ) -> Result<Want, OperationError> {
-        bowerbird_store::check_profile(&self.inner.plugins.profiles, &profile_id)?;
-        let id = want_id.clone();
-        let open = self
+    /// The Parts [`Engine::search_title`] would search now, starting nothing.
+    pub async fn search_plan(&self, title_id: TitleId) -> Result<Vec<PartId>, OperationError> {
+        self.check_placeable(&title_id).await?;
+        let profiles = self.inner.plugins.profiles.clone();
+        let groups = self
             .inner
             .store
-            .call(move |c| match want::get(c, &id) {
-                Ok(want) => Ok(Some(want)),
-                Err(StoreError::NotFound(_)) => Ok(None),
-                Err(error) => Err(error),
-            })
+            .call(move |c| search_now(c, &profiles, &want::title(c, &title_id)?))
             .await?;
-        let Some(want) = open else {
-            let bus = self.inner.bus.clone();
-            return Ok(self
-                .inner
-                .store
-                .call(move |c| want::set_fulfilled_profile(c, &bus, &want_id, &profile_id))
-                .await?);
-        };
-        let from = want.title.profile_id.clone();
-        if from.as_ref() == Some(&profile_id) {
-            return Ok(want);
+        Ok(groups.into_iter().flatten().collect())
+    }
+
+    /// `title_set`, and `want_set` through [`Engine::set_profile`]. A new Profile is in effect
+    /// at once (#159 2.8): a Job collecting for the Title is judged again under it, which
+    /// chooses now or moves `choose_at`, and what [`search_now`] gives is searched like any
+    /// search, through the Indexers' rate limits, not when the comb reaches it. `want_changed`
+    /// says what it did when the Title has a Want, `title_changed` otherwise. Left to the
+    /// project (#370): whether a running Download the new Profile refuses is stopped, and
+    /// whether a held file that meets no Level is replaced; until then neither is touched.
+    pub async fn set_title(
+        &self,
+        title_id: TitleId,
+        change: TitleChange,
+    ) -> Result<Title, OperationError> {
+        if let Some(profile_id) = &change.profile_id {
+            bowerbird_store::check_profile(&self.inner.plugins.profiles, profile_id)?;
         }
         let now = date::now_seconds();
-        let mut title = want.title;
-        title.profile_id = Some(profile_id.clone());
-        let title_id = title.id.clone();
-        let (collecting, parts) = self
+        let id = title_id.clone();
+        let (before, parts, collecting) = self
             .inner
             .store
             .call(move |c| {
                 let collecting: Vec<JobRow> = job::collecting(c)?
                     .into_iter()
-                    .filter(|row| row.job.title_id == title_id)
+                    .filter(|row| row.job.title_id == id)
                     .collect();
-                Ok((collecting, want::parts(c, &title_id)?))
+                Ok((want::title(c, &id)?, want::parts(c, &id)?, collecting))
             })
             .await?;
+        let new_profile = change
+            .profile_id
+            .clone()
+            .filter(|to| before.profile_id.as_ref() != Some(to));
         let mut rejudged = Vec::new();
-        for running in collecting {
-            let held: Vec<Part> = parts
-                .iter()
-                .filter(|part| running.job.part_ids.contains(&part.id))
-                .cloned()
-                .collect();
-            let transition = self
-                .search_and_decide(
-                    &running,
-                    &title,
-                    &held,
-                    parts.clone(),
-                    now,
-                    Judging::NewProfile,
-                )
-                .await;
-            rejudged.push((running, transition));
+        if let Some(profile_id) = &new_profile {
+            let mut judging = before.clone();
+            judging.profile_id = Some(profile_id.clone());
+            for running in collecting {
+                let held: Vec<Part> = parts
+                    .iter()
+                    .filter(|part| running.job.part_ids.contains(&part.id))
+                    .cloned()
+                    .collect();
+                let transition = self
+                    .search_and_decide(
+                        &running,
+                        &judging,
+                        &held,
+                        parts.clone(),
+                        now,
+                        Judging::NewProfile,
+                    )
+                    .await;
+                rejudged.push((running, transition));
+            }
         }
-        let unplaceable = self.unplaceable(BTreeSet::from([title.id.clone()])).await?;
-        let search = !(self.inner.plugins.indexers)().is_empty() && unplaceable.is_empty();
+        let unsearched = if new_profile.is_none() {
+            None
+        } else if (self.inner.plugins.indexers)().is_empty() {
+            Some("no Indexer")
+        } else if !self
+            .unplaceable(BTreeSet::from([title_id.clone()]))
+            .await?
+            .is_empty()
+        {
+            Some("not placeable")
+        } else {
+            None
+        };
+        let search = new_profile.is_some() && unsearched.is_none();
         let library = self.inner.placement.library();
-        let (kind, title_id) = (title.kind, title.id);
-        let changed = self
+        let profiles = self.inner.plugins.profiles.clone();
+        let (title, events, nudges) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                want::set_profile_in(&transaction, &want_id, &profile_id)?;
+                let title = want::set_title_in(&transaction, &title_id, &change)?;
+                // Counted before a Job judged again here moves on to Fetch: that one is taken.
+                let downloading = if new_profile.is_some() {
+                    job::running(&transaction)?
+                        .iter()
+                        .filter(|row| {
+                            row.job.title_id == title_id
+                                && !matches!(row.job.stage, Stage::Search | Stage::Decide)
+                        })
+                        .count()
+                } else {
+                    0
+                };
                 let mut did = Vec::new();
                 let mut events = Vec::new();
                 let mut nudges = Vec::new();
@@ -1407,54 +1397,81 @@ impl Engine {
                     nudges.extend(applied.folded);
                     nudges.push(running.job.id);
                 }
-                let parts = want::parts(&transaction, &title_id)?;
-                let missing: Vec<PartId> = parts
-                    .iter()
-                    .filter(|part| part.state == PartState::Missing)
-                    .map(|part| part.id.clone())
-                    .collect();
-                if search && !missing.is_empty() {
-                    let groups = pacing::search_groups(kind, &parts, &missing);
+                if search {
+                    let groups = search_now(&transaction, &profiles, &title)?;
                     let started = job::start_in(&transaction, &title_id, &groups, &[], None)?;
-                    let searching: usize = started.iter().map(|job| job.part_ids.len()).sum();
-                    if searching > 0 {
-                        did.push(format!("searching {searching} missing"));
-                    }
+                    did.extend(searching_words(&parts, &started));
                     nudges.extend(started.into_iter().map(|job| job.id));
                 }
-                let downloading = job::running(&transaction)?
-                    .iter()
-                    .filter(|row| {
-                        row.job.title_id == title_id
-                            && !matches!(row.job.stage, Stage::Search | Stage::Decide)
-                    })
-                    .count();
-                if downloading > 0 {
-                    did.push(format!("{downloading} downloading, unchanged"));
-                }
-                if did.is_empty() {
-                    did.push("nothing to do".into());
-                }
-                let from = from.as_ref().map_or("none", ProfileId::as_str);
-                let change = format!("profile {from} → {profile_id} · {}", did.join(" · "));
-                let want = want::get(&transaction, &want_id)?;
-                events.push(event_log::append(
-                    &transaction,
-                    &Event::WantChanged {
-                        want: want.clone(),
+                did.extend(unsearched.map(|why| format!("not searched: {why}")));
+                let said = new_profile.map(|to| {
+                    if downloading > 0 {
+                        did.push(format!("{downloading} downloading, unchanged"));
+                    }
+                    if did.is_empty() {
+                        did.push("nothing to do".into());
+                    }
+                    let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
+                    format!("profile {from} → {to} · {}", did.join(" · "))
+                });
+                let event = match (want::of_title(&transaction, &title_id)?, said) {
+                    (Some(want), Some(change)) => Event::WantChanged { want, change },
+                    (_, change) => Event::TitleChanged {
+                        title: title.clone(),
                         change,
                     },
-                )?);
+                };
+                events.push(event_log::append(&transaction, &event)?);
                 transaction.commit()?;
-                Ok((want, events, nudges))
+                Ok((title, events, nudges))
             })
             .await?;
-        let (want, events, nudges) = changed;
         for event in events {
             self.inner.bus.publish(event);
         }
         self.started(&nudges);
-        Ok(want)
+        Ok(title)
+    }
+
+    /// [`Engine::set_title`] for the Want's Title. A fulfilled Want's page may still be open:
+    /// its Title takes the Profile all the same, and the Want comes back as it ended.
+    pub async fn set_profile(
+        &self,
+        want_id: WantId,
+        profile_id: ProfileId,
+    ) -> Result<Want, OperationError> {
+        let id = want_id.clone();
+        let open = self
+            .inner
+            .store
+            .call(move |c| match want::get(c, &id) {
+                Ok(want) => Ok(Some(want)),
+                Err(StoreError::NotFound(_)) => Ok(None),
+                Err(error) => Err(error),
+            })
+            .await?;
+        let change = TitleChange {
+            profile_id: Some(profile_id.clone()),
+            ..TitleChange::default()
+        };
+        let Some(want) = open else {
+            let mut want = self
+                .inner
+                .store
+                .call(move |c| want::fulfilled(c, &want_id))
+                .await?;
+            want.title = self.set_title(want.title.id.clone(), change).await?;
+            return Ok(want);
+        };
+        if want.title.profile_id.as_ref() == Some(&profile_id) {
+            return Ok(want);
+        }
+        self.set_title(want.title.id, change).await?;
+        Ok(self
+            .inner
+            .store
+            .call(move |c| want::get(c, &want_id))
+            .await?)
     }
 
     async fn advance(&self, running: &JobRow, now: i64) -> Result<Advanced, StoreError> {
@@ -3740,48 +3757,89 @@ pub(crate) fn missing_or_wanting_better(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
 ) -> Result<Vec<WantedPart>, StoreError> {
-    let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
+    let mut compiled = HashMap::new();
     let mut wanted = want::missing(connection)?;
     for part in want::available(connection)? {
-        let file = on_disk(connection, &part.part)?;
-        let profile = compiled
-            .entry(part.profile_id.clone())
-            .or_insert_with_key(|id| profiles.compiled(id).ok());
-        let below = match (profile.as_ref(), file) {
-            (Some(profile), Some(file)) => profile.wants_better(&file.quality, file.measured),
-            _ => false,
-        };
-        if below {
+        if wants_better(connection, profiles, &mut compiled, &part)? {
             wanted.push(part);
         }
     }
     Ok(wanted)
 }
 
-/// Whether each Part's Profile still wants better than its file. A Profile that is gone or
-/// broken only stops replacing. Off the runtime: `except` is CPU-bound up to its wall-time
-/// limit, and each Profile compiles once.
-async fn wanting_better<T: Send + 'static>(
+/// Whether the Part's Profile still wants better than its file. A Profile that is gone or
+/// broken only stops replacing. Calls `except`: the store's thread only.
+fn wants_better(
+    connection: &rusqlite::Connection,
     profiles: &Profiles,
-    parts: Vec<(ProfileId, Option<Held>, T)>,
-) -> Result<Vec<(bool, T)>, tokio::task::JoinError> {
-    let profiles = profiles.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut compiled: HashMap<ProfileId, Option<CompiledProfile>> = HashMap::new();
-        parts
-            .into_iter()
-            .map(|(profile_id, file, part)| {
-                let profile = compiled
-                    .entry(profile_id)
-                    .or_insert_with_key(|id| profiles.compiled(id).ok());
-                let below = profile.as_ref().zip(file).is_some_and(|(profile, file)| {
-                    profile.wants_better(&file.quality, file.measured)
-                });
-                (below, part)
-            })
-            .collect()
-    })
-    .await
+    compiled: &mut HashMap<ProfileId, Option<CompiledProfile>>,
+    part: &WantedPart,
+) -> Result<bool, StoreError> {
+    let file = on_disk(connection, &part.part)?;
+    let profile = compiled
+        .entry(part.profile_id.clone())
+        .or_insert_with_key(|id| profiles.compiled(id).ok());
+    Ok(profile
+        .as_ref()
+        .zip(file)
+        .is_some_and(|(profile, file)| profile.wants_better(&file.quality, file.measured)))
+}
+
+/// What searching the Title now starts, as [`missing_or_wanting_better`] judges it for the
+/// comb: its missing Parts grouped as the worker groups them, and each available Part its
+/// Profile wants better than its file, alone. Parts a running Job holds are left out. The
+/// store's thread only.
+fn search_now(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    title: &Title,
+) -> Result<Vec<Vec<PartId>>, StoreError> {
+    let parts = want::parts(connection, &title.id)?;
+    let mut missing = Vec::new();
+    let mut upgrades = Vec::new();
+    let mut compiled = HashMap::new();
+    for part in &parts {
+        if job::held_elsewhere(connection, None, &part.id)?.is_some() {
+            continue;
+        }
+        match (part.state, &title.profile_id) {
+            // No Want check, unlike the comb's `want::missing`: `let_go` skips a gone Want's
+            // unavailable Parts, so a Missing one always has a Want.
+            (PartState::Missing, _) => missing.push(part.id.clone()),
+            (PartState::Available, Some(profile_id)) if !title.removed => {
+                let wanted = WantedPart {
+                    profile_id: profile_id.clone(),
+                    part: part.clone(),
+                };
+                if wants_better(connection, profiles, &mut compiled, &wanted)? {
+                    upgrades.push(vec![part.id.clone()]);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut groups = pacing::search_groups(title.kind, &parts, &missing);
+    groups.extend(upgrades);
+    Ok(groups)
+}
+
+/// What `started` searches, for an Event: `parts` are the Title's as they were before.
+fn searching_words(parts: &[Part], started: &[Job]) -> Option<String> {
+    let started: Vec<&Part> = parts
+        .iter()
+        .filter(|part| started.iter().any(|job| job.part_ids.contains(&part.id)))
+        .collect();
+    let missing = started
+        .iter()
+        .filter(|part| part.state != PartState::Available)
+        .count();
+    let upgrades = started.len() - missing;
+    let words: Vec<String> = [(missing, "missing"), (upgrades, "for better")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("searching {count} {what}"))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" · "))
 }
 
 /// The Part's newest live media file, as a Release is measured against it.

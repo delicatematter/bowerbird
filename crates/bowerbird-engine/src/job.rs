@@ -490,7 +490,7 @@ fn hold(connection: &Connection, job_id: &JobId, part_id: &PartId) -> Result<(),
 }
 
 /// The running Job other than `job_id` that holds the Part: one Part, one running Job.
-fn held_elsewhere(
+pub(crate) fn held_elsewhere(
     connection: &Connection,
     job_id: Option<&JobId>,
     part_id: &PartId,

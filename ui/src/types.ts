@@ -681,6 +681,11 @@ export type LoggedEvent = {
   name: "want_cancelled";
   want: Want;
 } | {
+  /**
+   * A new Profile and what it did, as `want_changed` says it, e.g. `profile hd → 4k ·
+   * searching 1 for better`; absent for any other change.
+   */
+  change: string | null;
   name: "title_changed";
   title: Title;
 } | {
@@ -2846,8 +2851,10 @@ export type WantRescopeOutput = {
 };
 
 export type WantSearchOutput = {
-  /** The Jobs started. */
+  /** The Jobs started; none for a plan. */
   jobs: Job[];
+  /** The Parts searched, or for a plan those it would search. */
+  part_ids: PartId[];
 };
 
 export type WantSetOutput = {
@@ -3546,12 +3553,21 @@ export type WantRescopeInput = {
 };
 
 export type WantSearchInput = {
+  /** Say which Parts it would search, start nothing. Not with `release_name`. */
+  plan?: boolean;
   /**
    * Take this Release by its name, as a Job's steps list it: one Job searches for it and
-   * judges it alone, and a season pack is taken even for one missing episode.
+   * judges it alone, and a season pack is taken even for one missing episode. Only with
+   * `want_id`.
    */
   release_name?: string | null;
-  want_id: WantId;
+  /**
+   * A Title, with or without a Want: how a held Title's better copy is searched for on
+   * request. With no Indexer it is a conflict and nothing starts.
+   */
+  title_id?: TitleId | null;
+  /** The Want whose Title is searched. Give this or `title_id`. */
+  want_id?: WantId | null;
 };
 
 export type WantSetInput = {

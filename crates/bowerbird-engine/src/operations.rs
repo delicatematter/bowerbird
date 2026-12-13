@@ -29,6 +29,9 @@ pub fn register(
         .register(WantSearch {
             engine: engine.clone(),
         })?
+        .register(TitleSet {
+            engine: engine.clone(),
+        })?
         .register(FeedList {
             engine: engine.clone(),
         })?
@@ -447,17 +450,29 @@ impl Operation for WantSet {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WantSearchInput {
-    pub want_id: WantId,
+    /// The Want whose Title is searched. Give this or `title_id`.
+    #[serde(default)]
+    pub want_id: Option<WantId>,
+    /// A Title, with or without a Want: how a held Title's better copy is searched for on
+    /// request. With no Indexer it is a conflict and nothing starts.
+    #[serde(default)]
+    pub title_id: Option<TitleId>,
     /// Take this Release by its name, as a Job's steps list it: one Job searches for it and
-    /// judges it alone, and a season pack is taken even for one missing episode.
+    /// judges it alone, and a season pack is taken even for one missing episode. Only with
+    /// `want_id`.
     #[serde(default)]
     pub release_name: Option<String>,
+    /// Say which Parts it would search, start nothing. Not with `release_name`.
+    #[serde(default)]
+    pub plan: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct WantSearchOutput {
-    /// The Jobs started.
+    /// The Jobs started; none for a plan.
     pub jobs: Vec<Job>,
+    /// The Parts searched, or for a plan those it would search.
+    pub part_ids: Vec<PartId>,
 }
 
 pub struct WantSearch {
@@ -466,11 +481,12 @@ pub struct WantSearch {
 
 impl Operation for WantSearch {
     const NAME: &'static str = "want_search";
-    const DESCRIPTION: &'static str = "Start Jobs now for the Want's missing Parts (a \
-        season's together), and for each available Part whose Profile still wants better: search, decide and \
-        grab. The worker does the same on its own schedule. With release_name, \
-        take that one Release by hand, e.g. a full season Bowerbird will not take for one \
-        missing episode. Follow it with job_get.";
+    const DESCRIPTION: &'static str = "Start Jobs now for the missing Parts of a Want's or a \
+        Title's (a season's together), and for each available Part whose Profile still wants \
+        better than its file: search, decide and grab. A Part a running Job holds is left out. \
+        The worker does the same on its own schedule. With release_name, take that one \
+        Release by hand, e.g. a full season Bowerbird will not take for one missing episode. \
+        Follow it with job_get.";
     type Input = WantSearchInput;
     type Output = WantSearchOutput;
 
@@ -479,11 +495,88 @@ impl Operation for WantSearch {
         _: CallContext,
         input: WantSearchInput,
     ) -> Result<WantSearchOutput, OperationError> {
-        let jobs = match input.release_name {
-            Some(name) => self.engine.take(input.want_id, name).await?,
-            None => self.engine.search(input.want_id).await?,
+        let invalid = |message| Err(OperationError::new(ErrorKind::InvalidInput, message));
+        if input.plan && input.release_name.is_some() {
+            return invalid("plan searches nothing to take release_name with");
+        }
+        let jobs = match (input.want_id, input.title_id, input.release_name) {
+            (Some(want_id), None, Some(name)) => self.engine.take(want_id, name).await?,
+            (Some(want_id), None, None) if input.plan => {
+                let title_id = self.engine.matched_title(want_id).await?;
+                return self.plan(title_id).await;
+            }
+            (Some(want_id), None, None) => self.engine.search(want_id).await?,
+            (None, Some(title_id), None) if input.plan => return self.plan(title_id).await,
+            (None, Some(title_id), None) => {
+                if (self.engine.inner.plugins.indexers)().is_empty() {
+                    return Err(OperationError::new(
+                        ErrorKind::Conflict,
+                        "no Indexer to search; add one first",
+                    ));
+                }
+                self.engine.search_title(title_id).await?
+            }
+            (None, Some(_), Some(_)) => return invalid("release_name needs want_id"),
+            _ => return invalid("give want_id or title_id"),
         };
-        Ok(WantSearchOutput { jobs })
+        let part_ids = jobs.iter().flat_map(|job| job.part_ids.clone()).collect();
+        Ok(WantSearchOutput { jobs, part_ids })
+    }
+}
+
+impl WantSearch {
+    async fn plan(&self, title_id: TitleId) -> Result<WantSearchOutput, OperationError> {
+        Ok(WantSearchOutput {
+            jobs: Vec::new(),
+            part_ids: self.engine.search_plan(title_id).await?,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TitleSetInput {
+    pub title_id: TitleId,
+    /// The Profile upgrades and new episodes are looked for with.
+    #[serde(default)]
+    pub profile_id: Option<ProfileId>,
+    /// A show only: want newly announced episodes by themselves.
+    #[serde(default)]
+    pub follow: Option<bool>,
+    /// True: no Profile on purpose, so it is never upgraded and no scan gives it the
+    /// Library's `adopted_profile`. False clears that. Not with `profile_id`.
+    #[serde(default)]
+    pub never_upgrade: Option<bool>,
+}
+
+pub struct TitleSet {
+    engine: Engine,
+}
+
+impl Operation for TitleSet {
+    const NAME: &'static str = "title_set";
+    const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
+        the Library, or set it to never upgrade. A new Profile is in effect at once, as with \
+        want_set: a choice being collected for is judged again under it, and missing Parts and \
+        each held file it wants better than are searched for now; want_changed (with a Want) \
+        or title_changed says what it did. A followed show gets a Want for each newly \
+        announced episode. Leave out what stays.";
+    type Input = TitleSetInput;
+    type Output = Title;
+
+    async fn call(&self, _: CallContext, input: TitleSetInput) -> Result<Title, OperationError> {
+        if input.profile_id.is_some() && input.never_upgrade == Some(true) {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                "never_upgrade means no Profile; give one or the other",
+            ));
+        }
+        let change = want::TitleChange {
+            profile_id: input.profile_id,
+            follow: input.follow,
+            never_upgrade: input.never_upgrade,
+        };
+        self.engine.set_title(input.title_id, change).await
     }
 }
 

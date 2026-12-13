@@ -81,6 +81,39 @@ pub fn add_picked(
     Ok(want)
 }
 
+/// Refuses a Want for a Title that holds every Part it asks for, under a Profile other
+/// than the Title's: matched, it would end fulfilled having searched nothing. Changing a
+/// held Title's Profile is `title_set`'s, which searches for better at once (#640).
+pub fn refuse_held_in_full(connection: &Connection, new: &NewWant) -> Result<(), StoreError> {
+    let named = Named {
+        kind: new.kind,
+        name: &new.name,
+        year: new.year,
+        ids: &new.ids,
+    };
+    let Some(id) = find_title(connection, &named, None)? else {
+        return Ok(());
+    };
+    let title = title(connection, &id)?;
+    if title.removed
+        || title.profile_id.as_ref() == Some(&new.profile_id)
+        || held_by(connection, &id, None)?.is_some()
+    {
+        return Ok(());
+    }
+    let asked: Vec<Part> = parts(connection, &id)?
+        .into_iter()
+        .filter(|part| new.scope.includes(part, Announced::Before))
+        .collect();
+    if asked.is_empty() || asked.iter().any(|part| part.state != PartState::Available) {
+        return Ok(());
+    }
+    Err(StoreError::Conflict(format!(
+        "{} is held: title_set gives it {} and searches for better",
+        title.name, new.profile_id
+    )))
+}
+
 /// Each user's New Want Profile, kept on their user record. The auth area gives it
 /// (`bowerbird_auth::NEW_WANT_PROFILES`): only it reads and writes that record.
 #[derive(Clone, Copy)]
@@ -717,6 +750,7 @@ pub fn match_adopted(
         &transaction,
         &Event::TitleChanged {
             title: title.clone(),
+            change: None,
         },
     )?);
     transaction.commit()?;
@@ -742,7 +776,10 @@ pub fn mark_adopted_needs_pick_in(
     let title = record.title();
     Ok(Some(event_log::append(
         transaction,
-        &Event::TitleChanged { title },
+        &Event::TitleChanged {
+            title,
+            change: None,
+        },
     )?))
 }
 
@@ -819,7 +856,10 @@ pub fn give_adopted_profile(
         let title = set_title_in(transaction, &id, &change)?;
         logged.push(event_log::append(
             transaction,
-            &Event::TitleChanged { title },
+            &Event::TitleChanged {
+                title,
+                change: None,
+            },
         )?);
     }
     Ok(logged)
@@ -1305,30 +1345,10 @@ pub(crate) fn cancel_in(
     Ok(logged)
 }
 
-/// Sets an open Want's Profile, which is its Title's, in the caller's transaction, which
-/// logs `want_changed` with what the change did.
-pub fn set_profile_in(
-    transaction: &Connection,
-    id: &WantId,
-    profile_id: &ProfileId,
-) -> Result<(), StoreError> {
-    let mut title = read_title(transaction, &want_title(transaction, id)?)?;
-    title.profile_id = Some(profile_id.clone());
-    write_title(transaction, &title)
-}
-
-/// A fulfilled Want is gone while its page may still be open: the Profile picked there
-/// goes to its Title through [`set_title_in`], publishing `title_changed`. Returns the
-/// Want as `want_fulfilled` left it, with its Title as it is now; `not_found` for a Want
-/// that never was or was cancelled.
-pub fn set_fulfilled_profile(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-    profile_id: &ProfileId,
-) -> Result<Want, StoreError> {
-    let transaction = connection.transaction()?;
-    let payload: String = transaction
+/// A fulfilled Want as `want_fulfilled` left it, for its page that may still be open;
+/// `not_found` for a Want that never was or was cancelled.
+pub fn fulfilled(connection: &Connection, id: &WantId) -> Result<Want, StoreError> {
+    let payload: String = connection
         .query_row(
             "SELECT payload FROM event WHERE name = 'want_fulfilled'
                  AND json_extract(payload, '$.want.id') = ?1
@@ -1338,26 +1358,13 @@ pub fn set_fulfilled_profile(
         )
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("want {id}")))?;
-    let Event::WantFulfilled { mut want, .. } = serde_json::from_str(&payload)? else {
+    let Event::WantFulfilled { want, .. } = serde_json::from_str(&payload)? else {
         return Err(StoreError::NotFound(format!("want {id}")));
     };
-    let change = TitleChange {
-        profile_id: Some(profile_id.clone()),
-        ..TitleChange::default()
-    };
-    want.title = set_title_in(&transaction, &want.title.id, &change)?;
-    let logged = event_log::append(
-        &transaction,
-        &Event::TitleChanged {
-            title: want.title.clone(),
-        },
-    )?;
-    transaction.commit()?;
-    bus.publish(logged);
     Ok(want)
 }
 
-/// What [`set_title`] changes; `None` keeps it.
+/// What [`set_title_in`] changes; `None` keeps it.
 #[derive(Debug, Clone, Default)]
 pub struct TitleChange {
     pub profile_id: Option<ProfileId>,
@@ -1366,29 +1373,9 @@ pub struct TitleChange {
     pub never_upgrade: Option<bool>,
 }
 
-/// Changes a Title's Profile or whether it is followed, and publishes `title_changed`.
-/// Its Want, if any, follows along: same Profile, and `future` as followed.
-pub fn set_title(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &TitleId,
-    change: &TitleChange,
-) -> Result<Title, StoreError> {
-    let transaction = connection.transaction()?;
-    let title = set_title_in(&transaction, id, change)?;
-    let logged = event_log::append(
-        &transaction,
-        &Event::TitleChanged {
-            title: title.clone(),
-        },
-    )?;
-    transaction.commit()?;
-    bus.publish(logged);
-    Ok(title)
-}
-
-/// [`set_title`] in the caller's transaction, logging nothing: for a caller that logs one
-/// Event for many.
+/// Changes a Title's Profile or whether it is followed, in the caller's transaction,
+/// logging nothing: the caller logs `title_changed`. Its Want, if any, follows along:
+/// same Profile, and `future` as followed.
 pub fn set_title_in(
     transaction: &Connection,
     id: &TitleId,
@@ -3310,9 +3297,8 @@ mod tests {
             place(connection, &s3e2.id)?;
             assert!(of_title(connection, &title_id)?.is_none(), "in, so gone");
 
-            let unfollowed = set_title(
+            let unfollowed = set_title_in(
                 connection,
-                &bus,
                 &title_id,
                 &TitleChange {
                     profile_id: None,

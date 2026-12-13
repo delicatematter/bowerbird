@@ -35,12 +35,12 @@ A change that moves one of these behaviours updates its row.
 | 2.5 | | `a_file_on_target_is_never_replaced_within_its_level`; `closer_but_still_off_target_replaces_nothing`; `a_proper_of_what_is_held_is_not_better` | also 2.3 |
 | 2.6 | `CompiledProfile::upgrade`, `wants_better`; the Profile lives on the Title (`want_set`) | `a_file_on_target_is_never_replaced_within_its_level`; `a_level_without_a_target_has_no_on_target_zone`; `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file` | also 2.3 |
 | 2.7 | | `builtin_profiles_compile` | |
-| 2.8 | `Engine::set_profile` (`bowerbird-engine/src/engine.rs`) | `a_profile_change_while_collecting_judges_again_and_moves_the_choice`; `a_profile_change_while_missing_searches_at_once`; `a_profile_picked_just_after_placing_goes_to_the_title` (`bowerbird-engine/tests/choosing.rs`) | |
+| 2.8 | `Engine::set_profile`, `Engine::set_title` (`bowerbird-engine/src/engine.rs`) | `a_profile_change_while_collecting_judges_again_and_moves_the_choice`; `a_profile_change_while_missing_searches_at_once`; `a_profile_picked_just_after_placing_goes_to_the_title`; `a_new_profile_wanting_better_searches_a_held_film_at_once`; `a_new_profile_met_by_the_held_file_searches_nothing`; `a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile`; `title_set_on_a_wanted_title_is_want_set` (`bowerbird-engine/tests/choosing.rs`) | |
 | 3.1 | `feed::Read::page` (`bowerbird-engine/src/feed.rs`), `pacing.rs` comb | `pages_back_to_the_cursor`; `a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound`; `a_wanted_film_comes_from_the_feed_with_no_search`; `without_a_feed_missing_parts_are_searched_daily`; `with_a_feed_the_comb_searches_slowly_oldest_first` | cursor never reached |
 | 3.2 | | `never_searched_is_due_at_once_and_running_is_not_due`; `the_comb_runs_at_its_rate_and_hurries_after_a_gap` | |
 | 3.3 | | `upgrades_climb_the_levels_to_the_target_and_retire_the_old_file`; the rest: local run (#456) | Partly: no test that the comb takes upgrades in turn |
 | 3.4 | | `a_season_s_missing_episodes_are_one_search` | season grouping off |
-| 3.5 | | `a_want_goes_from_pending_to_fulfilled` (`Engine::search`, what `want_search` runs) | |
+| 3.5 | | `a_want_goes_from_pending_to_fulfilled` (`Engine::search`, what `want_search` runs); `want_search_for_a_title_searches_a_held_film_its_profile_wants_better_than` | |
 | 4.1 | | `one_reject_rejects_and_every_rule_runs`; `ranks_by_level_and_says_why_each_lost` | |
 | 4.2 | | `a_release_matches_by_name_alias_or_id` | |
 | 4.3 | `Rank` Parts rung (`bowerbird-rules/src/rank.rs`), `pacing.rs` season grouping | `each_rung_decides_only_when_those_above_are_equal`; `among_equals_a_proper_then_seeders_then_the_indexer_decide`; `a_pack_beats_singles_of_a_higher_level`; `a_season_s_missing_episodes_are_one_search` | Parts rung made equal |

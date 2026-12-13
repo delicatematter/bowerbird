@@ -369,13 +369,18 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "want_changed":
-      return <>Changed the Want of <TitleName title={event.want.title} /></>;
+      return <>Changed the Want of <TitleName title={event.want.title} />: {event.change}</>;
     case "want_fulfilled":
       return <><TitleName title={event.want.title} /> {WANT_STATE_LABEL.available.toLowerCase()}</>;
     case "want_cancelled":
       return <>Cancelled <TitleName title={event.want.title} /></>;
     case "title_changed":
-      return <>Updated <TitleName title={event.title} /></>;
+      return (
+        <>
+          Updated <TitleName title={event.title} />
+          {event.change ? <>: {event.change}</> : null}
+        </>
+      );
     case "tag_added":
       return <>{who(event.by)} tagged <TitleName title={event.title} /> <b>{event.tag}</b></>;
     case "tag_removed":

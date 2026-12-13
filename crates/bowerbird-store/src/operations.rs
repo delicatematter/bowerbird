@@ -1,8 +1,8 @@
-use bowerbird_core::id::{ProfileId, RootId, TitleId, WantId, WarningId};
+use bowerbird_core::id::{ProfileId, RootId, WantId, WarningId};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     Offset, Operation, OperationError, Page, Part, PartChange, Registry, RegistryError, Scope,
-    Title, Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind, date,
+    Want, WantDetail, Warning, WarningAnswer, WarningDetail, WarningKind, date,
 };
 use bowerbird_rules::{ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -48,11 +48,6 @@ pub fn register(
         .register(WantCancel {
             store: store.clone(),
             bus: bus.clone(),
-        })?
-        .register(TitleSet {
-            store: store.clone(),
-            bus: bus.clone(),
-            profiles: profiles.clone(),
         })?
         .register(WarningList {
             store: store.clone(),
@@ -116,7 +111,9 @@ impl Operation for WantAdd {
         future on is followed. A Title already known (adopted by a scan, removed, or wanted \
         before) is reused; one with an open Want has that Want changed instead. Its files go \
         to the Root holding its narrowest Tag unless root_id names another; nothing is added \
-        while that Root is read-only (a conflict naming it). It answers at once: a Title not \
+        while that Root is read-only (a conflict naming it). A Title holding everything \
+        asked for, under another Profile, is a conflict: title_set changes its Profile. \
+        It answers at once: a Title not \
         matched yet carries only what was given, and gets its year, ids and \
         Parts with want_matched seconds later.";
     type Input = WantAddInput;
@@ -178,6 +175,7 @@ impl Operation for WantAdd {
         Ok(self
             .store
             .call(move |connection| {
+                want::refuse_held_in_full(connection, &new)?;
                 let want = want::add_picked(connection, &bus, new, root_id.as_ref(), &*placeable)?;
                 if let (Some(user), Some(profile_id)) = (user, picked) {
                     // The Want is already added and published; failing here would report it as not.
@@ -463,60 +461,6 @@ impl Operation for WantCancel {
         Ok(self
             .store
             .call(move |connection| want::cancel(connection, &bus, &input.want_id))
-            .await?)
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TitleSetInput {
-    pub title_id: TitleId,
-    /// The Profile upgrades and new episodes are looked for with.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
-    /// A show only: want newly announced episodes by themselves.
-    #[serde(default)]
-    pub follow: Option<bool>,
-    /// True: no Profile on purpose, so it is never upgraded and no scan gives it the
-    /// Library's `adopted_profile`. False clears that. Not with `profile_id`.
-    #[serde(default)]
-    pub never_upgrade: Option<bool>,
-}
-
-pub struct TitleSet {
-    store: Store,
-    bus: EventBus,
-    profiles: Profiles,
-}
-
-impl Operation for TitleSet {
-    const NAME: &'static str = "title_set";
-    const DESCRIPTION: &'static str = "Change the Profile or the follow choice of a Title in \
-        the Library, or set it to never upgrade. Under a better Profile the comb and Feeds \
-        find upgrades; nothing is searched at once (#640). A \
-        followed show gets a Want for each newly announced episode. Leave out what stays.";
-    type Input = TitleSetInput;
-    type Output = Title;
-
-    async fn call(&self, _: CallContext, input: TitleSetInput) -> Result<Title, OperationError> {
-        if let Some(profile_id) = &input.profile_id {
-            check_profile(&self.profiles, profile_id)?;
-            if input.never_upgrade == Some(true) {
-                return Err(OperationError::new(
-                    ErrorKind::InvalidInput,
-                    "never_upgrade means no Profile; give one or the other",
-                ));
-            }
-        }
-        let bus = self.bus.clone();
-        let change = want::TitleChange {
-            profile_id: input.profile_id,
-            follow: input.follow,
-            never_upgrade: input.never_upgrade,
-        };
-        Ok(self
-            .store
-            .call(move |connection| want::set_title(connection, &bus, &input.title_id, &change))
             .await?)
     }
 }
@@ -831,5 +775,45 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&got, heat_warning);
+    }
+
+    /// It would end fulfilled having searched nothing (#640).
+    #[tokio::test]
+    async fn a_want_for_a_held_title_under_another_profile_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = testing::store(&dir);
+        store
+            .call(|c| {
+                let heat = |profile: &str| want::NewWant {
+                    kind: Kind::Film,
+                    name: "Heat".into(),
+                    year: Some(1995),
+                    ids: ExternalIds::default(),
+                    scope: Scope::default(),
+                    profile_id: ProfileId::new(profile),
+                };
+                let (id, _) =
+                    want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default())?
+                        .unwrap();
+                let change = want::TitleChange {
+                    profile_id: Some(ProfileId::new("hd")),
+                    ..want::TitleChange::default()
+                };
+                want::set_title_in(c, &id, &change)?;
+                let part = want::film_part(c, &id)?;
+                want::set_part_state(c, &part, PartState::Available)?;
+
+                assert!(want::refuse_held_in_full(c, &heat("hd")).is_ok(), "same");
+                let refused = want::refuse_held_in_full(c, &heat("4k")).unwrap_err();
+                assert!(
+                    matches!(&refused, StoreError::Conflict(m) if m.contains("title_set")),
+                    "{refused}"
+                );
+                want::set_part_state(c, &part, PartState::Missing)?;
+                assert!(want::refuse_held_in_full(c, &heat("4k")).is_ok(), "missing");
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }

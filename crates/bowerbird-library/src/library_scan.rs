@@ -3206,7 +3206,7 @@ mod tests {
                     follow: None,
                     never_upgrade: None,
                 };
-                want::set_title(c, &EventBus::default(), &chosen, &change)
+                want::set_title_in(c, &chosen, &change)
             })
             .await
             .unwrap();

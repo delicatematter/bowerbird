@@ -241,6 +241,54 @@ impl Harness {
         serde_json::from_value(output).unwrap()
     }
 
+    /// An operation, as a page calls it.
+    async fn call(
+        &self,
+        name: &str,
+        input: Value,
+    ) -> Result<Value, bowerbird_core::OperationError> {
+        let mut registry = bowerbird_core::Registry::default();
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::Local,
+        };
+        registry.call(context, name, input).await
+    }
+
+    /// `title_set` to `profile_id`, as the Title page does.
+    async fn set_title_profile(&self, profile_id: &str) {
+        let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
+        self.call("title_set", input).await.unwrap();
+    }
+
+    /// What the last `title_changed` says the change did.
+    async fn last_title_change(&self) -> Option<String> {
+        self.store
+            .call(|c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(payload, '$.change') FROM event
+                     WHERE name = 'title_changed' ORDER BY seq DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Dune held as `gb` GB of 720p, its Want fulfilled.
+    async fn held_720p(&self, gb: u64) {
+        self.hold("720p", gb).await;
+        self.tick(now()).await;
+        let title_id = self.title_id.clone();
+        let open = self
+            .store
+            .call(move |c| want::of_title(c, &title_id))
+            .await
+            .unwrap();
+        assert!(open.is_none(), "fulfilled");
+    }
+
     /// What the last `want_changed` says the change did.
     async fn last_change(&self) -> String {
         self.store
@@ -681,4 +729,149 @@ async fn the_want_page_ranks_collected_releases_as_the_job_does() {
         h.tick(start + HOUR).await;
         assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-B"], "{way:?}");
     }
+}
+
+/// For a held 720p film: `p` is met by it, `q` prefers 1080p, `r` is met by it too.
+fn held_profiles() -> Value {
+    json!({
+        "p": profile(json!([{"resolution": "720p"}]), 1.0),
+        "q": profile(json!([{"resolution": "1080p"}, {"resolution": "720p"}]), 1.0),
+        "r": profile(json!([{"resolution": "720p"}, {"resolution": "sd"}]), 1.0),
+    })
+}
+
+/// A held Title's new Profile that wants better searches at once, with no comb, through the
+/// Indexer, where its Rate limit sits (#640, #159 2.8).
+#[tokio::test]
+async fn a_new_profile_wanting_better_searches_a_held_film_at_once() {
+    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    let start = now();
+    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
+    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+
+    h.set_title_profile("q").await;
+    assert_eq!(h.jobs("running").await, 1, "searching now");
+    assert_eq!(
+        h.last_title_change().await.as_deref(),
+        Some("profile p → q · searching 1 for better")
+    );
+    h.tick(start).await;
+    assert_eq!(h.tracker.searches(), 1, "the Indexer was asked");
+    assert_eq!(h.choose_at().await, Some(start + HOUR), "collecting");
+    h.tick(start + HOUR).await;
+    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+}
+
+/// What an upgrade is choosing among is judged again under the next Profile, as a Want's
+/// is: a wait of 0 chooses now.
+#[tokio::test]
+async fn a_held_titles_collecting_upgrade_is_judged_again_under_a_new_profile() {
+    let mut profiles = held_profiles();
+    profiles["now"] = profile(
+        json!([{"resolution": "1080p"}, {"resolution": "720p"}]),
+        0.0,
+    );
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    h.held_720p(4).await;
+    let start = now();
+    h.tracker.publish(vec![offer("A", "1080p", 8, start)]);
+    h.tracker.find(h.tracker.feed.lock().unwrap().clone());
+    h.set_title_profile("q").await;
+    h.tick(start).await;
+    assert_eq!(h.choose_at().await, Some(start + HOUR), "collecting");
+
+    h.set_title_profile("now").await;
+    assert_eq!(
+        h.last_title_change().await.as_deref(),
+        Some("profile q → now · taking Dune.2021.1080p.BluRay.x265-A"),
+        "the Job taken is not also downloading, unchanged"
+    );
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+    assert_eq!(h.tracker.searches(), 1, "judged, not searched again");
+}
+
+#[tokio::test]
+async fn a_new_profile_met_by_the_held_file_searches_nothing() {
+    let h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    h.set_title_profile("r").await;
+    h.tick(now()).await;
+    assert_eq!(h.jobs("running").await, 0);
+    assert_eq!(h.tracker.searches(), 0);
+    assert_eq!(
+        h.last_title_change().await.as_deref(),
+        Some("profile p → r · nothing to do")
+    );
+}
+
+/// With an open Want, `title_set` is `want_set`.
+#[tokio::test]
+async fn title_set_on_a_wanted_title_is_want_set() {
+    let hd = json!([{"resolution": "1080p", "min_gb_per_hour": 2.5, "max_gb_per_hour": 10,
+                     "target_gb_per_hour": 5}]);
+    let profiles = json!({ "p": profile(json!([uhd()]), 1.0), "q": profile(hd, 1.0) });
+    let h = Harness::with_profiles(Way::Search, profiles).await;
+    let start = now();
+    h.at(start, vec![offer("A", "1080p", 10, start - WEEK)])
+        .await;
+    assert_eq!(h.jobs("failed").await, 1);
+
+    h.set_title_profile("q").await;
+    assert_eq!(h.jobs("running").await, 1, "searching now");
+    assert_eq!(h.last_change().await, "profile p → q · searching 1 missing");
+    h.tick(start).await;
+    assert_eq!(h.taken(), ["Dune.2021.1080p.BluRay.x265-A"]);
+}
+
+/// No Indexer, no Job (#584): neither a new Profile nor `want_search` for a Title starts one.
+#[tokio::test]
+async fn without_an_indexer_nothing_is_searched_for_better() {
+    let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
+    h.held_720p(4).await;
+    h.engine = h.world.engine(
+        EngineSettings {
+            start_spacing_seconds: 0,
+            ..h.world.settings()
+        },
+        Plugins {
+            profiles: common::profiles(h.profiles.clone()),
+            ..h.world.plugins()
+        },
+    );
+    h.set_title_profile("q").await;
+    assert_eq!(
+        h.last_title_change().await.as_deref(),
+        Some("profile p → q · not searched: no Indexer")
+    );
+    let refused = h
+        .call("want_search", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind, bowerbird_core::ErrorKind::Conflict);
+    h.tick(now()).await;
+    assert_eq!(h.jobs("running").await + h.jobs("failed").await, 0);
+}
+
+/// The Title page's Search now: offered while the plan names a Part, which it no longer
+/// does once a Job holds it.
+#[tokio::test]
+async fn want_search_for_a_title_searches_a_held_film_its_profile_wants_better_than() {
+    let levels = json!([{"resolution": "1080p"}, {"resolution": "720p"}]);
+    let h = Harness::new(Way::Search, profile(levels, 1.0)).await;
+    h.held_720p(4).await;
+    let plan = json!({ "title_id": h.title_id, "plan": true });
+    let part_ids = h.call("want_search", plan.clone()).await.unwrap()["part_ids"].clone();
+    assert_eq!(part_ids.as_array().map(Vec::len), Some(1));
+    assert_eq!(h.jobs("running").await, 0, "a plan starts nothing");
+
+    let searched = h
+        .call("want_search", json!({ "title_id": h.title_id }))
+        .await
+        .unwrap();
+    assert_eq!(searched["part_ids"], part_ids);
+    assert_eq!(h.jobs("running").await, 1);
+    let again = h.call("want_search", plan).await.unwrap();
+    assert_eq!(again["part_ids"], json!([]), "a running Job holds it");
 }

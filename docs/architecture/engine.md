@@ -49,10 +49,16 @@
 **Revisit if:** agents keep calling `want_search` on unmatched Wants.
 
 ### Follow Feeds; search on add, without a Feed, and in the comb
-**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out), then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates no longer schedule anything. The job table still says when each Part was last searched.
+**Chose:** a Part is searched once when it becomes missing (a new Want, a Part just out) or its Title takes a Profile that wants better than its file, then only by the comb (`indexers.comb_per_hour`, oldest searched first, a Part at most once per `comb_min_interval_hours`) and by Feeds. While any Indexer has no usable Feed (none configured, or its last poll failed), every missing Part last searched before a `missing_search` run is searched again ([schedules.md](schedules.md)). Release dates no longer schedule anything. The job table still says when each Part was last searched.
 **Over:** the back-off by age and the fresh window (#168), and a separate upgrade timer.
 **Because:** #159 3.1: releases are followed, not hunted. A Feed sees every new Release at the cost of one request per poll; searching the catalogue on a timer costs a request per Part and still misses what appears between searches. The comb covers what a Feed cannot: Releases from before the Want, and Feeds that moved on while Bowerbird was down. A fallback search asks every Indexer, not only those without a Feed, since a Job has no notion of which Indexers to ask; the comb's rate bounds the cost.
 **Revisit if:** Indexers with Feeds notice the fallback's daily searches; give a Job the Indexers to ask.
+
+### A new Profile searches at once; `want_add` does not change a held Title
+**Chose:** a new Profile, by `title_set` or `want_set`, judges collecting Jobs again and searches missing Parts and held files it wants better than at once; `want_add` for a Title holding every Part it asks for, under another Profile, is refused, naming `title_set`.
+**Over:** leaving held files to the comb (up to `comb_min_interval_hours` later); `want_add` setting the Profile and searching too.
+**Because:** #159 2.8: changing the Profile is asking. The Jobs search through the Indexers like any other, so the Rate limit holds. `want_add` lives in the store, below the Engine that starts Jobs, and its Want would end fulfilled at once: carrying it up would be a second way to do what `title_set` does.
+**Revisit if:** people expect `want_add` to be the one way to ask for a Title, whatever it holds.
 
 ### A Feed match is a Job that judges what the Feed offered
 **Chose:** a poll judges each new Release against every Title it names (by `title::comparable`, over name and aliases); where Decide accepts one, a Job starts with the accepted Releases stored on it (`job.offered`). Its Search step judges those instead of asking the Indexers. The column is cleared once a Release is chosen, so a Refusal searches for real.

@@ -36,6 +36,8 @@ import type {
   Title,
   TitleGetOutput,
   TitleRemoveOutput,
+  IndexerListOutput,
+  WantSearchOutput,
   Warning,
 } from "../types";
 import {
@@ -174,6 +176,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
             )}
           </p>
           {!want && <Unmatched title={title} />}
+          <SearchBetter title={title} parts={parts} />
           <Remove title={title} />
           <TagEditor title={title} />
         </div>
@@ -509,6 +512,41 @@ function Follow({ title }: { title: Title }) {
       </label>
       {action.error && <ErrorBox error={action.error} />}
     </>
+  );
+}
+
+/** Search now for a held file the Profile wants better than (#640). */
+function SearchBetter({ title, parts }: { title: Title; parts: Part[] }) {
+  const loaded = useLoad(
+    `want_search:plan:${title.id}`,
+    async () => {
+      const [{ part_ids }, { indexers }] = await Promise.all([
+        call<WantSearchOutput>("want_search", { title_id: title.id, plan: true }),
+        call<IndexerListOutput>("indexer_list"),
+      ]);
+      return { partIds: part_ids, hasIndexers: indexers.length > 0 };
+    },
+    (change) =>
+      (change.kind === "nudge" && change.nudge.name === "job") ||
+      (change.kind === "event" &&
+        (named(change.event).titles.includes(title.id) || change.event.name === "config_applied")),
+  );
+  const action = useAction();
+  if (loaded.status !== "ready") return null;
+  const { partIds, hasIndexers } = loaded.value;
+  const better = parts.some((part) => part.state === "available" && partIds.includes(part.id));
+  if (!better || !hasIndexers) return null;
+  return (
+    <div className="actions">
+      <button
+        type="button"
+        disabled={action.pending}
+        onClick={() => action.run(() => call<WantSearchOutput>("want_search", { title_id: title.id }))}
+      >
+        Search now
+      </button>
+      {action.error && <ErrorBox error={action.error} />}
+    </div>
   );
 }
 
