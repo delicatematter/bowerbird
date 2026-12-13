@@ -9,7 +9,6 @@
 hosts: []
 access: []
 search: [film, show, daily_show, anime]
-feed: newest_first
 source: |
   fn feed_request(feed) {
       let page = page_of(feed.next);
@@ -64,7 +63,6 @@ source: |
               // `peers` counts the seeders too.
               leechers: if row.peers != () && row.seeds != () { row.peers - row.seeds },
               published_at: if row.uploaded_unix != () { from_unix(row.uploaded_unix) },
-              category: row["type"],
               ids: #{ imdb_id: row.imdb_code, tmdb_id: row.tmdb_id, tvdb_id: row.tvdb_id },
           });
       }

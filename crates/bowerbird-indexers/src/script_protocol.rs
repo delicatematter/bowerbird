@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::indexer::Indexer;
-use crate::indexer_script::{self, FeedOrder, IndexerScript, SignIn};
+use crate::indexer_script::{self, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
 use crate::recent_responses::RecentResponses;
 use crate::sign_in::{Jar, Refused, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions};
@@ -940,7 +940,7 @@ impl IndexerProtocol for ScriptIndexer {
     }
 
     fn has_feed(&self) -> bool {
-        self.indexer.feed && self.script.feed == FeedOrder::NewestFirst
+        self.indexer.feed && self.script.feed
     }
 
     fn feed_interval_minutes(&self) -> Option<f64> {

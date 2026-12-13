@@ -95,8 +95,14 @@
 ### A Release carries no category ([#583](https://github.com/delicatematter/bowerbird/issues/583))
 **Chose:** `Release.categories` is gone, with the Kind numbers the contract made up for it; no `Release.kind` replaces it.
 **Over:** `kind: Option<Kind>` from the header's map.
-**Because:** no rule, decision or page reads one, and a site's category is a poor Kind: `tracker_two` files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing's `category` and `kind` are left for #650.
+**Because:** no rule, decision or page reads one, and a site's category is a poor Kind: `tracker_two` files stand-up films under TV (#628), so the Kind would say show for a film. The Title a Release is for comes from its name and ids. A stored Release still holding `categories` reads as before; the key goes at its next write. A Listing has no `category` or `kind` either (#650).
 **Revisit if:** a reader needs the site's word for what a Release is.
+
+### A Listing carries only what Bowerbird judges by ([#439](https://github.com/delicatematter/bowerbird/issues/439))
+**Chose:** no `download_factor`, `upload_factor` or `flags`; `seed_rule` stays, for seeding to wait on (#699).
+**Over:** carrying a site's freeleech and internal/scene marks in case a rule wants them.
+**Because:** nothing judges them and neither #159 nor #327 plans to; #327 section 10 does plan the hit-and-run rule. A script still filling a removed field is refused, naming it.
+**Revisit if:** a stated behaviour prefers freeleech or internal releases.
 
 ### A Tracker One season search asks for packs, then episodes ([#550](https://github.com/delicatematter/bowerbird/issues/550))
 **Chose:** category `Season` with `Season 2%`, and once its pages run out, category `Episode` with `S02E%`, as Sonarr@5c6c271 does.

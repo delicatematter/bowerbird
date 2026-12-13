@@ -215,7 +215,7 @@ async fn script_check_reports_instead_of_failing() {
         )
         .await
         .unwrap();
-    assert_eq!(ok["valid"], json!(true), "{ok}");
+    assert!(ok.get("error").is_none(), "{ok}");
     assert_eq!(ok["output"], json!(42), "{ok}");
     assert_eq!(ok["functions"][0]["name"], json!("main"), "{ok}");
 
@@ -227,7 +227,6 @@ async fn script_check_reports_instead_of_failing() {
         )
         .await
         .unwrap();
-    assert_eq!(broken["valid"], json!(false), "{broken}");
     assert_eq!(broken["error"]["kind"], json!("syntax"), "{broken}");
     assert!(broken["error"]["line"].is_number(), "{broken}");
 }

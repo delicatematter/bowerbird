@@ -9,18 +9,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 bowerbird_core::text_enum! {
-    /// How a site's Feed is ordered.
-    #[derive(Default)]
-    pub enum FeedOrder ("feed order") {
-        /// Newest first, as the Cursor needs.
-        #[default]
-        NewestFirst = "newest_first",
-        /// No Feed: the `missing_search` Schedule searches Indexers using it.
-        NoFeed = "none",
-    }
-}
-
-bowerbird_core::text_enum! {
     /// How a script's site knows who is asking, besides a key its requests carry as a
     /// marker.
     pub enum SignIn ("sign-in") {
@@ -76,10 +64,10 @@ pub struct IndexerScript {
     /// The Kinds the site can be searched for. Empty: it is never searched.
     #[serde(default)]
     pub search: Vec<Kind>,
-    /// How the site's Feed is ordered: `newest_first`, as following a Feed needs, or `none`: no
-    /// Feed, and the `missing_search` Schedule searches it instead.
-    #[serde(default)]
-    pub feed: FeedOrder,
+    /// The site lists its newest releases first, as following a Feed needs. `false`: no Feed,
+    /// and the `missing_search` Schedule searches it instead.
+    #[serde(default = "default_feed")]
+    pub feed: bool,
     /// How the site knows who is asking, in order: `cookie` (a cookie from a browser) or `form`
     /// (user name and password). An Indexer uses the first whose secrets it gives; a form the site
     /// answers with a challenge falls to the next. Empty: none.
@@ -91,6 +79,10 @@ pub struct IndexerScript {
     /// The script, in Rhai: it builds each request to the site (`feed_request`, `search_request`,
     /// `login`, `link_request`) and reads each answer (`parse`).
     pub source: String,
+}
+
+fn default_feed() -> bool {
+    true
 }
 
 impl IndexerScript {
@@ -203,7 +195,7 @@ pub fn check_source(scripts: &ScriptHost, script: &IndexerScript) -> Vec<Validat
     for (name, required) in FUNCTIONS {
         let required = match required {
             Required::Always => true,
-            Required::WithFeed => script.feed == FeedOrder::NewestFirst,
+            Required::WithFeed => script.feed,
             Required::WithSearch => !script.search.is_empty(),
             Required::WithForm => script.sign_in.contains(&SignIn::Form),
             Required::Never => false,
@@ -365,7 +357,7 @@ mod tests {
             access: vec!["Api-Key".to_owned()],
             link_access: Vec::new(),
             search: vec![Kind::Film],
-            feed: FeedOrder::NewestFirst,
+            feed: true,
             sign_in: vec![SignIn::Cookie, SignIn::Form],
             categories: BTreeMap::new(),
             source: "fn parse(response) { #{ listings: [] } }\nfn link_request(a, b) { () }"

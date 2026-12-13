@@ -365,7 +365,6 @@ async fn a_script_that_asks_for_more_is_not_given_more() {
 /// A site paged by number, three to a page. Two Releases arrived between the requests, so
 /// page 2 starts with page 1's last two.
 const PAGED: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) {
       let page = if feed.next == () { 1 } else { feed.next };
@@ -386,7 +385,6 @@ source: |
 
 /// One page with its second Listing newer than its first.
 const UNSORTED: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
@@ -423,7 +421,6 @@ async fn a_feed_page_out_of_order_in_itself_fails() {
 
 const OTHER_HOST: &str = r#"
 hosts: [api.tracker.example]
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: "http://elsewhere.example/api" } }
   fn parse(response) { #{ listings: [] } }
@@ -446,7 +443,6 @@ async fn a_request_to_a_host_outside_hosts_is_refused() {
 /// the body and a link. What the script received comes back as its `next`, whole.
 const KEYED: &str = r#"
 access: [api_key]
-feed: newest_first
 source: |
   fn feed_request(feed) {
       #{ url: url(feed.url, "keyed", #{ apikey: access("api_key") }),
@@ -488,7 +484,6 @@ async fn a_script_never_sees_a_secret_value() {
 /// A form sign-in whose site always answers with a CAPTCHA, and a pasted cookie after it.
 const CHALLENGED: &str = r#"
 sign_in: [form, cookie]
-feed: newest_first
 source: |
   fn login(sign_in) {
       if sign_in.response == () { return #{ url: url(sign_in.url, "signed") }; }
@@ -523,7 +518,6 @@ async fn a_form_sign_in_answered_with_a_challenge_falls_to_the_pasted_cookie() {
 
 /// A site answering every request with a 429.
 const BUSY: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "busy") } }
   fn parse(response) { #{ listings: [] } }
@@ -590,7 +584,6 @@ async fn indexer_list_says_signed_in_refused_and_paused() {
 /// Posts back the form's hidden token, which the script sees only as a marker.
 const TOKENED: &str = r#"
 sign_in: [form]
-feed: newest_first
 source: |
   fn login(sign_in) {
       let response = sign_in.response;
@@ -623,7 +616,6 @@ async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
 }
 
 const MISSPELT: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
@@ -632,14 +624,12 @@ source: |
 "#;
 
 const SIGNED_OUT: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) { throw signed_out("the cookie expired"); }
 "#;
 
 const GARBAGE: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {
@@ -655,6 +645,11 @@ source: |
 async fn a_page_failing_the_contract_fails_closed_with_its_reason() {
     let cases = [
         (MISSPELT, ErrorKind::Unavailable, "unknown field `seeder`"),
+        (
+            &MISSPELT.replace("seeder: 5", "download_factor: 0.0"),
+            ErrorKind::Unavailable,
+            "download_factor: 0.0: unknown field `download_factor`",
+        ),
         (
             SIGNED_OUT,
             ErrorKind::Forbidden,
@@ -718,7 +713,6 @@ async fn a_broken_script_names_the_field_and_value() {
 }
 
 const HOPS: &str = r#"
-feed: newest_first
 source: |
   fn feed_request(feed) { #{ url: url(feed.url, "api/latest") } }
   fn parse(response) {

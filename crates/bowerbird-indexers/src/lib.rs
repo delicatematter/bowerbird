@@ -19,12 +19,11 @@ pub use host_functions::{XmlNode, register_host_functions};
 pub use html::HtmlNode;
 pub use indexer::Indexer;
 pub use indexer_script::{
-    COOKIE, FeedOrder, IndexerScript, IndexerScripts, SignIn, built_in, check_source,
-    validate_indexer_script,
+    COOKIE, IndexerScript, IndexerScripts, SignIn, built_in, check_source, validate_indexer_script,
 };
 pub use indexers::Indexers;
 pub use listing::{
-    Checked, Contract, Flag, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
+    Checked, Contract, Hosts, Listing, ListingDrop, ListingIds, ListingPage, ListingReport,
     SeedRule, SiteText,
 };
 pub use operations::{

@@ -36,7 +36,7 @@ pub struct ScriptCheckCall {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ScriptCheckOutput {
-    pub valid: bool,
+    /// Absent: the script compiled and any `call` returned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ScriptError>,
     pub functions: Vec<ScriptFunction>,
@@ -76,7 +76,6 @@ fn check(host: &ScriptHost, input: &ScriptCheckInput) -> ScriptCheckOutput {
         Ok(script) => script,
         Err(error) => {
             return ScriptCheckOutput {
-                valid: false,
                 error: Some(error),
                 functions: Vec::new(),
                 output: None,
@@ -92,7 +91,6 @@ fn check(host: &ScriptHost, input: &ScriptCheckInput) -> ScriptCheckOutput {
         },
     };
     ScriptCheckOutput {
-        valid: error.is_none(),
         error,
         functions,
         output,

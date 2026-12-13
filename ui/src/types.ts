@@ -2572,11 +2572,11 @@ export type ScheduleSetOutput = {
 };
 
 export type ScriptCheckOutput = {
+  /** Absent: the script compiled and any `call` returned. */
   error?: ScriptError | null;
   functions: ScriptFunction[];
   /** What `call.function` returned. */
   output?: unknown;
-  valid: boolean;
 };
 
 export type SecretListOutput = {

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use bowerbird_core::date;
 use bowerbird_core::id::IndexerId;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -54,9 +55,7 @@ impl RecentResponses {
         }
         let kept = RecentResponse {
             function: function.to_owned(),
-            at: jiff::Timestamp::from_second(bowerbird_core::date::now_seconds())
-                .unwrap_or_else(|_| jiff::Timestamp::now())
-                .to_string(),
+            at: date::timestamp(date::now_seconds()),
             request: request.clone(),
             response,
             cut,

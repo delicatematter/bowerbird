@@ -3,7 +3,7 @@
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{DropReason, Dropped};
 use bowerbird_core::title::imdb_id;
-use bowerbird_core::{Access, DownloadLink, ExternalIds, InfoHash, Kind, Release};
+use bowerbird_core::{Access, DownloadLink, ExternalIds, InfoHash, Release};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -32,26 +32,13 @@ pub struct Listing {
     /// RFC 3339. Required on a Feed page: the Cursor stops on it.
     #[serde(default)]
     pub published_at: Option<String>,
-    /// #650: nothing reads it.
-    #[serde(default)]
-    pub category: Option<SiteText>,
-    /// #650: nothing reads it.
-    #[serde(default)]
-    pub kind: Option<Kind>,
     #[serde(default)]
     pub ids: Option<ListingIds>,
     #[serde(default)]
     pub info_url: Option<String>,
     #[serde(default)]
     pub info_hash: Option<String>,
-    /// `0` is freeleech. Carried, not judged yet.
-    #[serde(default)]
-    pub download_factor: Option<f64>,
-    #[serde(default)]
-    pub upload_factor: Option<f64>,
-    #[serde(default)]
-    pub flags: Vec<Flag>,
-    /// The site's hit-and-run rule.
+    /// The site's hit-and-run rule. Checked, then read by nothing until #699.
     #[serde(default)]
     pub seed_rule: Option<SeedRule>,
 }
@@ -93,15 +80,6 @@ pub struct ListingIds {
     pub tmdb_id: Option<i64>,
     #[serde(default)]
     pub tvdb_id: Option<i64>,
-}
-
-bowerbird_core::text_enum! {
-    /// A closed list, so names don't drift between scripts.
-    pub enum Flag ("listing flag") {
-        Internal = "internal",
-        Scene = "scene",
-        Exclusive = "exclusive",
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -224,16 +202,11 @@ impl Listing {
             ("seeders", self.seeders.is_some()),
             ("leechers", self.leechers.is_some()),
             ("published_at", self.published_at.is_some()),
-            ("category", self.category.is_some()),
-            ("kind", self.kind.is_some()),
             ("ids.imdb_id", ids.imdb_id.is_some()),
             ("ids.tmdb_id", ids.tmdb_id.is_some()),
             ("ids.tvdb_id", ids.tvdb_id.is_some()),
             ("info_url", self.info_url.is_some()),
             ("info_hash", self.info_hash.is_some()),
-            ("download_factor", self.download_factor.is_some()),
-            ("upload_factor", self.upload_factor.is_some()),
-            ("flags", !self.flags.is_empty()),
             ("seed_rule.min_ratio", seed_rule.min_ratio.is_some()),
             ("seed_rule.min_hours", seed_rule.min_hours.is_some()),
         ]
@@ -355,8 +328,6 @@ impl Contract<'_> {
         };
         let seed_rule = listing.seed_rule.unwrap_or_default();
         let numbers = [
-            ("download_factor", listing.download_factor),
-            ("upload_factor", listing.upload_factor),
             ("seed_rule.min_ratio", seed_rule.min_ratio),
             ("seed_rule.min_hours", seed_rule.min_hours),
         ];

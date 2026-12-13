@@ -135,7 +135,7 @@ crate::text_enum! {
         BadInfoUrl = "bad_info_url",
         /// An `info_hash` that is not 40 hex digits.
         BadInfoHash = "bad_info_hash",
-        /// A negative or non-finite `download_factor`, `upload_factor` or `seed_rule` value.
+        /// A negative or non-finite `seed_rule` value.
         BadNumber = "bad_number",
     }
 }
