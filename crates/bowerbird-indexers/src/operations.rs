@@ -7,7 +7,6 @@ use bowerbird_core::{
     date,
 };
 use bowerbird_http::{RateLimit, RateLimitKey};
-use bowerbird_torznab::{Capabilities, Protocol};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +51,6 @@ pub struct ListedScript {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListedIndexer {
     pub id: IndexerId,
-    pub protocol: Protocol,
     /// Its own, its script's, or `http.indexer_rate_limit`.
     pub rate_limit: RateLimit,
     /// Only with a `per_day`.
@@ -76,7 +74,7 @@ pub struct IndexerList {
 
 impl Operation for IndexerList {
     const NAME: &'static str = "indexer_list";
-    const DESCRIPTION: &'static str = "Every Indexer in Config with its protocol, its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
+    const DESCRIPTION: &'static str = "Every Indexer in Config with its Rate limit and, with a `per_day`, its daily quota: calls used and left today and when it resets (00:00 UTC). A restart keeps both. Also every Indexer script, built in or from Config, with its site's name and address, its Sign-ins, its Rate limit and the Access names a new Indexer gives.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = IndexerListOutput;
@@ -84,7 +82,7 @@ impl Operation for IndexerList {
     async fn call(&self, _: CallContext, _: NoInput) -> Result<IndexerListOutput, OperationError> {
         let http = self.indexers.http();
         let mut indexers = Vec::new();
-        for (id, indexer) in self.indexers.items().iter() {
+        for id in self.indexers.items().keys() {
             let key = RateLimitKey::Indexer(id.clone());
             let quota = http.quota(&key).await.map(|quota| QuotaToday {
                 per_day: quota.per_day,
@@ -94,7 +92,6 @@ impl Operation for IndexerList {
             });
             indexers.push(ListedIndexer {
                 id: id.clone(),
-                protocol: indexer.protocol,
                 rate_limit: http.rate_limit(&key),
                 quota,
             });
@@ -125,14 +122,11 @@ pub struct IndexerTestInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct IndexerTestOutput {
-    /// Only from a live Torznab Indexer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Capabilities>,
     pub releases: Vec<Release>,
-    /// Listings a script's pages gave that the contract check dropped, by reason.
+    /// Listings the script's pages gave that the contract check dropped, by reason.
     pub dropped: Dropped,
-    /// A script's Listings in site order: the fields each gave, and for a dropped one the
-    /// reason, field and value.
+    /// The script's Listings in site order: the fields each gave, and for a dropped one
+    /// the reason, field and value.
     pub listings: Vec<ListingReport>,
 }
 
@@ -142,7 +136,7 @@ pub struct IndexerTest {
 
 impl Operation for IndexerTest {
     const NAME: &'static str = "indexer_test";
-    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config and return the Releases found, with the Listings a script's pages gave that the contract check dropped. The Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`.";
+    const DESCRIPTION: &'static str = "Run a search against an Indexer from Config and return the Releases found, with the Listings its script's pages gave that the contract check dropped. The Indexer's secrets show in links as markers, such as `⟦access:api_key⟧`.";
     const READ_ONLY: bool = true;
     type Input = IndexerTestInput;
     type Output = IndexerTestOutput;
@@ -157,31 +151,12 @@ impl Operation for IndexerTest {
             OperationError::new(ErrorKind::NotFound, format!("no Indexer {indexer_id}"))
                 .with_hint("config_list with kind indexer shows them")
         })?;
-        if indexer.protocol == Protocol::Script {
-            let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
-            let searched = script.search_releases(&query).await?;
-            return Ok(IndexerTestOutput {
-                capabilities: None,
-                releases: searched.releases,
-                dropped: searched.dropped,
-                listings: searched.listings,
-            });
-        }
-        let torznab = self.indexers.torznab(&indexer_id, &indexer)?;
-        let capabilities = torznab
-            .capabilities()
-            .await
-            .map_err(|e| torznab.redacted(e))?
-            .clone();
-        let releases = torznab
-            .releases(&query)
-            .await
-            .map_err(|e| torznab.redacted(e))?;
+        let script = self.indexers.script_indexer(&indexer_id, &indexer)?;
+        let searched = script.search_releases(&query).await?;
         Ok(IndexerTestOutput {
-            capabilities: Some(capabilities),
-            releases,
-            dropped: Dropped::new(),
-            listings: Vec::new(),
+            releases: searched.releases,
+            dropped: searched.dropped,
+            listings: searched.listings,
         })
     }
 }
@@ -194,7 +169,7 @@ pub struct IndexerResponseInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct IndexerResponseOutput {
-    /// Newest first: the last few since start, none for a Torznab Indexer.
+    /// Newest first: the last few since start.
     pub responses: Vec<RecentResponse>,
 }
 
@@ -204,7 +179,7 @@ pub struct IndexerResponse {
 
 impl Operation for IndexerResponse {
     const NAME: &'static str = "indexer_response";
-    const DESCRIPTION: &'static str = "The last few Site requests a script Indexer sent and the Site responses it got, newest first, with secrets as markers and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read: save it as a fixture to repair or test a script.";
+    const DESCRIPTION: &'static str = "The last few Site requests an Indexer sent and the Site responses it got, newest first, with secrets as markers and bodies cut at 256 KiB. Kept in memory since start, never stored. A response's `response` is what `parse` read: save it as a fixture to repair or test a script.";
     const READ_ONLY: bool = true;
     type Input = IndexerResponseInput;
     type Output = IndexerResponseOutput;

@@ -36,7 +36,6 @@ bowerbird-skyhook = { path = "crates/bowerbird-skyhook" }
 bowerbird-onboarding = { path = "crates/bowerbird-onboarding" }
 bowerbird-store = { path = "crates/bowerbird-store" }
 bowerbird-import = { path = "crates/bowerbird-import" }
-bowerbird-torznab = { path = "crates/bowerbird-torznab" }
 bowerbird-tmdb = { path = "crates/bowerbird-tmdb" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 
@@ -72,7 +71,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 # Pure Rust. Never enable `unchecked`: it compiles the limits out.
 rhai = { version = "1.27", default-features = false, features = ["std", "sync", "serde"] }
 rmcp = { version = "3.13", default-features = false, features = ["server", "transport-streamable-http-server"] }
-# Pure Rust, read-only DOM. Torznab feeds are small, so a tree is simpler than events.
+# Pure Rust, read-only DOM for Indexer scripts' `xml()`: answers are small, so a tree beats events.
 roxmltree = "0.21"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "trace"] }
 rustix = { version = "1", features = ["fs", "process"] }

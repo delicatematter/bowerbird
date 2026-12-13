@@ -427,7 +427,6 @@ dependencies = [
  "bowerbird-skyhook",
  "bowerbird-store",
  "bowerbird-tmdb",
- "bowerbird-torznab",
  "bowerbird-ui",
  "clap",
  "metrics",
@@ -640,7 +639,6 @@ dependencies = [
  "bowerbird-script",
  "bowerbird-secrets",
  "bowerbird-store",
- "bowerbird-torznab",
  "futures",
  "html5ever",
  "jiff",
@@ -975,27 +973,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
-]
-
-[[package]]
-name = "bowerbird-torznab"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bowerbird-core",
- "bowerbird-http",
- "bowerbird-secrets",
- "futures",
- "jiff",
- "reqwest",
- "roxmltree",
- "schemars",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
 ]
 
 [[package]]

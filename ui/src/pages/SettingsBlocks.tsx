@@ -110,14 +110,13 @@ export type Seed = { id: string; item: unknown; label: string };
 
 /**
  * Every item of `kind`, editable, with a way to add one; `extra` goes under each saved item, `state` beside one that
- * loads. `shows` picks an item's fields by its values; `inForce` is what an unset field holds.
+ * loads. `inForce` is what an unset field holds.
  */
 export function ConfigKind(props: {
   kind: string;
   seeds?: Seed[];
   extra?: (id: string) => ReactNode;
   state?: (id: string) => ReactNode;
-  shows?: (item: unknown, field: Field) => boolean;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
   const { kind } = props;
@@ -169,7 +168,6 @@ export function ConfigKind(props: {
           open={ids.length === 1}
           extra={onDisk.has(id) || seeds.has(id) ? props.extra?.(id) : undefined}
           state={onDisk.get(id)?.errors.length === 0 ? props.state?.(id) : undefined}
-          shows={props.shows}
           inForce={props.inForce}
         />
       ))}
@@ -225,10 +223,9 @@ function ItemPanel(props: {
   seed?: Seed;
   extra?: ReactNode;
   state?: ReactNode;
-  shows?: (item: unknown, field: Field) => boolean;
   inForce?: (id: string, item: unknown, field: Field) => ReactNode;
 }) {
-  const { kind, id, fields, file, seed, shows, inForce } = props;
+  const { kind, id, fields, file, seed, inForce } = props;
   const draft = useDraft();
   const drafted = draft.items[`${kind}/${id}`];
   // Not on disk: a built-in it would replace, or a new one with nothing to go back to.
@@ -236,14 +233,11 @@ function ItemPanel(props: {
   const item = drafted ? drafted.item : original;
   const removed = drafted !== undefined && drafted.item === null;
   const errors = draft.errors.filter((error) => error.kind === kind && error.id === id);
-  // A hidden field draws no error of its own, so its error goes with the item's.
-  const shown = shows ? fields.filter((field) => shows(item, field)) : fields;
   const access: Access = {
     read: (key) => ({ value: at(item, key), original: at(original, key) }),
     write: (key, value) => draft.setItem(kind, id, withAt(item, key, value), file || seed ? original : undefined),
     pinned: (key) => at(item, key) !== undefined,
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
-    shows: shows && ((field) => shows(item, field)),
     inForce: inForce && ((field) => inForce(id, item, field)),
   };
   const remove = () => {
@@ -294,7 +288,7 @@ function ItemPanel(props: {
         </ul>
       )}
       {errors
-        .filter((error) => !shown.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
+        .filter((error) => !fields.some((field) => error.field === field.key || error.field.startsWith(`${field.key}.`)))
         .map((error, index) => (
           <p key={index} className="field-error">
             {error.field && <code>{error.field}</code>} {error.message}

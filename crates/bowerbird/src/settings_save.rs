@@ -9,6 +9,15 @@ fn start(dir: &Path) -> crate::App {
     crate::app_in(dir, &[])
 }
 
+/// An Indexer on the built-in `tracker_three` script, and the Secrets it names, to save with it.
+fn tracker_three() -> (Value, Value) {
+    let access =
+        json!({"username": "indexer.ok.access.username", "password": "indexer.ok.access.password"});
+    let indexer = json!({"kind": "indexer", "id": "ok", "item": {"script": "tracker_three", "url": "http://127.0.0.1:1/", "access": access}});
+    let secrets = json!({"indexer.ok.access.username": "x", "indexer.ok.access.password": "x"});
+    (indexer, secrets)
+}
+
 async fn call(app: &crate::App, name: &str, input: Value) -> Value {
     let context = CallContext {
         caller: Caller::Local,
@@ -55,12 +64,11 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         "nothing saved"
     );
 
-    let good_indexer =
-        json!({"kind": "indexer", "id": "ok", "item": {"url": "http://127.0.0.1:1/"}});
+    let (good_indexer, secrets) = tracker_three();
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"http.timeout_seconds": 61}, "config": [good_indexer]}),
+        json!({"values": {"http.timeout_seconds": 61}, "config": [good_indexer], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
@@ -102,8 +110,13 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let serve = app.saved.restart();
-    let indexer = json!({"kind": "indexer", "id": "ok", "item": {"url": "http://127.0.0.1:1/"}});
-    let answer = call(&app, "settings_save", json!({"config": [indexer]})).await;
+    let (indexer, secrets) = tracker_three();
+    let answer = call(
+        &app,
+        "settings_save",
+        json!({"config": [indexer], "secrets": secrets}),
+    )
+    .await;
     assert_eq!(answer["restarting"], false, "Config applies without one");
     assert!(!*serve.borrow());
 
@@ -141,7 +154,6 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let indexer = json!({"kind": "indexer", "id": "one", "item": {
-        "protocol": "script",
         "script": "tracker_one",
         "url": "http://127.0.0.1:1/",
         "access": {"api_key": "indexer.one.access.api_key"},

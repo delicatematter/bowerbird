@@ -1,8 +1,8 @@
 use bowerbird_core::{Access, OperationError, SecretMarker};
 
-/// Parameters that carry a secret: Torznab's `apikey`, TMDB v3's `api_key`, trackers'
-/// `passkey`, `torrent_pass`, `authkey` and `;tp=`. Any name ending in `apikey` or
-/// `api_key` counts too, such as Jackett's `jackett_apikey`.
+/// Parameters that carry a secret: `apikey`, TMDB v3's `api_key`, trackers' `passkey`,
+/// `torrent_pass`, `authkey` and `;tp=`. Any name ending in `apikey` or `api_key` counts
+/// too.
 const SECRET_PARAMS: &[&str] = &[
     "apikey",
     "api_key",
@@ -103,8 +103,8 @@ mod tests {
     fn secret_parameters_are_redacted() {
         let cases = [
             (
-                "http://prowlarr:9696/1/api?t=caps&apikey=s3cr3t",
-                "http://prowlarr:9696/1/api?t=caps&apikey=REDACTED",
+                "http://tracker:9696/1/api?t=search&apikey=s3cr3t",
+                "http://tracker:9696/1/api?t=search&apikey=REDACTED",
             ),
             (
                 "error for url (https://api.themoviedb.org/3/movie/1?api_key=abc&x=1): boom",
@@ -119,8 +119,8 @@ mod tests {
             ("é?apikey=k é", "é?apikey=REDACTED é"),
             ("connection refused", "connection refused"),
             (
-                "/dl?jackett_apikey=j&path=x",
-                "/dl?jackett_apikey=REDACTED&path=x",
+                "/dl?site_apikey=j&path=x",
+                "/dl?site_apikey=REDACTED&path=x",
             ),
             ("q=a=b&apikey=k", "q=a=b&apikey=REDACTED"),
             (

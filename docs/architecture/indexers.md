@@ -1,10 +1,10 @@
 # Indexers
 
-### The Indexer kind stays in `bowerbird-torznab`, with a `protocol` tag
-**Chose:** `protocol: torznab | script` on the existing kind, defaulting to `torznab`; building per protocol, `indexer_test` and the script protocol live in `bowerbird-indexers`, which depends on `bowerbird-torznab`.
-**Over:** moving the kind to core, as this entry used to plan; splitting `indexer` into one kind per protocol.
-**Because:** its fields hold a `Secret` and a `RateLimit`, which core cannot name without depending on settings and the HTTP client. Every existing file loads unchanged. The Torznab-only fields are hidden per protocol on Settings > Indexers and refused on a script Indexer, which is cheaper than a second kind.
-**Revisit if:** a third protocol arrives.
+### An Indexer is a script, and nothing else ([#532](https://github.com/delicatematter/bowerbird/issues/532))
+**Chose:** the `indexer` kind lives in `bowerbird-indexers` and names its `script`; there is no protocol choice. A file still carrying `protocol`, `api_key` or `categories` is refused as an unknown field.
+**Over:** keeping Torznab beside scripts for Prowlarr and Jackett; the kind in core.
+**Because:** the built-in scripts cover the trackers in use, and Torznab's only reader went with shadow mode (#541). A second protocol cost a crate, fields hidden per protocol in Settings, and checks that each protocol's fields stay off the other. Core cannot name a `Secret` or a `RateLimit` without depending on settings and the HTTP client.
+**Revisit if:** a site's answers cannot be described by a script.
 
 ### Indexer scripts convert, Bowerbird fetches ([#327](https://github.com/delicatematter/bowerbird/issues/327))
 **Chose:** a script is pure functions: `feed_request(feed)` and `search_request(query)` describe a Site request, `parse(response)` returns a Listing page. Its header is data (`hosts`, `access`, `search`, `feed`, `categories`), checked when the Config item is written.
@@ -86,15 +86,15 @@
 **Because:** repair needs the exact bytes `parse` saw, and a stored copy would outlive the reason to keep it. Responses are marked before anything sees them, so the answer holds no secret.
 **Revisit if:** repair needs a response from before a restart.
 
-### One rule for when an Indexer is failing, whatever its protocol
-**Chose:** the causes below, the same for Torznab and script Indexers. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; `bowerbird_indexer_failing` is 1. A Torznab 401 or 403, or Newznab error 100 to 199, is `forbidden` in `TorznabError`'s mapping; `HttpError`'s own stays `unavailable` for every other caller.
+### One rule for when an Indexer is failing
+**Chose:** the causes below. While failing, the Indexer has one `indexer_failing` Warning ("tracker: signed out since …"), reworded if the cause changes; `bowerbird_indexer_failing` is 1.
 
-| Cause | Protocol | Raised by | Jobs wait for links | Cleared by |
+| Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
-| `refused` | both: 401, 403, Newznab 100 to 199; a script's `signed_out` or `challenge`; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
-| `changed` | script: `changed` | a Feed poll or search | no | a good poll or search |
-| `mostly_dropped` | script: more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
-| `link_refused` | both: 401, 403 on a Release link | a grab | yes | a grab |
+| `refused` | the script's `signed_out` or `challenge`; the day's sign-ins spent | a Feed poll or search failing `forbidden` | yes | a good poll or search, or a grab |
+| `changed` | the script's `changed` | a Feed poll or search | no | a good poll or search |
+| `mostly_dropped` | more than `MOSTLY_DROPPED` (half) of a page's Listings dropped | a Feed poll or search | no | a good poll or search |
+| `link_refused` | 401, 403 on a Release link | a grab | yes | a grab |
 
 **Over:** the Feed's `error` alone; a Warning per failed poll.
 **Because:** each cause is a person's job (a key, or the script) and recurs on every call until fixed, so with no grab due nobody would hear of it. A site merely down (5xx, a timeout, 429) fixes itself: the Feed's `error` and `bowerbird_feed_poll_failing` say so, searches fail `unavailable`, no Warning. A poll asks for no link, so it cannot clear `link_refused` (#382). `changed` and `mostly_dropped` ride on `OperationError::indexer_failing` rather than new `ErrorKind`s: to every other surface they are `unavailable`, and only the Engine acts on the cause.
@@ -103,7 +103,7 @@
 ### Release id rule C
 **Chose:** `ReleaseId::with_site_id` hashes the Indexer, the name and, when the Listing has one, its `site_id`; without one the bytes hashed are exactly `ReleaseId::of`'s.
 **Over:** `(indexer, name)` alone, which takes a same-name re-upload as seen; `(indexer, site_id)`, where a renamed torrent keeps the old judgment and a reused id hides a new one for `seen_days`.
-**Because:** every distinct torrent gets its own id, and every Torznab id already in `release_seen`, Jobs and Refusals stays (pinned per fixture in `response.rs`).
+**Because:** every distinct torrent gets its own id.
 **Revisit if:** a site changes its ids for the same torrent.
 
 ### A Listing that breaks the contract is dropped; a page mostly dropped fails
@@ -112,53 +112,23 @@
 **Because:** `Read::page` stops at the first older Release, so an unsorted page would end polls early in silence, and a script out of step with its site should be loud, not thin. A repeat across pages is harmless: `Read::page` drops it by id.
 **Revisit if:** a site legitimately mixes good rows with many it cannot describe.
 
-### Torznab meets the contract at paging only
-**Chose:** `Torznab::feed_page` maps its page number onto the Page token; its items still become Releases in Rust, not through `Listing`.
-**Over:** mapping Torznab items onto `Listing` now, as #360 asked.
-**Because:** `Listing` has one `category` where Torznab gives several Newznab numbers, requires `published_at` on Feed pages where Torznab keeps undated items, and checks links against `hosts`; any of these would change Torznab's Releases. The `torznab` script (#327 step 5) is where Torznab meets the whole contract.
-**Revisit if:** the `torznab` script replaces the Rust parser.
-
-### Ids replace the name
-**Chose:** when the search mode takes `imdbid` or `tmdbid` and the query has one, send only the ids; else the name, with the year appended for a Film.
-**Over:** name and ids together.
-**Because:** a tracker that ANDs them misses a Release whose name is spelled differently, which is the case ids are for.
-**Revisit if:** Indexers with bad ids on their items make id searches miss what a name search finds.
-
-### Standard categories out, remap on the way in
-**Chose:** search with Newznab's standard categories for the Kind, dropping any the Indexer's caps do not list; `categories` in the Indexer maps the numbers on returned items only.
-**Over:** a per-Indexer list of categories to search.
-**Because:** Prowlarr and Jackett translate standard categories to each tracker's own; what leaks back is tracker-specific numbers on results, such as `100001`.
-**Revisit if:** a tracker spoken to directly needs its own categories in the query.
-
-### Fixtures are written, not copied
-**Chose:** hand-written XML in the shape Prowlarr and Jackett emit, provenance in `crates/bowerbird-torznab/fixtures/README.md`.
-**Over:** their recorded test files verbatim.
-**Because:** their recordings carry real trackers' names and passkeys. Their test data is GPL (#1, unknown 3), as in parser.md.
-**Revisit if:** a bug shows only in a real response: record one, scrub the key, and add it.
-
-### Anime searches by absolute number in the name
-**Chose:** an anime Part with an absolute number is searched as `q="Name 03"`, without `season`, `ep` or ids.
-**Over:** `season`/`ep`, as for other shows; one request each way.
-**Because:** anime releases are named `Name - 03`, so Indexers matching on names find nothing by season and episode. The ids are dropped as whenever the name says the Part. Sonarr asks the same way.
-**Revisit if:** an Indexer maps anime season and episode numbers well enough to find more that way.
-
 ### Rate limits live in the HTTP client; an Indexer's is written ahead to the Store ([#385](https://github.com/delicatematter/bowerbird/issues/385))
 **Chose:** a token bucket per service in the shared `HttpClient`. For an Indexer, its next due time, pause and daily count go to `indexer_rate_limit` up to 5 calls ahead (at most its `burst`): the row is written, before the call goes, only once a call passes what is stored. Saves keep the later value of each field. A restart reads the row on the Indexer's next call or `indexer_list`. TMDB, Metadata sources and Import sources stay in memory.
 **Over:** in memory alone, as before; a write on every call; a write on shutdown or on a timer.
-**Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. `Torznab` is rebuilt on every Config apply and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. If the store fails, calls go on under the limit in memory, and a warning is logged.
+**Because:** a tracker counts what it was sent, not what Bowerbird remembers. Without the row a restart sends a fresh burst and starts the daily count again. Writing ahead costs one small write per 5 calls. In exchange, a restart can cost up to 5 calls of waiting and of the day's quota, but never grant one. Writing on shutdown or on a timer loses everything in a crash. An Indexer is rebuilt when an apply replaces the Indexers or scripts, and `indexer_test` builds its own, so only the shared client sees all of them. The cap stops a far-future Retry-After from silencing an Indexer for days; one call an hour is still polite. Engine searches run inline in the tick, so a queued search delays the tick rather than piling up. If the store fails, calls go on under the limit in memory, and a warning is logged.
 **Revisit if:** several Bowerbird processes share one Indexer account (the row is read once per process), or restarts are frequent enough that 5 calls each matter to a small `per_day`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, caps, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used`, `left` and `resets_at`.
+**Chose:** `rate_limit.per_day` counts an Indexer's calls of every kind (Feed, search, sign-in, each link hop) from 00:00 UTC on Bowerbird's clock. Once it is spent, a call fails at once: `Indexer x: daily quota of 100 spent, resets in 5h 3m`, which a Feed shows as its `error`. `indexer_list` shows `used`, `left` and `resets_at`.
 **Over:** a rolling 24 hours; queueing the call until the reset.
 **Because:** a fixed instant needs one count and one day number per Indexer. A rolling window would need a time for every call. A wait of hours would hold a Feed poll or a tick that has other work to do, and the poll and search loops already try again on their own schedule.
 **Revisit if:** a tracker counts a rolling day and Bowerbird runs close to its quota. Until then, set `per_day` below the tracker's number by one burst.
 
-### A Feed is a search with no query, paged back to a Cursor
-**Chose:** `t=search` with every Kind's standard categories and no `q`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after `indexers.feed_max_pages`; a first poll reads one page. Not reaching the Cursor opens a Gap.
-**Over:** the RSS endpoint Prowlarr also serves; reading a fixed number of pages each poll.
-**Because:** Prowlarr and Jackett answer an empty search with the newest Releases in the same Torznab shape a search returns, so one parser serves both. Stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the Indexer has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
-**Revisit if:** an Indexer's empty search is not newest first, or omits Releases its RSS has.
+### A Feed is paged back to a Cursor
+**Chose:** the script's `feed_request`, newest first, one page per request. A poll stops at the Cursor or at a Release published before it, at an empty page, or after `indexers.feed_max_pages`; a first poll reads one page. Not reaching the Cursor opens a Gap.
+**Over:** reading a fixed number of pages each poll.
+**Because:** stopping at the Cursor makes a quiet poll one request. The publish date also stops a poll whose Cursor the Indexer has since deleted, which would otherwise read every page and open a false Gap. Polls run in a loop of their own, so one waiting on the Rate limit never holds up Jobs.
+**Revisit if:** a site's newest list skips Releases its search has.
 
 ### Seen Release ids are forgotten after `indexers.seen_days`
 **Chose:** a table of every Release id a Feed showed, pruned at each poll to the last 90 days.

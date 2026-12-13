@@ -393,12 +393,12 @@ mod tests {
     fn every_spelling_is_marked_and_filled_back() {
         let cases = [
             (
-                "http://prowlarr:9696/1/download?apikey=k3y+/=&link=x",
-                "http://prowlarr:9696/1/download?apikey=⟦access:api_key⟧&link=x",
+                "http://tracker:9696/1/download?apikey=k3y+/=&link=x",
+                "http://tracker:9696/1/download?apikey=⟦access:api_key⟧&link=x",
             ),
             (
-                "http://prowlarr/dl?apikey=k3y%2B%2F%3D",
-                "http://prowlarr/dl?apikey=⟦access:api_key:pct⟧",
+                "http://tracker/dl?apikey=k3y%2B%2F%3D",
+                "http://tracker/dl?apikey=⟦access:api_key:pct⟧",
             ),
             (
                 "magnet:?xt=urn:btih:0&tr=http%3A%2F%2Ft%2Fa%3Fk%3Dk3y%252B%252F%253D",

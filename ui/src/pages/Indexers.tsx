@@ -8,9 +8,6 @@ import { ConfigKind, SettingValues } from "./SettingsBlocks";
 
 const configApplied = (change: LiveMessage) => change.kind === "event" && change.event.name === "config_applied";
 
-/** Keys only one protocol reads. */
-const ONLY: Record<string, string[]> = { torznab: ["script", "access"], script: ["api_key", "categories"] };
-
 /** Each Indexer in Config with its state, then the named scripts no Indexer uses yet, then the scripts and settings. */
 export function Indexers() {
   const listed = useLoad("indexer_list", () => call<IndexerListOutput>("indexer_list"), configApplied);
@@ -38,7 +35,6 @@ export function Indexers() {
   const taken = new Set(items.flatMap(({ id, item }) => [id, at(item, "script")]));
   const offered = scripts.filter((script) => script.name && !taken.has(script.id));
   const feedOf = (id: string) => (feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined);
-  const protocolOf = (item: unknown) => (at(item, "protocol") as string | undefined) ?? "torznab";
   const inForce = (id: string, item: unknown, field: Field) => {
     if (field.key !== "rate_limit") return undefined;
     const limit =
@@ -54,7 +50,6 @@ export function Indexers() {
       <ConfigKind
         kind="indexer"
         state={(id) => <StatePill feed={feedOf(id)} />}
-        shows={(item, field) => !ONLY[protocolOf(item)]?.includes(field.key)}
         inForce={inForce}
       />
       {offered.length > 0 && (
@@ -81,7 +76,6 @@ export function Indexers() {
 /** A named script as a new Indexer: its address, and each Access name's Secret to fill in. */
 function newIndexer(script: ListedScript): unknown {
   return {
-    protocol: "script",
     script: script.id,
     url: script.url,
     access: Object.fromEntries(script.access.map((name) => [name, ""])),

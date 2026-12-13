@@ -502,7 +502,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         drop(listener);
         let client = HttpClient::new(&HttpSettings::default()).unwrap();
-        let url = format!("http://{address}/api?t=caps&apikey=s3cr3t");
+        let url = format!("http://{address}/api?t=search&apikey=s3cr3t");
         let error = client
             .send(client.request(Method::GET, &url))
             .await
@@ -540,8 +540,8 @@ mod tests {
         RateLimitKey::Indexer(bowerbird_core::id::IndexerId::new("test"))
     }
 
-    /// Prowlarr answers a link for a magnet with a redirect to it. The key goes out filled,
-    /// in the path as in the query.
+    /// A link may answer with a redirect to a magnet. The key goes out filled, in the path as
+    /// in the query.
     #[tokio::test]
     async fn a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed() {
         const MAGNET: &str = "magnet:?xt=urn:btih:0001&tr=http%3A%2F%2Ft%2Fannounce%2Fs3cr3t";

@@ -62,25 +62,6 @@ export type CacheUsage = {
   ttl_seconds: number;
 };
 
-/**
- * What an Indexer's `t=caps` says it can do. Each search mode is `None` when the Indexer
- * does not offer it, else the parameters it takes (`q`, `imdbid`, `tmdbid`, …).
- */
-export type Capabilities = {
-  /** Categories and subcategories in one list. */
-  categories: Category[];
-  /** Most results one page may hold. */
-  limit_max: number | null;
-  movie_search: string[] | null;
-  search: string[] | null;
-  tv_search: string[] | null;
-};
-
-export type Category = {
-  id: number;
-  name: string;
-};
-
 /** One item to create, replace or delete. */
 export type Change = {
   id: ConfigItemId;
@@ -611,7 +592,6 @@ export type LibraryPath = string;
 
 export type ListedIndexer = {
   id: IndexerId;
-  protocol: Protocol;
   /** Only with a `per_day`. */
   quota?: QuotaToday | null;
   /** Its own, its script's, or `http.indexer_rate_limit`. */
@@ -1107,9 +1087,6 @@ export type ProfileSummary = {
   tolerance_percent: number;
 };
 
-/** How Bowerbird speaks to an Indexer. */
-export type Protocol = "torznab" | "script";
-
 export type QbittorrentDownload = {
   bytes: number;
   client_download_id: ClientDownloadId;
@@ -1241,7 +1218,7 @@ export type RefusalId = string;
 /** One offering as an Indexer found it. */
 export type Release = {
   bytes: number | null;
-  /** Newznab category numbers, after the Indexer's remapping. */
+  /** The Kind's standard category number; #583: nothing reads it. */
   categories: number[];
   /** The same for every sighting: a hash of the Indexer and the name. */
   id: ReleaseId;
@@ -1254,7 +1231,7 @@ export type Release = {
   info_url: string | null;
   link: DownloadLink;
   name: string;
-  /** Seeders plus leechers, as Torznab and Newznab count `peers`. */
+  /** Seeders plus leechers. */
   peers: number | null;
   /** RFC 3339, UTC. */
   published_at: string | null;
@@ -1757,7 +1734,7 @@ export type StepResult = {
   /** The Release the Step was about, when it was about one. */
   release_name?: string | null;
   stage: Stage;
-  /** Which plugin ran, e.g. `indexer prowlarr`, `rule chain`, `placer`. */
+  /** Which plugin ran, e.g. `indexer one`, `rule chain`, `placer`. */
   step: string;
 };
 
@@ -2209,18 +2186,16 @@ export type IndexerListOutput = {
 };
 
 export type IndexerResponseOutput = {
-  /** Newest first: the last few since start, none for a Torznab Indexer. */
+  /** Newest first: the last few since start. */
   responses: RecentResponse[];
 };
 
 export type IndexerTestOutput = {
-  /** Only from a live Torznab Indexer. */
-  capabilities?: Capabilities | null;
-  /** Listings a script's pages gave that the contract check dropped, by reason. */
+  /** Listings the script's pages gave that the contract check dropped, by reason. */
   dropped: Record<string, number>;
   /**
-   * A script's Listings in site order: the fields each gave, and for a dropped one the
-   * reason, field and value.
+   * The script's Listings in site order: the fields each gave, and for a dropped one
+   * the reason, field and value.
    */
   listings: ListingReport[];
   releases: Release[];

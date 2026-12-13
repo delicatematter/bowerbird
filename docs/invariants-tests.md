@@ -84,5 +84,5 @@ A change that moves one of these behaviours updates its row.
 | 9.6 | `Config::apply` (`bowerbird-config/src/config.rs`) | `apply_writes_records_and_notifies` | files not written |
 | 9.7 | `DownloadLink::marked`, `IndexerProtocol::fetch_link`, `bowerbird_http::redact` | `every_spelling_is_marked_and_filled_back`; `a_marked_link_is_filled_and_its_redirect_to_a_magnet_followed`; `the_indexers_own_values_are_marked_wherever_they_sit` | not mutated against these tests |
 | 10.1 | | `a_release_holds_the_parts_it_names` (case added) | unreleased Parts allowed in a pack |
-| 10.3 | | none | Only Torznab and qBittorrent plugins exist |
+| 10.3 | | none | Only Indexer scripts and qBittorrent plugins exist |
 | 10.6 | | none | Not code |

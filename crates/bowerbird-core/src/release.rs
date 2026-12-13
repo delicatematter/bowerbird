@@ -20,11 +20,11 @@ pub struct Release {
     pub link: DownloadLink,
     pub bytes: Option<u64>,
     pub seeders: Option<u32>,
-    /// Seeders plus leechers, as Torznab and Newznab count `peers`.
+    /// Seeders plus leechers.
     pub peers: Option<u32>,
     /// RFC 3339, UTC.
     pub published_at: Option<String>,
-    /// Newznab category numbers, after the Indexer's remapping.
+    /// The Kind's standard category number; #583: nothing reads it.
     pub categories: Vec<u32>,
     /// What the Indexer says the Release is; often empty.
     pub ids: ExternalIds,

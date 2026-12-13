@@ -219,7 +219,7 @@ pub fn now() -> i64 {
 /// Releases a page holds in [`FakeFeed`].
 pub const PAGE: usize = 10;
 
-/// A Torznab Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
+/// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
 /// searches that find `found` whatever the query, or fail while `down`. Counts both.
 #[derive(Default)]
 pub struct FakeFeed {

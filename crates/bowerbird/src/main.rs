@@ -159,7 +159,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(
         config.kind_validated(bowerbird_indexers::validate_indexer_script(&scripts))?,
     );
-    let indexers = config.kind_validated::<bowerbird_torznab::Indexer>(
+    let indexers = config.kind_validated::<bowerbird_indexers::Indexer>(
         bowerbird_indexers::validate_indexer(indexer_scripts.clone()),
     )?;
     let built = Arc::new(bowerbird_indexers::Indexers::new(
@@ -470,8 +470,8 @@ mod tests {
         );
     }
 
-    /// Others' numbers: the metadata sources' and Newznab's categories.
-    const EXTERNAL: [&str; 3] = [".tmdb_id", ".tvdb_id", ".Category.id"];
+    /// Others' numbers: the metadata sources'.
+    const EXTERNAL: [&str; 2] = [".tmdb_id", ".tvdb_id"];
 
     /// Id fields that can be an integer anywhere in `schema`.
     fn integer_ids(schema: &Value, defs: &Value, path: &str, found: &mut Vec<String>) {

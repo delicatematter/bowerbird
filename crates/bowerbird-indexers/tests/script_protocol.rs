@@ -13,11 +13,10 @@ use bowerbird_core::plugin::{DropReason, FetchedLink, IndexerProtocol, SearchQue
 use bowerbird_core::{Access, ErrorKind, ExternalIds, Kind};
 use bowerbird_http::{HttpClient, HttpSettings};
 use bowerbird_indexers::{
-    Contract, Hosts, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
+    Contract, Hosts, Indexer, IndexerScript, IndexerScripts, Indexers, Listing, SiteText,
 };
 use bowerbird_script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_torznab::Indexer;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::watch;
@@ -245,7 +244,6 @@ impl Run {
             ("tokened", "token", &form),
         ] {
             let indexer: Indexer = serde_json::from_value(json!({
-                "protocol": "script",
                 "script": script,
                 "url": url,
                 "max_pages": 2,
@@ -277,7 +275,7 @@ impl Run {
     fn indexer(&self, id: &str) -> Arc<dyn IndexerProtocol> {
         let id = IndexerId::new(id);
         let indexer = self.indexers.get(&id).unwrap();
-        self.indexers.build_one(&id, &indexer).unwrap()
+        Arc::new(self.indexers.script_indexer(&id, &indexer).unwrap())
     }
 
     fn asked(&self) -> Vec<String> {
@@ -707,7 +705,7 @@ async fn dropped_listings_are_counted_by_reason() {
 }
 
 /// Rule C through the contract: a re-upload under the same name and a renamed torrent
-/// are new Releases; without a site id, the id is the Torznab one.
+/// are new Releases; without a site id, the id is `ReleaseId::of`.
 #[test]
 fn a_renamed_torrent_and_a_re_upload_get_new_ids() {
     let indexer = IndexerId::new("tracker");

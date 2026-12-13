@@ -1,8 +1,9 @@
-//! Indexers by protocol: Torznab, and Indexer scripts that turn a site's answers into the
-//! contract (Listing, Listing page).
+//! Indexers: Indexer scripts that turn a site's answers into the contract (Listing,
+//! Listing page).
 
 mod host_functions;
 mod html;
+mod indexer;
 mod indexer_script;
 mod indexers;
 mod link_access;
@@ -16,6 +17,7 @@ mod stored_rate_limits;
 
 pub use host_functions::{XmlNode, register_host_functions};
 pub use html::HtmlNode;
+pub use indexer::Indexer;
 pub use indexer_script::{
     COOKIE, FeedOrder, IndexerScript, IndexerScripts, SignIn, built_in, check_source,
     validate_indexer_script,
@@ -37,18 +39,15 @@ pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{MIGRATIONS, StoredRateLimits};
 
 use bowerbird_core::ValidationError;
-use bowerbird_torznab::{Indexer, Protocol};
 
-/// For `Config::kind_validated`: a script Indexer names a script that exists and gives
-/// the Access of the script and of one of its Sign-ins. A script added in the same plan
+/// For `Config::kind_validated`: an Indexer names a script that exists and gives the
+/// Access of the script and of one of its Sign-ins. A script added in the same plan
 /// is not seen yet: apply it first.
 pub fn validate_indexer(
     scripts: IndexerScripts,
 ) -> impl Fn(&Indexer) -> Vec<ValidationError> + Send + Sync + 'static {
     move |indexer| {
-        let (Protocol::Script, Some(script_id)) = (indexer.protocol, &indexer.script) else {
-            return Vec::new();
-        };
+        let script_id = &indexer.script;
         let Some(script) = scripts.get(script_id) else {
             return vec![ValidationError::new(
                 "script",

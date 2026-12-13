@@ -348,7 +348,7 @@ impl ReleaseId {
 
     /// Release id rule C: the site's own torrent id joins the hash when there is one, so a
     /// same-name re-upload and a renamed torrent are new Releases. Without one (or an empty
-    /// one) the id is exactly [`ReleaseId::of`]'s, as every stored Torznab id is.
+    /// one) the id is exactly [`ReleaseId::of`]'s.
     pub fn with_site_id(indexer: &IndexerId, name: &str, site_id: Option<&str>) -> Self {
         let mut hash = Sha256::new()
             .chain_update(indexer.as_str())

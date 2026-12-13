@@ -12,7 +12,6 @@ use bowerbird_core::{Access, ErrorKind, FilledLink, Kind, OperationError, Releas
 use bowerbird_http::{HttpClient, HttpError, RateLimitKey, link_refused, read_torrent};
 use bowerbird_script::{Script, ScriptError, ScriptHost};
 use bowerbird_secrets::Plaintext;
-use bowerbird_torznab::Indexer;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use reqwest::Method;
@@ -21,6 +20,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::indexer::Indexer;
 use crate::indexer_script::{self, FeedOrder, IndexerScript, SignIn};
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage, SeedRule};
 use crate::recent_responses::RecentResponses;
@@ -29,7 +29,7 @@ use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 
 const REPAIR: &str = "the Indexer script is out of step with its site: check it with indexer_test";
 
-/// One configured Indexer whose protocol is a script.
+/// One configured Indexer, built with its script.
 pub struct ScriptIndexer {
     indexer_id: IndexerId,
     indexer: Indexer,
@@ -257,10 +257,7 @@ impl ScriptIndexer {
 
     /// `script <id>`, as error messages name it.
     fn script_name(&self) -> String {
-        match &self.indexer.script {
-            Some(id) => format!("script {id}"),
-            None => "script".to_owned(),
-        }
+        format!("script {}", self.indexer.script)
     }
 
     /// A misspelt or mistyped field fails the page, named with its value.

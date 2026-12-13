@@ -35,7 +35,6 @@ bowerbird-skyhook.workspace = true
 bowerbird-onboarding.workspace = true
 bowerbird-store.workspace = true
 bowerbird-import.workspace = true
-bowerbird-torznab.workspace = true
 bowerbird-tmdb.workspace = true
 bowerbird-ui.workspace = true
 clap.workspace = true

@@ -85,7 +85,7 @@ impl SiteText {
     }
 }
 
-/// `0` or `tt0` is absent, as with Torznab.
+/// `0` or `tt0` is absent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListingIds {
@@ -392,7 +392,7 @@ impl Contract<'_> {
             seeders,
             peers: seeders.zip(leechers).map(|(s, l)| s.saturating_add(l)),
             published_at,
-            categories: kind.map(newznab_category).into_iter().collect(),
+            categories: kind.map(category_number).into_iter().collect(),
             ids: ExternalIds {
                 tmdb_id: positive(listed.tmdb_id),
                 imdb_id: listed
@@ -412,9 +412,8 @@ fn is_http(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https"))
 }
 
-/// Newznab's standard number for a Kind, so `Release.categories` reads the same whatever
-/// the protocol.
-fn newznab_category(kind: Kind) -> u32 {
+/// The standard category number for a Kind (#583).
+fn category_number(kind: Kind) -> u32 {
     match kind {
         Kind::Film => 2000,
         Kind::Show | Kind::DailyShow => 5000,

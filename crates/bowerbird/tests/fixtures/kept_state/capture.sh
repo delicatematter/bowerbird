@@ -35,7 +35,7 @@ call want_add '{"kind":"film","name":"Dune","year":2021}'
 scan=$(call schedule_list '{}' | jq -r '.schedules[] | select(.name == "library_scan") | .id')
 call schedule_set "{\"schedule_id\":\"$scan\",\"when\":{\"every\":7,\"unit\":\"hours\"}}"
 # The url keeps every request on this machine; feed off keeps the worker from polling it.
-call settings_save '{"config":[{"kind":"indexer","id":"one","item":{"protocol":"script","script":"tracker_one","url":"http://127.0.0.1:9/","feed":false,"access":{"api_key":"indexer.one.access.api_key"}}}],"secrets":{"indexer.one.access.api_key":"not-a-key"}}'
+call settings_save '{"config":[{"kind":"indexer","id":"one","item":{"script":"tracker_one","url":"http://127.0.0.1:9/","feed":false,"access":{"api_key":"indexer.one.access.api_key"}}}],"secrets":{"indexer.one.access.api_key":"not-a-key"}}'
 call settings_save '{"values":{"downloads.give_up_after_minutes":90}}'
 until [ "$(call settings_get '{}' 2>/dev/null | jq -r .restarting)" = false ]; do sleep 0.2; done
 

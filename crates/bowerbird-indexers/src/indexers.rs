@@ -8,8 +8,8 @@ use bowerbird_core::{ErrorKind, OperationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_script::ScriptHost;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_torznab::{Indexer, Protocol, Torznab};
 
+use crate::indexer::Indexer;
 use crate::indexer_script::{IndexerScript, IndexerScripts};
 use crate::recent_responses::RecentResponses;
 use crate::script_protocol::{ScriptIndexer, WithAccess};
@@ -17,9 +17,8 @@ use crate::sign_in::SiteSessions;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 
-/// The Indexers in Config, each built for its protocol. Rebuilt only when an apply
-/// replaces the Indexers or the Indexer scripts, so a `Torznab` keeps its fetched
-/// Capabilities between searches.
+/// The Indexers in Config, each built with its script. Rebuilt only when an apply
+/// replaces the Indexers or the Indexer scripts, so a search does not compile scripts.
 pub struct Indexers {
     config: KindReceiver<Indexer>,
     scripts: IndexerScripts,
@@ -39,7 +38,7 @@ struct BuiltFrom {
 
 impl Indexers {
     /// Applies each Indexer's `rate_limit` now and, under a runtime, after every apply: a
-    /// grab fetches its link through that limit without building a `Torznab` (#201).
+    /// grab fetches its link through that limit without building an Indexer (#201).
     pub fn new(
         config: KindReceiver<Indexer>,
         scripts: IndexerScripts,
@@ -97,9 +96,9 @@ impl Indexers {
     fn build(&self, items: &BTreeMap<IndexerId, Indexer>) -> Built {
         let mut indexers = Built::new();
         for (id, indexer) in items {
-            match self.build_one(id, indexer) {
+            match self.script_indexer(id, indexer) {
                 Ok(built) => {
-                    indexers.insert(id.clone(), built);
+                    indexers.insert(id.clone(), Arc::new(built));
                 }
                 Err(error) => tracing::warn!(indexer_id = %id, %error, "skipping an Indexer"),
             }
@@ -128,33 +127,6 @@ impl Indexers {
         &self.scripts
     }
 
-    /// One Indexer for its protocol.
-    pub fn build_one(
-        &self,
-        id: &IndexerId,
-        indexer: &Indexer,
-    ) -> Result<Arc<dyn IndexerProtocol>, OperationError> {
-        Ok(match indexer.protocol {
-            Protocol::Torznab => Arc::new(self.torznab(id, indexer)?),
-            Protocol::Script => Arc::new(self.script_indexer(id, indexer)?),
-        })
-    }
-
-    pub fn torznab(&self, id: &IndexerId, indexer: &Indexer) -> Result<Torznab, OperationError> {
-        let api_key = indexer
-            .api_key
-            .as_ref()
-            .map(|name| self.secret(name))
-            .transpose()?;
-        // Rare: `Indexer::validate` already checks the URL.
-        Ok(Torznab::new(
-            id.clone(),
-            indexer.clone(),
-            self.http.clone(),
-            api_key,
-        )?)
-    }
-
     /// Config loads an Indexer only once its Secrets are set; one deleted since is
     /// refused here.
     fn secret(&self, name: &SecretName) -> Result<Plaintext, OperationError> {
@@ -169,9 +141,7 @@ impl Indexers {
         id: &IndexerId,
         indexer: &Indexer,
     ) -> Result<ScriptIndexer, OperationError> {
-        let script_id = indexer.script.as_ref().ok_or_else(|| {
-            OperationError::new(ErrorKind::InvalidInput, "protocol: script needs a script")
-        })?;
+        let script_id = &indexer.script;
         let script = self.scripts.get(script_id).ok_or_else(|| {
             OperationError::new(
                 ErrorKind::NotFound,
@@ -234,10 +204,7 @@ fn apply_rate_limits(
         http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), None);
     }
     for (id, indexer) in items {
-        let script = || {
-            let script = scripts.get(indexer.script.as_ref()?)?;
-            script.rate_limit
-        };
+        let script = || scripts.get(&indexer.script)?.rate_limit;
         let rate_limit = indexer.rate_limit.or_else(script);
         http.set_rate_limit(&RateLimitKey::Indexer(id.clone()), rate_limit);
     }
@@ -275,19 +242,16 @@ mod tests {
         assert!(indexers.indexers().is_empty());
 
         let indexer = Indexer {
-            protocol: Protocol::Torznab,
-            url: "http://prowlarr:9696/1/".to_owned(),
-            script: None,
+            url: "https://tracker-one.example/".to_owned(),
+            script: IndexerScriptId::new("tracker_one"),
             access: BTreeMap::new(),
-            api_key: None,
-            categories: BTreeMap::new(),
             max_pages: 1,
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
             priority: None,
         };
-        let id = IndexerId::new("prowlarr");
+        let id = IndexerId::new("one");
         config.send_replace(Arc::new(BTreeMap::from([(id.clone(), indexer)])));
         assert_eq!(indexers.indexers().keys().collect::<Vec<_>>(), [&id]);
     }
@@ -295,7 +259,7 @@ mod tests {
     #[test]
     fn an_indexer_without_a_rate_limit_takes_its_scripts() {
         let indexer: Indexer = serde_json::from_value(serde_json::json!({
-            "protocol": "script", "script": "tracker_one", "url": "https://tracker-one.example/",
+            "script": "tracker_one", "url": "https://tracker-one.example/",
         }))
         .unwrap();
         let id = IndexerId::new("one");
@@ -327,16 +291,13 @@ mod tests {
             burst: 1,
             per_day: None,
         };
-        let id = IndexerId::new("prowlarr");
+        let id = IndexerId::new("one");
         let key = RateLimitKey::Indexer(id.clone());
         let config = |rate_limit: Option<RateLimit>| {
             let indexer = Indexer {
-                protocol: Protocol::Torznab,
-                url: "http://prowlarr:9696/1/".to_owned(),
-                script: None,
+                url: "https://tracker-one.example/".to_owned(),
+                script: IndexerScriptId::new("tracker_one"),
                 access: BTreeMap::new(),
-                api_key: None,
-                categories: BTreeMap::new(),
                 max_pages: 1,
                 rate_limit,
                 feed: true,
@@ -347,17 +308,22 @@ mod tests {
         };
         let http = HttpClient::new(&HttpSettings::default()).unwrap();
         let (sender, receiver) = watch::channel(config(Some(own)));
+        let scripts = scripts();
         let _indexers = Indexers::new(
             receiver,
-            scripts(),
+            scripts.clone(),
             host(),
             http.clone(),
             bowerbird_secrets::testing::secrets().1,
         );
         assert_eq!(http.rate_limit(&key), own, "at load");
 
+        let script = scripts
+            .get(&IndexerScriptId::new("tracker_one"))
+            .and_then(|script| script.rate_limit)
+            .unwrap();
         for (step, items, expected) in [
-            ("unset", config(None), RateLimit::INDEXER),
+            ("unset", config(None), script),
             ("set again", config(Some(own)), own),
             ("removed", Arc::new(BTreeMap::new()), RateLimit::INDEXER),
         ] {
@@ -373,21 +339,18 @@ mod tests {
     }
 
     #[test]
-    fn an_unchanged_config_keeps_its_torznab_until_the_next_apply() {
+    fn an_unchanged_config_keeps_its_indexer_until_the_next_apply() {
         let indexer = Indexer {
-            protocol: Protocol::Torznab,
-            url: "http://prowlarr:9696/1/".to_owned(),
-            script: None,
+            url: "https://tracker-one.example/".to_owned(),
+            script: IndexerScriptId::new("tracker_one"),
             access: BTreeMap::new(),
-            api_key: None,
-            categories: BTreeMap::new(),
             max_pages: 1,
             rate_limit: None,
             feed: true,
             feed_interval_minutes: None,
             priority: None,
         };
-        let id = IndexerId::new("prowlarr");
+        let id = IndexerId::new("one");
         let items = || Arc::new(BTreeMap::from([(id.clone(), indexer.clone())]));
         let (config, receiver) = watch::channel(items());
         let indexers = Indexers::new(
