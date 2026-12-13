@@ -12,14 +12,16 @@ use std::sync::Arc;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
-use bowerbird_core::id::{IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId};
+use bowerbird_core::id::{
+    IndexerId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId,
+};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{
-    EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule, Profile, Registry,
-    Revision, Scope, Storage, Want,
+    DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, PartState, PlacementRule,
+    Profile, Registry, Release, Revision, Scope, Storage, Want,
 };
 use bowerbird_engine::{
-    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Plugins,
+    DownloadSettings, Engine, EngineSettings, IndexerSettings, Indexers, Job, Plugins, StepResult,
 };
 use bowerbird_library::media_file::{self, LibraryPath, NewMediaFile};
 use bowerbird_library::{MediaPathChooser, media_path_storage};
@@ -164,6 +166,41 @@ impl World {
         registry
     }
 
+    /// `job_get`'s answer for `job`, as a user reads it.
+    pub async fn job_output(&self, engine: &Engine, job: &Job) -> serde_json::Value {
+        let mut registry = Registry::default();
+        bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+        let context = bowerbird_core::CallContext {
+            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
+        };
+        registry
+            .call(context, "job_get", serde_json::json!({ "job_id": job.id }))
+            .await
+            .unwrap()
+    }
+
+    /// `job` and its steps, through `job_get`.
+    pub async fn job(&self, engine: &Engine, job: &Job) -> (Job, Vec<StepResult>) {
+        job_and_steps(&self.job_output(engine, job).await)
+    }
+
+    /// Live media file rows, `media_path:path`.
+    pub async fn live(&self) -> Vec<String> {
+        self.store
+            .call(|c| {
+                let mut statement = c.prepare(
+                    "SELECT media_path_id || ':' || path FROM media_file
+                     WHERE json_extract(body, '$.replaced_by') IS NULL
+                         AND json_extract(body, '$.gone_at') IS NULL
+                     ORDER BY 1",
+                )?;
+                let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+                Ok(rows.collect::<Result<Vec<String>, _>>()?)
+            })
+            .await
+            .unwrap()
+    }
+
     /// A Want for the film under `profile`, matched the way a metadata source leaves it:
     /// one Part in `state`, `running` minutes long when known.
     pub async fn matched_film(
@@ -276,6 +313,37 @@ pub fn hold(
             header: Default::default(),
         },
     )
+}
+
+/// The Job and steps of a `job_get` answer.
+pub fn job_and_steps(output: &serde_json::Value) -> (Job, Vec<StepResult>) {
+    (
+        serde_json::from_value(output["job"].clone()).unwrap(),
+        serde_json::from_value(output["steps"].clone()).unwrap(),
+    )
+}
+
+/// A Release of a byte from Indexer `fake`, which only a Level with no size range takes.
+pub fn release(name: &str, seeders: u32) -> Release {
+    Release {
+        id: ReleaseId::of(&IndexerId::new("fake"), name),
+        indexer_id: IndexerId::new("fake"),
+        name: name.into(),
+        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
+        bytes: Some(1),
+        seeders: Some(seeders),
+        peers: None,
+        published_at: None,
+        ids: ExternalIds::default(),
+        info_url: None,
+        info_hash: None,
+        seed_rule: None,
+    }
+}
+
+/// The file's bytes, or a panic naming it.
+pub fn read(path: &Path) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 /// Real now: the store stamps Jobs with its own clock, so a test clock starts here.

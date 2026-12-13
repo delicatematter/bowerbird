@@ -236,22 +236,12 @@ impl Harness {
     }
 
     async fn job(&self, job: &Job) -> (Job, Vec<StepResult>) {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let output = registry
-            .call(context, "job_get", serde_json::json!({ "job_id": job.id }))
-            .await
-            .unwrap();
+        let output = self.world.job_output(&self.engine, job).await;
         assert!(
             !output.to_string().contains("secret"),
             "a download link leaked: {output}"
         );
-        let job: Job = serde_json::from_value(output["job"].clone()).unwrap();
-        let steps: Vec<StepResult> = serde_json::from_value(output["steps"].clone()).unwrap();
-        (job, steps)
+        common::job_and_steps(&output)
     }
 }
 

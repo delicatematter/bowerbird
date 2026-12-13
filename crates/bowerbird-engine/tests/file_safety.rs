@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, JobId, MediaFileId, PartId, ReleaseId, TitleId};
+use bowerbird_core::id::{IndexerId, JobId, MediaFileId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacementMethod,
     Placer, Retire, SourcePath, StorageProbe,
 };
-use bowerbird_core::{DownloadLink, ExternalIds, OperationError, PartState, Release};
+use bowerbird_core::{OperationError, PartState, Release};
 use bowerbird_engine::{
     Engine, EngineSettings, Indexers, Job, JobState, Plugins, StepOutcome, StepResult,
 };
@@ -31,7 +31,7 @@ use bowerbird_library::OwnFolders;
 use bowerbird_placer::FilePlacer;
 use bowerbird_process::Unpack;
 use bowerbird_store::want::{self, Commit};
-use common::World;
+use common::{World, read, release};
 use futures::future::BoxFuture;
 
 const OLD: &[u8] = b"the 720p film, on disk before Bowerbird";
@@ -153,7 +153,7 @@ impl Lib {
 
     /// The first half of [`Self::upgrade`]: the Job, its Download added.
     async fn start_upgrade(&self, title_id: &TitleId, name: &str) -> Job {
-        *self.offered.lock().unwrap() = vec![release(&format!("{name}.1080p.WEB-DL-GROUP"))];
+        *self.offered.lock().unwrap() = vec![release(&format!("{name}.1080p.WEB-DL-GROUP"), 5)];
         let mut jobs = self.engine.search_title(title_id.clone()).await.unwrap();
         assert_eq!(jobs.len(), 1, "an upgrade starts");
         self.engine.tick().await.unwrap();
@@ -173,23 +173,7 @@ impl Lib {
             .collect();
         self.client.complete(&id, files);
         self.engine.tick().await.unwrap();
-        self.job(job).await
-    }
-
-    async fn job(&self, job: &Job) -> (Job, Vec<StepResult>) {
-        let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
-        let context = bowerbird_core::CallContext {
-            caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
-        };
-        let output = registry
-            .call(context, "job_get", serde_json::json!({ "job_id": job.id }))
-            .await
-            .unwrap();
-        (
-            serde_json::from_value(output["job"].clone()).unwrap(),
-            serde_json::from_value(output["steps"].clone()).unwrap(),
-        )
+        self.world.job(&self.engine, job).await
     }
 
     async fn state(&self, part: &PartId) -> PartState {
@@ -199,43 +183,6 @@ impl Lib {
             .await
             .unwrap()
     }
-
-    async fn live(&self) -> Vec<String> {
-        self.store
-            .call(|c| {
-                let mut statement = c.prepare(
-                    "SELECT media_path_id || ':' || path FROM media_file
-                     WHERE json_extract(body, '$.replaced_by') IS NULL
-                         AND json_extract(body, '$.gone_at') IS NULL
-                     ORDER BY 1",
-                )?;
-                let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
-                Ok(rows.collect::<Result<Vec<String>, _>>()?)
-            })
-            .await
-            .unwrap()
-    }
-}
-
-fn release(name: &str) -> Release {
-    Release {
-        id: ReleaseId::of(&IndexerId::new("fake"), name),
-        indexer_id: IndexerId::new("fake"),
-        name: name.into(),
-        link: DownloadLink::marked("magnet:?xt=urn:btih:00", &bowerbird_core::Access::default()),
-        bytes: Some(1),
-        seeders: Some(5),
-        peers: None,
-        published_at: None,
-        ids: ExternalIds::default(),
-        info_url: None,
-        info_hash: None,
-        seed_rule: None,
-    }
-}
-
-fn read(path: &Path) -> Vec<u8> {
-    std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 fn guard_step(steps: &[StepResult]) -> Option<&str> {
@@ -669,7 +616,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         .call(move |c| want::set_part_state(c, &other, PartState::Missing))
         .await
         .unwrap();
-    *lib.offered.lock().unwrap() = vec![release("Arrival.2016.1080p.WEB-DL-GROUP")];
+    *lib.offered.lock().unwrap() = vec![release("Arrival.2016.1080p.WEB-DL-GROUP", 5)];
     let jobs = lib.engine.search_title(arrival.clone()).await.unwrap();
     lib.engine.tick().await.unwrap();
     let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
@@ -692,7 +639,7 @@ async fn a_download_saved_inside_the_library_is_neither_placed_nor_deleted() {
         .await
         .unwrap();
     lib.engine.tick().await.unwrap();
-    let (job, steps) = lib.job(&jobs[0]).await;
+    let (job, steps) = lib.world.job(&lib.engine, &jobs[0]).await;
     assert_eq!(job.state, JobState::Cancelled, "{steps:#?}");
     assert_eq!(lib.client.kept_files(), [id], "{steps:#?}");
     assert_eq!(read(&partial), b"half");
@@ -717,7 +664,7 @@ async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
             .call(move |c| want::set_part_state(c, &part, PartState::Missing))
             .await
             .unwrap();
-        *lib.offered.lock().unwrap() = vec![release(&format!("{name}.2016.1080p.WEB-DL-GROUP"))];
+        *lib.offered.lock().unwrap() = vec![release(&format!("{name}.2016.1080p.WEB-DL-GROUP"), 5)];
         let jobs = lib.engine.search_title(title.clone()).await.unwrap();
         lib.engine.tick().await.unwrap();
         let id = ClientDownloadId::new(format!("fake-{}", lib.client.added().len()));
@@ -739,7 +686,7 @@ async fn a_download_whose_files_bowerbird_cannot_see_keeps_them() {
             .await
             .unwrap();
         lib.engine.tick().await.unwrap();
-        cancelled.push((id, lib.job(&jobs[0]).await));
+        cancelled.push((id, lib.world.job(&lib.engine, &jobs[0]).await));
     }
 
     let [(unseen, (job, steps)), (seen, (other, _))] = &cancelled[..] else {
