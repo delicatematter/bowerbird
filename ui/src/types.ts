@@ -1436,6 +1436,18 @@ export type Profile = {
 /** A Profile's id: its Config item's name, or a built-in Profile's. */
 export type ProfileId = string;
 
+/** A source profile and the Profile its items take, as `import_check` shows it. */
+export type ProfileMapped = {
+  /** The source profile's name. */
+  name: string;
+  /** None: it allows no quality with a resolution, and its items take `profile_id`. */
+  profile_id: ProfileId | null;
+  /** Its films or shows. */
+  titles: number;
+  /** How the Profile differs from it, when it does. */
+  unlike: string | null;
+};
+
 export type ProfileOrigin = "builtin" | "config";
 
 export type ProfileSummary = {
@@ -2056,6 +2068,8 @@ export type SourceFound = {
   files: number;
   /** Files under no Media path of the Library. */
   outside: number;
+  /** Its quality profiles in use, each with the Profile its items take. */
+  profiles: ProfileMapped[];
   /** Its root folders by path. */
   root_folders: RootFolderFound[];
   /** Films or shows. */
@@ -3705,8 +3719,9 @@ export type FeedListInput = Record<string, never>;
 
 export type ImportCheckInput = {
   /**
-   * The Profile of what they monitor. Default: 4k-preferred, not the caller's New
-   * Want Profile, which an import never sets.
+   * The Profile of what they monitor with no quality profile, or one that allows nothing
+   * with a resolution.
+   * Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */
@@ -3733,8 +3748,9 @@ export type ImportGetInput = Record<string, never>;
 
 export type ImportRunInput = {
   /**
-   * The Profile of what they monitor. Default: 4k-preferred, not the caller's New
-   * Want Profile, which an import never sets.
+   * The Profile of what they monitor with no quality profile, or one that allows nothing
+   * with a resolution.
+   * Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
    */
   profile_id?: ProfileId | null;
   /** Radarr's Settings > General > API Key. */

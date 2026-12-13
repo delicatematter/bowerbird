@@ -366,6 +366,7 @@ mod tests {
             tags: vec!["4K Kids".into()],
             root_folder: None,
             media_path_id: None,
+            quality_profile: None,
         }
     }
 
@@ -414,6 +415,7 @@ mod tests {
             tags: Vec::new(),
             root_folder: None,
             media_path_id: None,
+            quality_profile: None,
         }
     }
 

@@ -366,10 +366,24 @@ function ImportStep({ onNext }: { onNext: () => void }) {
               </tbody>
             </table>
           )}
+          {found?.[source] && found[source].profiles.length > 0 && (
+            <table className="list" aria-label="Quality profiles">
+              <tbody>
+                {found[source].profiles.map((mapped) => (
+                  <tr key={mapped.name}>
+                    <td>{mapped.name}</td>
+                    <td className="count">{mapped.titles}</td>
+                    <td>{mapped.profile_id ?? profileId}</td>
+                    <td>{mapped.unlike}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </fieldset>
       ))}
       <label>
-        Profile
+        Other Profile
         <ProfileSelect value={profileId} onChange={setProfile} />
         {beside("profile_id")}
       </label>

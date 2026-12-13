@@ -352,6 +352,7 @@ Bringing over once what a person's Radarr and Sonarr hold. Crate `bowerbird-impo
 | Import source | `ImportSource`, `ApiKey` | `radarr`, `sonarr`, `radarr_url`, `radarr_api_key`, `sonarr_url`, `sonarr_api_key` | Radarr (films) or Sonarr (shows), read over its v3 API; the key is never stored. |
 | Source item | `SourceItem`, `SourceFile`, `ShowMonitoring` | `monitored` | A film or show as its source holds it. |
 | Root folder | `SourceItem::root_folder`, `RootFolders`, `RootFolderFound` | `root_folders`, `radarr_root_folders`, `sonarr_root_folders` | The folder a source keeps a film or show under, as the source sees it. Not a Media path. |
+| Source profile | `SourceProfile`, `ProfileMapped`, `SourceItem::quality_profile` | `profiles`, `unlike` | A source's quality profile, and the built-in Profile its items take. |
 | Outside every Media path | `MediaPaths::locate` | `outside`, `files_outside` | A file a source holds under no Media path: counted, never adopted. |
 
 ## Operations and surfaces

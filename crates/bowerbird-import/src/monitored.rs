@@ -25,6 +25,8 @@ pub struct SourceItem {
     pub root_folder: Option<PathBuf>,
     /// Its root folder's Media path: the Title's pick unless it has one.
     pub media_path_id: Option<MediaPathId>,
+    /// The source's quality profile id.
+    pub quality_profile: Option<u64>,
 }
 
 /// A file the source recorded, at the path the source sees.

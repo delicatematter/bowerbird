@@ -26,10 +26,16 @@
 **Revisit if:** sources' root folders stop lining up with Media paths one to one.
 
 ### Wanted is what the source monitors and has no file of
-**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the step's Profile; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Media path, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
+**Chose:** a monitored film without a file, or a show with a monitored episode without one (or that follows new seasons), gets a Want under the Profile its quality profile maps to; a Profile a person already gave the Title stands. A show's Want leaves out the episodes whose files lie outside every Media path, so a season held elsewhere is chosen by episode. Held with nothing missing, the Title takes the Profile; unmonitored and held, never upgrade.
 **Over:** Takeover's rule that the Library decides what is missing.
 **Because:** a file outside every Media path is still the person's (another disk, another mount); wanting it would fetch a second copy.
 **Revisit if:** people ask for what lies outside to be fetched into a Media path.
+
+### Each quality profile maps to the nearest built-in Profile
+**Chose:** a source's quality profile maps by what it allows. SD allowed: `any`. Otherwise by the top resolution it aims at (the cutoff, when upgrades are on): 2160p with 1080p allowed is `4k-preferred`, 2160p alone `4k-bluray`, 1080p or lower `1080p`. Where the Profile takes something the source does not, or the other way round, `import_check` says how (`unlike`). Only a profile that allows nothing with a resolution, or an item with none, takes `profile_id`.
+**Over:** one Profile for every item (what ran before); an input naming a Profile per source profile.
+**Because:** a source can keep items on several profiles (4K only, 720p/1080p, any); one Profile would chase upgrades they never wanted. The built-ins cover those shapes, and a person changes a Title's Profile afterwards.
+**Revisit if:** sources use profiles none of the built-ins is near, and people want a Config Profile picked at import.
 
 ### A run only adds
 **Chose:** a Title with a Want, a Profile or never-upgrade keeps it; a path the Library has any row for, gone ones too, is left; a Tag is added only where the Title has no row for it, so one a person removed stays removed; a removed Title is skipped, and so is anything without a TMDB, TVDB or IMDb id.

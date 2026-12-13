@@ -1,7 +1,7 @@
 //! A tiny read-only client for Radarr's and Sonarr's v3 API: only the fields used, unknown
 //! ones ignored, nothing ever written.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use crate::import_source::ImportSource;
 use crate::monitored::{
     EpisodeMonitoring, SeasonMonitoring, ShowMonitoring, SourceFile, SourceItem,
 };
+use crate::source_profile::{ProfileMapped, SourceProfile};
 
 /// Shows read at once: a real Sonarr answers each call in tens of milliseconds.
 const AT_ONCE: usize = 4;
@@ -54,11 +55,35 @@ pub struct Listed {
     films: Vec<Movie>,
     series: Vec<Series>,
     tags: HashMap<u64, String>,
+    profiles: Vec<SourceProfile>,
 }
 
 impl Listed {
     pub fn len(&self) -> usize {
         self.films.len() + self.series.len()
+    }
+
+    /// Each source profile by id with the Profile its items take; `titles` counts them.
+    pub fn profiles(&self) -> BTreeMap<u64, ProfileMapped> {
+        let ids = (self.films.iter().map(|f| f.quality_profile_id))
+            .chain(self.series.iter().map(|s| s.quality_profile_id));
+        let mut titles: HashMap<u64, u32> = HashMap::new();
+        for id in ids.flatten() {
+            *titles.entry(id).or_default() += 1;
+        }
+        self.profiles
+            .iter()
+            .map(|profile| {
+                let (profile_id, unlike) = profile.mapped();
+                let mapped = ProfileMapped {
+                    name: profile.name.clone(),
+                    titles: titles.get(&profile.id).copied().unwrap_or_default(),
+                    profile_id,
+                    unlike,
+                };
+                (profile.id, mapped)
+            })
+            .collect()
     }
 }
 
@@ -97,10 +122,11 @@ impl Arr {
         self.source
     }
 
-    /// Every film or show, and the tag labels: three calls.
+    /// Every film or show, the tag labels and the quality profiles: four calls.
     pub async fn list(&self) -> Result<Listed, OperationError> {
         let tags: Vec<SourceTag> = self.get("/api/v3/tag", &[]).await?;
         let tags = tags.into_iter().map(|tag| (tag.id, tag.label)).collect();
+        let profiles = self.get("/api/v3/qualityprofile", &[]).await?;
         let (films, series) = match self.source {
             ImportSource::Radarr => (self.get("/api/v3/movie", &[]).await?, Vec::new()),
             ImportSource::Sonarr => (Vec::new(), self.get("/api/v3/series", &[]).await?),
@@ -109,6 +135,7 @@ impl Arr {
             films,
             series,
             tags,
+            profiles,
         })
     }
 
@@ -122,6 +149,7 @@ impl Arr {
             films,
             series,
             tags,
+            ..
         } = listed;
         let tags = Arc::new(tags);
         let films: Vec<Result<SourceItem, OperationError>> = films
@@ -236,6 +264,7 @@ fn film(movie: Movie, tags: Vec<String>) -> SourceItem {
         tags,
         root_folder: root_folder(movie.root_folder_path),
         media_path_id: None,
+        quality_profile: movie.quality_profile_id,
     }
 }
 
@@ -318,6 +347,7 @@ fn show(
         tags,
         root_folder: root_folder(series.root_folder_path),
         media_path_id: None,
+        quality_profile: series.quality_profile_id,
     }
 }
 
@@ -357,6 +387,7 @@ struct Movie {
     has_file: bool,
     movie_file: Option<MovieFile>,
     root_folder_path: Option<String>,
+    quality_profile_id: Option<u64>,
     #[serde(default)]
     tags: Vec<u64>,
 }
@@ -380,6 +411,7 @@ struct Series {
     series_type: Option<String>,
     monitor_new_items: Option<String>,
     root_folder_path: Option<String>,
+    quality_profile_id: Option<u64>,
     #[serde(default)]
     seasons: Vec<SeriesSeason>,
     #[serde(default)]
@@ -426,7 +458,7 @@ mod tests {
 
     use bowerbird_core::{Scope, Selection};
 
-    use bowerbird_core::id::MediaPathId;
+    use bowerbird_core::id::{MediaPathId, ProfileId};
 
     use super::*;
     use crate::root_folder::RootFolders;
@@ -632,6 +664,46 @@ mod tests {
         assert!(!flatmates.monitored);
         assert_eq!(flatmates.files.len(), 7);
         assert_eq!(count(&flatmates.files, |f| f.episodes.len() == 2), 2);
+    }
+
+    /// `name titles profile[: unlike]` per source profile in use.
+    fn profiles_in_use(listed: &Listed) -> Vec<String> {
+        let profiles = listed.profiles().into_values().filter(|p| p.titles > 0);
+        profiles
+            .map(|p| {
+                let id = p.profile_id.as_ref().map_or("none", ProfileId::as_str);
+                let unlike = p.unlike.map(|u| format!(": {u}")).unwrap_or_default();
+                format!("{} {} {id}{unlike}", p.name, p.titles)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn each_quality_profile_maps_to_a_profile() {
+        let radarr = arr(ImportSource::Radarr).await;
+        let listed = radarr.list().await.unwrap();
+        assert_eq!(
+            profiles_in_use(&listed),
+            [
+                "Example Anything 3 any",
+                "Example Full HD 4 1080p: 1080p also takes 720p",
+                "Example Ultra Discs 2 4k-bluray",
+                "Example Ultra or Full 6 4k-preferred",
+            ]
+        );
+        let films: Vec<SourceItem> = radarr.items(listed).map(Result::unwrap).collect().await;
+        assert_eq!(count(&films, |f| f.quality_profile.is_none()), 1);
+
+        let sonarr = arr(ImportSource::Sonarr).await;
+        let listed = sonarr.list().await.unwrap();
+        assert_eq!(
+            profiles_in_use(&listed),
+            [
+                "Example Anything 1 any",
+                "Example HD 5 1080p",
+                "Example Ultra 2 4k-bluray",
+            ]
+        );
     }
 
     #[test]

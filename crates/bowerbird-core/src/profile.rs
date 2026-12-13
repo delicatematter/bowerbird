@@ -57,6 +57,7 @@ pub struct Level {
 text_enum! {
     /// `sd` is 480p and 576p, and a DVD of unknown resolution; `any` is every resolution,
     /// unknown included.
+    #[derive(PartialOrd, Ord)]
     pub enum LevelResolution ("level resolution") {
         P2160 = "2160p",
         P1080 = "1080p",

@@ -22,6 +22,7 @@ use crate::import_item::{ImportCounts, MediaPaths, find_files, import_item};
 use crate::import_source::ImportSource;
 use crate::monitored::SourceItem;
 use crate::root_folder::{RootFolderFound, RootFolders};
+use crate::source_profile::ProfileMapped;
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
 /// read, so they are paced far above an Indexer.
@@ -100,8 +101,9 @@ pub struct ImportInput {
     /// As `radarr_root_folders`, for Sonarr's shows.
     #[serde(default)]
     pub sonarr_root_folders: BTreeMap<String, MediaPathId>,
-    /// The Profile of what they monitor. Default: 4k-preferred, not the caller's New
-    /// Want Profile, which an import never sets.
+    /// The Profile of what they monitor with no quality profile, or one that allows nothing
+    /// with a resolution.
+    /// Default: 4k-preferred, not the caller's New Want Profile, which an import never sets.
     #[serde(default)]
     pub profile_id: Option<ProfileId>,
 }
@@ -118,6 +120,8 @@ pub struct SourceFound {
     pub outside: u32,
     /// Its root folders by path.
     pub root_folders: Vec<RootFolderFound>,
+    /// Its quality profiles in use, each with the Profile its items take.
+    pub profiles: Vec<ProfileMapped>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -275,11 +279,16 @@ impl Shared {
         profile_id: &ProfileId,
     ) -> Option<String> {
         for (arr, root_folders, listed) in sources {
+            let profiles = listed.profiles();
             let mut items = pin!(arr.items(listed));
             while let Some(item) = items.next().await {
                 let brought = match item {
                     Ok(mut item) => {
                         root_folders.pick_for(&mut item);
+                        let mapped = item.quality_profile.and_then(|id| profiles.get(&id));
+                        let profile_id = mapped
+                            .and_then(|mapped| mapped.profile_id.as_ref())
+                            .unwrap_or(profile_id);
                         self.bring(item, media_paths, profile_id).await
                     }
                     Err(failed) => Err(failed),
@@ -343,7 +352,8 @@ impl Operation for ImportCheck {
     const NAME: &'static str = "import_check";
     const DESCRIPTION: &'static str = "Read a Radarr, a Sonarr or both and count what an \
         import would find: films or shows, files, those monitored with something missing, \
-        files under no Media path of the Library, and each root folder with the Media path it matches. \
+        files under no Media path of the Library, each root folder with the Media path it matches, \
+        and each quality profile in use with the Profile its items take and how they differ. \
         Changes nothing anywhere; the API key is used for this call only and never kept.";
     const READ_ONLY: bool = true;
     type Input = ImportInput;
@@ -362,8 +372,10 @@ impl Operation for ImportCheck {
         };
         for (arr, root_folders) in arrs {
             let listed = arr.list().await?;
+            let profiles = listed.profiles().into_values().filter(|p| p.titles > 0);
             let mut counts = SourceFound {
                 titles: count(listed.len()),
+                profiles: profiles.collect(),
                 ..SourceFound::default()
             };
             let mut folders = Vec::new();
@@ -402,9 +414,11 @@ impl Operation for ImportRun {
     const DESCRIPTION: &'static str = "Bring what a Radarr, a Sonarr or both hold into the \
         Library, once: each film and show becomes a Title with its ids, the files it has \
         under a Media path are adopted where they lie (a file under no Media path is counted and \
-        listed, never moved), its tags become Tags, its root folder's Media path becomes its pick unless it \
-        has one, and what it monitors and has no file of becomes a Want under profile_id; held \
-        with nothing missing, the Title takes the Profile, and unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
+        listed, never moved), its tags become Tags, its root folder's Media path becomes its pick \
+        unless it has one, and what it monitors and has no file of becomes a Want under the \
+        Profile its quality profile maps to (profile_id when it has none, or one that allows \
+        nothing with a resolution); held with nothing missing, the Title takes that Profile, and \
+        unmonitored, never upgrade. Nothing is written to Radarr or Sonarr. \
         Answers at once; import_get shows its counts as it goes. \
         Running it again adds only what is new. Refused while one runs. The API key lives \
         in memory for the run only; a restart stops the run, and running it again \
