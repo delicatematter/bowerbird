@@ -991,7 +991,7 @@ function ReleaseDate({ part }: { part: DatedPart }) {
 /** Each file's quality, size, what its headers say, when it came in and where it is. */
 function Files({ files }: { files: TitleFile[] }) {
   return (
-    <table className="data file-facts">
+    <table className="data file-facts stack">
       <thead>
         <tr>
           <th>Quality</th>
@@ -1009,13 +1009,21 @@ function Files({ files }: { files: TitleFile[] }) {
         return (
           <tbody key={file.id}>
             <tr>
-              <td>{quality.filter(Boolean).join(", ")}</td>
-              <td className="num">{sizeLabel(file.bytes)}</td>
-              <td className="num">{runtime}</td>
-              <td className="num">{picture}</td>
-              <td className="num">{bitrate}</td>
-              <td>{containerLabel(file.path)}</td>
-              <td>{dateLabel(file.added_at)}</td>
+              <td data-label="Quality">{quality.filter(Boolean).join(", ")}</td>
+              <td data-label="Size" className="num">
+                {sizeLabel(file.bytes)}
+              </td>
+              <td data-label="Runtime" className="num">
+                {runtime}
+              </td>
+              <td data-label="Picture" className="num">
+                {picture}
+              </td>
+              <td data-label="Bitrate" className="num">
+                {bitrate}
+              </td>
+              <td data-label="Container">{containerLabel(file.path)}</td>
+              <td data-label="Added">{dateLabel(file.added_at)}</td>
             </tr>
             {/* Its own row: in a column, a long path squeezes to one letter a line at 390 px. */}
             <tr className="file-path">

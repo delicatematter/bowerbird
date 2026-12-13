@@ -3013,43 +3013,38 @@ button.help-mark:focus-visible {
     display: none;
   }
 
+  /* The search narrows so Sign out stays beside it. */
+  .site-header {
+    column-gap: 12px;
+  }
+
+  .search {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* Name, storage and Remove on one line; the scan state under them. */
+  .media-path-panel .panel-head {
+    align-items: baseline;
+  }
+
+  .media-path-panel .panel-head > .muted {
+    display: contents;
+  }
+
+  .media-path-panel .panel-head h2 {
+    flex: 1;
+  }
+
+  .media-path-panel .panel-head [role="status"],
+  .media-path-panel .panel-head .confirm {
+    order: 1;
+    flex-basis: 100%;
+  }
+
   .download-rest {
     flex-basis: 100%;
     white-space: normal;
-  }
-
-  /* Each value carries its unit, so a phone shows them as one wrapped line, no heads. */
-  .file-facts thead {
-    display: none;
-  }
-
-  .file-facts,
-  .file-facts tbody,
-  .file-facts .file-path,
-  .file-facts .file-path td {
-    display: block;
-  }
-
-  .file-facts .file-path td {
-    padding: 0 10px 8px;
-  }
-
-  .file-facts tr:first-child {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 14px;
-    padding: 8px 10px 4px;
-  }
-
-  .file-facts tr:first-child td {
-    height: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-  }
-
-  .file-facts tbody + tbody tr:first-child {
-    border-top: 1px solid var(--rule);
   }
 
   .save-bar.top {
@@ -3115,6 +3110,16 @@ button.help-mark:focus-visible {
     font-size: 13px;
   }
 
+  /* `.stack tr` gives the row its own padding and rule; the path still joins the row above. */
+  .file-facts .file-path {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .file-facts .file-path code {
+    overflow-wrap: anywhere;
+  }
+
   .story .stack tr,
   .job .stack tr {
     padding: 6px 0;
@@ -3130,9 +3135,12 @@ button.help-mark:focus-visible {
     display: block;
   }
 
+  /* Code and name, then state, date or file and Want. The break is a full-width item, not the name's basis, so
+   * a long code (S2016E231) cannot push the name onto a third line. */
   .episodes tr {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 2px 10px;
     padding: 8px 10px;
     border-top: 1px solid var(--rule);
@@ -3152,16 +3160,36 @@ button.help-mark:focus-visible {
     display: none;
   }
 
+  .episodes tr::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .episodes .state,
+  .episodes .value,
+  .episodes .act {
+    order: 2;
+  }
+
+  .episodes .name {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   .episodes .name,
   .episodes .name span {
     max-width: none;
     white-space: normal;
   }
 
-  .episodes .state,
   .episodes .value {
-    grid-column: 2;
+    flex: 0 1 auto;
     white-space: normal;
+  }
+
+  .episodes .act {
+    margin-left: auto;
   }
 
   .job-head {
