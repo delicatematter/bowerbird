@@ -22,6 +22,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+bowerbird-auth.workspace = true
 bowerbird-cache.workspace = true
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-placer.workspace = true

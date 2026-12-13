@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_store::StoreError;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
+
+use crate::{token, user};
 
 /// Each of `bys` that is a User or Token id, with its name: a User's display name, else
 /// their email; a Token's name. Other Callers (`local`, `webhook <name>`) already
@@ -18,20 +20,15 @@ pub fn names<'a>(
         if names.contains_key(by) {
             continue;
         }
-        let name = if by.starts_with(&format!("{}_", UserId::PREFIX)) {
-            connection
-                .query_row(
-                    "SELECT coalesce(nullif(trim(display_name), ''), email) FROM user WHERE id = ?1",
-                    [by],
-                    |row| row.get::<_, String>(0),
-                )
-                .optional()?
-        } else if by.starts_with(&format!("{}_", TokenId::PREFIX)) {
-            connection
-                .query_row("SELECT name FROM token WHERE id = ?1", [by], |row| {
-                    row.get::<_, String>(0)
-                })
-                .optional()?
+        let name = if let Ok(id) = by.parse::<UserId>() {
+            user::read(connection, &id)?.map(|user| {
+                match user.display_name.as_deref().map(str::trim) {
+                    Some(name) if !name.is_empty() => name.to_owned(),
+                    _ => user.email.to_string(),
+                }
+            })
+        } else if let Ok(id) = by.parse::<TokenId>() {
+            token::name(connection, &id)?
         } else {
             None
         };

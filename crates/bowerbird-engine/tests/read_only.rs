@@ -78,6 +78,7 @@ fn registry(world: &World) -> Registry {
         &hd(),
         world.placement.config(),
         &root_storage::placement_check(world.placement.clone()),
+        bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();
     registry

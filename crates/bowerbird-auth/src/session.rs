@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
+use crate::user;
 use crate::value::{base64url, from_base64url, random};
 
 /// `{"alg":"HS256","typ":"JWT"}`, the only header minted or accepted: a token never chooses
@@ -138,14 +139,16 @@ impl SessionClaims {
 /// Whether the Session was ended early: signed out, its user's password reset, or its user
 /// removed.
 pub fn ended(connection: &Connection, claims: &SessionClaims) -> Result<bool, StoreError> {
-    let live: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM user WHERE id = ?1
-             AND (sessions_ended_through IS NULL OR sessions_ended_through < ?2))
-         AND NOT EXISTS (SELECT 1 FROM revoked_session WHERE id = ?2)",
-        (&claims.sub, &claims.jti),
+    let user_live = user::read(connection, &claims.sub)?.is_some_and(|user| {
+        user.sessions_ended_through
+            .is_none_or(|through| through.as_str() < claims.jti.as_str())
+    });
+    let revoked: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM revoked_session WHERE id = ?1)",
+        [&claims.jti],
         |row| row.get(0),
     )?;
-    Ok(!live)
+    Ok(!user_live || revoked)
 }
 
 pub fn revoke(connection: &Connection, claims: &SessionClaims) -> Result<(), StoreError> {

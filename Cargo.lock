@@ -547,6 +547,7 @@ dependencies = [
 name = "bowerbird-engine"
 version = "0.1.0"
 dependencies = [
+ "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-library",
@@ -969,6 +970,7 @@ name = "bowerbird-tmdb"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bowerbird-auth",
  "bowerbird-cache",
  "bowerbird-core",
  "bowerbird-http",

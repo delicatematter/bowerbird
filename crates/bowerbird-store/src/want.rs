@@ -82,35 +82,24 @@ pub fn add_picked(
     Ok(want)
 }
 
-pub fn set_new_want_profile(
-    connection: &Connection,
-    user: &UserId,
-    profile_id: &ProfileId,
-) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE user SET new_want_profile_id = ?2 WHERE id = ?1",
-        (user, profile_id.as_str()),
-    )?;
-    Ok(())
+/// Each user's New Want Profile, kept on their user record. The auth area gives it
+/// (`bowerbird_auth::NEW_WANT_PROFILES`): only it reads and writes that record.
+#[derive(Clone, Copy)]
+pub struct NewWantProfiles {
+    pub get: fn(&Connection, &UserId) -> Result<Option<ProfileId>, StoreError>,
+    pub set: fn(&Connection, &UserId, &ProfileId) -> Result<(), StoreError>,
 }
 
 /// The Profile a Want `caller` adds starts with: their New Want Profile while it exists,
 /// else the default.
 pub fn new_want_profile(
     connection: &Connection,
+    new_want_profiles: NewWantProfiles,
     profiles: &Profiles,
     caller: &Caller,
 ) -> Result<ProfileId, StoreError> {
     let stored = match caller.user_id() {
-        Some(user) => connection
-            .query_row(
-                "SELECT new_want_profile_id FROM user WHERE id = ?1",
-                [user],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten()
-            .map(ProfileId::new),
+        Some(user) => (new_want_profiles.get)(connection, user)?,
         None => None,
     };
     Ok(stored

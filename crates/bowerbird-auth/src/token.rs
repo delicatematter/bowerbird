@@ -3,7 +3,7 @@
 
 use bowerbird_core::date;
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_store::StoreError;
+use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,50 +45,96 @@ pub struct Token {
     pub expires_at: String,
 }
 
-const SELECT: &str = "SELECT token.id, token.name, user.email, token.added_at, token.expires_at
+/// A Token as the store keeps it, in `token.body`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TokenRecord {
+    id: TokenId,
+    user_id: UserId,
+    name: String,
+    /// RFC 3339, UTC.
+    added_at: String,
+    /// RFC 3339, UTC.
+    expires_at: String,
+}
+
+/// The one write of a Token; `user_id` is copied from the body.
+fn write(connection: &Connection, token: &TokenRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO token (id, user_id, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+        (&token.id, &token.user_id, record::encode(token)?),
+    )?;
+    Ok(())
+}
+
+/// The user's email comes from its UNIQUE column, so the list never decodes a password hash.
+const SELECT: &str = "SELECT token.id, token.body, user.email
     FROM token JOIN user ON user.id = token.user_id";
 
-fn read(row: &Row<'_>) -> rusqlite::Result<Token> {
+fn read(row: &Row<'_>) -> rusqlite::Result<(String, String, String)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+}
+
+fn decode((id, body, email): (String, String, String)) -> Result<Token, StoreError> {
+    let token: TokenRecord = record::decode("token", &id, &body)?;
     Ok(Token {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        user: Email::from_stored(row.get(2)?),
-        added_at: row.get(3)?,
-        expires_at: row.get(4)?,
+        id: token.id,
+        name: token.name,
+        user: Email::from_stored(email),
+        added_at: token.added_at,
+        expires_at: token.expires_at,
     })
+}
+
+/// The Token's name; `None` once it is revoked.
+pub fn name(connection: &Connection, id: &TokenId) -> Result<Option<String>, StoreError> {
+    connection
+        .query_row("SELECT body FROM token WHERE id = ?1", [id], |row| {
+            row.get::<_, String>(0)
+        })
+        .optional()?
+        .map(|body| {
+            record::decode::<TokenRecord>("token", id.as_str(), &body).map(|token| token.name)
+        })
+        .transpose()
 }
 
 /// Records the Token `claims` describe, and forgets those expired by `claims.iat`.
 pub fn add(connection: &Connection, claims: &TokenClaims, name: &str) -> Result<(), StoreError> {
     let now = date::timestamp(claims.iat);
-    connection.execute("DELETE FROM token WHERE expires_at <= ?1", [&now])?;
     connection.execute(
-        "INSERT INTO token (id, user_id, name, added_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        (
-            &claims.jti,
-            &claims.sub,
-            name,
-            &now,
-            date::timestamp(claims.exp),
-        ),
+        "DELETE FROM token WHERE json_extract(body, '$.expires_at') <= ?1",
+        [&now],
     )?;
-    Ok(())
+    write(
+        connection,
+        &TokenRecord {
+            id: claims.jti.clone(),
+            user_id: claims.sub.clone(),
+            name: name.to_owned(),
+            added_at: now,
+            expires_at: date::timestamp(claims.exp),
+        },
+    )
 }
 
 /// Every live Token at `now`, newest first.
 pub fn list(connection: &Connection, now: i64) -> Result<Vec<Token>, StoreError> {
     let mut statement = connection.prepare(&format!(
-        "{SELECT} WHERE token.expires_at > ?1 ORDER BY token.id DESC"
+        "{SELECT} WHERE json_extract(token.body, '$.expires_at') > ?1 ORDER BY token.id DESC"
     ))?;
-    let tokens = statement.query_map([date::timestamp(now)], read)?;
-    Ok(tokens.collect::<rusqlite::Result<Vec<Token>>>()?)
+    let rows = statement
+        .query_map([date::timestamp(now)], read)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(decode).collect()
 }
 
 pub fn remove(connection: &Connection, id: &TokenId) -> Result<Token, StoreError> {
-    let token = connection
+    let row = connection
         .query_row(&format!("{SELECT} WHERE token.id = ?1"), [&id], read)
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("token {id}")))?;
+    let token = decode(row)?;
     connection.execute("DELETE FROM token WHERE id = ?1", [&id])?;
     Ok(token)
 }

@@ -52,6 +52,7 @@ async fn surface() -> Surface {
         &bowerbird_library::root_storage::placement_check(bowerbird_library::RootChooser::new(
             libraries.clone(),
         )),
+        bowerbird_auth::NEW_WANT_PROFILES,
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =

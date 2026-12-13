@@ -1,16 +1,8 @@
--- A user is an email, lowercased. No password: they sign in through OIDC only.
--- display_name stays NULL until they choose one at their first sign-in.
--- sessions_ended_through: a Session id; every Session whose id sorts at or before it is
--- ended (a password reset). Ids sort by creation, finer than a JWT's whole-second iat.
--- new_want_profile_id: the Profile their last want_add named; the store sets and reads it.
+-- A user's `body` is its `UserRecord`; `email` is copied from it.
 CREATE TABLE IF NOT EXISTS user (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
-    display_name TEXT,
-    password_hash TEXT,
-    sessions_ended_through TEXT,
-    new_want_profile_id TEXT,
-    added_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
 -- Sessions signed out before they expire; a row goes once its Session has expired anyway.
@@ -19,12 +11,10 @@ CREATE TABLE IF NOT EXISTS revoked_session (
     expires_at INTEGER NOT NULL
 ) STRICT;
 
--- A Token is a JWT; this keeps what the list shows. A Token is live while its row is:
--- Revoke deletes it.
+-- A Token is a JWT; `body` is its `TokenRecord`, what the list shows. A Token is live
+-- while its row is: Revoke deletes it.
 CREATE TABLE IF NOT EXISTS token (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES user (id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    added_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;

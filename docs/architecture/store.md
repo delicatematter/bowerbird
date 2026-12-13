@@ -1,7 +1,7 @@
 # Store
 
 ### No migrations: an entity is a document, a changed table is a wipe
-**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. A field added, removed or renamed is handled by serde ([rust.md](../conventions/rust.md#stored-records)); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run` (#569 converts the rest).
+**Chose:** each area's `tables.sql` holds only `CREATE ... IF NOT EXISTS`, run at every open, so a new table or index just appears. An entity is a row of id, the few columns that never change (a parent id, a UNIQUE key) and `body`: its record struct through `record::encode` and `record::decode`. Each kind has its own read and write functions; the write copies the columns from the struct, parent ids included. A field added, removed or renamed is handled by serde ([rust.md](../conventions/rust.md#stored-records)); what serde cannot read, and any change to a table, is a wipe. Converted so far: `schedule`, `schedule_run`, `user`, `token` (#569 converts the rest).
 **Over:** numbered migrations, or a column per field.
 **Because:** a product decision. A body cannot disagree with its columns, and a field change costs no SQL. The cost: SQL on a field is `json_extract`, a CHECK is not compared, and no database constraint covers a field inside a body.
 **Revisit if:** a store holds data that a wipe would lose and someone needs kept.
@@ -62,3 +62,9 @@
 **Over:** passing the answer in, or a column on `part`.
 **Because:** one `EXISTS` beats plumbing; the binary always creates the library area's tables.
 **Revisit if:** the store must run without the library area.
+
+### The New Want Profile goes through auth's user record
+**Chose:** `want_add` and `profile_list` read and set it through `want::NewWantProfiles`, two functions the binary passes in from `bowerbird_auth::NEW_WANT_PROFILES`, which read and write the whole `UserRecord`.
+**Over:** SQL on `user` from the store crate, or moving `UserRecord` into it.
+**Because:** a Document has one write function, and the store crate cannot name the auth crate, which depends on it. `PlacementCheck` crosses the same way.
+**Revisit if:** Wants move out of the store crate (#445) into one that can depend on auth.

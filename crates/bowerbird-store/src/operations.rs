@@ -18,6 +18,7 @@ pub fn register(
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     placeable: &want::PlacementCheck,
+    new_want_profiles: want::NewWantProfiles,
 ) -> Result<(), RegistryError> {
     registry
         .register(WantAdd {
@@ -26,10 +27,12 @@ pub fn register(
             profiles: profiles.clone(),
             libraries: libraries.clone(),
             placeable: placeable.clone(),
+            new_want_profiles,
         })?
         .register(ProfileList {
             store: store.clone(),
             profiles: profiles.clone(),
+            new_want_profiles,
         })?
         .register(WantList {
             store: store.clone(),
@@ -102,6 +105,7 @@ pub struct WantAdd {
     profiles: Profiles,
     libraries: KindReceiver<Library>,
     placeable: want::PlacementCheck,
+    new_want_profiles: want::NewWantProfiles,
 }
 
 impl Operation for WantAdd {
@@ -132,9 +136,15 @@ impl Operation for WantAdd {
         let profile_id = match &picked {
             Some(profile_id) => profile_id.clone(),
             None => {
-                let (profiles, caller) = (self.profiles.clone(), context.caller.clone());
+                let (new_want_profiles, profiles, caller) = (
+                    self.new_want_profiles,
+                    self.profiles.clone(),
+                    context.caller.clone(),
+                );
                 self.store
-                    .call(move |connection| want::new_want_profile(connection, &profiles, &caller))
+                    .call(move |connection| {
+                        want::new_want_profile(connection, new_want_profiles, &profiles, &caller)
+                    })
                     .await?
             }
         };
@@ -163,13 +173,14 @@ impl Operation for WantAdd {
         let bus = self.bus.clone();
         let user = context.caller.user_id().cloned();
         let placeable = self.placeable.clone();
+        let new_want_profiles = self.new_want_profiles;
         Ok(self
             .store
             .call(move |connection| {
                 let want = want::add_picked(connection, &bus, new, root_id.as_ref(), &*placeable)?;
                 if let (Some(user), Some(profile_id)) = (user, picked) {
                     // The Want is already added and published; failing here would report it as not.
-                    if let Err(error) = want::set_new_want_profile(connection, &user, &profile_id) {
+                    if let Err(error) = (new_want_profiles.set)(connection, &user, &profile_id) {
                         tracing::warn!(%error, "could not set the New Want Profile");
                     }
                 }
@@ -190,6 +201,7 @@ pub struct ProfileListOutput {
 pub struct ProfileList {
     store: Store,
     profiles: Profiles,
+    new_want_profiles: want::NewWantProfiles,
 }
 
 impl Operation for ProfileList {
@@ -208,10 +220,12 @@ impl Operation for ProfileList {
         context: CallContext,
         _: NoInput,
     ) -> Result<ProfileListOutput, OperationError> {
-        let profiles = self.profiles.clone();
+        let (new_want_profiles, profiles) = (self.new_want_profiles, self.profiles.clone());
         let new_want_profile_id = self
             .store
-            .call(move |connection| want::new_want_profile(connection, &profiles, &context.caller))
+            .call(move |connection| {
+                want::new_want_profile(connection, new_want_profiles, &profiles, &context.caller)
+            })
             .await?;
         Ok(ProfileListOutput {
             profiles: ProfileSummary::all(&self.profiles),

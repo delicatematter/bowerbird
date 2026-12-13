@@ -1,10 +1,12 @@
-//! User rows.
+//! Users: one document each, `UserRecord` in `user.body`.
 
 use std::fmt;
 use std::str::FromStr;
 
-use bowerbird_core::id::{SessionId, UserId};
-use bowerbird_store::StoreError;
+use bowerbird_core::date;
+use bowerbird_core::id::{ProfileId, SessionId, UserId};
+use bowerbird_store::want::NewWantProfiles;
+use bowerbird_store::{StoreError, record};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,6 +83,24 @@ impl Email {
     }
 }
 
+/// A user as the store keeps it, in `user.body`. Never served: [`User`] is.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct UserRecord {
+    pub id: UserId,
+    pub email: Email,
+    /// Unset until they choose one at their first sign-in.
+    pub display_name: Option<String>,
+    /// `None`: the user signs in through OIDC only.
+    pub password_hash: Option<String>,
+    /// Every Session whose id sorts at or before this one is ended (a password reset). Ids
+    /// sort by creation, finer than a JWT's whole-second iat.
+    pub sessions_ended_through: Option<SessionId>,
+    /// The Profile their last want_add named.
+    pub new_want_profile_id: Option<ProfileId>,
+    /// RFC 3339, UTC.
+    pub added_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct User {
     pub id: UserId,
@@ -93,53 +113,106 @@ pub struct User {
     pub added_at: String,
 }
 
+impl From<UserRecord> for User {
+    fn from(record: UserRecord) -> Self {
+        Self {
+            id: record.id,
+            email: record.email,
+            display_name: record.display_name,
+            password: record.password_hash.is_some(),
+            added_at: record.added_at,
+        }
+    }
+}
+
 pub struct NewUser {
     pub email: Email,
     pub display_name: Option<String>,
     pub password_hash: Option<String>,
 }
 
-const SELECT: &str =
-    "SELECT id, email, display_name, password_hash IS NOT NULL, added_at FROM user";
+/// The one write of a user: `email` is copied from the body, and a second user with the
+/// same email is refused by its UNIQUE.
+fn write(connection: &Connection, user: &UserRecord) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO user (id, email, body) VALUES (?1, ?2, ?3)
+         ON CONFLICT (id) DO UPDATE SET body = excluded.body",
+        (&user.id, user.email.as_str(), record::encode(user)?),
+    )?;
+    Ok(())
+}
 
-fn read(row: &Row<'_>) -> rusqlite::Result<User> {
-    Ok(User {
-        id: row.get(0)?,
-        email: Email::from_stored(row.get(1)?),
-        display_name: row.get(2)?,
-        password: row.get(3)?,
-        added_at: row.get(4)?,
-    })
+fn id_and_body(row: &Row<'_>) -> rusqlite::Result<(String, String)> {
+    Ok((row.get(0)?, row.get(1)?))
+}
+
+/// `sql` selects `id, body` of at most one user, keyed by `?1`.
+fn read_where(
+    connection: &Connection,
+    sql: &'static str,
+    key: &str,
+) -> Result<Option<UserRecord>, StoreError> {
+    connection
+        .query_row(sql, [key], id_and_body)
+        .optional()?
+        .map(|(id, body)| record::decode("user", &id, &body))
+        .transpose()
+}
+
+pub(crate) fn read(connection: &Connection, id: &UserId) -> Result<Option<UserRecord>, StoreError> {
+    read_where(
+        connection,
+        "SELECT id, body FROM user WHERE id = ?1",
+        id.as_str(),
+    )
+}
+
+fn read_by_email(connection: &Connection, email: &Email) -> Result<Option<UserRecord>, StoreError> {
+    read_where(
+        connection,
+        "SELECT id, body FROM user WHERE email = ?1",
+        email.as_str(),
+    )
+}
+
+/// Reads the user, lets `change` change it, and writes it whole.
+fn update(
+    connection: &Connection,
+    id: &UserId,
+    change: impl FnOnce(&mut UserRecord),
+) -> Result<(), StoreError> {
+    let mut user =
+        read(connection, id)?.ok_or_else(|| StoreError::NotFound(format!("user {id}")))?;
+    change(&mut user);
+    write(connection, &user)
 }
 
 pub fn add(connection: &Connection, user: NewUser) -> Result<User, StoreError> {
-    let id = UserId::generate();
-    connection.execute(
-        "INSERT INTO user (id, email, display_name, password_hash) VALUES (?1, ?2, ?3, ?4)",
-        (
-            &id,
-            user.email.as_str(),
-            &user.display_name,
-            &user.password_hash,
-        ),
-    )?;
-    by_id(connection, &id)
+    let user = UserRecord {
+        id: UserId::generate(),
+        email: user.email,
+        display_name: user.display_name,
+        password_hash: user.password_hash,
+        sessions_ended_through: None,
+        new_want_profile_id: None,
+        added_at: date::timestamp(date::now_seconds()),
+    };
+    write(connection, &user)?;
+    Ok(user.into())
 }
 
 pub fn list(connection: &Connection) -> Result<Vec<User>, StoreError> {
-    let mut statement = connection.prepare(&format!("{SELECT} ORDER BY id"))?;
-    let users = statement.query_map([], read)?;
-    Ok(users.collect::<rusqlite::Result<Vec<User>>>()?)
+    let mut statement = connection.prepare("SELECT id, body FROM user ORDER BY id")?;
+    let rows = statement
+        .query_map([], id_and_body)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.iter()
+        .map(|(id, body)| Ok(record::decode::<UserRecord>("user", id, body)?.into()))
+        .collect()
 }
 
 pub fn find(connection: &Connection, email: &Email) -> Result<Option<User>, StoreError> {
-    Ok(connection
-        .query_row(
-            &format!("{SELECT} WHERE email = ?1"),
-            [email.as_str()],
-            read,
-        )
-        .optional()?)
+    Ok(read_by_email(connection, email)?.map(User::from))
 }
 
 pub fn get(connection: &Connection, email: &Email) -> Result<User, StoreError> {
@@ -147,9 +220,8 @@ pub fn get(connection: &Connection, email: &Email) -> Result<User, StoreError> {
 }
 
 pub fn by_id(connection: &Connection, id: &UserId) -> Result<User, StoreError> {
-    connection
-        .query_row(&format!("{SELECT} WHERE id = ?1"), [id], read)
-        .optional()?
+    read(connection, id)?
+        .map(User::from)
         .ok_or_else(|| StoreError::NotFound(format!("user {id}")))
 }
 
@@ -164,18 +236,12 @@ pub fn password(
     connection: &Connection,
     email: &Email,
 ) -> Result<Option<StoredPassword>, StoreError> {
-    Ok(connection
-        .query_row(
-            "SELECT id, password_hash FROM user WHERE email = ?1",
-            [email.as_str()],
-            |row| {
-                Ok(StoredPassword {
-                    user_id: row.get(0)?,
-                    hash: row.get(1)?,
-                })
-            },
-        )
-        .optional()?)
+    Ok(
+        read_by_email(connection, email)?.map(|user| StoredPassword {
+            user_id: user.id,
+            hash: user.password_hash,
+        }),
+    )
 }
 
 pub fn set_display_name(
@@ -183,22 +249,44 @@ pub fn set_display_name(
     id: &UserId,
     display_name: &str,
 ) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE user SET display_name = ?2 WHERE id = ?1",
-        (id, display_name),
-    )?;
-    Ok(())
+    update(connection, id, |user| {
+        user.display_name = Some(display_name.to_owned());
+    })
 }
 
 /// Also ends every Session the user has so far: a reset password signs everyone out. A
 /// fresh id sorts after all of them, and before any signed in from now on.
 pub fn set_password(connection: &Connection, id: &UserId, hash: &str) -> Result<(), StoreError> {
-    connection.execute(
-        "UPDATE user SET password_hash = ?2, sessions_ended_through = ?3 WHERE id = ?1",
-        (id, hash, SessionId::generate()),
-    )?;
-    Ok(())
+    update(connection, id, |user| {
+        user.password_hash = Some(hash.to_owned());
+        user.sessions_ended_through = Some(SessionId::generate());
+    })
 }
+
+/// The Profile the user's last want_add named; `None` for a user no longer there.
+pub fn new_want_profile(
+    connection: &Connection,
+    id: &UserId,
+) -> Result<Option<ProfileId>, StoreError> {
+    Ok(read(connection, id)?.and_then(|user| user.new_want_profile_id))
+}
+
+pub fn set_new_want_profile(
+    connection: &Connection,
+    id: &UserId,
+    profile_id: &ProfileId,
+) -> Result<(), StoreError> {
+    update(connection, id, |user| {
+        user.new_want_profile_id = Some(profile_id.clone());
+    })
+}
+
+/// What the store crate's want_add and profile_list read and write a New Want Profile
+/// through; it cannot name this crate.
+pub const NEW_WANT_PROFILES: NewWantProfiles = NewWantProfiles {
+    get: new_want_profile,
+    set: set_new_want_profile,
+};
 
 /// Its Tokens go with it, and its Sessions name a user no longer there.
 pub fn remove(connection: &Connection, email: &Email) -> Result<User, StoreError> {
@@ -230,5 +318,33 @@ mod tests {
         ] {
             assert!(bad.parse::<Email>().is_err(), "accepted {bad:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_database_refuses_a_second_user_with_the_same_email() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = bowerbird_store::Store::new(dir.path().join("test.db"), &[crate::TABLES]);
+        store
+            .call(|connection| {
+                let ada = || NewUser {
+                    email: "ada@example.com".parse().unwrap(),
+                    display_name: None,
+                    password_hash: None,
+                };
+                add(connection, ada()).unwrap();
+                let error = add(connection, ada()).unwrap_err();
+                assert!(
+                    matches!(
+                        &error,
+                        StoreError::Sqlite(rusqlite::Error::SqliteFailure(failure, _))
+                            if failure.code == rusqlite::ErrorCode::ConstraintViolation
+                    ),
+                    "{error}"
+                );
+                assert_eq!(list(connection).unwrap().len(), 1);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }

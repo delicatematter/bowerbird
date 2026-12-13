@@ -96,7 +96,7 @@
 **Revisit if:** two instances must accept each other's Sessions.
 
 ### Revocation is a query on every request
-**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `user.sessions_ended_through` holds a Session id at a password change, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
+**Chose:** `revoked_session` holds a signed-out Session's id until its expiry; `UserRecord.sessions_ended_through` holds a Session id at a password change, and every Session whose id sorts at or before it is refused. A removed user's Sessions name a user that no longer exists. Sign-in drops the expired rows.
 **Over:** a copy in memory; a not-before time.
 **Because:** a revocation must outlive a restart, so it is in the store anyway. Ids sort by creation to the millisecond, so a sign-in right after a password change survives it, where `iat` is whole seconds.
 **Revisit if:** the query shows in request latency.

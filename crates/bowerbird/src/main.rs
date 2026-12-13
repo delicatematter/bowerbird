@@ -154,6 +154,7 @@ fn app(mut settings: Settings, folders: &Folders, secrets: Secrets) -> anyhow::R
         &profiles,
         &libraries,
         &bowerbird_library::root_storage::placement_check(placement.clone()),
+        bowerbird_auth::NEW_WANT_PROFILES,
     )?;
     bowerbird_import::register(&mut registry, &http, &store, &bus, &profiles, &placement)?;
     let indexer_scripts = bowerbird_indexers::IndexerScripts::new(

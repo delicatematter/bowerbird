@@ -370,3 +370,24 @@ async fn a_token_from_mcp_login_outlives_a_restart_and_ends_at_revoke() {
     );
     bowerbird.assert_nowhere(&session, &[&token]).await;
 }
+
+#[tokio::test]
+async fn a_user_and_a_token_read_back_the_same_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bowerbird = Bowerbird::start(dir.path()).await;
+    let session = bowerbird.session("/auth/setup", "first horse").await;
+    mcp_login(&bowerbird, &session).await;
+    let users = "/api/v1/operations/user_list";
+    let tokens = "/api/v1/operations/token_list";
+    let (_, users_before) = bowerbird.post(users, Some(&session), json!({})).await;
+    let (_, tokens_before) = bowerbird.post(tokens, Some(&session), json!({})).await;
+    let listed: Value = serde_json::from_str(&tokens_before).unwrap();
+    assert_eq!(listed["tokens"][0]["user"], json!(EMAIL), "{tokens_before}");
+
+    bowerbird.restart().await;
+    let (status, users_after) = bowerbird.post(users, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{users_after}");
+    assert_eq!(users_after, users_before);
+    let (_, tokens_after) = bowerbird.post(tokens, Some(&session), json!({})).await;
+    assert_eq!(tokens_after, tokens_before);
+}

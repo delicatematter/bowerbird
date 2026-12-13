@@ -26,5 +26,5 @@ pub use routes::{
 };
 pub use session::session_key;
 pub use token::Token;
-pub use user::{Email, User};
+pub use user::{Email, NEW_WANT_PROFILES, User};
 pub use value::TokenValue;
