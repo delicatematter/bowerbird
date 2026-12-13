@@ -15,7 +15,7 @@ pub use container_reader::{
     Container, ContainerReader, Picture, ReadFailure, Unchecked, unchecked,
 };
 pub use download_client::{
-    ClientDownload, ClientDownloadId, DownloadClient, DownloadFigures, DownloadFile,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFigures, DownloadFile,
     DownloadProgress, DownloadState, RemoveFiles,
 };
 pub use indexer_protocol::{

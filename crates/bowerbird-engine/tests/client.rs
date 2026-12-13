@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{EventId, IndexerId, ReleaseId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::plugin::{ClientState, IndexerProtocol};
 use bowerbird_core::{
     DownloadLink, ErrorKind, Event, ExternalIds, OperationError, PartState, Release, Warning,
     WarningKind,
@@ -81,6 +81,7 @@ async fn an_unavailable_client_raises_one_warning_its_next_answer_closes() {
     let open = client_warnings(&world).await;
     assert_eq!(open.len(), 1, "one however often it fails");
     assert_eq!(open[0].reason.as_deref(), Some("connection refused"));
+    assert_eq!(open[0].client, Some(ClientState::Down));
 
     world.client.fail_adds(None);
     world.client.fail_lists(None);
@@ -107,7 +108,7 @@ async fn a_client_that_refuses_a_release_is_not_unavailable() {
 }
 
 #[tokio::test]
-async fn no_client_configured_is_a_warning_at_start_until_one_is() {
+async fn no_client_configured_is_a_warning_at_start_until_one_answers() {
     let world = World::new();
     let feed = FakeFeed::new(false);
     engine(&world, &feed, false).check_client_configured().await;
@@ -115,6 +116,7 @@ async fn no_client_configured_is_a_warning_at_start_until_one_is() {
     let open = client_warnings(&world).await;
     assert_eq!(open.len(), 1, "one across restarts");
     assert!(open[0].answers.is_empty());
+    assert_eq!(open[0].client, Some(ClientState::Off), "nothing was asked");
 
     // Configured but down: the first round's call rewords the same Warning.
     let engine = engine(&world, &feed, true);
@@ -131,8 +133,12 @@ async fn no_client_configured_is_a_warning_at_start_until_one_is() {
     engine.tick().await.unwrap();
     let down = client_warnings(&world).await;
     assert_eq!(down.len(), 1);
-    assert_eq!(down[0].id, open[0].id);
+    assert_eq!(
+        down[0].id, open[0].id,
+        "reworded, not closed: it never answered"
+    );
     assert_eq!(down[0].reason.as_deref(), Some("connection refused"));
+    assert_eq!(down[0].client, Some(ClientState::Down));
 
     world.client.fail_lists(None);
     engine.tick().await.unwrap();
@@ -191,4 +197,28 @@ async fn a_restart_keeps_the_open_warning_until_the_client_answers() {
     restarted.tick().await.unwrap();
     assert!(client_warnings(&world).await.is_empty());
     assert_eq!(warning_events(&world, before).await, ["warning_closed"]);
+}
+
+/// A refused login is its own state, and a change of state rewords the one open Warning.
+#[tokio::test]
+async fn a_refused_login_rewords_the_open_warning() {
+    let world = World::new();
+    let feed = FakeFeed::new(false);
+    let engine = engine(&world, &feed, true);
+    let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
+    world.client.fail_lists(Some(down));
+    engine.tick().await.unwrap();
+    let raised = client_warnings(&world).await;
+    assert_eq!(raised[0].client, Some(ClientState::Down));
+
+    let refused = OperationError::new(ErrorKind::Unavailable, "wrong password")
+        .client_state(ClientState::Refused);
+    world.client.fail_lists(Some(refused));
+    engine.tick().await.unwrap();
+    engine.tick().await.unwrap();
+    let open = client_warnings(&world).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].id, raised[0].id, "the same Warning");
+    assert_eq!(open[0].client, Some(ClientState::Refused));
+    assert_eq!(open[0].reason.as_deref(), Some("wrong password"));
 }

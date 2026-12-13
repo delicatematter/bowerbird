@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use tracing::Instrument as _;
 
 use crate::id::{TokenId, UserId};
-use crate::plugin::FailingCause;
+use crate::plugin::{ClientState, FailingCause};
 
 pub type JsonObject = Map<String, Value>;
 
@@ -84,6 +84,10 @@ pub struct OperationError {
     /// sooner is refused too. Never shown: the message says it.
     #[serde(skip)]
     pub retry_after: Option<Duration>,
+    /// Set by the download client on an `unavailable` that is not a missed answer. Never
+    /// shown: the message says it.
+    #[serde(skip)]
+    pub client_state: Option<ClientState>,
 }
 
 impl OperationError {
@@ -94,7 +98,13 @@ impl OperationError {
             hint: None,
             indexer_failing: None,
             retry_after: None,
+            client_state: None,
         }
+    }
+
+    pub fn client_state(mut self, state: ClientState) -> Self {
+        self.client_state = Some(state);
+        self
     }
 
     pub fn indexer_failing(mut self, cause: FailingCause) -> Self {

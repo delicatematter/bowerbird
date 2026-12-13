@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ProfileId, TitleId, WantId, WarningId};
-use bowerbird_core::plugin::MetadataSourceName;
+use bowerbird_core::plugin::{ClientState, MetadataSourceName};
 use bowerbird_core::{
     Dismissal, Event, EventBus, LoggedEvent, PartNumber, PartState, Scope, Selection, Warning,
     WarningAnswer, WarningKind, date,
@@ -50,6 +50,8 @@ pub struct NewWarning {
     /// Relative to their Media path.
     pub paths: Vec<String>,
     pub reason: Option<String>,
+    /// A `client_unavailable`'s.
+    pub client: Option<ClientState>,
     pub message: String,
 }
 
@@ -64,6 +66,7 @@ pub(crate) struct WarningRecord {
     pub media_path_id: Option<MediaPathId>,
     pub metadata_source: Option<MetadataSourceName>,
     pub indexer_id: Option<IndexerId>,
+    pub client: Option<ClientState>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     pub paths: Vec<String>,
@@ -115,6 +118,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
         media_path_id: None,
         metadata_source: None,
         indexer_id: None,
+        client: new.client,
         want_id: new.want_id.clone(),
         part_ids: new.part_ids.clone(),
         paths: new.paths.clone(),
@@ -201,6 +205,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         media_path_id: warning.media_path_id,
         metadata_source: warning.metadata_source,
         indexer_id: warning.indexer_id,
+        client: warning.client,
         want_id: warning.want_id,
         parts,
         paths: warning.paths,
@@ -367,6 +372,7 @@ pub fn source_unavailable(
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: Some(reason),
+            client: None,
             message,
         },
     )?;
@@ -413,18 +419,19 @@ pub fn indexer_failing(
         connection,
         subject,
         WarningKind::IndexerFailing,
-        reason,
+        (reason, None),
         message,
     )
 }
 
 /// Raises a Warning of `kind` about `subject`, or rewords the open one under the same id
-/// when `reason` changed, clearing its dismissal. `None` when the open one already says so.
+/// when `reason` or `client` changed, clearing its dismissal. `None` when the open one
+/// already says so.
 fn raise_or_reword(
     connection: &Connection,
     subject: Subject,
     kind: WarningKind,
-    reason: &str,
+    (reason, client): (&str, Option<ClientState>),
     message: String,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let Some(open) = open_ids(connection, &subject, kind)?.pop() else {
@@ -435,16 +442,18 @@ fn raise_or_reword(
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: Some(reason.to_owned()),
+            client,
             message,
         };
         return raise(connection, &new).map(Some);
     };
     let mut record = read(connection, &open)?;
-    if record.reason.as_deref() == Some(reason) {
+    if record.reason.as_deref() == Some(reason) && record.client == client {
         return Ok(None);
     }
     record.message = message;
     record.reason = Some(reason.to_owned());
+    record.client = client;
     record.dismissed = None;
     write(connection, &record)?;
     let warning = get(connection, &open)?;
@@ -464,16 +473,19 @@ pub fn indexer_working(
         .collect()
 }
 
-/// Raises the download client's `client_unavailable`, or rewords the open one when
-/// `reason` changed, as from no client configured to one not answering. Logs
-/// `warning_raised` in the caller's transaction; `None` when the open one already says so.
+/// Raises the download client's `client_unavailable`, or rewords the open one when its
+/// `state` or `reason` changed. A reworded one keeps its `raised_at`: it has been
+/// unavailable since then. Logs `warning_raised` in the caller's transaction; `None` when
+/// the open one already says so.
 pub fn client_unavailable(
     connection: &Connection,
+    state: ClientState,
     reason: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let message = format!("download client: {reason}");
     let kind = WarningKind::ClientUnavailable;
-    raise_or_reword(connection, Subject::DownloadClient, kind, reason, message)
+    let cause = (reason, Some(state));
+    raise_or_reword(connection, Subject::DownloadClient, kind, cause, message)
 }
 
 /// The download client answered: closes its `client_unavailable`, if open, logging
@@ -799,6 +811,7 @@ pub fn ask_still_wanted(
                 part_ids: waiting.into_iter().map(|part| part.id).collect(),
                 paths: Vec::new(),
                 reason: None,
+                client: None,
                 message,
             },
         )?);

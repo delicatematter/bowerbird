@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{IndexerId, MediaPathId, WantId, WarningId};
 use crate::part::Part;
-use crate::plugin::MetadataSourceName;
+use crate::plugin::{ClientState, MetadataSourceName};
 use crate::text_enum;
 use crate::title::Title;
 use crate::want::Want;
@@ -27,6 +27,9 @@ pub struct Warning {
     /// The Indexer an `indexer_failing` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
+    /// Where the download client stands, for a `client_unavailable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<ClientState>,
     /// The Want it asks about, if any; answering may change it.
     pub want_id: Option<WantId>,
     /// The Parts it is about; empty for the whole Title.
@@ -98,8 +101,8 @@ text_enum! {
         /// can write there closes it too.
         ReadOnly = "read_only",
         /// The download client is off (none configured, said at start) or a call to it
-        /// found it unavailable (`reason`): one at a time. It takes no answer: the client's
-        /// next answer closes it.
+        /// found it unavailable (`reason`), as `client` says: one at a time. It takes no
+        /// answer: the client's next answer closes it.
         ClientUnavailable = "client_unavailable",
     }
 }

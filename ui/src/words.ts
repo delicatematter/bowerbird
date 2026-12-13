@@ -38,6 +38,7 @@ import type {
   Unmatchable,
   WantProgress,
   WantState,
+  Warning,
   WarningAnswer,
   WarningKind,
 } from "./types";
@@ -614,8 +615,15 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   parts_unlisted: "closed",
   indexer_failing: "no longer failing",
   read_only: "no longer read-only",
-  client_unavailable: "answering again",
+  // Not "again": a client never set up was never answering.
+  client_unavailable: "answering",
 };
+
+/** A Warning's pill: a `client_unavailable` says the client's state. */
+export function warningWord(warning: Pick<Warning, "kind" | "client">): string {
+  if (warning.kind === "client_unavailable" && warning.client) return CLIENT_STATE_WORDS[warning.client];
+  return WARNING_KIND_LABEL[warning.kind];
+}
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
 export const BOWERBIRD = "Bowerbird";
@@ -752,10 +760,12 @@ export const DOWNLOAD_WORDS = {
   seeding: "Seeding",
 } satisfies Record<DownloadState | "seeding", string>;
 
+/** The download client's state, the same on Settings > Downloads and its Warning. */
 export const CLIENT_STATE_WORDS: Record<ClientState, string> = {
-  ready: "Ready",
-  down: "Down",
-  off: "Off",
+  off: "Not set up",
+  down: "Not answering",
+  refused: "Refused",
+  ready: "Answering",
 };
 
 /** "45 s", "3 min", "1 h 05 min". */

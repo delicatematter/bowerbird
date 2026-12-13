@@ -91,7 +91,8 @@ export type ChosenInput = {
 /** The client's own id for a Download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
-export type ClientState = "off" | "ready" | "down";
+/** Where the download client stands. */
+export type ClientState = "off" | "ready" | "down" | "refused";
 
 export type Codec = "xvid" | "divx" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1";
 
@@ -2428,6 +2429,8 @@ export type WantState = "needs_help" | "downloading" | "processing" | "searching
 export type Warning = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Where the download client stands, for a `client_unavailable`. */
+  client?: ClientState | null;
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
@@ -2472,6 +2475,8 @@ export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
 export type WarningDetail = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Where the download client stands, for a `client_unavailable`. */
+  client?: ClientState | null;
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
@@ -2556,7 +2561,7 @@ export type DownloadListOutput = {
   client: ClientState;
   /** Empty unless `ready`. */
   downloads: DownloadSummary[];
-  /** Why the client is `down`. */
+  /** Why the client is `down`, `refused` or `off` with a url set. */
   error: string | null;
 };
 
@@ -3292,6 +3297,8 @@ export type WarningAnswerOutput = {
 export type WarningDismissOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Where the download client stands, for a `client_unavailable`. */
+  client?: ClientState | null;
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
@@ -3333,6 +3340,8 @@ export type WarningDismissOutput = {
 export type WarningGetOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /** Where the download client stands, for a `client_unavailable`. */
+  client?: ClientState | null;
   /** Hidden from the top of the Library, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;

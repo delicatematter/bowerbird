@@ -6,7 +6,12 @@ import { Link } from "../router";
 import type { ClientState, DownloadListOutput, DownloadSummary } from "../types";
 import { CLIENT_STATE_WORDS, DOWNLOAD_WORDS, percent, seedRuleWords, sizeLabel, timeLabel } from "../words";
 
-const CLIENT_PILL: Record<ClientState, string> = { ready: "pill-done", down: "pill-wait", off: "pill-off" };
+const CLIENT_PILL: Record<ClientState, string> = {
+  off: "pill-off",
+  down: "pill-wait",
+  refused: "pill-trouble",
+  ready: "pill-done",
+};
 
 function useDownloads() {
   return useLoad(
@@ -30,10 +35,8 @@ export function Downloads() {
   useNow();
   if (loaded.status === "loading") return <Loading />;
   if (loaded.status === "failed") return <ErrorBox error={loaded.error} />;
-  const { client, error } = loaded.value;
+  if (loaded.value.client !== "ready") return null;
   const downloads = loaded.value.downloads.map(liveSummary);
-  if (error) return <Empty title={error} />;
-  if (client !== "ready") return null;
   if (downloads.length === 0) return <Empty title="No downloads" />;
   const seeding = downloads.some((download) => download.seeding_since);
   return (

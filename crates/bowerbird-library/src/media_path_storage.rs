@@ -103,6 +103,7 @@ pub fn record(
                         part_ids: Vec::new(),
                         paths: Vec::new(),
                         reason: None,
+                        client: None,
                         message: media_path.fact(),
                     },
                 )?);

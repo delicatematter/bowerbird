@@ -158,6 +158,28 @@ impl DownloadProgress {
 }
 
 text_enum! {
+    /// Where the download client stands.
+    pub enum ClientState ("client state") {
+        /// None configured, or its password Secret is not set: nothing was asked.
+        Off = "off",
+        /// It answered.
+        Ready = "ready",
+        /// Any other `unavailable`: no answer, an error status, or an answer Bowerbird
+        /// cannot read.
+        Down = "down",
+        /// It refused the login: a wrong username or password, or a ban.
+        Refused = "refused",
+    }
+}
+
+impl ClientState {
+    /// What a failed call says of the client.
+    pub fn of(error: &OperationError) -> Self {
+        error.client_state.unwrap_or(Self::Down)
+    }
+}
+
+text_enum! {
     pub enum DownloadState ("download state") {
         Queued = "queued",
         Downloading = "downloading",

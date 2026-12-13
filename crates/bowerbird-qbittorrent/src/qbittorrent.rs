@@ -2,7 +2,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, DownloadClient, DownloadFile, FetchedLink, RemoveFiles,
+    ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, FetchedLink,
+    RemoveFiles,
 };
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError};
@@ -159,6 +160,7 @@ impl Qbittorrent {
                 format!("Secret {} is not set", login.password),
             )
             .with_hint("set qBittorrent's password on Settings")
+            .client_state(ClientState::Off)
         })?;
         if let Some((at, error, refused)) = &session.refused
             && at.elapsed() < REFUSED_FOR
@@ -444,12 +446,14 @@ impl LoginRefusal {
             // qBittorrent answers a Host header naming another port with the same 401.
             .with_hint(
                 "check qbittorrent.login, and that qbittorrent.url has the Web UI's own port",
-            ),
+            )
+            .client_state(ClientState::Refused),
             Self::Banned(said) => OperationError::new(
                 ErrorKind::Unavailable,
                 format!("qBittorrent banned the login: {said}"),
             )
-            .with_hint("check qbittorrent.login; wait out the ban or restart qBittorrent"),
+            .with_hint("check qbittorrent.login; wait out the ban or restart qBittorrent")
+            .client_state(ClientState::Refused),
             Self::Other(error) => error,
         }
     }

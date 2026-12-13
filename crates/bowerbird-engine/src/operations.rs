@@ -4,11 +4,11 @@ use std::time::Duration;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, TitleId, WantId,
 };
-use bowerbird_core::plugin::{ClientDownload, ClientDownloadId};
+use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, ClientState};
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, Kind, Limit, NoInput, Offset, Operation, OperationError,
     Page, Part, PartNumber, PartState, Quality, Registry, RegistryError, Resolution, SeedRule, Tag,
-    Title, Want, WantState, Warning, WarningKind, date, text_enum,
+    Title, Want, WantState, Warning, WarningKind, date,
 };
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice::{MediaPathChooser, holds_order};
@@ -84,21 +84,10 @@ pub fn register(
     Ok(())
 }
 
-text_enum! {
-    pub enum ClientState ("client state") {
-        /// No download client is configured.
-        Off = "off",
-        /// Its list call answered.
-        Ready = "ready",
-        /// Its list call failed: not reachable, or it refused the login.
-        Down = "down",
-    }
-}
-
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DownloadListOutput {
     pub client: ClientState,
-    /// Why the client is `down`.
+    /// Why the client is `down`, `refused` or `off` with a url set.
     pub error: Option<String>,
     /// Empty unless `ready`.
     pub downloads: Vec<DownloadSummary>,
@@ -124,7 +113,7 @@ pub struct DownloadList {
 
 impl Operation for DownloadList {
     const NAME: &'static str = "download_list";
-    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it, and the `seed_rule` that keeps a seeding one. `off` until qbittorrent.url is set.";
+    const DESCRIPTION: &'static str = "Whether the download client answers, and the Downloads in its category, each with the Job and Title that hold it, and the `seed_rule` that keeps a seeding one. `client`: `off` with no qbittorrent.url or no password for its login, `down` for any other failure (no answer, an error status, or an answer it cannot read), `refused` when it refuses the login.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = DownloadListOutput;
@@ -141,7 +130,7 @@ impl Operation for DownloadList {
             Ok(listed) => listed,
             Err(error) => {
                 return Ok(DownloadListOutput {
-                    client: ClientState::Down,
+                    client: ClientState::of(&error),
                     error: Some(error.message),
                     downloads: Vec::new(),
                 });

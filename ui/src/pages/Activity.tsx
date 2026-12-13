@@ -605,12 +605,12 @@ function describe(event: LoggedEvent, who: Who) {
         </>
       );
     case "warning_raised":
-      return <><WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
+      return <><WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "warning_answered": {
       const answer = warningAnswerLabel(event.warning.kind, event.answer);
       return (
         <>
-          {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /> “
+          {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /> “
           {answer}”
         </>
       );
@@ -618,7 +618,7 @@ function describe(event: LoggedEvent, who: Who) {
     case "warning_closed":
       return <><WarningSubject warning={event.warning} /> {WARNING_CLOSED_LABEL[event.warning.kind]}</>;
     case "warning_dismissed":
-      return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill kind={event.warning.kind} /></>;
+      return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
     case "release_chosen":
       return (
         <>

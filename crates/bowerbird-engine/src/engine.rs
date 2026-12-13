@@ -10,9 +10,10 @@ use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId,
 };
 use bowerbird_core::plugin::{
-    ClientDownload, ClientDownloadId, Container, DestinationPath, DownloadClient, DownloadFile,
-    DownloadProgress, DownloadState, FailingCause, Placed, PlacementMethod, Processed, RemoveFiles,
-    Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace, unchecked,
+    ClientDownload, ClientDownloadId, ClientState, Container, DestinationPath, DownloadClient,
+    DownloadFile, DownloadProgress, DownloadState, FailingCause, Placed, PlacementMethod,
+    Processed, RemoveFiles, Retire, SearchQuery, SourcePath, TitleMetadata, Unchecked, Workspace,
+    unchecked,
 };
 use bowerbird_core::{
     ErrorKind, Event, EventBus, Kind, Library, Nudge, OperationError, Part, PartState,
@@ -2912,24 +2913,28 @@ impl Engine {
     /// Keeps `client_unavailable` to what the client's last call said: raised while it is
     /// unavailable, closed by any answer, a refusal included.
     async fn client_said<T>(&self, result: &Result<T, OperationError>) {
-        let reason = match result {
-            Err(error) if error.kind == ErrorKind::Unavailable => Some(error.message.clone()),
+        let unavailable = match result {
+            Err(error) if error.kind == ErrorKind::Unavailable => {
+                Some((ClientState::of(error), error.message.clone()))
+            }
             _ => None,
         };
-        self.client_warning(reason).await;
+        self.client_warning(unavailable).await;
     }
 
-    /// Raises `client_unavailable` with `reason`, or closes it with `None`.
-    async fn client_warning(&self, reason: Option<String>) {
+    /// Raises `client_unavailable` with its state and reason, or closes it with `None`.
+    async fn client_warning(&self, unavailable: Option<(ClientState, String)>) {
         let logged = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = match &reason {
-                    Some(reason) => warning::client_unavailable(&transaction, reason)?
-                        .into_iter()
-                        .collect(),
+                let logged = match &unavailable {
+                    Some((state, reason)) => {
+                        warning::client_unavailable(&transaction, *state, reason)?
+                            .into_iter()
+                            .collect()
+                    }
                     None => warning::client_available(&transaction)?,
                 };
                 transaction.commit()?;
@@ -2952,7 +2957,8 @@ impl Engine {
     /// rewords it.
     pub async fn check_client_configured(&self) {
         if self.inner.plugins.download_client.is_none() {
-            self.client_warning(Some(NO_CLIENT.to_owned())).await;
+            self.client_warning(Some((ClientState::Off, NO_CLIENT.to_owned())))
+                .await;
         }
     }
 
@@ -4049,6 +4055,7 @@ impl Engine {
                 .map(|name| format!("{folder}/{name}"))
                 .collect(),
             reason: None,
+            client: None,
             message,
         };
         let logged = self

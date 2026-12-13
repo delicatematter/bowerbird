@@ -1210,6 +1210,7 @@ fn warn_unlisted(
             part_ids: unlisted.to_vec(),
             paths: Vec::new(),
             reason: None,
+            client: None,
             message,
         },
     )?);
@@ -4116,6 +4117,7 @@ mod tests {
                         part_ids: vec![part_id.clone()],
                         paths: Vec::new(),
                         reason: None,
+                        client: None,
                         message: "gone".into(),
                     },
                 )?;
@@ -5004,6 +5006,7 @@ mod tests {
                         part_ids: ids[..1].to_vec(),
                         paths: vec!["Severance/S01E01.mkv".into()],
                         reason: None,
+                        client: None,
                         message: "Severance: 1 episode out 180+ days, nothing found".into(),
                     },
                 )?;
@@ -5130,6 +5133,7 @@ mod tests {
                     part_ids: Vec::new(),
                     paths: Vec::new(),
                     reason: None,
+                    client: None,
                     message: "Dune out 180+ days, nothing found".into(),
                 },
             )?;

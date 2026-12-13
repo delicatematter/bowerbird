@@ -24,6 +24,7 @@ import {
   upgradeWord,
   WARNING_CLOSED_LABEL,
   WARNING_KIND_LABEL,
+  warningWord,
 } from "../src/words.ts";
 
 test("a closed Warning reads as its end, never as the failure it was", () => {
@@ -31,6 +32,17 @@ test("a closed Warning reads as its end, never as the failure it was", () => {
     const closed = WARNING_CLOSED_LABEL[kind as keyof typeof WARNING_CLOSED_LABEL];
     assert.notEqual(closed.toLowerCase(), label.toLowerCase(), kind);
   }
+  for (const client of ["off", "down", "refused"] as const) {
+    const closed = WARNING_CLOSED_LABEL.client_unavailable;
+    assert.notEqual(closed.toLowerCase(), warningWord({ kind: "client_unavailable", client }).toLowerCase(), client);
+  }
+});
+
+test("the download client's Warning says its state: one not set up was never asked", () => {
+  const kind = "client_unavailable";
+  assert.equal(warningWord({ kind, client: "off" }), "Not set up");
+  assert.equal(warningWord({ kind, client: "down" }), "Not answering");
+  assert.equal(warningWord({ kind, client: "refused" }), "Refused");
 });
 
 test("a held film shows Upgrading while a Job upgrades it, a Download's percent once it downloads", () => {

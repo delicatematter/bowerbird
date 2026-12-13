@@ -1107,6 +1107,7 @@ fn warn_gone(
                 part_ids,
                 paths,
                 reason: None,
+                client: None,
                 message,
             },
         )?);

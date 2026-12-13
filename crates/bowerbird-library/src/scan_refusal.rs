@@ -171,6 +171,7 @@ pub(crate) fn refused(
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: Some(refusal.reason.clone()),
+            client: None,
             message,
         },
     )?);

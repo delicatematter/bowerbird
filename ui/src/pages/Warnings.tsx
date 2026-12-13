@@ -18,15 +18,15 @@ import { Confirm, useConfirm } from "../confirm";
 import type { LiveMessage } from "../live";
 import { ProfileSelect } from "../profile-select";
 import { Link, useLocation } from "../router";
-import type { Warning, WarningAnswer, WarningDetail, WarningKind, WarningListOutput } from "../types";
+import type { Warning, WarningAnswer, WarningDetail, WarningListOutput } from "../types";
 import {
   METADATA_SOURCE_LABEL,
   WARNING_ANSWER_LABEL,
-  WARNING_KIND_LABEL,
   episodesLabel,
   errorWords,
   partNumbers,
   warningAnswerLabel,
+  warningWord,
 } from "../words";
 import { Tooltip } from "../tooltip";
 
@@ -118,8 +118,8 @@ function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
   );
 }
 
-export function WarningPill({ kind }: { kind: WarningKind }) {
-  return <span className="pill pill-trouble">{WARNING_KIND_LABEL[kind]}</span>;
+export function WarningPill({ warning }: { warning: Warning }) {
+  return <span className="pill pill-trouble">{warningWord(warning)}</span>;
 }
 
 /** One Warning and its answers. */
@@ -134,7 +134,7 @@ export function WarningItem({ warning, compact }: { warning: WarningDetail; comp
               <WarningSubject warning={warning} />{" "}
             </>
           )}
-          <WarningPill kind={warning.kind} />
+          <WarningPill warning={warning} />
         </h2>
         {warning.dismissed && <span className="pill pill-wait">Dismissed</span>}
       </div>
@@ -330,7 +330,7 @@ export function WarningLines() {
       {lines.map((warning) => (
         <li key={warning.id} className="warning-line">
           <Link to={`/settings/warnings/${warning.id}`}>{aboutWords(warning)}</Link>
-          <WarningPill kind={warning.kind} />
+          <WarningPill warning={warning} />
           <span className="muted">
             <Ago at={warning.raised_at} />
           </span>
@@ -339,7 +339,7 @@ export function WarningLines() {
             <button
               type="button"
               className="link dismiss"
-              aria-label={`Dismiss ${aboutWords(warning)} ${WARNING_KIND_LABEL[warning.kind]}`}
+              aria-label={`Dismiss ${aboutWords(warning)} ${warningWord(warning)}`}
               onClick={() => dismiss(warning)}
             >
               ×

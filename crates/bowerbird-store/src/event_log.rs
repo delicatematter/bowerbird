@@ -272,6 +272,7 @@ mod tests {
             media_path_id: None,
             metadata_source: None,
             indexer_id: None,
+            client: None,
             want_id: None,
             parts: Vec::new(),
             paths: Vec::new(),

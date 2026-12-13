@@ -17,7 +17,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use bowerbird_core::id::{IndexerId, ReleaseId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadClient, DownloadState, FetchedLink, RemoveFiles, TorrentFile,
+    ClientDownloadId, ClientState, DownloadClient, DownloadState, FetchedLink, RemoveFiles,
+    TorrentFile,
 };
 use bowerbird_core::{DownloadLink, ErrorKind, ExternalIds, FilledLink, Release};
 use bowerbird_http::HttpClient;
@@ -480,6 +481,7 @@ async fn a_refused_password_is_tried_once() {
                 .await
                 .unwrap_err();
             assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
+            assert_eq!(ClientState::of(&error), ClientState::Refused, "{answers:?}");
             assert_eq!(
                 error.message, "qBittorrent refused the username or password",
                 "{answers:?}"
@@ -498,6 +500,7 @@ async fn a_banned_address_says_so() {
         .await
         .unwrap_err();
     assert!(error.message.ends_with(BANNED), "{error:?}");
+    assert_eq!(ClientState::of(&error), ClientState::Refused);
     assert!(error.hint.unwrap().contains("ban"));
 }
 
